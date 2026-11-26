@@ -14,6 +14,7 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
 from apps.chat_data_app.agent import tool_results
+from apps.chat_data_app.agent.mcp.manager import MCPToolInfo, build_langchain_tools
 from apps.chat_data_app.agent.middleware import tool_result
 from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
 from apps.chat_data_app.services.agent_run import conversation_workspace
@@ -139,6 +140,52 @@ async def test_structured_generic_tool_result_is_serialized_before_offload(monke
     files = list((Path(paths["workspace"]) / ".system" / "tool-offload").glob("*.txt"))
     assert len(files) == 1
     assert json.loads(files[0].read_text(encoding="utf-8")) == content
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_result_over_budget_is_offloaded(monkeypatch, tmp_path):
+    """MCP 工具（全量挂载形态）超限结果同样卸载：MCP 层不截断，由统一边界单点落盘。"""
+    request, paths = _workspace_request(monkeypatch, tmp_path)
+    monkeypatch.setattr(tool_result, "TOOL_RESULT_OFFLOAD_SIZE", 100)
+    raw = json.dumps(
+        {"rows": [{"symbol": "BTC", "price": 1.0} for _ in range(200)]},
+        ensure_ascii=False,
+    )
+
+    async def _call(_server_id, _tool_name, _payload):
+        return raw
+
+    tool = build_langchain_tools(
+        [
+            MCPToolInfo(
+                server_id="srv",
+                name="market_snapshot",
+                qualified_name="mcp_srv_market_snapshot",
+                description="行情快照",
+                input_schema={"type": "object", "properties": {"limit": {"type": "integer"}}},
+            )
+        ],
+        call_tool_async=_call,
+    )[0]
+    tool_output = await tool.coroutine(limit=200)
+
+    # MCP 调用层原样返回、不做任何截断，卸载只由 ToolResultMiddleware 负责
+    assert tool_output == raw
+    assert len(tool_output) > tool_result.TOOL_RESULT_OFFLOAD_SIZE
+
+    message = ToolMessage(content=tool_output, name=tool.name, tool_call_id="call_mcp")
+    result = await tool_result._finalize_tool_message(message, request)
+
+    assert result.content.startswith("[tool_result_offloaded]\n")
+    assert f"source_tool={tool.name}" in result.content
+    assert "content_in_context=false" in result.content
+    assert f"result_size_chars={len(raw)}" in result.content
+    assert "preview:" in result.content
+    files = list((Path(paths["workspace"]) / ".system" / "tool-offload").glob("*.txt"))
+    assert len(files) == 1
+    assert files[0].read_text(encoding="utf-8") == raw
+    # 信封里的 result_path 就是实际落盘文件，模型可据此分页读取
+    assert files[0].name in result.content
 
 
 @pytest.mark.asyncio
