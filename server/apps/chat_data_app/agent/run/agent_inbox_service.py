@@ -252,8 +252,8 @@ class AgentInboxService:
         max_age = max_age_seconds
         if max_age is None:
             max_age = int(await get_runtime_setting("CHAT_DATA_PENDING_RUN_MAX_AGE_SECONDS"))
-        created_at = getattr(run, "create_time", None) or run.update_time
-        if created_at is None or now - created_at <= timedelta(seconds=max(1, max_age)):
+        queued_at = getattr(run, "update_time", None) or getattr(run, "create_time", None)
+        if queued_at is None or now - queued_at <= timedelta(seconds=max(1, max_age)):
             return False
         content = self._load_run_content(run.record_content)
         content["reap_origin"] = "pending_expired"
@@ -267,7 +267,7 @@ class AgentInboxService:
         logger.info(
             "pending Run 超过最大等待时间，已失败收口: run_id=%s age_seconds=%.1f",
             run.run_id,
-            (now - created_at).total_seconds(),
+            (now - queued_at).total_seconds(),
         )
         return True
 

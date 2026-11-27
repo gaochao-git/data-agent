@@ -1545,6 +1545,48 @@ async def test_has_active_run_reflects_run_lifecycle(inbox_service):
 
 
 @pytest.mark.asyncio
+async def test_question_answer_resume_uses_new_pending_time(inbox_service, monkeypatch):
+    """Ask 恢复按回答重新排队时间计时，不把等待用户回答的时长算进去。"""
+    service, create_thread, get_session, owners = inbox_service
+    await create_thread()
+    run_id, _ = await service.start_run("conv-1", "user-1", "用户一")
+    question = {
+        "question_id": "question-1",
+        "questions": [{"id": "scope", "question": "选择范围"}],
+    }
+    await service.mark_waiting_for_user(run_id, question, "user-1", "用户一", owners[run_id])
+
+    answer = {"answers": [{"id": "scope", "selected": [], "custom": "本月"}]}
+    await service.claim_question_answer("conv-1", "user-1", "用户一", "question-1", answer)
+
+    async with get_session() as session:
+        run = (
+            await session.execute(
+                select(ChatDataAgentInbox).where(
+                    ChatDataAgentInbox.run_id == run_id,
+                    ChatDataAgentInbox.record_type == "run",
+                )
+            )
+        ).scalar_one()
+        run.create_time = datetime.now() - timedelta(seconds=301)
+        run.update_time = datetime.now()
+
+    async def fake_setting(key, default=None):
+        if key == "CHAT_DATA_PENDING_RUN_MAX_AGE_SECONDS":
+            return 300
+        if key == "CHAT_DATA_RUN_LEASE_SECONDS":
+            return 30
+        return default
+
+    monkeypatch.setattr(inbox_module, "get_runtime_setting", fake_setting)
+
+    prepared = await service.prepare_pending_run(run_id)
+
+    assert prepared is not None
+    assert prepared["resume_answer"] == answer
+
+
+@pytest.mark.asyncio
 async def test_stale_pending_run_expires_instead_of_being_claimed(inbox_service, monkeypatch):
     """pending 超过最大等待时间后失败收口，不能被后续节点延迟领取执行。"""
     service, create_thread, get_session, _owners = inbox_service
