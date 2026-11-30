@@ -13,6 +13,7 @@ import { isSubagentTaskActive } from '../../composables/useSubagentTasks'
 import { useSubagentTaskStream } from '../../composables/useSubagentTaskStream'
 import { useToolTiming } from '../../composables/useToolTiming'
 import { resolveSubagentContextUsage } from '../../utils/subagentUsage'
+import { subagentStatusMeta } from '../../utils/subagentStatus'
 import { clearSubagentCompactionPlaceholders } from '../../utils/subagentCompaction'
 import SubagentTrail from './SubagentTrail.vue'
 import ToolCallDetailPanel from './ToolCallDetailPanel.vue'
@@ -127,7 +128,7 @@ const taskResultText = (task: SubagentTaskRecord): string => {
   if (report) return report
   if (error) return `错误：${error}`
   if (isSubagentTaskActive(task)) return ''
-  return `任务${task.status_label?.trim() || task.status}，无结果内容。`
+  return `任务${subagentStatusMeta(task.status).label}，无结果内容。`
 }
 const toolCallForTask = (task: SubagentTaskRecord): ToolCallInfo => ({
   tool_call_id: task.parent_tool_call_id || task.task_id,

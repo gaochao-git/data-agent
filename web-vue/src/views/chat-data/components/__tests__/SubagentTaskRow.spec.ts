@@ -28,6 +28,15 @@ const task = (overrides: Partial<SubagentTaskRecord> = {}): SubagentTaskRecord =
 })
 
 describe('SubagentTaskRow', () => {
+  it('uses the centralized status wording instead of backend status_label', () => {
+    const wrapper = mount(SubagentTaskRow, {
+      props: { task: task({ status: 'running', status_label: '执行中' }) },
+    })
+
+    expect(wrapper.find('[data-subagent-task-status]').text()).toContain('运行中')
+    expect(wrapper.find('[data-subagent-task-status]').text()).not.toContain('执行中')
+  })
+
   it('renders the stable agent id with a copy button for the full id', async () => {
     const taskId = 'b9b2242e9f1c44e38a64c62e80db1235'
     const agentId = 'fc1a5456a3604864a0454048b2664c10'

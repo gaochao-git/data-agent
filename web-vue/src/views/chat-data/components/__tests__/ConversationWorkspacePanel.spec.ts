@@ -347,7 +347,7 @@ describe('ConversationWorkspacePanel tab 容器', () => {
     const subheader = wrapper.find('[data-subagent-task-subheader]')
     const status = subheader.find('[data-subagent-task-status]')
     expect(status.text()).toContain('explore')
-    expect(status.attributes('title')).toBe('执行中')
+    expect(status.attributes('title')).toBe('运行中')
     expect(subheader.text()).not.toContain('最近调用')
     expect(subheader.text()).not.toContain('已调用')
   })

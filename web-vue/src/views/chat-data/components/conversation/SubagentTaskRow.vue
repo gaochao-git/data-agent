@@ -7,6 +7,7 @@ import { useToolTiming } from '../../composables/useToolTiming'
 import { formatDateTimeValue } from '../../utils'
 import { copyTextToClipboard } from '../../utils/clipboard'
 import { formatTokenCount, resolveSubagentContextUsage } from '../../utils/subagentUsage'
+import { subagentStatusMeta } from '../../utils/subagentStatus'
 
 const props = defineProps({
   task: { type: Object as PropType<SubagentTaskRecord>, required: true },
@@ -100,22 +101,7 @@ const contextUsageTitle = computed(() => {
     .join(' · ') || '上下文用量加载中'
 })
 
-const statusLabel = computed(() => {
-  const label = props.task.status_label?.trim()
-  if (label) return label
-  switch (props.task.status) {
-    case 'pending': return '等待中'
-    case 'running': return '执行中'
-    case 'cancelling': return '取消中'
-    case 'waiting_approval': return '等待审批'
-    case 'completed': return '已完成'
-    case 'cancelled': return '已取消'
-    case 'timeout': return '已超时'
-    case 'lost': return '已失联'
-    case 'interrupted': return '已中断'
-    default: return '执行失败'
-  }
-})
+const statusLabel = computed(() => subagentStatusMeta(props.task.status).label)
 
 const statusTextTone = computed(() => {
   switch (props.task.status) {

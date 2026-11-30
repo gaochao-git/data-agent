@@ -23,6 +23,8 @@ export const ACTIVE_SUBAGENT_TASK_STATUSES: ReadonlySet<SubagentTaskStatus> = ne
   'waiting_approval',
 ])
 export const SUBAGENT_TASK_POLL_MS = 3500
+const RECENT_TASK_LIMIT = 50
+const ACTIVE_TASK_LIMIT = 100
 
 export const isSubagentTaskActive = (task: Pick<SubagentTaskRecord, 'status'>): boolean =>
   ACTIVE_SUBAGENT_TASK_STATUSES.has(task.status)
@@ -155,8 +157,13 @@ export const useSubagentTasks = () => {
     const sequence = ++loadSequence
     if (showLoading) loading.value = true
     try {
-      const nextTasks = await listSubagentTasks(currentConversationId, { limit: 50 })
+      // 活跃任务另取，避免长时间运行的任务被最近历史窗口截断后刷新即丢失。
+      const [recentTasks, activeTasks] = await Promise.all([
+        listSubagentTasks(currentConversationId, { limit: RECENT_TASK_LIMIT }),
+        listSubagentTasks(currentConversationId, { status: 'active', limit: ACTIVE_TASK_LIMIT }),
+      ])
       if (sequence !== loadSequence || currentConversationId !== conversationId) return
+      const nextTasks = mergeSubagentTasks(recentTasks, activeTasks)
       tasks.value = mergeSubagentTasks(tasks.value, nextTasks)
       syncOpenTaskDetails(nextTasks)
       error.value = null

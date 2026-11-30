@@ -80,6 +80,7 @@ import { formatToolTableCell, parseChartSpecValue, replaceVisiblePathsForDisplay
 import ConversationTokenUsage from './ConversationTokenUsage.vue'
 import { extractChangedFilePathsFromResult, extractWrittenFilePathCandidates, getSubagentDispatchArgs, isSubagentDisplayToolName } from '../../utils/toolDisplay'
 import { resolveSubagentContextUsage } from '../../utils/subagentUsage'
+import { subagentStatusMeta } from '../../utils/subagentStatus'
 import { ACCEPTED_FILE_TYPES, MAX_FILE_SIZE } from '../../utils/uploadLimits'
 
 const props = defineProps({
@@ -190,23 +191,11 @@ const subagentTasksForTab = (tab: RightSidebarTab | null | undefined): SubagentT
   return subagentSessions.value.find(session => session.sessionId === sessionId)?.tasks || [task]
 }
 const displaySubagentTask = computed(() => subagentTaskForTab(displayToolTab.value))
+const displaySubagentTaskStatusLabel = computed(() => (
+  displaySubagentTask.value ? subagentStatusMeta(displaySubagentTask.value.status).label : ''
+))
 // 运行中任务来自详情 SSE 的实时占用；列表快照不含 result_meta，不能作为顶部唯一来源
 const liveSubagentTaskUsage = ref<Record<string, ChatDataTokenUsage>>({})
-const subagentTaskStatusIcon = (task: SubagentTaskRecord): string => {
-  switch (task.status) {
-    case 'pending': return 'fa-clock'
-    case 'running': return 'fa-spinner fa-spin'
-    case 'cancelling': return 'fa-circle-notch fa-spin'
-    case 'waiting_approval': return 'fa-user-clock'
-    case 'completed': return 'fa-check'
-    case 'failed': return 'fa-xmark'
-    case 'cancelled': return 'fa-ban'
-    case 'timeout': return 'fa-hourglass-end'
-    case 'interrupted': return 'fa-circle-exclamation'
-    case 'lost': return 'fa-link-slash'
-    default: return 'fa-circle'
-  }
-}
 const subagentTaskStatusTone = (task: SubagentTaskRecord): string => {
   if (task.status === 'waiting_approval') return 'border-amber-200 bg-amber-50 text-amber-700'
   if (isSubagentTaskActive(task)) return 'border-sky-200 bg-sky-50 text-sky-700'
@@ -1648,12 +1637,12 @@ defineExpose({
           <span
             class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium"
             :class="subagentTaskStatusTone(displaySubagentTask)"
-            :title="displaySubagentTask.status_label"
-            :aria-label="`${displaySubagentTask.subagent_type} ${displaySubagentTask.status_label}`"
+            :title="displaySubagentTaskStatusLabel"
+            :aria-label="`${displaySubagentTask.subagent_type} ${displaySubagentTaskStatusLabel}`"
             data-subagent-task-status
           >
             <span>{{ displaySubagentTask.subagent_type }}</span>
-            <i class="fa-solid text-[9px]" :class="subagentTaskStatusIcon(displaySubagentTask)" aria-hidden="true"></i>
+            <i class="text-[9px]" :class="subagentStatusMeta(displaySubagentTask.status).icon" aria-hidden="true"></i>
           </span>
           <ConversationTokenUsage
             v-if="displaySubagentTaskUsage"

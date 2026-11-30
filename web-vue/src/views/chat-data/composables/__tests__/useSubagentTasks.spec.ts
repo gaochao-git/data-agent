@@ -110,13 +110,19 @@ const mountComposable = () => {
   return { state, wrapper }
 }
 
+const mockTaskLoads = (recent: SubagentTaskRecord[], active: SubagentTaskRecord[] = []) => {
+  apiMocks.listSubagentTasks
+    .mockResolvedValueOnce(recent)
+    .mockResolvedValueOnce(active)
+}
+
 describe('useSubagentTasks', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it('取消任务调用接口并把 cancelling 快照合并回列表', async () => {
-    apiMocks.listSubagentTasks.mockResolvedValue([task()])
+    mockTaskLoads([task()], [task()])
     apiMocks.cancelSubagentTask.mockResolvedValue(task({ status: 'cancelling', status_label: '正在取消' }))
 
     const { state, wrapper } = mountComposable()
@@ -132,12 +138,11 @@ describe('useSubagentTasks', () => {
   it('关闭子会话后把同一会话所有轮次标记为 closed', async () => {
     const first = task({ task_id: 'root-1', agent_session_id: 'agent-1', turn_index: 1, status: 'completed' })
     const second = task({ task_id: 'follow-1', agent_session_id: 'agent-1', parent_task_id: 'root-1', turn_index: 2, status: 'completed' })
-    apiMocks.listSubagentTasks
-      .mockResolvedValueOnce([first, second])
-      .mockResolvedValueOnce([
-        { ...first, session_status: 'closed' },
-        { ...second, session_status: 'closed' },
-      ])
+    mockTaskLoads([first, second], [first, second])
+    mockTaskLoads([
+      { ...first, session_status: 'closed' },
+      { ...second, session_status: 'closed' },
+    ])
     apiMocks.closeSubagentSession.mockResolvedValue({
       task_id: 'follow-1',
       session_id: 'agent-1',
@@ -158,9 +163,8 @@ describe('useSubagentTasks', () => {
   })
 
   it('打开中的详情跟随列表刷新，任务收口后补拉完整报告与过程', async () => {
-    apiMocks.listSubagentTasks
-      .mockResolvedValueOnce([task()])
-      .mockResolvedValueOnce([task({ status: 'completed', status_label: '已完成' })])
+    mockTaskLoads([task()], [task()])
+    mockTaskLoads([task({ status: 'completed', status_label: '已完成' })])
     apiMocks.getSubagentTask
       .mockResolvedValueOnce(task())
       .mockResolvedValueOnce(task({ status: 'completed', report: '最终报告', result_meta: { subagent_trail: [{ kind: 'message', id: 'm1', content: '过程' }] } }))
@@ -178,7 +182,7 @@ describe('useSubagentTasks', () => {
   })
 
   it('SSE 快照只合并当前会话，并保留已加载详情', async () => {
-    apiMocks.listSubagentTasks.mockResolvedValue([task()])
+    mockTaskLoads([task()], [task()])
     apiMocks.getSubagentTask.mockResolvedValue(task({ report: '详细报告' }))
 
     const { state, wrapper } = mountComposable()
@@ -191,6 +195,30 @@ describe('useSubagentTasks', () => {
     state.applyTaskUpdate(task({ status: 'completed', status_label: '已完成' }))
     expect(state.tasks.value[0]!.status).toBe('completed')
     expect(state.details.value['task-1']!.report).toBe('详细报告')
+    wrapper.unmount()
+  })
+
+  it('活跃任务独立加载，不会因最近历史窗口截断而丢失', async () => {
+    const recent = Array.from({ length: 50 }, (_, index) => task({
+      task_id: `recent-${index}`,
+      agent_session_id: `session-${index}`,
+      status: 'completed',
+      updated_at: `2026-11-15T11:${String(index).padStart(2, '0')}:00`,
+    }))
+    const longRunning = task({
+      task_id: 'long-running',
+      agent_session_id: 'long-running-session',
+      status: 'running',
+      updated_at: '2026-11-15T09:00:00',
+    })
+    mockTaskLoads(recent, [longRunning])
+
+    const { state, wrapper } = mountComposable()
+    await state.setConversation('conv-1')
+
+    expect(apiMocks.listSubagentTasks).toHaveBeenNthCalledWith(1, 'conv-1', { limit: 50 })
+    expect(apiMocks.listSubagentTasks).toHaveBeenNthCalledWith(2, 'conv-1', { status: 'active', limit: 100 })
+    expect(state.tasks.value.some(item => item.task_id === 'long-running')).toBe(true)
     wrapper.unmount()
   })
 })
