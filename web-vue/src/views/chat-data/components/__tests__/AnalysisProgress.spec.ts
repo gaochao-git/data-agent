@@ -4,41 +4,48 @@ import { describe, expect, it } from 'vitest'
 import AnalysisProgress from '../conversation/AnalysisProgress.vue'
 import type { AnalysisTodosState } from '../../utils/analysisTodos'
 
-const buildState = (statuses: string[]): AnalysisTodosState => ({
-  items: statuses.map((status, index) => ({ content: `步骤${index + 1}`, status: status as 'pending' | 'in_progress' | 'completed' })),
+type TodoStatus = AnalysisTodosState['items'][number]['status']
+
+const buildState = (statuses: TodoStatus[]): AnalysisTodosState => ({
+  items: statuses.map((status, index) => ({ content: `步骤${index + 1}`, status })),
   finished: statuses.length > 0 && statuses.every(status => status === 'completed'),
 })
 
-describe('AnalysisProgress', () => {
-  it('collapses to one line by default and shows live segment counts while running', () => {
-    const wrapper = mount(AnalysisProgress, { props: { todos: buildState(['completed', 'in_progress', 'pending']) } })
+// 浮层内容在真实环境由 Element Plus teleport 到 body；单测里用内联 stub 同时渲染触发器和内容。
+const popoverStub = { template: '<div><slot /><slot name="reference" /></div>' }
+const mountProgress = (statuses: TodoStatus[]) => mount(AnalysisProgress, {
+  props: { todos: buildState(statuses) },
+  global: { stubs: { ElPopover: popoverStub } },
+})
 
-    expect(wrapper.text()).toContain('任务')
-    expect(wrapper.text()).toContain('1 已完成 · 1 进行中 · 1 待处理')
-    expect(wrapper.find('.fa-spinner').exists()).toBe(false)
+describe('AnalysisProgress', () => {
+  it('shows remaining/total in one compact pill', () => {
+    const wrapper = mountProgress(['completed', 'in_progress', 'pending'])
+
+    expect(wrapper.text()).toContain('待处理 2/3')
+    expect(wrapper.find('button').classes()).toContain('rounded-full')
     expect(wrapper.find('.fa-list-check').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('步骤1')
   })
 
-  it('expands the step list on header click with status styles', async () => {
-    const wrapper = mount(AnalysisProgress, { props: { todos: buildState(['completed', 'in_progress', 'pending']) } })
+  it('renders the task list in the popover with status styles', () => {
+    const wrapper = mountProgress(['completed', 'in_progress', 'pending'])
 
-    await wrapper.find('button').trigger('click')
-
-    const list = wrapper.find('.max-h-\\[180px\\]')
-    expect(list.exists()).toBe(true)
-    expect(list.classes()).toContain('overflow-y-auto')
     expect(wrapper.text()).toContain('步骤1')
     expect(wrapper.text()).toContain('步骤3')
-    expect(list.find('.fa-circle-check.text-emerald-500').exists()).toBe(true)
-    expect(list.find('.fa-spinner.fa-spin').exists()).toBe(true)
-    expect(list.find('.border-dashed').exists()).toBe(true)
+    expect(wrapper.find('.fa-circle-check.text-emerald-500').exists()).toBe(true)
+    expect(wrapper.find('.fa-spinner.fa-spin').exists()).toBe(true)
+    expect(wrapper.find('.border-dashed').exists()).toBe(true)
   })
 
   it('shows a completed summary when every step is done', () => {
-    const wrapper = mount(AnalysisProgress, { props: { todos: buildState(['completed', 'completed']) } })
+    const wrapper = mountProgress(['completed', 'completed'])
 
-    expect(wrapper.text()).toContain('2 已完成')
-    expect(wrapper.text()).not.toContain('待处理')
+    expect(wrapper.text()).toContain('2/2 已完成')
+  })
+
+  it('renders no status text when there are no tasks', () => {
+    const wrapper = mountProgress([])
+
+    expect(wrapper.find('button').text()).toBe('')
   })
 })

@@ -58,12 +58,12 @@ const workspaceUsage = computed(() => {
         >
           <span class="flex items-center gap-3">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-500 text-white shadow-sm">
-              <i class="fa-solid fa-diagram-project text-xs" aria-hidden="true"></i>
+              <i class="fa-solid fa-people-group text-xs" aria-hidden="true"></i>
             </span>
             <span class="flex min-w-0 flex-wrap items-center gap-2 text-[14px] font-semibold text-slate-800">
               子智能体管理
               <span v-if="activeTaskCount" class="rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
-                {{ activeTaskCount }} 执行中
+                {{ activeTaskCount }} 运行中
               </span>
             </span>
           </span>

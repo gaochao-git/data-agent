@@ -10,7 +10,12 @@ import { computed } from 'vue'
 import { ElTooltip } from 'element-plus'
 import AssistantMessageFooter from '../../AssistantMessageFooter.vue'
 import type { MessageGenerationStats } from '../../../types'
-import { formatGenerationSpeed, formatSuperstepsLabel, formatTotalDurationLabel, generationStatsRows } from '../../../utils'
+import {
+  formatGenerationSpeed,
+  formatSuperstepsLabel,
+  formatTotalDurationLabel,
+  generationStatsRows,
+} from '../../../utils'
 import { copyTextToClipboard } from '../../../utils/clipboard'
 
 interface UsageDetailRow {
@@ -39,13 +44,15 @@ const props = defineProps({
 })
 
 const displayDurationMs = computed(() => props.stats?.totalDurationMs ?? props.durationMs)
-const usageSpeedText = computed(() => (
-  props.usageSpeed > 0 ? formatGenerationSpeed({ tokensPerSecond: props.usageSpeed }) : ''
-))
-const superstepsText = computed(() => formatSuperstepsLabel(
-  props.stats?.supersteps ?? props.supersteps,
-  props.stats?.recursionLimit ?? props.recursionLimit,
-))
+const usageSpeedText = computed(() =>
+  props.usageSpeed > 0 ? formatGenerationSpeed({ tokensPerSecond: props.usageSpeed }) : '',
+)
+const superstepsText = computed(() =>
+  formatSuperstepsLabel(
+    props.stats?.supersteps ?? props.supersteps,
+    props.stats?.recursionLimit ?? props.recursionLimit,
+  ),
+)
 
 const handleCopy = async () => {
   if (!props.copyText) return
@@ -55,22 +62,21 @@ const handleCopy = async () => {
 
 <template>
   <AssistantMessageFooter :timestamp="timestamp" :show-ai-notice="showAiNotice">
-    <button
-      type="button"
-      class="inline-flex h-[26px] min-w-[58px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-transparent px-2 text-[11px] text-gray-500 transition-all duration-200 hover:bg-blue-500/5 hover:text-blue-500"
-      data-message-copy
-      @click="handleCopy"
-    >
-      <i class="fa-regular fa-copy text-[11px]"></i>
-      <span>复制</span>
-    </button>
+    <ElTooltip content="复制回答" placement="top" effect="light" :show-arrow="true">
+      <button
+        type="button"
+        class="message-footer-copy-button inline-flex h-[26px] min-w-[58px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-transparent px-2 text-[11px] text-gray-500 transition-all duration-200 hover:bg-blue-500/5 hover:text-blue-500"
+        title="复制回答"
+        aria-label="复制回答"
+        data-message-copy
+        @click="handleCopy"
+      >
+        <i class="fa-regular fa-copy text-[11px]"></i>
+        <span class="message-footer-copy-label">复制</span>
+      </button>
+    </ElTooltip>
     <!-- 速率徽标仅在解码统计（usage）存在时展示；usage 缺失场景只有「用时 X」 -->
-    <ElTooltip
-      v-if="stats?.tokensPerSecond"
-      placement="top"
-      effect="light"
-      :show-arrow="true"
-    >
+    <ElTooltip v-if="stats?.tokensPerSecond" placement="top" effect="light" :show-arrow="true">
       <template #content>
         <div class="min-w-[224px] py-0.5 text-[11px] leading-[26px]">
           <div
@@ -78,7 +84,9 @@ const handleCopy = async () => {
             class="mb-1 flex items-center justify-between gap-8 border-b border-gray-200 pb-1"
           >
             <span class="text-gray-400">模型</span>
-            <span class="max-w-[180px] truncate font-medium text-gray-800" :title="stats.model">{{ stats.model }}</span>
+            <span class="max-w-[180px] truncate font-medium text-gray-800" :title="stats.model">{{
+              stats.model
+            }}</span>
           </div>
           <div
             v-for="row in generationStatsRows(stats)"
@@ -91,12 +99,21 @@ const handleCopy = async () => {
           </div>
         </div>
       </template>
-      <span class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400">
+      <span
+        class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
+        :title="`生成速度 ${formatGenerationSpeed(stats)}`"
+        :aria-label="`生成速度 ${formatGenerationSpeed(stats)}`"
+      >
         <i class="fa-solid fa-bolt text-[10px]"></i>
-        {{ formatGenerationSpeed(stats) }}
+        <span class="message-footer-label">{{ formatGenerationSpeed(stats) }}</span>
       </span>
     </ElTooltip>
-    <ElTooltip v-if="usageText || usageRows.length" effect="light" placement="top" :show-arrow="true">
+    <ElTooltip
+      v-if="usageText || usageRows.length"
+      effect="light"
+      placement="top"
+      :show-arrow="true"
+    >
       <template #content>
         <div class="min-w-[224px] py-0.5 text-[11px] leading-[26px]">
           <div
@@ -104,7 +121,9 @@ const handleCopy = async () => {
             class="mb-1 flex items-center justify-between gap-8 border-b border-gray-200 pb-1"
           >
             <span class="text-gray-400">模型</span>
-            <span class="max-w-[180px] truncate font-medium text-gray-800" :title="usageModel">{{ usageModel }}</span>
+            <span class="max-w-[180px] truncate font-medium text-gray-800" :title="usageModel">{{
+              usageModel
+            }}</span>
           </div>
           <div
             v-for="row in usageRows"
@@ -120,36 +139,79 @@ const handleCopy = async () => {
       <span
         v-if="usageSpeedText"
         class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
+        :title="`生成速度 ${usageSpeedText}`"
+        :aria-label="`生成速度 ${usageSpeedText}`"
         data-message-speed
       >
         <i class="fa-solid fa-bolt text-[10px]"></i>
-        {{ usageSpeedText }}
+        <span class="message-footer-label">{{ usageSpeedText }}</span>
       </span>
       <span
         v-else
         class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
+        title="生成速度暂不可用"
         :aria-label="usageText"
         data-message-tokens
       >
         <i class="fa-solid fa-bolt text-[10px]"></i>
-        -- tok/s
+        <span class="message-footer-label">-- tok/s</span>
       </span>
     </ElTooltip>
-    <span
+    <ElTooltip
       v-if="displayDurationMs"
-      class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
-      data-message-duration
+      :content="`用时 ${formatTotalDurationLabel(displayDurationMs)}`"
+      placement="top"
+      effect="light"
+      :show-arrow="true"
     >
-      <i class="fa-regular fa-clock text-[10px]"></i>
-      用时 {{ formatTotalDurationLabel(displayDurationMs) }}
-    </span>
-    <span
+      <span
+        class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
+        :title="`用时 ${formatTotalDurationLabel(displayDurationMs)}`"
+        :aria-label="`用时 ${formatTotalDurationLabel(displayDurationMs)}`"
+        data-message-duration
+      >
+        <i class="fa-regular fa-clock text-[10px]"></i>
+        <span class="message-footer-label"
+          >用时 {{ formatTotalDurationLabel(displayDurationMs) }}</span
+        >
+      </span>
+    </ElTooltip>
+    <ElTooltip
       v-if="superstepsText"
-      class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
-      data-message-steps
+      :content="`执行步骤 ${superstepsText}`"
+      placement="top"
+      effect="light"
+      :show-arrow="true"
     >
-      <i class="fa-solid fa-diagram-project text-[10px]"></i>
-      {{ superstepsText }}
-    </span>
+      <span
+        class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gray-400"
+        :title="`执行步骤 ${superstepsText}`"
+        :aria-label="`执行步骤 ${superstepsText}`"
+        data-message-steps
+      >
+        <i class="fa-solid fa-diagram-project text-[10px]"></i>
+        <span class="message-footer-label">{{ superstepsText }}</span>
+      </span>
+    </ElTooltip>
   </AssistantMessageFooter>
 </template>
+
+<style scoped>
+/* 宽度取自 AssistantMessageFooter 的容器查询上下文，而不是浏览器窗口。 */
+@container (max-width: 680px) {
+  .message-footer-label {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .message-footer-copy-label {
+    display: none;
+  }
+
+  .message-footer-copy-button {
+    min-width: 26px;
+    padding-inline: 5px;
+  }
+}
+</style>

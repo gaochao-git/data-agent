@@ -5,7 +5,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { ChatDataContextCompressionEvent, ChatDataTokenUsage, DashboardSpecPayload, DataSource, DocumentAnnotation, ExecutionTargetOption, LangGraphMessage, Message, MessageAttachment, PendingUserQuestion, SemanticYamlFile, SkillInfo, SubagentCompaction, SubagentContextUsage, SubagentTaskRecord, SubagentTrailItem, ThinkingSegment, ToolCallInfo, ToolLifecycleEventData, UserQuestionAnswer } from '../../types'
+import type { ChatDataContextCompressionEvent, ChatDataTokenUsage, DashboardSpecPayload, DataSource, DocumentAnnotation, ExecutionTargetOption, LangGraphMessage, Message, MessageAttachment, PendingUserQuestion, SemanticYamlFile, SkillInfo, SubagentCompaction, SubagentContextUsage, SubagentTaskRecord, SubagentTaskStatus, SubagentTrailItem, ThinkingSegment, ToolCallInfo, ToolLifecycleEventData, UserQuestionAnswer } from '../../types'
 import { useSqlGenerator, type RunDoneStatus } from '../../composables/useSqlGenerator'
 import { useConversationHistory } from '../../composables/useConversationHistory'
 import { useModelOptions } from '../../composables/useModelOptions'
@@ -13,7 +13,7 @@ import { useSaveToPanel } from '../../composables/useSaveToPanel'
 import { useSkillCommandMenu } from '../../composables/useSkillCommandMenu'
 import { useWorkspaceFileMention, type WorkspaceFilePick } from '../../composables/useWorkspaceFileMention'
 import { useQuotedSnippets } from '../../composables/useQuotedSnippets'
-import { useSubagentTasks } from '../../composables/useSubagentTasks'
+import { groupSubagentTaskSessions, isSubagentTaskActive, useSubagentTasks, type SubagentTaskSession } from '../../composables/useSubagentTasks'
 import { useBackgroundRunWakeup } from '../../composables/useBackgroundRunWakeup'
 import { toDocumentAnnotationRequests, useDocumentAnnotations } from '../../composables/useDocumentAnnotations'
 import { useSseReconnect } from '../../composables/useSseReconnect'
@@ -46,6 +46,8 @@ import { applySubagentTrailEvent } from '../../utils/subagentTrail'
 import { mergeToolCallFromMessage } from '../../utils/messageView'
 import { isScrolledToBottom } from '../../utils/scrollFollow'
 import { normalizeVisiblePath } from '../../utils/consoleFileTree'
+import { nextRunStatusPopover, type RunStatusPopover } from '../../utils/runStatusPopovers'
+import { subagentStatusMeta } from '../../utils/subagentStatus'
 import {
   getCardChartType,
   getCardLayoutText,
@@ -99,8 +101,6 @@ const emit = defineEmits<{
   dashboardCreated: [dashboard: Dashboard]
   /** 控制台面板可见性广播：页面右上角的控制台开关按钮据此切换图标与提示。 */
   consoleVisibilityChanged: [visible: boolean]
-  /** 运行中子智能体数量广播：右上角开关角标据此展示，用户无需展开侧栏也能感知后台任务。 */
-  subagentActiveCountChanged: [count: number]
   /** 工作区 yaml 一键导入：由页面层直接打开 Ossie 导入弹窗并预置文件 */
   importSemanticYaml: [files: SemanticYamlFile[]]
 }>()
@@ -756,7 +756,6 @@ const conversationIdRef = toRef(props, 'conversationId')
 // 后台任务状态源：列表/轮询恢复真值，SSE 只负责把快照合进来。
 const {
   tasks: subagentTasks,
-  activeCount: activeSubagentCount,
   details: subagentTaskDetails,
   setConversation: setSubagentTasksConversation,
   applyTaskUpdate: applySubagentTaskUpdate,
@@ -783,8 +782,49 @@ watch(
   { immediate: true },
 )
 
-// 页面右上角开关只做展示，数量口径完全复用任务真值源；切会话时列表重置会自然归零。
-watch(activeSubagentCount, (count) => emit('subagentActiveCountChanged', count), { immediate: true })
+// 胶囊按子会话聚合，避免同一智能体的多轮追问被列成多个入口。
+const runningSubagentSessions = computed(() =>
+  groupSubagentTaskSessions(subagentTasks.value).filter(session => session.tasks.some(isSubagentTaskActive)),
+)
+// 两个运行态胶囊的弹层互斥：状态机见 nextRunStatusPopover。
+const activeRunPopover = ref<RunStatusPopover | null>(null)
+const taskPopoverOpen = computed({
+  get: () => activeRunPopover.value === 'tasks',
+  set: (value: boolean) => {
+    activeRunPopover.value = nextRunStatusPopover(activeRunPopover.value, 'tasks', value)
+  },
+})
+const subagentPopoverOpen = computed({
+  get: () => activeRunPopover.value === 'subagents',
+  set: (value: boolean) => {
+    activeRunPopover.value = nextRunStatusPopover(activeRunPopover.value, 'subagents', value)
+  },
+})
+const runningSessionTask = (session: SubagentTaskSession) =>
+  session.tasks.find(isSubagentTaskActive) || session.latestTask
+const subagentSessionTone = (status: SubagentTaskStatus): string => {
+  if (status === 'waiting_approval') return 'text-amber-500'
+  if (status === 'pending') return 'text-slate-400'
+  if (status === 'cancelling') return 'text-rose-400'
+  return 'text-[#1677FF]'
+}
+const subagentSessionLabel = (session: SubagentTaskSession): string =>
+  subagentStatusMeta(runningSessionTask(session).status).label
+const openSubagentSession = (session: SubagentTaskSession) => {
+  subagentPopoverOpen.value = false
+  workspacePanelRef.value?.openSubagentTask(runningSessionTask(session))
+}
+// 最后一个运行中的子智能体结束后收起弹层，避免下次出现时沿用旧的展开状态。
+watch(() => runningSubagentSessions.value.length, (count) => {
+  if (!count) subagentPopoverOpen.value = false
+})
+// 任务胶囊被隐藏时同步收起弹层，避免状态残留在下一个任务里。
+watch(showAnalysisProgress, (show) => {
+  if (!show) taskPopoverOpen.value = false
+})
+
+// composer 顶部状态栏：任务未完成或仍有子智能体运行时展示，两者共用同一行分区。
+const showRunStatusBar = computed(() => showAnalysisProgress.value || runningSubagentSessions.value.length > 0)
 
 const cancelSubagentTask = async (task: SubagentTaskRecord) => {
   if (cancellingTaskIds.value.includes(task.task_id)) return
@@ -3164,18 +3204,59 @@ const handleKeyDown = (event: KeyboardEvent) => {
             @submit="resumePendingQuestion($event)"
             @cancel="resumePendingQuestion(undefined, true)"
           />
-          <div
-            class="transition-colors"
-            :class="showAnalysisProgress ? [
-              'mb-3 overflow-hidden rounded-2xl border bg-white shadow-[0_2px_12px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.02)]',
-              inputFocused ? 'border-blue-400/40 ring-2 ring-[#1677FF]/10' : 'border-black/[0.08]',
-            ] : ''"
-          >
+          <!-- 运行态胶囊行：任务与子智能体各自成胶囊，不再独占一整行 -->
+          <div v-if="showRunStatusBar" class="mb-2 flex flex-wrap items-center justify-center gap-2">
             <AnalysisProgress
               v-if="showAnalysisProgress"
-              embedded
+              v-model:visible="taskPopoverOpen"
               :todos="analysisTodos"
             />
+            <el-popover
+              v-if="runningSubagentSessions.length > 0"
+              v-model:visible="subagentPopoverOpen"
+              placement="top"
+              :width="300"
+              trigger="click"
+              :teleported="true"
+              :persistent="false"
+            >
+              <template #reference>
+                <button
+                  type="button"
+                  class="flex w-fit items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus:outline-none"
+                  title="查看正在运行的子智能体"
+                  aria-haspopup="dialog"
+                  :aria-expanded="subagentPopoverOpen"
+                >
+                  <i class="fa-solid fa-people-group text-[11px] text-[#1677FF]"></i>
+                  <span>子智能体 {{ runningSubagentSessions.length }} 运行中</span>
+                </button>
+              </template>
+              <div class="max-h-[240px] overflow-y-auto">
+                <div class="mb-1 text-[11px] font-medium text-slate-400">正在运行的子智能体</div>
+                <div class="flex flex-col gap-0.5">
+                  <button
+                    v-for="session in runningSubagentSessions"
+                    :key="session.sessionId"
+                    type="button"
+                    class="flex w-full cursor-pointer appearance-none items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+                    :title="session.label"
+                    @click="openSubagentSession(session)"
+                  >
+                    <i class="fa-solid fa-robot shrink-0 text-xs text-sky-500" aria-hidden="true"></i>
+                    <span class="min-w-0 flex-1 truncate text-slate-700">{{ session.label }}</span>
+                    <span
+                      class="inline-flex shrink-0 items-center gap-1 text-[11px]"
+                      :class="subagentSessionTone(runningSessionTask(session).status)"
+                    >
+                      <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
+                      {{ subagentSessionLabel(session) }}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </el-popover>
+          </div>
           <ConversationInputBar
             v-if="!pendingUserQuestion"
             ref="inputBarRef"
@@ -3194,7 +3275,6 @@ const handleKeyDown = (event: KeyboardEvent) => {
             :is-stopping="isStoppingRun"
             :can-submit="replayArmed ? true : (replayGroup ? false : (runBusy ? Boolean(input.trim() && !isSteering) : Boolean((input.trim() || hasCompletedPendingFiles || quotedSnippets.length > 0 || documentAnnotations.length > 0) && selectedDatasource)))"
             :input-focused="inputFocused"
-            :attached="showAnalysisProgress"
             :submit-title="replayArmed ? '回车开始回放' : (!selectedDatasource ? '请先选择数据源' : '发送 (Enter)')"
             @submit="handleSubmit"
             @stop="handleStop"
@@ -3264,7 +3344,6 @@ const handleKeyDown = (event: KeyboardEvent) => {
               />
             </template>
           </ConversationInputBar>
-          </div>
         </div>
       </div>
       <input

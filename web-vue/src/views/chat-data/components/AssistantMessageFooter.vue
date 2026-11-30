@@ -18,8 +18,8 @@ withDefaults(defineProps<Props>(), {
 <template>
   <div
     :class="[
-      'flex items-center gap-2 px-1',
-      align === 'end' ? 'justify-end' : 'justify-between'
+      'message-footer flex items-center gap-2 px-1',
+      align === 'end' ? 'justify-end' : 'justify-between',
     ]"
     data-message-footer
   >
@@ -28,9 +28,19 @@ withDefaults(defineProps<Props>(), {
     </div>
     <div class="ml-auto flex items-center gap-3">
       <AiGeneratedNotice v-if="showAiNotice" />
-      <span v-if="timestamp" class="whitespace-nowrap text-[11px] text-gray-400" data-message-timestamp>
+      <span
+        v-if="timestamp"
+        class="message-footer-timestamp whitespace-nowrap text-[11px] text-gray-400"
+        data-message-timestamp
+      >
         {{ timestamp }}
       </span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.message-footer {
+  container-type: inline-size;
+}
+</style>

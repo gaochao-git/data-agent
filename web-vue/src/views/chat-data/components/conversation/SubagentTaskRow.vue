@@ -158,6 +158,7 @@ const progressText = computed(() => {
     <div class="flex flex-1 flex-col p-4">
       <div class="flex items-start justify-between gap-3">
         <h3 class="m-0 flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1" data-subagent-task-title>
+          <i class="fa-solid fa-robot shrink-0 text-[11px] text-sky-500" aria-hidden="true"></i>
           <span class="inline-flex shrink-0 items-center" data-subagent-identity>
             <span class="inline-flex shrink-0 items-center overflow-hidden rounded-sm bg-sky-50 leading-none text-sky-600 ring-1 ring-inset ring-sky-100">
               <span class="px-1.5 py-0.5 text-[11px] font-semibold" data-subagent-task-agent-tag>{{ task.subagent_type }}</span>
