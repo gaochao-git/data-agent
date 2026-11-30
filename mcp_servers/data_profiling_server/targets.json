@@ -1,0 +1,76 @@
+{
+  "targets": [
+    {
+      "display_name": "Hive / org_code1",
+      "description": "Hive 物理连接，默认数据库 org_code1",
+      "source_type": "hive",
+      "host": "localhost",
+      "port": 10000,
+      "database": "org_code1",
+      "username": "hive",
+      "password": "",
+      "connect_timeout_seconds": 10,
+      "datasource_group_name": "hive-localhost"
+    },
+    {
+      "display_name": "MySQL / cloud4db",
+      "description": "MySQL 物理连接，默认数据库 cloud4db",
+      "source_type": "mysql",
+      "host": "62.234.152.217",
+      "port": 3306,
+      "database": "cloud4db",
+      "username": "db_query_ro",
+      "password": "123456",
+      "connect_timeout_seconds": 10,
+      "datasource_group_name": "mysql-62.234.152.217:3306-cloud4db"
+    },
+    {
+      "display_name": "MySQL / fxcjg_ai",
+      "description": "MySQL 物理连接，默认数据库 fxcjg_ai",
+      "source_type": "mysql",
+      "host": "62.234.152.217",
+      "port": 3307,
+      "database": "fxcjg_ai",
+      "username": "db_query_ro",
+      "password": "123456",
+      "connect_timeout_seconds": 10,
+      "datasource_group_name": "mysql-62.234.152.217:3307-fxcjg_ai"
+    },
+    {
+      "display_name": "Hive / default",
+      "description": "Hive 物理连接，默认数据库 default",
+      "source_type": "hive",
+      "host": "localhost",
+      "port": 10000,
+      "database": "default",
+      "username": "hive",
+      "password": "",
+      "connect_timeout_seconds": 10,
+      "datasource_group_name": "财付通"
+    },
+    {
+      "display_name": "Hive / default",
+      "description": "Hive 物理连接，默认数据库 default",
+      "source_type": "hive",
+      "host": "localhost",
+      "port": 10000,
+      "database": "default",
+      "username": "hive",
+      "password": "",
+      "connect_timeout_seconds": 10,
+      "datasource_group_name": "支付宝"
+    },
+    {
+      "display_name": "Hive / default",
+      "description": "Hive 物理连接，默认数据库 default",
+      "source_type": "hive",
+      "host": "localhost",
+      "port": 10000,
+      "database": "default",
+      "username": "hive",
+      "password": "",
+      "connect_timeout_seconds": 10,
+      "datasource_group_name": "test"
+    }
+  ]
+}
