@@ -147,7 +147,10 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
     from apps.chat_data_app.agent.data_agent import _load_spec_mcp_tools
     from apps.chat_data_app.agent.mcp import manager as mcp_manager
 
-    def fake_load(server_ids=None):
+    calls = []
+
+    def fake_load(server_ids=None, *, username=None):
+        calls.append((server_ids, username))
         infos = [
             SimpleNamespace(server_id="ssh", name="a", qualified_name="mcp_ssh_a", description="d", input_schema={}),
             SimpleNamespace(server_id="db", name="b", qualified_name="mcp_db_b", description="d", input_schema={}),
@@ -162,15 +165,17 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         build_system_prompt=lambda _o, _r: "p",
         mcp_server_ids=frozenset({"ssh"}),
     )
-    tools = _load_spec_mcp_tools(spec)
+    tools = _load_spec_mcp_tools(spec, username="张三")
     assert tools == ["mcp_ssh_a"]
+    assert calls[-1] == (frozenset({"ssh"}), "张三")
     # None 白名单 = 全部允许
     spec_all = AgentAssemblySpec(
         agent_id="x",
         agent_name="x_agent",
         build_system_prompt=lambda _o, _r: "p",
     )
-    assert len(_load_spec_mcp_tools(spec_all)) == 2
+    assert len(_load_spec_mcp_tools(spec_all, username="李四")) == 2
+    assert calls[-1] == (None, "李四")
 
 
 def test_resolve_search_service_off_and_auto_below_threshold():
@@ -221,10 +226,14 @@ def test_resolve_search_service_forced_always_enabled():
         build_system_prompt=lambda _o, _r: "p",
         mcp_tool_search="forced",
     )
-    assert isinstance(
-        _resolve_mcp_tool_search_service(spec_forced, tool_tokens=1, model_id=None),
-        MCPToolSearchService,
+    service = _resolve_mcp_tool_search_service(
+        spec_forced,
+        tool_tokens=1,
+        model_id=None,
+        username="张三",
     )
+    assert isinstance(service, MCPToolSearchService)
+    assert service._username == "张三"
 
 
 def test_env_mcp_tool_search_mode(monkeypatch):

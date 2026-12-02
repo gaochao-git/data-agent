@@ -358,7 +358,7 @@ def test_enabled_views_exclude_disabled_plugins():
     assert enabled_plugin_mcp_servers() == []
 
 
-def test_selected_plugin_skills_are_filtered_by_username_without_coupling_mcp():
+def test_selected_plugin_skills_and_mcp_servers_are_filtered_by_username():
     _install_default_plugin()
     _set_enabled_snapshot({"ops-readonly"})
     plugin_loader._access_state = {
@@ -368,7 +368,10 @@ def test_selected_plugin_skills_are_filtered_by_username_without_coupling_mcp():
     assert enabled_plugin_skill_sources("张三")
     assert enabled_plugin_skill_sources("李四") == []
     assert enabled_plugin_skill_sources("") == []
-    # selected 只约束插件及插件技能；MCP 未来走独立权限表，当前枚举保持原语义。
+    assert enabled_plugin_mcp_servers("张三")
+    assert enabled_plugin_mcp_servers("李四") == []
+    assert enabled_plugin_mcp_servers("") == []
+    # None 仅供系统/管理端探测全量声明。
     assert enabled_plugin_mcp_servers()
 
 

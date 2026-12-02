@@ -97,7 +97,7 @@ def test_load_configs_skips_server_rejected_by_admission(monkeypatch):
     monkeypatch.setattr(config_module, "_admit_config", lambda _config, _source: False)
     monkeypatch.setattr(
         "apps.chat_data_app.agent.plugins.loader.enabled_plugin_mcp_servers",
-        lambda: [entry],
+        lambda username=None: [entry],
     )
     assert load_mcp_server_configs() == []
 
@@ -120,7 +120,7 @@ class _FakeManager:
     def __init__(self, tools):
         self._tools = tools
 
-    async def list_tools_async(self, force_refresh: bool = False):
+    async def list_tools_async(self, *, username=None, force_refresh: bool = False):
         return list(self._tools)
 
 
@@ -249,7 +249,7 @@ def test_extract_call_result_prefers_structured_content_and_marks_error():
 
 @pytest.mark.asyncio
 async def test_manager_handles_empty_configs_and_warning_report(monkeypatch):
-    empty_manager = MCPToolManager(config_loader=lambda: [], session_factory=lambda _config: None)
+    empty_manager = MCPToolManager(config_loader=lambda _username: [], session_factory=lambda _config: None)
     assert await empty_manager.list_tools_async() == []
 
     @asynccontextmanager
@@ -267,7 +267,7 @@ async def test_manager_handles_empty_configs_and_warning_report(monkeypatch):
             warnings=[SimpleNamespace(code="warn", message="低风险")], ok=True, summary=lambda: "ok"
         ),
     )
-    manager = MCPToolManager(config_loader=lambda: [], session_factory=_factory)
+    manager = MCPToolManager(config_loader=lambda _username: [], session_factory=_factory)
     tools, ttl = await manager._list_server_tools(
         MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp")
     )
@@ -279,13 +279,13 @@ def test_load_mcp_tools_filters_by_server_ids(monkeypatch):
     info = _info("overview")
 
     class _Manager:
-        def list_tools(self):
+        def list_tools(self, *, username=None, force_refresh: bool = False):
             return [info]
 
-        async def call_tool_async(self, _name, _arguments):
+        async def call_tool_async(self, _name, _tool_name, _arguments, *, username=None):
             return "ok"
 
-    monkeypatch.setattr(manager_module, "load_mcp_server_configs", lambda: [object()])
+    monkeypatch.setattr(manager_module, "load_mcp_server_configs", lambda username=None: [object()])
     monkeypatch.setattr(manager_module, "get_mcp_tool_manager", lambda: _Manager())
 
     assert [tool.name for tool in load_mcp_tools()] == ["mcp_ssh_overview"]

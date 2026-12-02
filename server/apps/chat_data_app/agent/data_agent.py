@@ -127,7 +127,7 @@ class AgentAssemblySpec:
     - ``enable_mcp_tools``：是否在装配时枚举 MCP/插件声明的动态工具
       （见 ``agent/mcp/manager.py``）；未配置任何 MCP server 时为空、零开销。
     - ``mcp_server_ids``：MCP server 白名单（``None`` 表示全部允许）；在
-      MCPToolInfo 层按 server_id 精确过滤，白名单外的 server 不枚举不挂载。
+      插件人员授权之后按 server_id 精确过滤，白名单外的 server 不暴露。
     - ``mcp_tool_search``：MCP 工具两级加载策略——``off`` 全量挂载不检索；
       ``auto`` 工具 schema token 超过模型窗口 ``mcp_tool_search_threshold``
       比例才启用检索模式；``forced`` 无条件启用。检索模式下 MCP 目标工具
@@ -483,7 +483,7 @@ def _mcp_tool_reminder(mcp_tools: list) -> str:
     )
 
 
-def _load_spec_mcp_tools(spec: AgentAssemblySpec) -> list:
+def _load_spec_mcp_tools(spec: AgentAssemblySpec, *, username: str = "") -> list:
     """装配规格允许时枚举 MCP/插件动态工具；任何失败都降级为空集，不阻断装配。"""
     if not spec.enable_mcp_tools:
         return []
@@ -491,7 +491,7 @@ def _load_spec_mcp_tools(spec: AgentAssemblySpec) -> list:
         from .mcp.catalog import warn_long_mcp_descriptions
         from .mcp.manager import load_mcp_tools
 
-        tools = list(load_mcp_tools(server_ids=spec.mcp_server_ids))
+        tools = list(load_mcp_tools(server_ids=spec.mcp_server_ids, username=username))
         warn_long_mcp_descriptions(tools)
         return tools
     except Exception as err:
@@ -504,6 +504,7 @@ def _resolve_mcp_tool_search_service(
     tool_tokens: int,
     model_id: str | None,
     *,
+    username: str = "",
     excluded_names: frozenset[str] = frozenset(),
 ) -> "MCPToolSearchService | None":
     """两级加载判定：off 关闭；forced 启用；auto 按工具 token 占模型窗口比例判断。
@@ -525,7 +526,7 @@ def _resolve_mcp_tool_search_service(
         tool_tokens,
         threshold_tokens,
     )
-    return MCPToolSearchService(get_mcp_tool_manager(), excluded_names=excluded_names)
+    return MCPToolSearchService(get_mcp_tool_manager(), username=username, excluded_names=excluded_names)
 
 
 def _build_memory_compression_hook(
@@ -691,7 +692,8 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
         spec=inputs.spec,
         run_controls=inputs.run_controls,
     )
-    mcp_tools = _load_spec_mcp_tools(inputs.spec)
+    username = str(inputs.identity.operator_name or "").strip()
+    mcp_tools = _load_spec_mcp_tools(inputs.spec, username=username)
     approval_policies = resolve_approval_policies([*builtin_tools, *mcp_tools])
     excluded_mcp_names: frozenset[str] = frozenset()
     if inputs.run_controls is not None and inputs.run_controls.disable_user_interaction:
@@ -706,6 +708,7 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
             inputs.spec,
             tool_tokens,
             inputs.model_id,
+            username=username,
             excluded_names=excluded_mcp_names,
         )
         if mcp_tools

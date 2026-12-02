@@ -51,7 +51,7 @@ CHAT_DATA_HOME/plugins/<name>/
 | 声明 | 消费点 | 生效时机 |
 | --- | --- | --- |
 | `skills` | `loader.enabled_plugin_skill_sources(username)` → `skill_service.list_runtime_skill_sources_async()` → 会话 runtime-skills 快照 | 新会话/下一次快照重建（技能指纹变更自动触发）；与系统/用户技能同名时跳过并告警 |
-| `mcp_servers` | `loader.enabled_plugin_mcp_servers()` → `mcp/config.load_mcp_server_configs()` → agent 装配 | 下一次 agent 装配（新运行） |
+| `mcp_servers` | `loader.enabled_plugin_mcp_servers(username)` → `mcp/config.load_mcp_server_configs(username)` → agent 装配/检索/调用 | 下一次 agent 装配（新运行） |
 
 磁盘 manifest 按 ``plugin.json`` 的 ``(mtime_ns, size)`` 指纹缓存：每轮扫描逐插件
 ``stat``，文件被原地修改后下一轮即生效，不需要重启或跨 worker 广播；安装/卸载路径
@@ -73,8 +73,9 @@ fail-closed 处理（快照清空、当轮全部按禁用，不兜底旧值）�
 - 管理端技能总览与详情使用全量视图，不受当前管理员自身插件授权影响；
 - 撤销授权只软删，同一 `(plugin_name, user_name)` 再次授权时复活原行。
 
-`chat_data_plugin_permission` 只服务于插件及其技能。插件声明的 MCP server 当前仍按
-`enabled_flag` 装配，明确不读取本表；MCP 人员授权后续使用自己的权限表，避免两类授权耦合。
+`chat_data_plugin_permission` 同时约束插件及其声明的 MCP server：未授权用户不会装配、
+检索或调用该插件的 MCP 工具。普通运行必须传可信 `username`；`username=None` 仅用于
+系统/管理端读取全量声明，不进入普通用户 Agent 装配链路。
 
 ## 管理入口
 

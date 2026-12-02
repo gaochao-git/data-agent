@@ -236,13 +236,20 @@ def enabled_plugin_skill_sources_for_admin() -> list[tuple[str, Path]]:
     return _enabled_plugin_skill_sources(enabled_plugins())
 
 
-def enabled_plugin_mcp_servers() -> list[dict[str, Any]]:
+def enabled_plugin_mcp_servers(username: str | None = None) -> list[dict[str, Any]]:
     """已启用插件声明的 MCP server 配置。
 
-    MCP 后续使用独立权限表；此处刻意不叠加插件人员权限，避免把两类授权耦合。
+    ``username is None`` 仅供系统/管理端读取全量；普通运行必须传入可信 username，
+    selected 插件按 ``chat_data_plugin_permission`` 过滤，空 username fail-closed。
     """
+    access_state = _access_state or {}
     entries: list[dict[str, Any]] = []
     for plugin in enabled_plugins():
+        if username is not None and not _can_access_plugin(
+            access_state.get(plugin.manifest.name, ("all", frozenset())),
+            username,
+        ):
+            continue
         for entry in plugin.manifest.mcp_servers:
             entries.append(dict(entry))
     return entries
@@ -264,8 +271,8 @@ class PluginSkillSource:
 class PluginMcpServerSource:
     """把 plugins.loader 的 MCP server 声明适配成 McpServerSourcePort。"""
 
-    def enabled_plugin_mcp_servers(self) -> list[dict[str, Any]]:
-        return enabled_plugin_mcp_servers()
+    def enabled_plugin_mcp_servers(self, username: str | None = None) -> list[dict[str, Any]]:
+        return enabled_plugin_mcp_servers(username)
 
 
 __all__ = [

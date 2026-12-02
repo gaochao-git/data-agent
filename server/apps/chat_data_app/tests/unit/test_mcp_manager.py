@@ -118,7 +118,11 @@ def _make_manager(*, config_loader=None, cache_ttl=60):
         cache_ttl_seconds=cache_ttl,
         session_factory=factory,
         config_loader=config_loader
-        or (lambda: [MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")]),
+        or (
+            lambda _username: [
+                MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+            ]
+        ),
     )
     return manager, opens
 
@@ -250,7 +254,7 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
         # stdio 默认被准入拒绝（未设置 CHAT_DATA_MCP_ALLOW_STDIO）
         {"id": "stdio", "transport": "stdio", "command": "npx"},
     ]
-    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda: entries)
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
 
     configs = load_mcp_server_configs()
 
@@ -298,7 +302,7 @@ async def test_list_tools_async_enumerates_and_caches():
 
 @pytest.mark.asyncio
 async def test_list_tools_async_fail_soft_on_bad_server():
-    def config_loader():
+    def config_loader(_username):
         return [
             MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp"),
             MCPServerConfig(server_id="bad", transport="streamable_http", url="https://bad.example.com/mcp"),
@@ -311,7 +315,7 @@ async def test_list_tools_async_fail_soft_on_bad_server():
 
 @pytest.mark.asyncio
 async def test_list_tools_async_dedupes_colliding_qualified_names():
-    def config_loader():
+    def config_loader(_username):
         return [MCPServerConfig(server_id="s" * 80, transport="streamable_http", url="https://long.example.com/mcp")]
 
     manager, _opens = _make_manager(config_loader=config_loader)
@@ -324,7 +328,7 @@ async def test_list_tools_async_dedupes_colliding_qualified_names():
 async def test_list_tools_async_tools_config_and_fallback():
     """tools 命中原始工具名时透传 label/approval/timeout，未配置的工具走默认。"""
 
-    def config_loader():
+    def config_loader(_username):
         return [
             MCPServerConfig(
                 server_id="srv",
@@ -351,7 +355,7 @@ async def test_list_tools_async_invalidates_on_config_change():
     """工具策略（approval）变化后，TTL 未到也要重新枚举，不能继续吐旧档位。"""
     state = {"approval": "allow"}
 
-    def config_loader():
+    def config_loader(_username):
         return [
             MCPServerConfig(
                 server_id="srv",
@@ -375,7 +379,7 @@ def test_session_timeout_covers_longest_tool_timeout():
     manager = MCPToolManager(
         tool_timeout_seconds=10,
         session_factory=lambda _config: None,
-        config_loader=lambda: [],
+        config_loader=lambda _username: [],
     )
     config = MCPServerConfig(
         server_id="srv",
@@ -426,6 +430,26 @@ async def test_call_tool_async_returns_text():
 
 
 @pytest.mark.asyncio
+async def test_mcp_tools_and_calls_are_scoped_by_username():
+    def config_loader(username):
+        if username != "张三":
+            return []
+        return [MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")]
+
+    manager, opens = _make_manager(config_loader=config_loader)
+
+    assert await manager.list_tools_async(username="李四") == []
+    assert opens["count"] == 0
+    assert {tool.qualified_name for tool in await manager.list_tools_async(username="张三")} >= {
+        "mcp_srv_echo",
+        "mcp_srv_greet",
+    }
+    with pytest.raises(ValueError, match="MCP server 未配置"):
+        await manager.call_tool_async("srv", "echo", {"text": "blocked"}, username="李四")
+    assert await manager.call_tool_async("srv", "echo", {"text": "allowed"}, username="张三") == "echo: allowed"
+
+
+@pytest.mark.asyncio
 async def test_call_tool_async_optional_param_defaults():
     manager, _opens = _make_manager()
     result = await manager.call_tool_async("srv", "greet", {"name": "world"})
@@ -456,7 +480,7 @@ async def test_call_tool_async_marks_input_required_result():
     manager = MCPToolManager(
         tool_timeout_seconds=10,
         session_factory=factory,
-        config_loader=lambda: [
+        config_loader=lambda _username: [
             MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
         ],
     )
@@ -481,7 +505,7 @@ async def test_list_tools_async_adopts_server_ttl_hint():
         tool_timeout_seconds=10,
         cache_ttl_seconds=300,
         session_factory=factory,
-        config_loader=lambda: [
+        config_loader=lambda _username: [
             MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
         ],
     )
@@ -602,8 +626,39 @@ def test_load_mcp_tools_empty_without_config(monkeypatch):
     from apps.chat_data_app.agent.mcp import manager as mcp_manager
     from apps.chat_data_app.agent.plugins import loader as plugin_loader
 
-    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda: [])
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: [])
     assert mcp_manager.load_mcp_tools() == []
+
+
+@pytest.mark.asyncio
+async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monkeypatch):
+    from apps.chat_data_app.agent.mcp import manager as mcp_manager
+
+    calls: list[tuple[str, str | None]] = []
+    info = MCPToolInfo(
+        server_id="srv",
+        name="echo",
+        qualified_name="mcp_srv_echo",
+        description="回显",
+        input_schema={"type": "object", "properties": {"text": {"type": "string"}}},
+    )
+
+    class _Manager:
+        def list_tools(self, *, username=None, force_refresh: bool = False):
+            calls.append(("list", username))
+            return [info] if username == "张三" else []
+
+        async def call_tool_async(self, server_id, tool_name, arguments, *, username=None):
+            calls.append(("call", username))
+            return f"{server_id}/{tool_name}:{arguments['text']}"
+
+    monkeypatch.setattr(mcp_manager, "load_mcp_server_configs", lambda username=None: [object()])
+    monkeypatch.setattr(mcp_manager, "get_mcp_tool_manager", lambda: _Manager())
+
+    tools = mcp_manager.load_mcp_tools(username="张三")
+    assert [tool.name for tool in tools] == ["mcp_srv_echo"]
+    assert await tools[0].coroutine(text="hi") == "srv/echo:hi"
+    assert calls == [("list", "张三"), ("call", "张三")]
 
 
 # ============ 插件 MCP 配置合并 ============
@@ -638,7 +693,7 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
         {"id": "search", "transport": "sse", "url": "https://search.example.com/sse"},
         {"id": "bad id", "transport": "carrier-pigeon", "url": "https://x.example.com"},
     ]
-    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda: plugin_entries)
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: plugin_entries)
 
     configs = load_mcp_server_configs()
 
@@ -650,7 +705,7 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_list_tools_async_keeps_ask_allow_approval_policy():
-    def config_loader():
+    def config_loader(_username):
         return [
             MCPServerConfig(
                 server_id="srv",
@@ -695,7 +750,7 @@ async def test_call_tool_async_translates_wait_for_timeout():
     manager = MCPToolManager(
         tool_timeout_seconds=1,
         session_factory=factory,
-        config_loader=lambda: [
+        config_loader=lambda _username: [
             MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
         ],
     )
@@ -718,7 +773,7 @@ async def test_call_tool_async_unwraps_taskgroup_timeout():
     manager = MCPToolManager(
         tool_timeout_seconds=1,
         session_factory=factory,
-        config_loader=lambda: [
+        config_loader=lambda _username: [
             MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
         ],
     )

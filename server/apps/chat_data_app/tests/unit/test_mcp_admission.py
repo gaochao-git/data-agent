@@ -234,7 +234,9 @@ def _make_manager_with_tools(tools):
         tool_timeout_seconds=5,
         cache_ttl_seconds=60,
         session_factory=factory,
-        config_loader=lambda: [MCPServerConfig(server_id="srv", transport="streamable_http", url="https://x/mcp")],
+        config_loader=lambda _username: [
+            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://x/mcp")
+        ],
     )
 
 

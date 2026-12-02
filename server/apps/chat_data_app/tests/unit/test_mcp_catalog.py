@@ -76,9 +76,11 @@ class FakeManager:
     def __init__(self, tools):
         self._tools = tools
         self.list_calls = 0
+        self.list_usernames: list[str | None] = []
 
-    async def list_tools_async(self, force_refresh: bool = False):
+    async def list_tools_async(self, *, username=None, force_refresh: bool = False):
         self.list_calls += 1
+        self.list_usernames.append(username)
         return list(self._tools)
 
 
@@ -193,6 +195,16 @@ async def test_service_search_text_hit_contract():
     fingerprint_before = service.catalog.fingerprint
     await service.search_text("日志 错误")
     assert service.catalog.fingerprint == fingerprint_before
+
+
+@pytest.mark.asyncio
+async def test_service_enumeration_uses_bound_username():
+    manager = FakeManager([SSH_OVERVIEW()])
+    service = MCPToolSearchService(manager, username="张三")
+
+    await service.search_text("CPU")
+
+    assert manager.list_usernames == ["张三"]
 
 
 @pytest.mark.asyncio

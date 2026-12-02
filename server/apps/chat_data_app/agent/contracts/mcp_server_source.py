@@ -8,7 +8,7 @@ from typing import Any, Protocol
 class McpServerSourcePort(Protocol):
     """已启用插件声明的原始 MCP server 配置。"""
 
-    def enabled_plugin_mcp_servers(self) -> list[dict[str, Any]]: ...
+    def enabled_plugin_mcp_servers(self, username: str | None = None) -> list[dict[str, Any]]: ...
 
 
 _source: McpServerSourcePort | None = None

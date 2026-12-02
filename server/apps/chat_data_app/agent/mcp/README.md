@@ -11,8 +11,8 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `config.py` | server 配置解析与校验：当前来源为**已启用插件的 `mcp_servers` 声明**（独立挂载后续提供）；单条非法/未通过准入只告警跳过 |
-| `manager.py` | 会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
+| `config.py` | server 配置解析与校验：当前来源为**当前用户可见的已启用插件 `mcp_servers` 声明**（独立挂载后续提供）；单条非法/未通过准入只告警跳过 |
+| `manager.py` | 按可信 username 枚举与调用、会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
 | `catalog.py` | 工具检索目录（手写 BM25，零新增依赖）+ `mcp_tool_search` 按需检索工具；两级加载的第二级，见下文 |
 
 ## 两级加载（目录 + 按需检索）
@@ -41,7 +41,7 @@
    描述 + 入参 schema + 展示名）判断是否重建索引；枚举结果沿用 manager 的 TTL 缓存
    与插件变更 reset 机制，本模块不新增缓存。
 5. `mcp_server_ids`：server 白名单（`None` 全量），在 `MCPToolInfo` 层按
-   server_id 精确过滤，白名单外 server 不枚举不挂载。
+   server_id 精确过滤，白名单外 server 不暴露；插件人员权限先于该白名单生效。
 
 装配可观测性：装配完成日志输出 builtin/mcp/search 工具数量与工具 schema
 token 估算；MCP 工具描述超过 500 字符时告警（提示插件作者精简以降低成本）。
@@ -72,7 +72,7 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 ## 与插件的关系
 
 `agent/plugins/` 的 `plugin.json` 可声明 `mcp_servers`（字段 schema 见上），
-由 `config.load_mcp_server_configs()` 读取并逐条准入；重复 id 后到者忽略。
+由 `config.load_mcp_server_configs(username)` 按插件人员权限读取并逐条准入；重复 id 后到者忽略。
 
 ## 安全边界与信任级别
 
@@ -100,6 +100,11 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 
 服务端无用户角色模型，`/admin/plugins` 与其他 admin 接口同口径：靠 service token +
 可信代理入口控制；service token 不得下发到普通用户侧。
+
+普通 Agent 运行必须从认证层透传可信 `username`。插件 `scope_type=selected` 时，
+未授权用户不会读取到该插件的 MCP server，因此工具装配、`mcp_tool_search` 和
+`mcp_tool_call` 都不可见且不可调用；实际调用前还会用同一 username 重新解析可见配置，
+防止历史工具对象或直接调用绕过装配阶段过滤。`username=None` 只保留给系统/管理端全量探测。
 
 ## 明确不做（v2）
 

@@ -249,10 +249,12 @@ class MCPToolSearchService:
         self,
         manager: MCPToolManager,
         *,
+        username: str = "",
         excluded_names: frozenset[str] | set[str] = frozenset(),
     ) -> None:
         self._manager = manager
         self._catalog = MCPCatalog()
+        self._username = username
         self._excluded_names = frozenset(excluded_names)
 
     @property
@@ -261,7 +263,7 @@ class MCPToolSearchService:
 
     async def ensure_catalog(self) -> MCPCatalog:
         """取最新枚举（TTL 缓存内零开销）并同步目录。"""
-        tools_info = await self._manager.list_tools_async()
+        tools_info = await self._manager.list_tools_async(username=self._username)
         self._catalog.sync(tools_info)
         return self._catalog
 

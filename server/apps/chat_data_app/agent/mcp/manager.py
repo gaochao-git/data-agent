@@ -221,7 +221,7 @@ class MCPToolManager:
         connect_timeout_seconds: int | None = None,
         cache_ttl_seconds: int | None = None,
         session_factory: Callable | None = None,
-        config_loader: Callable[[], list[MCPServerConfig]] | None = None,
+        config_loader: Callable[[str | None], list[MCPServerConfig]] | None = None,
     ) -> None:
         self._tool_timeout = (
             tool_timeout_seconds if tool_timeout_seconds is not None else default_mcp_tool_timeout_ms() // 1_000
@@ -255,9 +255,19 @@ class MCPToolManager:
     def _cache_fresh(self) -> bool:
         return self._tools_cache is not None and (time.monotonic() - self._cache_time) < self._effective_cache_ttl
 
-    async def list_tools_async(self, *, force_refresh: bool = False) -> list[MCPToolInfo]:
-        """枚举全部已配置 MCP server 的工具（TTL + 配置指纹缓存）。"""
-        configs = self._config_loader()
+    async def list_tools_async(
+        self,
+        *,
+        username: str | None = None,
+        force_refresh: bool = False,
+    ) -> list[MCPToolInfo]:
+        """枚举当前授权范围可见的 MCP server 工具（TTL + 配置指纹缓存）。
+
+        ``username=None`` 仅供系统/管理端读取全量；普通运行必须传入可信
+        username。缓存命中要求配置指纹一致，因此不同用户的可见 server 集合
+        不会复用同一份工具清单。
+        """
+        configs = self._config_loader(username)
         signature = _configs_signature(configs)
         # 配置指纹先于 TTL 判断：manifest 改了即使 TTL 未到也要重新枚举，
         # 否则跨 worker 场景会继续用旧 label/approval 最多一个 TTL 周期。
@@ -343,9 +353,14 @@ class MCPToolManager:
         ]
         return tools, ttl_ms if isinstance(ttl_ms, int) and ttl_ms > 0 else None
 
-    def list_tools(self, *, force_refresh: bool = False) -> list[MCPToolInfo]:
+    def list_tools(
+        self,
+        *,
+        username: str | None = None,
+        force_refresh: bool = False,
+    ) -> list[MCPToolInfo]:
         """同步入口：供 agent 装配（同步函数）读取 MCP 工具清单。"""
-        return _run_coro_sync(self.list_tools_async(force_refresh=force_refresh))
+        return _run_coro_sync(self.list_tools_async(username=username, force_refresh=force_refresh))
 
     def get_display_name(self, qualified_name: str) -> str:
         """按限定名查展示名（只读 TTL 缓存，不触发网络枚举）；未命中返回空串。"""
@@ -359,14 +374,24 @@ class MCPToolManager:
 
     # ---- 调用 ----
 
-    async def call_tool_async(self, server_id: str, tool_name: str, arguments: dict[str, Any] | None) -> str:
+    async def call_tool_async(
+        self,
+        server_id: str,
+        tool_name: str,
+        arguments: dict[str, Any] | None,
+        *,
+        username: str | None = None,
+    ) -> str:
         """调用指定 server 的工具并返回文本结果。
 
         门面 ``call_tool`` 内建 MRTR（多轮往返请求，SEP-2322）重试循环：
         新协议 server 返回 ``input_required`` 时按 ``input_required_max_rounds``
         自动补参重试；旧协议 server 的结果缺省 ``resultType`` 按 complete 处理。
+
+        普通运行必须传入可信 username；server 必须以该用户的可见配置重新解析，
+        避免只靠装配阶段过滤而被历史工具对象或直接调用绕过。
         """
-        config = next((c for c in self._config_loader() if c.server_id == server_id), None)
+        config = next((c for c in self._config_loader(username) if c.server_id == server_id), None)
         if config is None:
             raise ValueError(f"MCP server 未配置: {server_id}")
         timeout_ms = config.resolve_tool(tool_name, self._tool_timeout * 1_000).timeout_ms or 0
@@ -394,7 +419,7 @@ class MCPToolManager:
         ``ping`` 已随 MCP 2026-07-28 移除，``tools/list`` 是新旧两代 server
         都支持的轻量探针；进入 ``Client`` 上下文本身即完成协议协商。
         """
-        config = next((c for c in self._config_loader() if c.server_id == server_id), None)
+        config = next((c for c in self._config_loader(None) if c.server_id == server_id), None)
         if config is None:
             return False
         try:
@@ -489,20 +514,28 @@ def build_langchain_tools(
     return wrapped
 
 
-def load_mcp_tools(server_ids: frozenset[str] | None = None) -> list[StructuredTool]:
+def load_mcp_tools(
+    server_ids: frozenset[str] | None = None,
+    *,
+    username: str | None = None,
+) -> list[StructuredTool]:
     """agent 装配入口：枚举 MCP 工具并包装为 LangChain 工具；未配置时零开销返回空。
 
     ``server_ids`` 为装配规格声明的 server 白名单（``None`` 表示全部允许）；
     过滤发生在 MCPToolInfo 层（server_id 精确匹配），不依赖限定名前缀。
     """
-    if not load_mcp_server_configs():
+    if not load_mcp_server_configs(username):
         return []
     manager = get_mcp_tool_manager()
-    tools_info = manager.list_tools()
+    tools_info = manager.list_tools(username=username)
     if server_ids is not None:
         allowed = set(server_ids)
         tools_info = [info for info in tools_info if info.server_id in allowed]
-    return build_langchain_tools(tools_info, call_tool_async=manager.call_tool_async)
+
+    async def _call_as_user(server_id: str, tool_name: str, arguments: dict[str, Any]) -> str:
+        return await manager.call_tool_async(server_id, tool_name, arguments, username=username)
+
+    return build_langchain_tools(tools_info, call_tool_async=_call_as_user)
 
 
 __all__ = [

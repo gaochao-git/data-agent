@@ -477,7 +477,7 @@ def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path)
     fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo")
 
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(data_agent, "_load_spec_mcp_tools", lambda _spec: [fake_tool])
+    monkeypatch.setattr(data_agent, "_load_spec_mcp_tools", lambda _spec, username="": [fake_tool])
     monkeypatch.setattr(data_agent, "count_tools_tokens", lambda _tools: 100)
     monkeypatch.setattr(data_agent, "_resolve_mcp_tool_search_service", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
