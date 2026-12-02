@@ -24,7 +24,6 @@ from apps.chat_data_app.agent.middleware.subagents import (
     _iter_subagent_stream_events,
     _plain_text,
     _run_subagent_with_events,
-    _StreamCapState,
 )
 
 
@@ -58,12 +57,13 @@ def test_chunk_reasoning_text_skips_non_dict_attrs():
     assert _chunk_reasoning_text(chunk) == "思考中"
 
 
-def test_iter_chunk_stream_events_capped_thinking_emits_nothing():
-    """思考增量已被封顶时 allowed 为 None，不产出事件（299->307）。"""
-    caps = {"m1": _StreamCapState()}
-    caps["m1"].capped = True
+def test_iter_chunk_stream_events_emits_full_thinking():
+    """思考增量与主智能体一致全量外发。"""
     chunk = AIMessageChunk(content="", id="m1", additional_kwargs={"reasoning_content": "abc"})
-    assert _iter_chunk_stream_events(chunk, None, {}, caps) == []
+    events = _iter_chunk_stream_events(chunk, None)
+    assert events[0]["event_type"] == "subagent_thinking_delta"
+    assert events[0]["delta"] == "abc"
+    assert events[0]["truncated"] is False
 
 
 def test_iter_subagent_stream_events_skips_unknown_message_types():

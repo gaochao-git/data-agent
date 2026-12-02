@@ -68,9 +68,8 @@ export const applySubagentTrailEvent = (
     if (idx >= 0) {
       const prev = next[idx]
       if (!prev) return trail
-      // 收敛策略「更长者优先」：完整帧带完整预览，晚加入者可能因快照与游标
-      // 非原子读取只收到尾部增量，需要靠这帧补齐；直播订阅者由增量拼出的
-      // 全文不会短于截断预览，因此不会被误覆盖。思考同理。
+      // 收敛策略「更长者优先」：完整帧带完整正文与思考，晚加入者可能因快照
+      // 与游标非原子读取只收到尾部增量，需要靠这帧补齐。思考同理。
       const nextContent = content && content.length >= (prev.content || '').length
         ? content
         : prev.content

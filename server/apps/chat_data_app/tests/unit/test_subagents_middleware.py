@@ -969,8 +969,8 @@ async def test_offload_subagent_report_returns_recovery_for_long_report(monkeypa
     assert recovery["result_path"].endswith("report.md")
 
 
-def test_iter_subagent_stream_events_skips_blank_text_and_truncates_long_text():
-    long_text = "分析" * (subagents_module.SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS + 10)
+def test_iter_subagent_stream_events_skips_blank_text_and_keeps_long_text():
+    long_text = "分析" * 40000
     events = subagents_module._iter_subagent_stream_events(
         [
             AIMessage(content="   "),
@@ -982,9 +982,8 @@ def test_iter_subagent_stream_events_skips_blank_text_and_truncates_long_text():
 
     assert len(events) == 1
     assert events[0]["event_type"] == "subagent_message"
-    assert events[0]["truncated"] is True
-    assert len(events[0]["content"]) < len(long_text)
-    assert "已截断" in events[0]["content"]
+    assert events[0]["truncated"] is False
+    assert events[0]["content"] == long_text
 
 
 def test_iter_subagent_stream_events_coerces_string_args():
@@ -1236,19 +1235,18 @@ async def test_subagent_tool_streams_text_and_thinking_deltas(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_subagent_tool_delta_streaming_caps_cumulative_text(monkeypatch):
-    """正文增量累计超过上限后停止转发，完整消息事件带截断标记。"""
+async def test_subagent_tool_delta_streaming_keeps_complete_text(monkeypatch):
+    """子智能体正文增量全量转发，完整消息事件与直播内容一致。"""
     written = []
     monkeypatch.setattr(subagents_module, "get_stream_writer", lambda: written.append)
-    cap = subagents_module.SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS
+    first_part = "x" * 20000
+    second_part = "y" * 20000
 
     class FakeRunnable:
         async def astream(self, _state, _config, *, stream_mode, context=None):
-            yield "messages", (AIMessageChunk(content="x" * (cap - 5), id="m1"), {})
-            # 最后一小段触发封顶：只外发剩余 5 字符 + 截断标记
-            yield "messages", (AIMessageChunk(content="yyyyyyyy", id="m1"), {})
-            yield "messages", (AIMessageChunk(content="不会外发", id="m1"), {})
-            yield "updates", {"model": {"messages": [AIMessage(content="x" * cap + "yyyyyyyy", id="m1")]}}
+            yield "messages", (AIMessageChunk(content=first_part, id="m1"), {})
+            yield "messages", (AIMessageChunk(content=second_part, id="m1"), {})
+            yield "updates", {"model": {"messages": [AIMessage(content=first_part + second_part, id="m1")]}}
 
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: FakeRunnable())
     tool = build_subagent_tool([_spec()])
@@ -1257,18 +1255,18 @@ async def test_subagent_tool_delta_streaming_caps_cumulative_text(monkeypatch):
         tool, "dispatch", background=False, description="分析", subagent_type="explore", runtime=_fake_runtime()
     )
 
-    assert result.update["messages"][0].content == "x" * cap + "yyyyyyyy"
+    assert result.update["messages"][0].content == first_part + second_part
     # 用量事件（每个 updates 后一条）与过程事件同通道，先滤掉再断言增量序列
     written = [payload for payload in written if payload["event"].get("event_type") != "subagent_context_usage"]
     deltas = [payload["event"] for payload in written if payload["event"]["event_type"] == "subagent_message_delta"]
     assert len(deltas) == 2
     assert deltas[0]["truncated"] is False
-    assert len(deltas[1]["delta"]) == 5 + len("\n…[内容过长已截断]")
-    assert deltas[1]["truncated"] is True
-    # 封顶后的增量不再外发，完整消息仅补截断标记
+    assert deltas[1]["truncated"] is False
+    assert "".join(delta["delta"] for delta in deltas) == first_part + second_part
     final_event = written[-1]["event"]
     assert final_event["streamed"] is True
-    assert final_event["truncated"] is True
+    assert final_event["content"] == first_part + second_part
+    assert final_event["truncated"] is False
 
 
 def test_iter_chunk_stream_events_keeps_text_alongside_tool_call_chunks():
@@ -1280,14 +1278,12 @@ def test_iter_chunk_stream_events_keeps_text_alongside_tool_call_chunks():
     不再携带 content。工具参数碎片也不会漏进来：``_chunk_text_delta`` 只取
     ``str`` 与 ``type == "text"`` 的内容块。
     """
-    text_caps: dict = {}
-
     tool_chunk = AIMessageChunk(
         content="配置文件",
         tool_call_chunks=[{"name": "file_read", "args": '{"path":', "id": "c1", "index": 0, "type": "tool_call_chunk"}],
         id="m1",
     )
-    events = subagents_module._iter_chunk_stream_events(tool_chunk, "call_1", text_caps, {})
+    events = subagents_module._iter_chunk_stream_events(tool_chunk, "call_1")
     assert [event["event_type"] for event in events] == ["subagent_message_delta"]
     assert events[0]["delta"] == "配置文件"
     assert events[0]["message_id"] == "m1"
@@ -1297,17 +1293,15 @@ def test_iter_chunk_stream_events_keeps_text_alongside_tool_call_chunks():
         content=[{"type": "text", "text": "正文片段"}, {"type": "tool_use", "name": "file_read", "input": {}}],
         id="m2",
     )
-    events = subagents_module._iter_chunk_stream_events(block_chunk, "call_1", text_caps, {})
+    events = subagents_module._iter_chunk_stream_events(block_chunk, "call_1")
     assert [event["delta"] for event in events] == ["正文片段"]
 
     # 无 message_id 的 chunk 不增量转发（由完整消息事件兜底）
     anonymous = AIMessageChunk(content="无id文本")
-    assert subagents_module._iter_chunk_stream_events(anonymous, "call_1", {}, {}) == []
+    assert subagents_module._iter_chunk_stream_events(anonymous, "call_1") == []
 
     # 非 AIMessageChunk（如 ToolMessageChunk）不产生文本增量
-    assert (
-        subagents_module._iter_chunk_stream_events(ToolMessage(content="x", tool_call_id="c"), "call_1", {}, {}) == []
-    )
+    assert subagents_module._iter_chunk_stream_events(ToolMessage(content="x", tool_call_id="c"), "call_1") == []
 
 
 @pytest.mark.asyncio
@@ -1385,22 +1379,6 @@ async def test_subagent_tool_assigns_fallback_id_to_messages_without_id(monkeypa
     # 直播与历史快照必须生成同一个 key，否则晚加入者按快照关闭增量后仍会重复渲染
     trail = subagents_module._build_trail_snapshot([shared_message])
     assert trail[0]["id"] == finals[0]["message_id"]
-
-
-def test_stream_cap_state_returns_none_after_cap():
-    cap = subagents_module._StreamCapState()
-    assert cap.take("abc", 5) == ("abc", False)
-    assert cap.take("d", 5) == ("d", False)
-    # 超出剩余额度：外发剩余 1 字符 + 截断标记
-    assert cap.take("efg", 5) == ("e" + "\n…[内容过长已截断]", True)
-    assert cap.capped is True
-    assert cap.take("more", 5) == (None, False)
-
-    # 恰好填满后再来的增量：无内容可带，封顶标记由完整消息事件的 truncated 兜底
-    exact = subagents_module._StreamCapState()
-    assert exact.take("abcde", 5) == ("abcde", False)
-    assert exact.take("f", 5) == (None, False)
-    assert exact.capped is True
 
 
 # ---- 子智能体过程快照（历史回放持久化） ----

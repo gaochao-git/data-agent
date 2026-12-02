@@ -21,9 +21,7 @@ from apps.chat_data_app.generation_speed import (
     decode_tokens_per_second,
 )
 from apps.chat_data_app.services.runtime_config import (
-    SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS,
     SUBAGENT_RESULT_PREVIEW_MAX_CHARS,
-    SUBAGENT_THINKING_PREVIEW_MAX_CHARS,
 )
 from apps.chat_data_app.sse_protocol import (
     SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION,
@@ -85,43 +83,16 @@ class SubagentSuspended(RuntimeError):
         self.messages = messages
 
 
-class _StreamCapState:
-    """单个流式键（正文或思考）的累计字符数与封顶标记。"""
-
-    __slots__ = ("chars", "capped")
-
-    def __init__(self) -> None:
-        self.chars = 0
-        self.capped = False
-
-    def take(self, delta: str, max_chars: int) -> tuple[str | None, bool]:
-        """返回 ``(允许外发的增量片段, 本次是否触发封顶截断)``；封顶后为 ``(None, False)``。"""
-        if self.capped or not delta:
-            return None, False
-        remaining = max_chars - self.chars
-        if remaining <= 0:
-            self.capped = True
-            return None, False
-        if len(delta) <= remaining:
-            self.chars += len(delta)
-            return delta, False
-        self.chars = max_chars
-        self.capped = True
-        return delta[:remaining] + "\n…[内容过长已截断]", True
-
-
 def _iter_chunk_stream_events(
     chunk: Any,
     parent_tool_call_id: str | None,
-    text_caps: dict[str, _StreamCapState],
-    think_caps: dict[str, _StreamCapState],
     markup_filters: dict[str, _StreamingToolCallMarkupFilter] | None = None,
     speed_chunks: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """把 ``messages`` 模式的 ``AIMessageChunk`` 翻译成 token 级增量事件。
 
     - 正文增量 → ``subagent_message_delta``（先经 ``markup_filters`` 流式剥除
-      裸 ``<tool_call>`` 标记，再计封顶——封顶口径按用户实际看到的文本算）
+      裸 ``<tool_call>`` 标记）
     - 思考增量 → ``subagent_thinking_delta``
     - 无 ``message_id`` 的 chunk 不增量转发（无法与 updates 的完整消息收敛，
       由完整消息事件兜底）
@@ -129,14 +100,12 @@ def _iter_chunk_stream_events(
     带 ``tool_call_chunks`` 的 chunk **不能整块跳过**：OpenAI 兼容实现里正文与
     工具调用是两个独立字段，同一个 chunk 完全可以「文本 + 工具增量」同时到达。
     一旦跳过，这段文本永远补不回来——该消息已因先前的 delta 进入
-    ``streamed_text_ids``，完整消息事件虽仍携带预览内容供晚加入者补齐，但
-    直播端按「更长者优先」收敛，不会用截断预览覆盖已拼出的全文。
+    ``streamed_text_ids``，完整消息事件仍携带完整内容供晚加入者补齐；直播端
+    按「更长者优先」收敛，完整帧与增量拼接结果同源。
     工具参数不会漏进正文：``_chunk_text_delta`` 只取 ``str`` 与 ``type=="text"``
     的内容块，结构化块（工具调用等）不参与文本增量。
 
-    ``speed_chunks`` 收集截断前、标记过滤后的可见增量，供实时速率采样。速率
-    必须看完整输出；若直接采样已封顶的 ``delta``，超过预览上限后窗口会停止
-    增长，速率冻结在封顶瞬间。
+    ``speed_chunks`` 收集标记过滤后的完整可见增量，供实时速率采样。
     """
     if not isinstance(chunk, AIMessageChunk):
         return []
@@ -153,8 +122,6 @@ def _iter_chunk_stream_events(
         event_type=SSE_EVENT_SUBAGENT_MESSAGE_DELTA,
         message_id=message_id,
         parent_tool_call_id=parent_tool_call_id,
-        caps=text_caps,
-        max_chars=SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS,
         speed_chunks=speed_chunks,
     )
     if message_event is not None:
@@ -165,8 +132,6 @@ def _iter_chunk_stream_events(
         event_type=SSE_EVENT_SUBAGENT_THINKING_DELTA,
         message_id=message_id,
         parent_tool_call_id=parent_tool_call_id,
-        caps=think_caps,
-        max_chars=SUBAGENT_THINKING_PREVIEW_MAX_CHARS,
         speed_chunks=speed_chunks,
     )
     if thinking_event is not None:
@@ -180,23 +145,18 @@ def _stream_delta_event(
     event_type: str,
     message_id: str,
     parent_tool_call_id: str | None,
-    caps: dict[str, _StreamCapState],
-    max_chars: int,
     speed_chunks: list[str] | None,
 ) -> dict[str, Any] | None:
-    """生成单个正文/思考增量事件；空增量或已封顶时返回 None。"""
+    """生成单个正文/思考增量事件；正文与思考均全量外发。"""
     if not delta:
         return None
     if speed_chunks is not None:
         speed_chunks.append(delta)
-    allowed, was_capped = caps.setdefault(message_id, _StreamCapState()).take(delta, max_chars)
-    if not allowed:
-        return None
     return {
         "event_type": event_type,
         "message_id": message_id,
-        "delta": allowed,
-        "truncated": was_capped,
+        "delta": delta,
+        "truncated": False,
         "parent_tool_call_id": parent_tool_call_id,
     }
 
@@ -252,9 +212,9 @@ def _iter_subagent_stream_events(
       把内部过程挂在 subagent 卡片下、而不是当作顶层调用渲染。
 
     收敛策略（更长者优先）：``messages`` 模式已增量转发过正文的消息
-    （命中 ``streamed_text_ids``），完整消息事件仍携带内容预览：快照与游标
+    （命中 ``streamed_text_ids``），完整消息事件仍携带完整内容：快照与游标
     非原子窗口内晚加入的订阅者可能只收到尾部增量，需要
-    靠这帧补齐；直播端不会用截断预览覆盖已拼出的更长全文。
+    靠这帧补齐。
 
     同一条 AIMessage 既有文本又有工具调用时按「先说后做」输出，保证前端拿到的
     顺序与子智能体真实执行顺序一致。
@@ -297,27 +257,25 @@ def _subagent_message_event(
 
     已流式转发过的消息（``already_streamed``）前端已拼出全文，但仍携带 content：
     从检查点快照晚加入的订阅者没有收到增量，需要靠这帧补齐当前正文；已有条目
-    的客户端按「更长者优先」收敛，不会用截断预览覆盖已拼出的更长全文。两个分支
-    都显式带 ``streamed``：前端按布尔值判断是否保留直播累积的截断标记，
-    不区分「字段缺失」与「未流式」。
+    的客户端按「更长者优先」收敛。两个分支都显式带 ``streamed``，前端据此区分
+    是否已有直播增量，不依赖「字段缺失」判断。
 
     文本先过 ``_sanitize_report_text``：完整消息事件（尤其历史回放路径）
     不允许携带裸 ``<tool_call>`` 标记（硬线摘工具轮次的退化形态）。
     """
     text = _sanitize_report_text(text)
-    truncated = len(text) > SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS
     thinking = thinking or ""
     payload: dict[str, Any] = {
         "event_type": SSE_EVENT_SUBAGENT_MESSAGE,
         "message_id": message_id,
-        "content": _truncate_text(text, SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS, "内容"),
+        "content": text,
         "streamed": already_streamed,
-        "truncated": truncated,
+        "truncated": False,
         "parent_tool_call_id": parent_tool_call_id,
     }
     if thinking.strip():
-        payload["thinking"] = _truncate_text(thinking, SUBAGENT_THINKING_PREVIEW_MAX_CHARS, "思考")
-        payload["thinking_truncated"] = len(thinking) > SUBAGENT_THINKING_PREVIEW_MAX_CHARS
+        payload["thinking"] = thinking
+        payload["thinking_truncated"] = False
     return payload
 
 
@@ -526,8 +484,6 @@ class _SubagentStreamState:
     def __init__(self, parent_tool_call_id: str | None) -> None:
         self.parent_tool_call_id = parent_tool_call_id
         self.seen_ids: set[str] = set()
-        self.text_caps: dict[str, _StreamCapState] = {}
-        self.think_caps: dict[str, _StreamCapState] = {}
         # 按消息隔离的流式标记剥除器：硬线摘工具轮次的退化文本不允许进直播
         self.text_markup_filters: dict[str, _StreamingToolCallMarkupFilter] = {}
         self.streamed_text_ids: set[str] = set()
@@ -631,8 +587,6 @@ class _SubagentStreamState:
         for event in _iter_chunk_stream_events(
             chunk_obj,
             self.parent_tool_call_id,
-            self.text_caps,
-            self.think_caps,
             self.text_markup_filters,
             speed_chunks,
         ):

@@ -9,9 +9,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, ToolMessage
 
 from apps.chat_data_app.services.runtime_config import (
-    SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS,
     SUBAGENT_RESULT_PREVIEW_MAX_CHARS,
-    SUBAGENT_THINKING_PREVIEW_MAX_CHARS,
 )
 from utils.tool_call_args import coerce_tool_call_args
 
@@ -134,10 +132,10 @@ def _trail_message_entry(message: AIMessage, message_id: str) -> dict[str, Any]:
     return {
         "kind": "message",
         "id": message_id,
-        "content": _truncate_text(text, SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS, "内容") if text.strip() else "",
-        "truncated": len(text) > SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS,
-        "thinking": _truncate_text(thinking, SUBAGENT_THINKING_PREVIEW_MAX_CHARS, "思考") if thinking.strip() else "",
-        "thinkingTruncated": len(thinking) > SUBAGENT_THINKING_PREVIEW_MAX_CHARS,
+        "content": text if text.strip() else "",
+        "truncated": False,
+        "thinking": thinking if thinking.strip() else "",
+        "thinkingTruncated": False,
     }
 
 
@@ -220,8 +218,8 @@ def _build_trail_snapshot(
     """把子图消息序列化成与前端 ``SubagentTrailItem`` 同构的过程快照。
 
     用于历史回放：直播时过程经 SSE custom 流逐条转发，刷新/看历史后由
-    task ToolMessage 的 ``subagent_trail`` 还原。截断口径与 SSE 预览共用
-    同一套常量，保证用户看到的直播内容与历史内容一致。
+    task ToolMessage 的 ``subagent_trail`` 还原。消息正文与思考全量保存；
+    工具结果与 SSE 共用同一预览上限，保证直播和历史口径一致。
 
     - AIMessage → ``message`` 条目（content + reasoning 合并为一条，text 与
       tool_calls 按「先说后做」输出，顺序与 ``_iter_subagent_stream_events``

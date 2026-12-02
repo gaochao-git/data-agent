@@ -251,7 +251,7 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
     entries = [
         {"id": "off", "transport": "streamable_http", "url": "https://off.example.com/mcp", "enabled": False},
         {"id": "on", "transport": "streamable_http", "url": "https://on.example.com/mcp"},
-        # stdio 默认被准入拒绝（未设置 CHAT_DATA_MCP_ALLOW_STDIO）
+        # stdio 默认被准入拒绝
         {"id": "stdio", "transport": "stdio", "command": "npx"},
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)

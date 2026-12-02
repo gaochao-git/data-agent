@@ -120,8 +120,6 @@ def test_iter_chunk_stream_events_survives_fully_stripped_chunks():
         AIMessageChunk(content="<tool_call>xxx</tool_call>", id="m1"),
         "p1",
         {},
-        {},
-        {},
     )
     assert events == []
 
@@ -131,8 +129,6 @@ def test_iter_chunk_stream_events_survives_fully_stripped_chunks():
     events = subagents_module._iter_chunk_stream_events(
         AIMessageChunk(content="more junk", id="m2"),
         "p1",
-        {},
-        {},
         filters,
     )
     assert events == []
@@ -141,8 +137,6 @@ def test_iter_chunk_stream_events_survives_fully_stripped_chunks():
     events = subagents_module._iter_chunk_stream_events(
         AIMessageChunk(content="tail</tool_call>收尾结论", id="m2"),
         "p1",
-        {},
-        {},
         filters,
     )
     assert len(events) == 1
@@ -472,35 +466,30 @@ def test_aggregate_subagent_token_usage_uses_decode_window_and_deducts_tools():
     assert usage["tokens_per_second"] == 133  # 200 / ((3000 - 1000 - 500) / 1000)
 
 
-def test_iter_chunk_stream_events_samples_speed_before_preview_cap(monkeypatch):
-    """实时速率采样使用封顶前的完整可见文本，避免超过预览上限后冻结。"""
-    monkeypatch.setattr(subagent_stream_module, "SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS", 5)
+def test_iter_chunk_stream_events_emits_full_text_and_samples_speed():
+    """子智能体正文增量与主智能体一致全量外发，速率采样覆盖完整文本。"""
     speed_chunks: list[str] = []
-    text_caps: dict = {}
 
     first_events = subagents_module._iter_chunk_stream_events(
         AIMessageChunk(content="abcdef", id="m1"),
         "p1",
-        text_caps,
-        {},
         speed_chunks=speed_chunks,
     )
     second_events = subagents_module._iter_chunk_stream_events(
         AIMessageChunk(content="ghij", id="m1"),
         "p1",
-        text_caps,
-        {},
         speed_chunks=speed_chunks,
     )
 
-    assert first_events[0]["truncated"] is True
-    assert second_events == []
+    assert first_events[0]["delta"] == "abcdef"
+    assert second_events[0]["delta"] == "ghij"
+    assert first_events[0]["truncated"] is False
+    assert second_events[0]["truncated"] is False
     assert speed_chunks == ["abcdef", "ghij"]
 
 
-def test_emit_messages_chunk_keeps_speed_events_after_preview_cap(monkeypatch):
-    """预览已达上限后，速率滑窗仍按封顶前文本持续产出事件。"""
-    monkeypatch.setattr(subagent_stream_module, "SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS", 5)
+def test_emit_messages_chunk_emits_full_text_and_speed(monkeypatch):
+    """子智能体消息增量全量外发，同时持续产出实时速率事件。"""
     now_ms = {"value": 1_000}
     monkeypatch.setattr(subagent_stream_module.time, "time", lambda: now_ms["value"] / 1000)
 

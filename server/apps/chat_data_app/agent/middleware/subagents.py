@@ -35,13 +35,7 @@ from langgraph.config import get_stream_writer
 from langgraph.types import Command
 
 from apps.chat_data_app.services.runtime_config import (
-    SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS as SUBAGENT_MESSAGE_PREVIEW_MAX_CHARS,  # noqa: F401 - 兼容 re-export
-)
-from apps.chat_data_app.services.runtime_config import (
     SUBAGENT_RESULT_PREVIEW_MAX_CHARS as SUBAGENT_RESULT_PREVIEW_MAX_CHARS,  # noqa: F401 - 兼容 re-export
-)
-from apps.chat_data_app.services.runtime_config import (
-    SUBAGENT_THINKING_PREVIEW_MAX_CHARS as SUBAGENT_THINKING_PREVIEW_MAX_CHARS,  # noqa: F401 - 兼容 re-export
 )
 from apps.chat_data_app.services.runtime_config import (
     TOOL_RESULT_OFFLOAD_SIZE as TOOL_RESULT_OFFLOAD_SIZE,  # noqa: F401 - 兼容 re-export
@@ -162,9 +156,6 @@ from .subagent_stream import (
     _process_subagent_chunk as _process_subagent_chunk,
 )
 from .subagent_stream import (
-    _StreamCapState as _StreamCapState,
-)
-from .subagent_stream import (
     _subagent_message_event as _subagent_message_event,
 )
 from .subagent_stream import (
@@ -213,8 +204,7 @@ logger = get_logger(__name__)
 
 # 过程外发上限的口径说明见 services/runtime_config.py：工具结果上限与
 # TOOL_RESULT_OFFLOAD_SIZE 对齐（子图同样挂载 ToolResultMiddleware，超限内容
-# 已被替换成信封），正文/思考单独配置。三者都保留截断逻辑作为安全兜底，
-# 正常路径下不会触发——过程区的意图就是让用户看到子智能体实际做了什么。
+# 已被替换成信封）；正文与思考和主智能体一致全量展示，不再做预览截断。
 
 SUBAGENT_TOOL_NAME = "subagent"
 # 心跳 watcher 只负责续租与观察取消；收口时不能让它拖住终态落库。
