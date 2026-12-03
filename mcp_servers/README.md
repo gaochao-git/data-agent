@@ -21,6 +21,46 @@ ssh_exec(action="file_grep", ip="10.0.0.12", action_payload={"file_path": "/var/
 
 公共参数（`ip` / `port` / `timeout`）放在顶层；命令参数统一放 `action_payload`，由服务端按 action 校验未知字段和必填字段。参数错误时结果会带 `hint` 和 `action_help`，未知 action 会带 `available_actions`，模型可据此自行修正后重试。
 
+## 调用者上下文
+
+ChatData 调用 MCP 工具时，会在 `tools/call` 请求的 `_meta` 中注入：
+
+```json
+{
+  "user_id": "10001",
+  "user_name": "测试用户",
+  "request_time": "2026-12-03 18:00:00"
+}
+```
+
+两个 server 的工具都接收 MCP `Context`，并通过公共 helper 读取：
+
+```python
+from mcp.server.mcpserver import Context
+
+from mcp_servers.common.request_context import read_caller_context
+
+
+async def tool(action: str, ctx: Context) -> str:
+    caller = read_caller_context(ctx)
+    # 仅用于服务端鉴权、数据归属校验和审计，不要作为工具结果返回给智能体。
+    ...
+```
+
+`read_caller_context()` 返回 `CallerContext(user_id, user_name, request_time)`。没有 ChatData 注入时字段为空，便于本地调试和第三方 MCP 客户端兼容。
+
+调用者信息会同时写入标准日志和诊断日志文件：
+
+```text
+${CHAT_DATA_HOME}/logs/mcp_servers/YYYY-MM-DD.log
+```
+
+当前开发配置下对应：
+
+```text
+/Users/gaochao/work/git_repo/data-agent/chat_data/logs/mcp_servers/YYYY-MM-DD.log
+```
+
 ## 启动（需与主应用同一环境：CHAT_DATA_HOME 必填，依赖见 requirements.txt）
 
 ```bash

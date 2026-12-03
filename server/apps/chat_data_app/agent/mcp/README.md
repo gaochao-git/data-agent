@@ -106,6 +106,22 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 `mcp_tool_call` 都不可见且不可调用；实际调用前还会用同一 username 重新解析可见配置，
 防止历史工具对象或直接调用绕过装配阶段过滤。`username=None` 只保留给系统/管理端全量探测。
 
+## 调用者上下文
+
+普通工具调用会把认证层提供的可信身份写入 MCP `tools/call` 的请求 `_meta`：
+
+```json
+{
+  "user_id": "10001",
+  "user_name": "测试用户",
+  "request_time": "2026-12-03 18:00:00"
+}
+```
+
+`request_time` 在每次实际调用时由系统生成。模型只能生成工具业务入参，不能覆盖这三个
+身份字段；MCP server 应从请求上下文的 `_meta` 读取，不要从工具参数推断调用者。
+这些字段不会自动进入模型上下文；server 不应把 `user_id/user_name` 原样作为工具结果返回。
+
 ## 明确不做（v2）
 
 - 不做常驻连接池：每次枚举/调用按需建立会话、用完即关；枚举结果有 TTL + 配置指纹缓存兜开销

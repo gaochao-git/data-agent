@@ -27,11 +27,13 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from datetime import datetime
+from typing import Any, cast
 
 from langchain_core.tools import StructuredTool
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import RequestParamsMeta
 from pydantic import BaseModel, Field, create_model
 
 from utils.logger import get_logger
@@ -51,6 +53,7 @@ MCP_TOOL_NAME_PREFIX = "mcp_"
 MCP_TOOL_NAME_MAX_LENGTH = 64
 
 _MCP_TOOLS_CACHE_TTL_ENV = "CHAT_DATA_MCP_TOOLS_CACHE_TTL_SECONDS"
+MCP_REQUEST_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 # MCP 工具入参 JSON schema type 到 Python 类型的映射，未知类型一律 Any。
 _JSON_TYPE_MAP: dict[str, Any] = {
@@ -70,6 +73,27 @@ def _contains_timeout_error(error: BaseException) -> bool:
     if isinstance(error, BaseExceptionGroup):
         return any(_contains_timeout_error(child) for child in error.exceptions)
     return False
+
+
+def build_mcp_caller_meta(
+    *,
+    user_id: str | None,
+    user_name: str | None,
+    request_time: str | None = None,
+) -> RequestParamsMeta | None:
+    """构造 tools/call 的可信调用者元数据；没有身份时不发送空壳。"""
+    normalized_user_id = str(user_id or "").strip()
+    normalized_user_name = str(user_name or "").strip()
+    if not normalized_user_id and not normalized_user_name:
+        return None
+    return cast(
+        RequestParamsMeta,
+        {
+            "user_id": normalized_user_id,
+            "user_name": normalized_user_name,
+            "request_time": request_time or datetime.now().strftime(MCP_REQUEST_TIME_FORMAT),
+        },
+    )
 
 
 @dataclass(frozen=True)
@@ -381,6 +405,9 @@ class MCPToolManager:
         arguments: dict[str, Any] | None,
         *,
         username: str | None = None,
+        user_id: str | None = None,
+        user_name: str | None = None,
+        request_time: str | None = None,
     ) -> str:
         """调用指定 server 的工具并返回文本结果。
 
@@ -390,6 +417,7 @@ class MCPToolManager:
 
         普通运行必须传入可信 username；server 必须以该用户的可见配置重新解析，
         避免只靠装配阶段过滤而被历史工具对象或直接调用绕过。
+        可信用户身份通过请求 ``_meta`` 注入，不进入模型可编辑的业务参数。
         """
         config = next((c for c in self._config_loader(username) if c.server_id == server_id), None)
         if config is None:
@@ -397,10 +425,16 @@ class MCPToolManager:
         timeout_ms = config.resolve_tool(tool_name, self._tool_timeout * 1_000).timeout_ms or 0
         timeout_seconds = max(timeout_ms / 1_000, 1.0)
         timeout_message = f"MCP tool {server_id}/{tool_name} timed out after {timeout_seconds:g}s"
+        caller_meta = build_mcp_caller_meta(
+            user_id=user_id,
+            user_name=user_name or username,
+            request_time=request_time,
+        )
+        call_kwargs: dict[str, Any] = {"meta": caller_meta} if caller_meta is not None else {}
         try:
             async with self._session_factory(config) as client:
                 result = await asyncio.wait_for(
-                    client.call_tool(tool_name, arguments or {}),
+                    client.call_tool(tool_name, arguments or {}, **call_kwargs),
                     timeout=timeout_seconds,
                 )
         except TimeoutError as err:
@@ -518,6 +552,7 @@ def load_mcp_tools(
     server_ids: frozenset[str] | None = None,
     *,
     username: str | None = None,
+    user_id: str | None = None,
 ) -> list[StructuredTool]:
     """agent 装配入口：枚举 MCP 工具并包装为 LangChain 工具；未配置时零开销返回空。
 
@@ -533,7 +568,14 @@ def load_mcp_tools(
         tools_info = [info for info in tools_info if info.server_id in allowed]
 
     async def _call_as_user(server_id: str, tool_name: str, arguments: dict[str, Any]) -> str:
-        return await manager.call_tool_async(server_id, tool_name, arguments, username=username)
+        return await manager.call_tool_async(
+            server_id,
+            tool_name,
+            arguments,
+            username=username,
+            user_id=user_id,
+            user_name=username,
+        )
 
     return build_langchain_tools(tools_info, call_tool_async=_call_as_user)
 
@@ -541,6 +583,7 @@ def load_mcp_tools(
 __all__ = [
     "MCPToolInfo",
     "MCPToolManager",
+    "build_mcp_caller_meta",
     "build_langchain_tools",
     "get_mcp_tool_display_name",
     "get_mcp_tool_manager",

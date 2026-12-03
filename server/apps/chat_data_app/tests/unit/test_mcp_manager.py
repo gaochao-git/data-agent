@@ -74,7 +74,7 @@ def _fake_client(response_builder):
         async def list_tools(self):
             return response_builder()
 
-        async def call_tool(self, name, arguments):
+        async def call_tool(self, name, arguments, *, meta=None):
             if name == "echo":
                 return _call_result(f"echo: {arguments.get('text', '')}")
             if name == "greet":
@@ -430,6 +430,52 @@ async def test_call_tool_async_returns_text():
 
 
 @pytest.mark.asyncio
+async def test_call_tool_async_injects_trusted_caller_meta():
+    captured = {}
+
+    @asynccontextmanager
+    async def factory(_config):
+        class Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def call_tool(self, name, arguments, *, meta=None):
+                captured.update(name=name, arguments=arguments, meta=meta)
+                return _call_result("ok")
+
+        yield Client()
+
+    manager = MCPToolManager(
+        tool_timeout_seconds=10,
+        session_factory=factory,
+        config_loader=lambda _username: [
+            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+        ],
+    )
+
+    result = await manager.call_tool_async(
+        "srv",
+        "echo",
+        {"text": "hi"},
+        username="测试用户",
+        user_id="10001",
+        user_name="测试用户",
+        request_time="2026-12-03 18:00:00",
+    )
+
+    assert result == "ok"
+    assert captured["arguments"] == {"text": "hi"}
+    assert captured["meta"] == {
+        "user_id": "10001",
+        "user_name": "测试用户",
+        "request_time": "2026-12-03 18:00:00",
+    }
+
+
+@pytest.mark.asyncio
 async def test_mcp_tools_and_calls_are_scoped_by_username():
     def config_loader(username):
         if username != "张三":
@@ -634,7 +680,7 @@ def test_load_mcp_tools_empty_without_config(monkeypatch):
 async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monkeypatch):
     from apps.chat_data_app.agent.mcp import manager as mcp_manager
 
-    calls: list[tuple[str, str | None]] = []
+    calls: list[tuple[str, str | None, str | None, str | None]] = []
     info = MCPToolInfo(
         server_id="srv",
         name="echo",
@@ -645,20 +691,30 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
 
     class _Manager:
         def list_tools(self, *, username=None, force_refresh: bool = False):
-            calls.append(("list", username))
+            calls.append(("list", username, None, None))
             return [info] if username == "张三" else []
 
-        async def call_tool_async(self, server_id, tool_name, arguments, *, username=None):
-            calls.append(("call", username))
+        async def call_tool_async(
+            self,
+            server_id,
+            tool_name,
+            arguments,
+            *,
+            username=None,
+            user_id=None,
+            user_name=None,
+            request_time=None,
+        ):
+            calls.append(("call", username, user_id, user_name))
             return f"{server_id}/{tool_name}:{arguments['text']}"
 
     monkeypatch.setattr(mcp_manager, "load_mcp_server_configs", lambda username=None: [object()])
     monkeypatch.setattr(mcp_manager, "get_mcp_tool_manager", lambda: _Manager())
 
-    tools = mcp_manager.load_mcp_tools(username="张三")
+    tools = mcp_manager.load_mcp_tools(username="张三", user_id="10001")
     assert [tool.name for tool in tools] == ["mcp_srv_echo"]
     assert await tools[0].coroutine(text="hi") == "srv/echo:hi"
-    assert calls == [("list", "张三"), ("call", "张三")]
+    assert calls == [("list", "张三", None, None), ("call", "张三", "10001", "张三")]
 
 
 # ============ 插件 MCP 配置合并 ============

@@ -510,6 +510,7 @@ def _load_spec_mcp_tools(
     spec: AgentAssemblySpec,
     *,
     username: str = "",
+    user_id: str = "",
     server_ids: frozenset[str] | None = None,
 ) -> list:
     """装配规格允许时枚举 MCP/插件动态工具；任何失败都降级为空集，不阻断装配。"""
@@ -520,7 +521,7 @@ def _load_spec_mcp_tools(
         from .mcp.manager import load_mcp_tools
 
         effective_server_ids = spec.mcp_server_ids if server_ids is None else server_ids
-        tools = list(load_mcp_tools(server_ids=effective_server_ids, username=username))
+        tools = list(load_mcp_tools(server_ids=effective_server_ids, username=username, user_id=user_id))
         warn_long_mcp_descriptions(tools)
         return tools
     except Exception as err:
@@ -735,7 +736,12 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
         username=username,
         spec_server_ids=inputs.spec.mcp_server_ids,
     )
-    mcp_tools = _load_spec_mcp_tools(inputs.spec, username=username, server_ids=mcp_server_ids)
+    mcp_tools = _load_spec_mcp_tools(
+        inputs.spec,
+        username=username,
+        user_id=str(inputs.identity.user_id or "").strip(),
+        server_ids=mcp_server_ids,
+    )
     approval_policies = resolve_approval_policies([*builtin_tools, *mcp_tools])
     excluded_mcp_names: frozenset[str] = frozenset()
     if inputs.run_controls is not None and inputs.run_controls.disable_user_interaction:

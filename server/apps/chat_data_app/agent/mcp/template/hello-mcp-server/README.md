@@ -1,10 +1,11 @@
 # Hello MCP Server 模板
 
 最小可运行的 MCP Server 示例，基于官方 `mcp>=2.2.0` 的 `MCPServer`，
-使用 **MCP 2026-07-28 + streamable_http**，包含两个工具示例：
+使用 **MCP 2026-07-28 + streamable_http**，包含三个工具示例：
 
 - `hello(name)`：返回一句问候；
-- `add(a, b)`：返回两个整数之和。
+- `add(a, b)`：返回两个整数之和；
+- `caller_context()`：在服务端读取并校验 ChatData 注入的可信调用者上下文，不回传用户 ID/用户名。
 
 `mcp_auth.py` 单独承载 Bearer Token 鉴权，`server.py` 只负责组装与启动。
 
@@ -83,6 +84,10 @@ kill $(lsof -t -iTCP:8099 -sTCP:LISTEN)
         "add": {
           "label": "加法",
           "approval": "allow"
+        },
+        "caller_context": {
+          "label": "查看调用者上下文",
+          "approval": "allow"
         }
       }
     }
@@ -100,6 +105,44 @@ kill $(lsof -t -iTCP:8099 -sTCP:LISTEN)
 - 只使用 `streamable_http`；
 - 客户端由 MCP SDK 处理 2026-07-28 的 `_meta`、`Mcp-Method`、`Mcp-Name` 等协议细节；
 - 不要改成 stdio / sse。
+
+## 获取调用者上下文
+
+ChatData 在每次 `tools/call` 的请求 `_meta` 中注入以下三个字段：
+
+```json
+{
+  "user_id": "10001",
+  "user_name": "测试用户",
+  "request_time": "2026-12-03 18:00:00"
+}
+```
+
+服务端工具通过 `Context.request_context.meta` 获取。模板中的实现如下：
+
+```python
+@mcp.tool()
+def caller_context(ctx: Context) -> dict[str, str | bool]:
+    """在服务端读取并校验调用者身份，不把用户 ID/用户名返回给模型。"""
+    meta = ctx.request_context.meta or {}
+    user_id = str(meta.get("user_id") or "").strip()
+    if not user_id:
+        raise ValueError("缺少可信调用者身份")
+    return {
+        "authenticated": True,
+        "user_id_received": bool(user_id),
+        "user_name_received": bool(str(meta.get("user_name") or "").strip()),
+        "request_time_received": bool(str(meta.get("request_time") or "").strip()),
+    }
+```
+
+注意：
+
+- `_meta` 是 MCP 请求级元数据，只在工具调用期间可用，不会出现在 `tools/list`。
+- `_meta` 不会自动进入模型上下文；工具结果若返回 `user_id/user_name`，模型才会看到。
+- 调用者身份不要添加到工具的 `input_schema`，也不要让模型通过业务参数传入。
+- `request_time` 由 ChatData 在每次实际调用时生成，不是插件配置项。
+- 服务端如将用户身份用于权限判断，仍应校验 `user_id` 与自身数据归属，不能只信任展示用用户名。
 
 ## Bearer Token
 

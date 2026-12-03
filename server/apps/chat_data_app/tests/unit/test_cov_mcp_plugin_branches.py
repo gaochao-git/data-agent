@@ -282,7 +282,17 @@ def test_load_mcp_tools_filters_by_server_ids(monkeypatch):
         def list_tools(self, *, username=None, force_refresh: bool = False):
             return [info]
 
-        async def call_tool_async(self, _name, _tool_name, _arguments, *, username=None):
+        async def call_tool_async(
+            self,
+            _name,
+            _tool_name,
+            _arguments,
+            *,
+            username=None,
+            user_id=None,
+            user_name=None,
+            request_time=None,
+        ):
             return "ok"
 
     monkeypatch.setattr(manager_module, "load_mcp_server_configs", lambda username=None: [object()])

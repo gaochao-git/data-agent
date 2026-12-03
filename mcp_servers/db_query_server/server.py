@@ -14,10 +14,11 @@ import json
 import logging
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from mcp_servers.common.config import MCP_DB_QUERY_PORT
-from mcp_servers.common.output import truncate_output
+from mcp_servers.common.output import debug_log, truncate_output
+from mcp_servers.common.request_context import read_caller_context
 from mcp_servers.db_query_server.tools import (
     mysql_connections,
     mysql_info,
@@ -223,6 +224,7 @@ def _error_result(action: str, exc: Exception) -> dict:
 @mcp.tool()
 async def db_query(
     action: str,
+    ctx: Context,
     ip: str = "",
     port: int = 3306,
     timeout: int = 60,
@@ -239,6 +241,18 @@ async def db_query(
     已支持 action: info / status / variables / connections / locks / replication / transactions / slowlog。
     """
     action = str(action or "").strip()
+    caller = read_caller_context(ctx)
+    logger.info(
+        "db_query caller: user_id=%s user_name=%s request_time=%s action=%s",
+        caller.user_id,
+        caller.user_name,
+        caller.request_time,
+        action,
+    )
+    debug_log(
+        f"db_query caller: user_id={caller.user_id} user_name={caller.user_name} "
+        f"request_time={caller.request_time} action={action}"
+    )
     if action == "help":
         return json_dumps({"status": "ok", "data": _help_payload()}, indent=2)
     try:

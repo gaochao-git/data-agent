@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp_auth import build_bearer_auth
 
 auth_settings, token_verifier = build_bearer_auth()
@@ -33,6 +33,21 @@ def hello(name: str = "world") -> str:
 def add(a: int, b: int) -> int:
     """返回两个整数之和，用于演示多个工具和结构化参数。"""
     return a + b
+
+
+@mcp.tool()
+def caller_context(ctx: Context) -> dict[str, str | bool]:
+    """在服务端读取并校验调用者身份，不把用户 ID/用户名返回给模型。"""
+    meta = ctx.request_context.meta or {}
+    user_id = str(meta.get("user_id") or "").strip()
+    if not user_id:
+        raise ValueError("缺少可信调用者身份")
+    return {
+        "authenticated": True,
+        "user_id_received": bool(user_id),
+        "user_name_received": bool(str(meta.get("user_name") or "").strip()),
+        "request_time_received": bool(str(meta.get("request_time") or "").strip()),
+    }
 
 
 def main() -> None:

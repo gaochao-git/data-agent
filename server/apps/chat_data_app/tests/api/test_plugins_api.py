@@ -455,6 +455,9 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
     assert 'transport="streamable-http"' in server_source
     assert 'streamable_http_path="/mcp"' in server_source
     assert "build_bearer_auth" in server_source
+    assert "request_context.meta" in server_source
+    assert "user_id" in server_source
+    assert "request_time" in server_source
     assert "TokenVerifier" in auth_source
     assert "AuthSettings" in auth_source
     assert "MCP_AUTH_TOKEN" in server_source

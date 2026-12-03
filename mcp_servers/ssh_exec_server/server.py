@@ -12,10 +12,11 @@ import json
 import logging
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from mcp_servers.common.config import MCP_SSH_EXEC_PORT
-from mcp_servers.common.output import truncate_output
+from mcp_servers.common.output import debug_log, truncate_output
+from mcp_servers.common.request_context import read_caller_context
 from mcp_servers.ssh_exec_server.tools import (
     disk,
     grep,
@@ -346,6 +347,7 @@ def _error_result(action: str, exc: Exception) -> dict:
 @mcp.tool()
 async def ssh_exec(
     action: str,
+    ctx: Context,
     ip: str = "",
     timeout: int = 30,
     action_payload: dict[str, Any] | None = None,
@@ -363,6 +365,18 @@ async def ssh_exec(
     file_list / journal_query / snapshot。
     """
     action = str(action or "").strip()
+    caller = read_caller_context(ctx)
+    logger.info(
+        "ssh_exec caller: user_id=%s user_name=%s request_time=%s action=%s",
+        caller.user_id,
+        caller.user_name,
+        caller.request_time,
+        action,
+    )
+    debug_log(
+        f"ssh_exec caller: user_id={caller.user_id} user_name={caller.user_name} "
+        f"request_time={caller.request_time} action={action}"
+    )
     if action == "help":
         return json_dumps({"status": "ok", "data": _help_payload()}, indent=2)
     try:
