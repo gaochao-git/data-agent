@@ -21,6 +21,8 @@ const props = defineProps({
   fullscreen: { type: Boolean, default: false },
   /** 与下方对话输入框共享的草稿；浮层内编辑会直接更新同一条消息正文。 */
   draftText: { type: String, default: '' },
+  /** 项目后台等只读场景关闭划选引用，避免出现无法提交的会话交互。 */
+  annotationsEnabled: { type: Boolean, default: true },
 })
 
 const emit = defineEmits<{
@@ -82,7 +84,7 @@ const BRIDGE_BODY = `
 
 const safeHtml = computed(() => {
   const html = String(props.html || '')
-  if (!html || html.includes('data-chatdata-annotation-bridge')) return html
+  if (!html || !props.annotationsEnabled || html.includes('data-chatdata-annotation-bridge')) return html
   const script = `<script data-chatdata-annotation-bridge="true">${BRIDGE_BODY}<${'/script'}>`
   return html.includes('</body>') ? html.replace('</body>', `${script}</body>`) : `${html}${script}`
 })
