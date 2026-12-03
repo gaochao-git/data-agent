@@ -172,6 +172,17 @@ async def test_service_search_text_summary_includes_display_name():
     assert payload["results"][0]["display_name"] == "系统概览"
 
 
+@pytest.mark.asyncio
+async def test_service_catalog_is_scoped_to_project_plugin_servers():
+    service = MCPToolSearchService(
+        FakeManager([SSH_OVERVIEW(), LOG_GREP()]),
+        server_ids=frozenset({"ssh"}),
+    )
+    payload = json.loads(await service.search_text("日志 错误"))
+    assert payload["count"] == 0
+    assert payload["servers"] == [{"server_id": "ssh", "tool_count": 1}]
+
+
 def test_catalog_sync_rebuilds_on_label_change():
     """展示名变化必须触发目录指纹失效重建。"""
     catalog = MCPCatalog()

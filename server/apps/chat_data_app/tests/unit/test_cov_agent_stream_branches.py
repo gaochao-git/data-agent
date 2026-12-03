@@ -7,6 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
 from apps.chat_data_app import agent_stream
+from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app.agent_stream import (
     TurnResumeContext,
     TurnRuntimeContext,
@@ -22,6 +23,7 @@ from apps.chat_data_app.agent_stream import (
     _tool_duration_in_window,
     _usage_aux_stats,
 )
+from apps.chat_data_app.services.project_types import ProjectRuntimeContext
 
 
 def _adapter(*, agent=None, **attrs):
@@ -33,6 +35,24 @@ def _adapter(*, agent=None, **attrs):
     for key, value in attrs.items():
         setattr(adapter, key, value)
     return adapter
+
+
+def test_project_data_context_reaches_exported_system_prompt_builder():
+    project_context = ProjectRuntimeContext(
+        project_id="p1",
+        project_name="电商项目",
+        owner_user_id="u1",
+        role="owner",
+    )
+
+    data_context = agent_stream._project_data_context(project_context)
+    prompt = agent_stream.build_unified_system_prompt(
+        AgentRuntimeOptions(),
+        data_context=data_context,
+    )
+
+    assert "## 当前项目" in prompt
+    assert "- /mnt/user-data/workspace/.system/project/电商项目" in prompt
 
 
 class _EmptyAgent:

@@ -48,6 +48,7 @@ const normalizeConversation = (raw: unknown, fallbackAgentId: string): Conversat
     updated_at: String(conversation.update_time || conversation.updated_at || conversation.create_time || conversation.created_at || ''),
     agent_id: String(conversation.agent_id || fallbackAgentId),
     datasource_id: typeof conversation.datasource_id === 'string' ? conversation.datasource_id : '',
+    project_id: typeof conversation.project_id === 'string' ? conversation.project_id : '',
     is_favorited: Boolean(conversation.is_favorited),
     run_status: conversation.run_status === null || conversation.run_status === undefined
       ? null
@@ -76,7 +77,7 @@ export const useConversationHistoryBrowser = (options: {
   agentId: string
   pageSize: number
   viewMode: Ref<ConversationViewMode>
-  datasources: Ref<DataSource[]>
+  datasources: Ref<Array<Pick<DataSource, 'id' | 'group_name'>>>
   sortBy?: Ref<ConversationSortBy>
   currentUserId?: Ref<string>
 }) => {

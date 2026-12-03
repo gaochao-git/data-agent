@@ -17,6 +17,7 @@ from apps.chat_data_app.agent.middleware.subagent_assembly import (
 )
 
 _MANDATORY_NAMES = [
+    "ProjectPermissionMiddleware",
     "ContextCompressionMiddleware",
     "ContextUsageMiddleware",
     "SkillPrerequisiteMiddleware",

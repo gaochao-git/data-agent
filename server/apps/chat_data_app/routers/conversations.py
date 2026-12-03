@@ -46,6 +46,7 @@ from ..agent_run_support import (
     materialize_conversation_semantic_models,
 )
 from ..services import conversation_service as conversation
+from ..services import project_service
 
 logger = get_logger(__name__)
 
@@ -58,6 +59,7 @@ class CreateConversationRequest(BaseModel):
 
     agent_id: str
     datasource_id: str | None = None  # 建会话即绑定的数据源组（问数 agent 用）
+    project_id: str | None = None  # 建会话即绑定项目
 
 
 class UpdateTitleRequest(BaseModel):
@@ -324,6 +326,46 @@ from . import JSON_API_RESPONSES, SSE_RESPONSES
 router = APIRouter(prefix="/conversations", tags=["ChatData 会话"], responses=JSON_API_RESPONSES)
 
 
+async def _resolve_project_binding_for_create(request: CreateConversationRequest, user_id: str) -> str:
+    project_id = str(request.project_id or "").strip()
+    if not project_id:
+        return ""
+    return await project_service.resolve_project_for_conversation(project_id, user_id=user_id)
+
+
+async def _initialize_chat_data_conversation(
+    *,
+    conversation_id: str,
+    user_id: str,
+    datasource_id: str,
+    project_id: str,
+) -> None:
+    """初始化会话技能快照与语义模型，失败只告警并由首轮运行重试。"""
+    try:
+        project_context = await project_service.get_runtime_context(project_id, user_id=user_id) if project_id else None
+        await build_runtime_skill_snapshot_async(
+            user_id,
+            conversation_id,
+            project_id=project_id,
+            plugin_names=project_context.plugin_names if project_context is not None else None,
+        )
+    except Exception as err:
+        logger.warning("创建会话时技能快照构建失败，首次运行将重试: %s", err)
+    if not datasource_id:
+        return
+    materialized = await materialize_conversation_semantic_models(
+        conversation_id,
+        user_id=user_id,
+        datasource_id=datasource_id,
+    )
+    if materialized.get("failed_ids"):
+        logger.warning(
+            "创建会话物化部分语义模型失败: conversation_id=%s failed_ids=%s",
+            conversation_id,
+            materialized["failed_ids"],
+        )
+
+
 @router.post("")
 async def create_conversation(request: CreateConversationRequest, req: Request) -> JSONResponse:
     """
@@ -347,32 +389,28 @@ async def create_conversation(request: CreateConversationRequest, req: Request) 
                 msg=f"未知的 agent_id: {request.agent_id}", code=ErrorCode.CHATDATA_UNKNOWN_AGENT, status="error"
             )
         normalized_datasource_id = str(request.datasource_id or "").strip()
-        result = await conversation.create(request.agent_id, user_id, datasource_id=normalized_datasource_id or None)
+        normalized_project_id = await _resolve_project_binding_for_create(request, user_id)
+        result = await conversation.create(
+            request.agent_id,
+            user_id,
+            datasource_id=normalized_datasource_id or None,
+            project_id=normalized_project_id,
+        )
         conversation_id = str(result.get("id") or "")
         if request.agent_id == AGENT_ID:
-            # 创建会话即构建本会话全部可见技能的快照；构建失败不阻断会话创建，
-            # 首次运行时 build_runtime_skill_snapshot_async 会幂等重试。
-            try:
-                await build_runtime_skill_snapshot_async(user_id, conversation_id)
-            except Exception as err:
-                logger.warning("创建会话时技能快照构建失败，首次运行将重试: %s", err)
-            # 选数据源即建会话（对齐 AI Coding：选定上下文 = 会话已存在）：
-            # 建会话即物化启用语义模型到 workspace/.system/semantic/，输入框 @ 引用
-            # 工作区文件从第一刻起就有语义模型可选。物化失败不阻断创建，
-            # 首轮 run 的预物化会幂等兜底。
-            if normalized_datasource_id:
-                materialized = await materialize_conversation_semantic_models(
-                    conversation_id,
-                    user_id=user_id,
-                    datasource_id=normalized_datasource_id,
-                )
-                if materialized.get("failed_ids"):
-                    logger.warning(
-                        "创建会话物化部分语义模型失败: conversation_id=%s failed_ids=%s",
-                        conversation_id,
-                        materialized["failed_ids"],
-                    )
+            await _initialize_chat_data_conversation(
+                conversation_id=conversation_id,
+                user_id=user_id,
+                datasource_id=normalized_datasource_id,
+                project_id=normalized_project_id,
+            )
         return business_response(data=result, msg="创建对话成功")
+    except project_service.ProjectPermissionError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PERMISSION_DENIED, status="error")
+    except project_service.ProjectNotFoundError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PROJECT_NOT_FOUND, status="error")
+    except project_service.ProjectValidationError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PROJECT_INVALID, status="error")
     except AuthenticationError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message) from e
     except Exception as e:
@@ -1537,7 +1575,22 @@ async def get_conversation_context(conversation_id: str, req: Request) -> JSONRe
         if not config:
             return business_response(msg="对话不存在", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
 
-        datasource_id = await conversation.get_datasource_id(conversation_id, user_id)
+        binding_id = await conversation.get_project_binding(conversation_id, user_id)
+        datasource_id = binding_id
+        project_id = None
+        project_name = None
+        if binding_id:
+            try:
+                project_context = await project_service.get_runtime_context(binding_id, user_id=user_id)
+            except project_service.ProjectNotFoundError:
+                project_context = None
+            except project_service.ProjectPermissionError:
+                project_context = None
+                project_id = binding_id
+            if project_context is not None:
+                datasource_id = None
+                project_id = project_context.project_id
+                project_name = project_context.project_name
         try:
             model_id = await conversation_event_service.get_latest_model_id(
                 conversation_id=conversation_id,
@@ -1548,7 +1601,13 @@ async def get_conversation_context(conversation_id: str, req: Request) -> JSONRe
             logger.warning("读取会话最近模型失败: conversation_id=%s", conversation_id, exc_info=True)
             model_id = ""
         return business_response(
-            data={"conversation_id": conversation_id, "datasource_id": datasource_id, "model_id": model_id or None},
+            data={
+                "conversation_id": conversation_id,
+                "datasource_id": datasource_id,
+                "project_id": project_id,
+                "project_name": project_name,
+                "model_id": model_id or None,
+            },
             msg="获取成功",
         )
     except AuthenticationError as e:

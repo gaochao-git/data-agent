@@ -51,7 +51,7 @@ export const buildConversationGroups = (
       continue
     }
 
-    const datasourceId = String(conversation.datasource_id || '').trim()
+    const datasourceId = String(conversation.datasource_id || conversation.project_id || '').trim()
     const datasourceName = datasourceId ? datasourceNameMap.get(datasourceId) : undefined
     const key = datasourceId ? `datasource:${datasourceId}` : UNCLASSIFIED_GROUP_KEY
     const label = datasourceId

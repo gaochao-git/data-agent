@@ -99,7 +99,8 @@ async def test_get_agent_config_by_conversation_branches(router_state, monkeypat
 async def test_conversation_crud_routes_success_and_errors(router_state, monkeypatch):
     request = FakeRequest()
 
-    async def fake_create(agent_id, user_id, datasource_id=None):
+    async def fake_create(agent_id, user_id, datasource_id=None, *, project_id=""):
+        assert project_id == ""
         return {"id": "conv_new", "agent_id": agent_id, "user_id": user_id}
 
     monkeypatch.setattr(conversation_router.conversation, "create", fake_create)
@@ -499,14 +500,51 @@ async def test_get_conversation_context_returns_business_datasource(router_state
     async def get_config(*_args, **_kwargs):
         return conversation_router._agent_configs["agent_a"]
 
-    async def get_datasource_id(*_args, **_kwargs):
+    async def get_project_binding(*_args, **_kwargs):
         return "ds_a"
 
+    async def project_not_found(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectNotFoundError("not project")
+
     monkeypatch.setattr(conversation_router, "get_agent_config_by_conversation", get_config)
-    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
+    monkeypatch.setattr(conversation_router.conversation, "get_project_binding", get_project_binding)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", project_not_found)
 
     result = payload(await conversation_router.get_conversation_context("conv", request))
-    assert result["data"] == {"conversation_id": "conv", "datasource_id": "ds_a", "model_id": None}
+    assert result["data"] == {
+        "conversation_id": "conv",
+        "datasource_id": "ds_a",
+        "project_id": None,
+        "project_name": None,
+        "model_id": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_conversation_context_returns_project(router_state, monkeypatch):
+    request = FakeRequest()
+
+    async def get_config(*_args, **_kwargs):
+        return conversation_router._agent_configs["agent_a"]
+
+    async def get_project_binding(*_args, **_kwargs):
+        return "project_1"
+
+    async def get_runtime_context(*_args, **_kwargs):
+        return SimpleNamespace(project_id="project_1", project_name="支付监管项目")
+
+    monkeypatch.setattr(conversation_router, "get_agent_config_by_conversation", get_config)
+    monkeypatch.setattr(conversation_router.conversation, "get_project_binding", get_project_binding)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", get_runtime_context)
+
+    result = payload(await conversation_router.get_conversation_context("conv", request))
+    assert result["data"] == {
+        "conversation_id": "conv",
+        "datasource_id": None,
+        "project_id": "project_1",
+        "project_name": "支付监管项目",
+        "model_id": None,
+    }
 
 
 @pytest.mark.asyncio

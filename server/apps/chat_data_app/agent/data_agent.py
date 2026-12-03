@@ -22,6 +22,7 @@ from ..agent.context.context_budget import count_tools_tokens, get_model_context
 from ..agent.context.runtime import ContextRuntime
 from ..services.llm_config import get_chat_data_llm, get_chat_data_model_config, get_default_chat_data_model
 from ..services.memory.conversation_memory_service import schedule_memory_extraction_now
+from ..services.project_types import ProjectRuntimeContext
 from .agent_runtime import (
     build_standard_agent_middleware,
     create_streaming_chat_model,
@@ -483,7 +484,34 @@ def _mcp_tool_reminder(mcp_tools: list) -> str:
     )
 
 
-def _load_spec_mcp_tools(spec: AgentAssemblySpec, *, username: str = "") -> list:
+def _project_mcp_server_ids(
+    project: ProjectRuntimeContext | None,
+    *,
+    username: str,
+    spec_server_ids: frozenset[str] | None,
+) -> frozenset[str] | None:
+    """按项目插件绑定收敛 MCP server 白名单；空绑定表示项目不开放 MCP。"""
+    if project is None:
+        return spec_server_ids
+    from .plugins.loader import enabled_plugin_mcp_servers
+
+    entries = enabled_plugin_mcp_servers(username, project.plugin_names)
+    project_server_ids = frozenset(
+        str(entry.get("id") or entry.get("server_id") or "").strip()
+        for entry in entries
+        if str(entry.get("id") or entry.get("server_id") or "").strip()
+    )
+    if spec_server_ids is None:
+        return project_server_ids
+    return spec_server_ids & project_server_ids
+
+
+def _load_spec_mcp_tools(
+    spec: AgentAssemblySpec,
+    *,
+    username: str = "",
+    server_ids: frozenset[str] | None = None,
+) -> list:
     """装配规格允许时枚举 MCP/插件动态工具；任何失败都降级为空集，不阻断装配。"""
     if not spec.enable_mcp_tools:
         return []
@@ -491,7 +519,8 @@ def _load_spec_mcp_tools(spec: AgentAssemblySpec, *, username: str = "") -> list
         from .mcp.catalog import warn_long_mcp_descriptions
         from .mcp.manager import load_mcp_tools
 
-        tools = list(load_mcp_tools(server_ids=spec.mcp_server_ids, username=username))
+        effective_server_ids = spec.mcp_server_ids if server_ids is None else server_ids
+        tools = list(load_mcp_tools(server_ids=effective_server_ids, username=username))
         warn_long_mcp_descriptions(tools)
         return tools
     except Exception as err:
@@ -505,6 +534,7 @@ def _resolve_mcp_tool_search_service(
     model_id: str | None,
     *,
     username: str = "",
+    server_ids: frozenset[str] | None = None,
     excluded_names: frozenset[str] = frozenset(),
 ) -> "MCPToolSearchService | None":
     """两级加载判定：off 关闭；forced 启用；auto 按工具 token 占模型窗口比例判断。
@@ -526,7 +556,12 @@ def _resolve_mcp_tool_search_service(
         tool_tokens,
         threshold_tokens,
     )
-    return MCPToolSearchService(get_mcp_tool_manager(), username=username, excluded_names=excluded_names)
+    return MCPToolSearchService(
+        get_mcp_tool_manager(),
+        username=username,
+        server_ids=server_ids,
+        excluded_names=excluded_names,
+    )
 
 
 def _build_memory_compression_hook(
@@ -655,10 +690,10 @@ def _resolve_assembly_inputs(
     run_controls: AgentRunControls | None,
     persist_model_snapshot: Callable[[dict[str, Any]], Awaitable[None]] | None,
 ) -> _AgentAssemblyInputs:
-    validate_agent_assembly_spec(spec)
     options = runtime_options or get_chat_data_default_runtime_options()
     identity = identity_context or IdentityContext()
     business = business_context or BusinessContext()
+    validate_agent_assembly_spec(spec)
     invocation = model_invocation or ModelInvocationConfig()
     model_id = _normalize_model_id(invocation.model_id)
     runtime = _resolve_workspace_runtime(
@@ -693,7 +728,14 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
         run_controls=inputs.run_controls,
     )
     username = str(inputs.identity.operator_name or "").strip()
-    mcp_tools = _load_spec_mcp_tools(inputs.spec, username=username)
+    project = inputs.business.get("project")
+    project = project if isinstance(project, ProjectRuntimeContext) else None
+    mcp_server_ids = _project_mcp_server_ids(
+        project,
+        username=username,
+        spec_server_ids=inputs.spec.mcp_server_ids,
+    )
+    mcp_tools = _load_spec_mcp_tools(inputs.spec, username=username, server_ids=mcp_server_ids)
     approval_policies = resolve_approval_policies([*builtin_tools, *mcp_tools])
     excluded_mcp_names: frozenset[str] = frozenset()
     if inputs.run_controls is not None and inputs.run_controls.disable_user_interaction:
@@ -709,6 +751,7 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
             tool_tokens,
             inputs.model_id,
             username=username,
+            server_ids=mcp_server_ids,
             excluded_names=excluded_mcp_names,
         )
         if mcp_tools

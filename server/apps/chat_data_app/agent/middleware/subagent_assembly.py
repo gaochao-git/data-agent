@@ -17,6 +17,7 @@ from langchain.agents.middleware import ToolErrorMiddleware
 from ..agent_runtime import on_tool_error
 from ..tools.registry import TOOL_REQUIRED_SKILLS
 from .assembly import assemble_middleware
+from .project_permission import create_project_permission_middleware
 from .skill_prerequisite import SkillPrerequisiteMiddleware
 from .tool_call_normalizer import create_tool_call_name_normalizer_middleware
 from .tool_result import create_tool_result_middleware
@@ -27,7 +28,8 @@ from .tool_timing import create_tool_timing_middleware
 SUBAGENT_MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "ToolExecutionFenceMiddleware",  # 租约围栏必须最外层，错误不能被内层转成普通工具失败
     "SubagentControlMiddleware",  # 插话注入先于压缩，避免补充说明被摘要吞掉
-    "ToolApprovalMiddleware",  # 审批在围栏内、任何工具副作用之前
+    "ProjectPermissionMiddleware",  # 项目成员与工具策略在每次真实调用前重新校验
+    "ToolApprovalMiddleware",  # 先通过权限守卫，再向用户发起审批
     "ContextCompressionMiddleware",  # 压缩是 before_model 节点，先于模型调用改写 state
     "ContextUsageMiddleware",  # 用量口径与压缩共用同一请求预算
     "SkillPrerequisiteMiddleware",  # 工具声明 required_skills 时先拦未加载技能
@@ -57,6 +59,7 @@ def assemble_subagent_middleware(
         "ToolExecutionFenceMiddleware": execution_fence_middleware,
         "SubagentControlMiddleware": control_middleware,
         "ToolApprovalMiddleware": approval_middleware,
+        "ProjectPermissionMiddleware": create_project_permission_middleware(),
         "ContextCompressionMiddleware": context_compression_middleware,
         "ContextUsageMiddleware": context_usage_middleware,
         "SkillPrerequisiteMiddleware": SkillPrerequisiteMiddleware(TOOL_REQUIRED_SKILLS),

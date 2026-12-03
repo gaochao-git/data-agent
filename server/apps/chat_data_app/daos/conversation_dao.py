@@ -44,15 +44,18 @@ class ConversationDao:
         agent_id: str,
         title: str | None = None,
         datasource_id: str = "",
+        project_id: str = "",
         now: datetime,
     ) -> UserThread:
         async with self._session_context() as session:
+            # 项目制通用智能体暂复用 datasource_id 列保存 project_id，避免上线前改表。
+            binding_id = str(project_id or datasource_id or "").strip()
             thread = UserThread(
                 user_id=user_id,
                 thread_id=thread_id,
                 thread_title=title or "未命名会话",
                 agent_id=agent_id,
-                datasource_id=str(datasource_id or "").strip(),
+                datasource_id=binding_id,
                 delete_flag=0,
                 create_time=now,
                 update_time=now,
@@ -321,6 +324,17 @@ class ConversationDao:
             datasource_id = result.scalar_one_or_none()
             return str(datasource_id or "").strip() or None
 
+    async def get_project_binding(self, *, conversation_id: str, user_id: str) -> str | None:
+        """从临时复用列读取会话绑定的项目；项目为空时返回 None。"""
+        async with self._session_context() as session:
+            result = await session.execute(
+                select(UserThread.datasource_id).where(*self._thread_conditions(conversation_id, user_id))
+            )
+            project_id = str(result.scalar_one_or_none() or "").strip()
+            if not project_id:
+                return None
+            return project_id
+
     async def list_unbound_threads(self, *, limit: int) -> list[UserThread]:
         """列出仍需从旧 checkpoint 回填数据源绑定的有效会话。"""
         async with self._session_context() as session:
@@ -389,14 +403,27 @@ class ConversationDao:
                 )
             return bound_datasource_id or None
 
-    async def exists_user_agent_thread(self, *, conversation_id: str, user_id: str, agent_id: str) -> bool:
+    async def get_user_agent_thread(
+        self,
+        *,
+        conversation_id: str,
+        user_id: str,
+        agent_id: str,
+    ) -> UserThread | None:
+        """读取当前用户可访问的 ChatData 会话快照。"""
         async with self._session_context() as session:
             result = await session.execute(
-                select(UserThread.id).where(
-                    UserThread.thread_id == conversation_id,
-                    UserThread.user_id == user_id,
+                select(UserThread).where(
+                    *self._thread_conditions(conversation_id, user_id),
                     UserThread.agent_id == agent_id,
-                    UserThread.delete_flag == 0,
                 )
             )
-            return result.scalar_one_or_none() is not None
+            return result.scalar_one_or_none()
+
+    async def exists_user_agent_thread(self, *, conversation_id: str, user_id: str, agent_id: str) -> bool:
+        thread = await self.get_user_agent_thread(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            agent_id=agent_id,
+        )
+        return thread is not None

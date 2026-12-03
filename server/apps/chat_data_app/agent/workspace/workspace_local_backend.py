@@ -35,6 +35,7 @@ from apps.chat_data_app.agent.workspace.runtime import (
     resolve_workspace_path,
     to_visible_path,
 )
+from apps.chat_data_app.agent.workspace.workspace_project_mount import PROJECT_VIRTUAL_ROOT, project_mount_path
 from apps.chat_data_app.agent.workspace.workspace_search import (
     build_rg_args,
     parse_rg_files_or_counts,
@@ -507,6 +508,11 @@ def _local_dir_entry(
     }
 
 
+def _is_allowed_project_mount_entry(child: Path, root: Path) -> bool:
+    """只有受控的项目目录映射允许作为符号链接进入列表。"""
+    return child.is_symlink() and child == project_mount_path(root)
+
+
 def _visit_local_dir(
     directory: Path,
     visible_dir: str,
@@ -525,7 +531,7 @@ def _visit_local_dir(
     for child in children:
         if len(entries) >= _MAX_LIST_ENTRIES:
             return
-        if child.is_symlink():
+        if child.is_symlink() and not _is_allowed_project_mount_entry(child, root):
             continue
         try:
             stat = child.stat()
@@ -1349,6 +1355,8 @@ class LocalWorkspaceBackend:
                 except ValueError as exc:
                     raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
                 continue
+            if token == PROJECT_VIRTUAL_ROOT or token.startswith(f"{PROJECT_VIRTUAL_ROOT}/"):
+                raise ValueError("项目文件目录是只读映射，bash_run 不允许访问；请用 file_read / file_grep 读取")
             try:
                 resolved = resolve_workspace_path(runtime.workspace_root, token)
             except ValueError as exc:
@@ -1374,6 +1382,8 @@ class LocalWorkspaceBackend:
             # to_visible_path（它只认识 /mnt/user-data 根）。
             visible_cwd = raw_cwd
         else:
+            if raw_cwd == PROJECT_VIRTUAL_ROOT or raw_cwd.startswith(f"{PROJECT_VIRTUAL_ROOT}/"):
+                raise ValueError("bash_run 不允许将工作目录设置为项目只读映射；请使用文件工具读取")
             local_cwd = resolve_workspace_path(runtime.workspace_root, raw_cwd)
             # cwd 本身指向语义快照时，命令里的相对路径写入会直接落进生效缓存，
             # 与 validate_bash_paths 的只读口径必须一致。

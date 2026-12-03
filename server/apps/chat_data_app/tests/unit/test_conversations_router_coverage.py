@@ -57,7 +57,8 @@ def identity_sync(request_obj=None):
 async def test_create_conversation_snapshot_failure_is_non_blocking(router_state, monkeypatch):
     created = []
 
-    async def fake_create(agent_id, user_id, datasource_id=None):
+    async def fake_create(agent_id, user_id, datasource_id=None, *, project_id=""):
+        assert project_id == ""
         created.append((agent_id, user_id))
         return {"id": "conv_1"}
 
@@ -669,18 +670,23 @@ async def test_get_conversation_context_branches(router_state, monkeypatch):
     async def config_ok(conversation_id, user_id=None):
         return {"get_checkpointer": None}
 
-    async def datasource_ok(conversation_id, user_id):
+    async def project_binding_ok(conversation_id, user_id):
         return "ds_a"
 
-    async def datasource_boom(conversation_id, user_id):
+    async def project_binding_boom(conversation_id, user_id):
         raise RuntimeError("boom")
 
+    async def project_not_found(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectNotFoundError("not project")
+
     monkeypatch.setattr(conversation_router, "get_agent_config_by_conversation", config_ok)
-    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", datasource_ok)
+    monkeypatch.setattr(conversation_router.conversation, "get_project_binding", project_binding_ok)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", project_not_found)
     body = payload(await conversation_router.get_conversation_context("conv_1", FakeRequest()))
     assert body["data"]["datasource_id"] == "ds_a"
+    assert body["data"]["project_id"] is None
 
-    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", datasource_boom)
+    monkeypatch.setattr(conversation_router.conversation, "get_project_binding", project_binding_boom)
     body = payload(await conversation_router.get_conversation_context("conv_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_CONVERSATION_DETAIL_FAILED
 

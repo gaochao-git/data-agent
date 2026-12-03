@@ -74,6 +74,7 @@ def _format_thread(
         "title": t.thread_title,
         "agent_id": t.agent_id,
         "datasource_id": t.datasource_id or "",
+        "project_id": getattr(t, "project_id", "") or "",
         "create_time": t.create_time.strftime("%Y-%m-%d %H:%M:%S") if t.create_time else "",
         "update_time": t.update_time.strftime("%Y-%m-%d %H:%M:%S") if t.update_time else "",
         "is_favorited": bool(t.is_favorited) if t.is_favorited is not None else False,
@@ -160,7 +161,13 @@ def _clean_title(title: str) -> str:
 # ============ 公共函数 ============
 
 
-async def get_or_create_conversation(agent_id: str, conversation_id: str, user_id: str = "system") -> str:
+async def get_or_create_conversation(
+    agent_id: str,
+    conversation_id: str,
+    user_id: str = "system",
+    *,
+    project_id: str = "",
+) -> str:
     """
     获取或创建会话（确保会话记录存在）
 
@@ -182,6 +189,7 @@ async def get_or_create_conversation(agent_id: str, conversation_id: str, user_i
         user_id=user_id,
         thread_id=conversation_id,
         agent_id=agent_id,
+        project_id=project_id,
         now=datetime.now(),
     )
 
@@ -189,7 +197,13 @@ async def get_or_create_conversation(agent_id: str, conversation_id: str, user_i
     return conversation_id
 
 
-async def create(agent_id: str, user_id: str = "system", datasource_id: str | None = None) -> dict[str, Any]:
+async def create(
+    agent_id: str,
+    user_id: str = "system",
+    datasource_id: str | None = None,
+    *,
+    project_id: str = "",
+) -> dict[str, Any]:
     """
     创建新会话
 
@@ -209,11 +223,16 @@ async def create(agent_id: str, user_id: str = "system", datasource_id: str | No
         thread_id=thread_id,
         agent_id=agent_id,
         datasource_id=str(datasource_id or "").strip(),
+        project_id=str(project_id or "").strip(),
         now=now,
     )
 
     logger.info(f"创建新对话: {thread_id}, agent: {agent_id}")
-    return {"id": thread_id, "create_time": now.strftime("%Y-%m-%d %H:%M:%S")}
+    return {
+        "id": thread_id,
+        "project_id": str(project_id or "").strip(),
+        "create_time": now.strftime("%Y-%m-%d %H:%M:%S"),
+    }
 
 
 async def list_conversations(
@@ -404,6 +423,14 @@ async def list_all(
 async def get_datasource_id(conversation_id: str, user_id: str) -> str | None:
     """从业务会话表读取绑定的数据源组。"""
     return await conversation_dao.get_datasource_id(
+        conversation_id=conversation_id,
+        user_id=user_id,
+    )
+
+
+async def get_project_binding(conversation_id: str, user_id: str) -> str | None:
+    """读取会话临时复用列中的项目绑定。"""
+    return await conversation_dao.get_project_binding(
         conversation_id=conversation_id,
         user_id=user_id,
     )

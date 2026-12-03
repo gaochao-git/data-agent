@@ -14,6 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
 
@@ -33,6 +34,7 @@ from .agent.skills import format_skills_prompt
 from .agent.workspace.runtime_skill_snapshot import (
     list_snapshot_skill_metadata,
 )
+from .agent.workspace.workspace_project_mount import prepare_project_mount
 from .services import conversation_service as conversation
 from .services.agent_run.conversation_workspace import (
     ConversationWorkspaceRuntime,
@@ -41,6 +43,7 @@ from .services.agent_run.conversation_workspace import (
 )
 from .services.agent_run.uploaded_file_service import get_file_info
 from .services.datasource.manager import get_datasource_manager
+from .services.project_types import ProjectRuntimeContext
 from .services.semantic.run.semantic_conversation_context import (
     SemanticConversationContext,
     prepare_semantic_conversation_context,
@@ -596,6 +599,7 @@ async def _prepare_agent_workspace_runtime(
     semantic_context: SemanticConversationContext,
     runtime_options: AgentRuntimeOptions,
     created_date: str | None,
+    project_context: ProjectRuntimeContext | None = None,
 ) -> tuple[dict[str, str], ConversationWorkspaceRuntime, str]:
     """准备会话工作区并预物化语义目录；目录整体失败抛 _AgentRunPreparationError。
 
@@ -610,7 +614,11 @@ async def _prepare_agent_workspace_runtime(
         user_id=user_id_str,
         backend=runtime_options.workspace_backend,
         username=str(username or "").strip(),
+        project_id=project_context.project_id if project_context is not None else "",
+        project_plugin_names=project_context.plugin_names if project_context is not None else None,
+        project_files_root=Path(project_context.files_root) if project_context is not None else None,
     )
+    await _mount_project_files(workspace_paths["root"], project_context)
     # 语义目录预物化：agent 循环前把全部启用模型写好，模型可不经 semantic_search
     # 直接 dir_list/file_grep/file_read 检索 /mnt/user-data/workspace/.system/semantic/。
     # 目录是语义检索的唯一来源，物化异常属基础设施故障：带着空目录继续只会让
@@ -654,6 +662,24 @@ async def _prepare_agent_workspace_runtime(
         + "。目录中检索不到这些模型不代表数据源组没有该模型；如用户问题命中这些模型，如实说明本轮无法查询它们，不要判定为数据缺失。"
     )
     return workspace_paths, workspace_runtime, materialize_note
+
+
+async def _mount_project_files(
+    workspace_root: str,
+    project_context: ProjectRuntimeContext | None,
+) -> None:
+    """把项目源目录映射到 workspace/.system/project，不复制文件正文。"""
+    if project_context is None:
+        return
+    try:
+        await asyncio.to_thread(prepare_project_mount, workspace_root, project_context.files_root)
+    except Exception as err:
+        logger.error(
+            "项目文件映射失败: project_id=%s error=%s",
+            project_context.project_id,
+            err,
+        )
+        raise _AgentRunPreparationError("项目文件挂载失败，请稍后重试。") from None
 
 
 async def _load_runtime_skills_xml(

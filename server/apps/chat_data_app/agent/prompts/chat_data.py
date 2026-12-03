@@ -30,6 +30,12 @@ def _format_conversation_context(data_context: dict) -> str:
     if not isinstance(data_context, dict):
         return "{}"
     parts: list[str] = []
+    project = data_context.get("project")
+    if isinstance(project, dict) and str(project.get("project_id") or "").strip():
+        project_name = str(project.get("project_name") or project.get("project_id") or "").strip()
+        files_root = str(project.get("files_root") or "").strip()
+        project_path = f"{files_root.rstrip('/')}/{project_name}" if files_root else project_name
+        parts.append(f"## 当前项目\n- {project_path}")
     query_context = str(data_context.get("query_context") or "").strip()
     if query_context:
         parts.append("## 数据源组智能问数说明\n" + query_context)
@@ -85,6 +91,7 @@ ENVIRONMENT_BLOCK = """## 环境
 ├── user-data/
 │   ├── workspace/   中间文件写入该工作区（可读写，脚本、草稿、中间文件）
 │   │   └── .system/ 系统数据区（只读，不可写、不可删）
+│   │       ├── project/       当前项目文件只读映射
 │   │       ├── semantic/      语义模型目录
 │   │       ├── query_result/  查询结果卸载文件（按工具返回的 result_path 读取）
 │   │       └── tool-offload/  其它工具大结果卸载文件（按工具返回的 result_path 读取）
@@ -94,7 +101,7 @@ ENVIRONMENT_BLOCK = """## 环境
 
 目录规则：
 - 删除、移动、复制只作用于 `workspace` 或 `outputs`。
-- 上传文件位于 `uploads` 且未预解析：纯文本可直接读取；二进制文档先使用 `parse_document` 转为 `workspace` 中的可读文件，再继续处理。
+- 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `parse_document` 转为 `workspace` 中的可读文件，再继续处理。
 - 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `read_image(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
 
 # 会话记忆约定（仅主智能体）：独立成块，不得并入 ENVIRONMENT_BLOCK——
@@ -133,8 +140,8 @@ EXPLORE_SUBAGENT_PROMPT = f"""# 角色
   解读与建议由主智能体给出。
 - 你没有 MCP 工具：任务依赖 MCP 数据时，在回复中标注「需要 general 子智能体」
   并说明缺口，不要用本地文件或猜测替代。
-- 你没有产出交付物与执行命令类工具：唯一的写盘动作是 `parse_document` 把用户
-  上传文档的转换副本写入 workspace（仅为读取），除此之外不写文件、不改动数据。
+- 你没有产出交付物与执行命令类工具：唯一的写盘动作是 `parse_document` 把可读
+  文档的转换副本写入 workspace（仅为读取），除此之外不写文件、不改动数据。
 
 ## 工作方式
 - 严格围绕任务书目标收集，任务书没要求的扩展动作不要做。

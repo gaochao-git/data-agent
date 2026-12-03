@@ -1,10 +1,11 @@
-"""Agent 工具：按需把用户上传的原始文件解析为 Markdown 写入 workspace。
+"""Agent 工具：按需把用户上传或当前会话内的文件解析为 Markdown 写入 workspace。
 
-上传与解析解耦：用户上传文件只落 ``uploads``（只读区），agent 在需要分析文件内容时
-调用本工具，把文件解析为 ``<业务名>.md`` 写入 ``workspace``（可写区），随后用 ``file_read`` 读取。
+上传与解析解耦：用户上传文件只落 ``uploads``（只读区），项目文件位于固定只读映射；
+agent 在需要分析文件内容时调用本工具，把文件解析为 ``<业务名>.md`` 写入
+``workspace``（可写区），随后用 ``file_read`` 读取。
 
 安全边界：
-- ``source_path`` 必须落在当前会话的 ``uploads`` 子目录下（只能解析本会话上传的文件，禁止越权读取他人/系统文件）。
+- ``source_path`` 必须解析到当前会话可读的真实文件（upload、workspace、outputs 或项目只读映射），禁止越权读取他人文件。
 - ``target_path`` 只允许写入 ``workspace`` 或 ``outputs``（沿用 ``resolve_workspace_path`` 的写约束）。
 """
 
@@ -24,7 +25,6 @@ from apps.chat_data_app.agent.workspace.uploaded_file_parser import (
     parse_uploaded_file_to_markdown,
 )
 from utils.logger import get_logger
-from utils.upload_storage_crypto import original_upload_path
 
 from .common import tool_result_payload
 
@@ -47,30 +47,23 @@ async def _extract_markdown_with_fallback(src_physical: Path) -> tuple[str, str]
 
 
 def create_parse_document_tool(workspace_runtime: ConversationWorkspaceRuntime) -> list:
-    """构建按需解析上传文件的单一工具。"""
+    """构建按需解析当前会话文件的单一工具。"""
 
     @tool("parse_document", parse_docstring=True)
     async def parse_document(source_path: str, target_path: str, intent: str = "") -> str:
-        """把用户上传的原始文件解析为 Markdown 并写入 workspace。
+        """把当前会话内的文件解析为 Markdown 并写入 workspace。
 
         Args:
-            source_path: 用户上传的原始文件路径，形如 /mnt/user-data/uploads/<原始文件名>，必须是本会话 uploads 下真实存在的文件。
+            source_path: 当前会话内可读文件的规范路径，例如 /mnt/user-data/uploads/<文件名>、/mnt/user-data/workspace/<文件名>，或 /mnt/user-data/workspace/.system/project/<文件名>；必须是真实存在的文件。
             target_path: 解析后 Markdown 写入路径，形如 /mnt/user-data/workspace/<业务名>.md，文件名根据文件内容含义自行起清晰可读的名字（不要带随机后缀），只允许写入 workspace（或 outputs）。
             intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
         """
         root = workspace_runtime.workspace_root
         try:
             src_physical = resolve_workspace_path(root, source_path, writable=False)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             return tool_result_payload("parse_document", {"success": False, "error": f"source_path 无效: {exc}"})
 
-        ownership_target = original_upload_path(src_physical) or src_physical
-        uploads_physical_root = (Path(root) / "uploads").resolve()
-        if uploads_physical_root not in ownership_target.parents and ownership_target != uploads_physical_root:
-            return tool_result_payload(
-                "parse_document",
-                {"success": False, "error": "source_path 必须是本会话 /mnt/user-data/uploads/ 下的文件"},
-            )
         if not src_physical.exists() or not src_physical.is_file():
             return tool_result_payload("parse_document", {"success": False, "error": "source_path 指向的文件不存在"})
 

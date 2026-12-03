@@ -52,6 +52,18 @@ describe('conversationHistory', () => {
     ])
   })
 
+  it('uses project id as the group identity when the conversation is project-bound', () => {
+    const groups = buildConversationGroups([
+      conversation('project-conversation', '', { project_id: 'project_pay' }),
+    ], [
+      { id: 'project_pay', group_name: '支付领域本体' },
+    ], 'grouped')
+
+    expect(groups.map(group => [group.key, group.label, group.items.map(item => item.id)])).toEqual([
+      ['datasource:project_pay', '支付领域本体', ['project-conversation']],
+    ])
+  })
+
   it('keeps flat mode sorted with favorites first', () => {
     const groups = buildConversationGroups([
       conversation('old', 'ds_a', { updated_at: '2026-08-13 10:00:00' }),

@@ -43,6 +43,7 @@ from apps.chat_data_app.agent.workspace.workspace_sandbox_api import (
     SandboxExecutionSession,
     SandboxExecutionSessionRef,
 )
+from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
 
 
 @pytest.fixture(autouse=True)
@@ -65,6 +66,17 @@ def _workspace_root(tmp_path: Path) -> Path:
     for name in ("workspace", "outputs", "workspace/.system/tool-offload", "uploads"):
         (root / name).mkdir(parents=True, exist_ok=True)
     return root
+
+
+def test_project_files_use_readonly_sandbox_volume(tmp_path):
+    project_root = tmp_path / "projects" / "p1" / "files"
+    project_root.mkdir(parents=True)
+    volume = we_session._project_mount_volume(project_root)
+
+    assert volume is not None
+    assert volume.host.path == str(project_root.resolve())
+    assert volume.mount_path == PROJECT_VIRTUAL_ROOT
+    assert volume.read_only is True
 
 
 def _make_session(sandbox, workspace_root: Path, **kwargs) -> SandboxExecutionSession:

@@ -135,6 +135,17 @@ def _no_db_workspace_date(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_project_binding_db(monkeypatch):
+    """单元测试默认不查 user_threads 项目绑定；项目专项用例显式覆盖。"""
+    from apps.chat_data_app.services import conversation_service
+
+    async def _no_binding(_conversation_id, _user_id):
+        return None
+
+    monkeypatch.setattr(conversation_service, "get_project_binding", _no_binding)
+
+
+@pytest.fixture(autouse=True)
 def _no_setting_table_db(monkeypatch):
     """单元测试内配置变量表（chat_data_setting）不连真实数据库。
 

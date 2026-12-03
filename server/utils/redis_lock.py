@@ -122,8 +122,10 @@ async def redis_lease(key: str, *, ttl_seconds: int = 300) -> AsyncIterator[bool
             await client.aclose()
 
 
-def runtime_skills_lease_key(user_id: str) -> str:
-    return f"chatdata:lock:runtime:skills:{user_id}"
+def runtime_skills_lease_key(user_id: str, scope: str = "") -> str:
+    normalized_scope = str(scope or "").strip()
+    suffix = f":{normalized_scope}" if normalized_scope else ""
+    return f"chatdata:lock:runtime:skills:{user_id}{suffix}"
 
 
 def semantic_lease_key(user_id: str, datasource_id: str) -> str:

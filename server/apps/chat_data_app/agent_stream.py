@@ -22,6 +22,7 @@ from langchain_core.messages import (
 from utils.alarm import emit_llm_connection_alarm_if_needed, emit_llm_first_token_timeout_alarm
 from utils.logger import get_logger
 from utils.tool_call_markup import sanitize_message_payload
+from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
 
 from .agent import (
     AgentRunControls,
@@ -146,6 +147,7 @@ from .generation_speed import (
     estimate_stream_tokens,
 )
 from .services import conversation_service as conversation
+from .services import project_service
 from .services.agent_run.message_compose import (
     build_file_attachment_text,
     select_vision_attachments,
@@ -155,6 +157,7 @@ from .services.memory.conversation_memory_service import (
     after_agent_turn_with_memory,
     render_session_memory_block,
 )
+from .services.project_types import ProjectRuntimeContext
 from .services.runtime_config import LLM_FIRST_TOKEN_TIMEOUT_SECONDS
 from .services.setting_service import get_runtime_setting
 from .sse_protocol import (
@@ -1176,6 +1179,7 @@ def _create_agent_stream_adapter(
     initial_state: Any,
     config: dict[str, Any],
     request: Request | None,
+    project_context: Any | None = None,
     stream_started_wall_ms: int | None = None,
 ) -> "_AgentSseStreamAdapter":
     """装配本轮 Agent SSE 流适配器，挂到回调上下文并补发恢复重启事件。"""
@@ -1192,11 +1196,14 @@ def _create_agent_stream_adapter(
     interrupt_duration_writer = (
         partial(agent_inbox_service.add_executed_durations, callbacks.run_id) if callbacks.run_id else None
     )
+    run_context = {"user_id": callbacks.user_id, "operator_name": callbacks.username or ""}
+    if project_context is not None:
+        run_context.update(project_context.to_run_context())
     adapter = _AgentSseStreamAdapter(
         agent=agent,
         initial_state=initial_state,
         config=config,
-        run_context={"user_id": callbacks.user_id, "operator_name": callbacks.username or ""},
+        run_context=run_context,
         request=request,
         visible_message_filter=_is_chat_data_visible_stream_message,
         disconnect_log=_DisconnectLog(id=callbacks.thread_id),
@@ -1485,6 +1492,90 @@ async def _admit_adopted_messages(
             stream_adapter.queue_event(_format_sse(SSE_EVENT_INBOX_ADMITTED, {"message_ids": visible_ids}))
 
 
+async def _resolve_project_runtime_context(
+    conversation_id: str,
+    user_id: str,
+) -> ProjectRuntimeContext | None:
+    """从会话绑定恢复项目当前配置；绑定不存在时保持旧链路。"""
+    binding = await conversation.get_project_binding(conversation_id, user_id)
+    if binding is None:
+        return None
+    try:
+        return await project_service.get_runtime_context(binding, user_id=user_id)
+    except project_service.ProjectNotFoundError:
+        # datasource_id 是项目 ID 的临时承载列；查不到项目时按旧数据源绑定处理。
+        return None
+
+
+def _project_data_context(project_context: ProjectRuntimeContext | None) -> dict[str, Any]:
+    if project_context is None:
+        return {}
+    return {
+        "project": {
+            "project_id": project_context.project_id,
+            "project_name": project_context.project_name,
+            "files_root": PROJECT_VIRTUAL_ROOT,
+        }
+    }
+
+
+@dataclass(frozen=True)
+class _ChatDataRunPreparation:
+    project_context: ProjectRuntimeContext | None
+    semantic_context: Any
+    model_id: str | None
+    datasource_id: str | None
+    runtime_options: Any
+    workspace_paths: dict[str, str]
+    workspace_runtime: Any
+    semantic_materialize_note: str
+    file_attachments: list[dict[str, Any]]
+
+
+async def _prepare_chat_data_run(
+    req: ChatDataStreamRequest,
+    log_phase: Callable[[str], None],
+) -> _ChatDataRunPreparation:
+    project_context = await _resolve_project_runtime_context(req.thread_id, req.user_id or "system")
+    semantic_context, hot_defaults, created_date, file_attachments = await asyncio.gather(
+        _prepare_agent_semantic_context(
+            thread_id=req.thread_id,
+            datasource_id=None if project_context is not None else req.datasource_id,
+            user_id=req.user_id,
+            semantic_config_id=req.semantic_config_id,
+        ),
+        get_subagent_hot_defaults(),
+        _resolve_workspace_created_date(req.thread_id, req.user_id),
+        _resolve_file_attachments(req.file_ids, user_id=req.user_id, thread_id=req.thread_id),
+    )
+    model_id = req.model_id
+    datasource_id = semantic_context.datasource_id
+    runtime_options = resolve_agent_runtime_options(user_id=req.user_id, **hot_defaults)
+    log_phase("prepare_inputs")
+    workspace_paths, workspace_runtime, semantic_materialize_note = await _prepare_agent_workspace_runtime(
+        thread_id=req.thread_id,
+        datasource_id=datasource_id,
+        user_id=req.user_id,
+        username=req.username,
+        semantic_context=semantic_context,
+        runtime_options=runtime_options,
+        created_date=created_date,
+        project_context=project_context,
+    )
+    log_phase("workspace_runtime")
+    return _ChatDataRunPreparation(
+        project_context=project_context,
+        semantic_context=semantic_context,
+        model_id=model_id,
+        datasource_id=datasource_id,
+        runtime_options=runtime_options,
+        workspace_paths=workspace_paths,
+        workspace_runtime=workspace_runtime,
+        semantic_materialize_note=semantic_materialize_note,
+        file_attachments=file_attachments,
+    )
+
+
 async def _run_chat_data_agent_stream(
     *,
     req: ChatDataStreamRequest,
@@ -1497,7 +1588,6 @@ async def _run_chat_data_agent_stream(
     datasource_id = req.datasource_id
     user_id = req.user_id
     username = req.username
-    semantic_config_id = req.semantic_config_id
     request = req.request
     model_id = req.model_id
     file_selections = req.file_selections
@@ -1506,7 +1596,6 @@ async def _run_chat_data_agent_stream(
     enable_thinking = req.enable_thinking
     thinking_effort = req.thinking_effort
     skill_names = req.skill_names
-    file_ids = req.file_ids
     run_id = req.run_id
     adopted_messages = req.adopted_messages
     resume_answer = req.resume_answer
@@ -1520,40 +1609,19 @@ async def _run_chat_data_agent_stream(
     selected_files = parse_file_selections(file_selections)
     callbacks: _AgentRunStreamCallbacks | None = None
     try:
-        # 无依赖的准备项一次并行：语义上下文（含数据源校验）/ 子智能体热默认 /
-        # 会话创建日期 / 附件解析。语义上下文失败仍按 _AgentRunPreparationError
-        # 终止本轮；其余任务异常与串行版相同直接冒泡，不改变错误处理边界。
-        semantic_context, hot_defaults, created_date, file_attachments = await asyncio.gather(
-            _prepare_agent_semantic_context(
-                thread_id=thread_id,
-                datasource_id=datasource_id,
-                user_id=user_id,
-                semantic_config_id=semantic_config_id,
-            ),
-            get_subagent_hot_defaults(),
-            _resolve_workspace_created_date(thread_id, user_id),
-            _resolve_file_attachments(file_ids, user_id=user_id, thread_id=thread_id),
-        )
-        datasource_id = semantic_context.datasource_id
-        # 部署能力（隔离后端/Bash）只由服务端配置决定：不再接受请求级 runtime_options 覆盖
-        runtime_options = resolve_agent_runtime_options(
-            user_id=user_id,
-            **hot_defaults,
-        )
-        log_phase("prepare_inputs")
-        workspace_paths, workspace_runtime, semantic_materialize_note = await _prepare_agent_workspace_runtime(
-            thread_id=thread_id,
-            datasource_id=datasource_id,
-            user_id=user_id,
-            username=username,
-            semantic_context=semantic_context,
-            runtime_options=runtime_options,
-            created_date=created_date,
-        )
-        log_phase("workspace_runtime")
+        prepared = await _prepare_chat_data_run(req, log_phase)
     except _AgentRunPreparationError as exc:
         yield await _persist_agent_failure(req, None, exc, exc.message)
         raise AgentRunStreamFailedError from None
+    project_context = prepared.project_context
+    semantic_context = prepared.semantic_context
+    model_id = prepared.model_id
+    datasource_id = prepared.datasource_id
+    runtime_options = prepared.runtime_options
+    workspace_paths = prepared.workspace_paths
+    workspace_runtime = prepared.workspace_runtime
+    semantic_materialize_note = prepared.semantic_materialize_note
+    file_attachments = prepared.file_attachments
     # 引用文件校验必须在 workspace 就绪之后：@ 菜单可引用的文件以工作区实际内容为准。
     valid_file_selections = _validate_workspace_file_selections(selected_files, workspace_paths["root"])
 
@@ -1571,6 +1639,7 @@ async def _run_chat_data_agent_stream(
     # 数据上下文区承载物化说明与数据源组智能问数说明（2026-11-10 恢复注入）；
     # 恒传 dict 兼容 build_unified_system_prompt 的既有口径（无内容时空 dict → 空文本）。
     data_context: Any = {"semantic_materialize_note": semantic_materialize_note} if semantic_materialize_note else {}
+    data_context.update(_project_data_context(project_context))
     if query_context := await get_datasource_manager().get_query_context(datasource_id):
         data_context["query_context"] = query_context
     available_skills_xml = await _load_runtime_skills_xml(
@@ -1689,6 +1758,7 @@ async def _run_chat_data_agent_stream(
                     values={
                         "datasource_id": datasource_id,
                         "source_type": str((semantic_context.datasource_meta or {}).get("source_type") or ""),
+                        "project": project_context,
                     }
                 ),
                 model_invocation=ModelInvocationConfig(
@@ -1717,6 +1787,7 @@ async def _run_chat_data_agent_stream(
                 initial_state=initial_state,
                 config=config,
                 request=request,
+                project_context=project_context,
                 stream_started_wall_ms=stream_started_wall_ms,
             )
 

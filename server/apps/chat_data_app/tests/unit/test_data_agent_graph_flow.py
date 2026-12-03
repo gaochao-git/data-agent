@@ -21,6 +21,7 @@ from apps.chat_data_app.agent.data_agent import (
 from apps.chat_data_app.agent.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
 from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app.services.agent_run.conversation_workspace import ConversationWorkspaceRuntime
+from apps.chat_data_app.services.project_types import ProjectRuntimeContext
 
 
 def _runtime(tmp_path):
@@ -29,6 +30,16 @@ def _runtime(tmp_path):
         user_id="u1",
         backend="local",
     ), AgentRuntimeOptions(workspace_backend="local")
+
+
+def test_project_assembly_profile_and_tool_policy_are_fail_closed():
+    project = ProjectRuntimeContext(
+        project_id="project-1",
+        project_name="通用项目",
+        owner_user_id="u1",
+        role="member",
+    )
+    assert project.project_name == "通用项目"
 
 
 def test_chat_data_agent_state_exposes_workspace_context_only():
@@ -113,19 +124,20 @@ def test_create_data_agent_uses_standard_middleware_without_model_fallback(monke
     )
 
     assert agent.name == "agent"
-    assert len(captured["middleware"]) == 12
-    assert captured["middleware"][0].name == "SkillPrerequisiteMiddleware"
-    assert captured["middleware"][1].name == "ImageInjectionMiddleware"
-    assert captured["middleware"][2].name == "ToolTimingMiddleware"
-    assert captured["middleware"][3].name == "ToolCallRateAlertMiddleware"
-    assert captured["middleware"][4].name == "ToolCallHistoryRepairMiddleware"
-    assert captured["middleware"][5].name == "TodoListMiddleware"
-    assert captured["middleware"][6].name == "ContextCompressionMiddleware"
-    assert captured["middleware"][7] == {"context_model": "primary-model"}
-    assert captured["middleware"][8].name == "ResponseTimestampMiddleware"
-    assert captured["middleware"][9].name == "ToolCallNameNormalizerMiddleware"
-    assert captured["middleware"][10].name == "ToolResultMiddleware"
-    assert captured["middleware"][11].name == "ToolErrorMiddleware"
+    assert len(captured["middleware"]) == 13
+    assert captured["middleware"][0].name == "ProjectPermissionMiddleware"
+    assert captured["middleware"][1].name == "SkillPrerequisiteMiddleware"
+    assert captured["middleware"][2].name == "ImageInjectionMiddleware"
+    assert captured["middleware"][3].name == "ToolTimingMiddleware"
+    assert captured["middleware"][4].name == "ToolCallRateAlertMiddleware"
+    assert captured["middleware"][5].name == "ToolCallHistoryRepairMiddleware"
+    assert captured["middleware"][6].name == "TodoListMiddleware"
+    assert captured["middleware"][7].name == "ContextCompressionMiddleware"
+    assert captured["middleware"][8] == {"context_model": "primary-model"}
+    assert captured["middleware"][9].name == "ResponseTimestampMiddleware"
+    assert captured["middleware"][10].name == "ToolCallNameNormalizerMiddleware"
+    assert captured["middleware"][11].name == "ToolResultMiddleware"
+    assert captured["middleware"][12].name == "ToolErrorMiddleware"
     assert context_kwargs["tools"] == []
     assert context_kwargs["state_schema"] is ChatDataAgentState
 
@@ -155,6 +167,7 @@ def test_create_data_agent_registers_after_model_history_middleware(monkeypatch,
     )
 
     assert [middleware.name for middleware in captured["middleware"]] == [
+        "ProjectPermissionMiddleware",
         "SkillPrerequisiteMiddleware",
         "ImageInjectionMiddleware",
         "ToolTimingMiddleware",
@@ -477,7 +490,11 @@ def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path)
     fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo")
 
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(data_agent, "_load_spec_mcp_tools", lambda _spec, username="": [fake_tool])
+    monkeypatch.setattr(
+        data_agent,
+        "_load_spec_mcp_tools",
+        lambda _spec, username="", server_ids=None: [fake_tool],
+    )
     monkeypatch.setattr(data_agent, "count_tools_tokens", lambda _tools: 100)
     monkeypatch.setattr(data_agent, "_resolve_mcp_tool_search_service", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())

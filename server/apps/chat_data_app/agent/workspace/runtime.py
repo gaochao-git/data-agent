@@ -37,17 +37,30 @@ from utils.storage_paths import (
     assert_workspace_root,
     conversation_semantic_dir_from_workspace,
     conversation_thread_dir,
+    project_runtime_skills_cache_dir,
     semantic_cache_dir,
     write_semantic_cache_ref,
 )
 from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME
 from utils.upload_storage_crypto import materialize_plaintext, original_upload_path
-from utils.workspace_system_paths import SEMANTIC_DIR_NAME, SEMANTIC_VIRTUAL_ROOT, SYSTEM_DIR_NAME
+from utils.workspace_system_paths import (
+    PROJECT_VIRTUAL_ROOT,
+    SEMANTIC_DIR_NAME,
+    SEMANTIC_VIRTUAL_ROOT,
+    SYSTEM_DIR_NAME,
+)
 
 from .artifact_registry import parse_output_artifact
 from .office_preview_html import normalize_office_preview_html
 from .officecli_adapter import OFFICECLI_NO_AUTO_RESIDENT_ENV
 from .workspace_path_policy import WORKSPACE_PATH_POLICY
+from .workspace_project_mount import (
+    is_project_mount_relative_path,
+    project_mount_path,
+    project_mount_source,  # noqa: F401  # 工作区统一入口向 services 层转发，避免新增反向依赖
+    project_mount_visible_path,
+    resolve_project_mount_path,
+)
 from .workspace_special_services import (
     semantic_model_workspace_service,
     workspace_artifact_service,
@@ -210,6 +223,9 @@ class ConversationWorkspaceRuntime:
     # 当前用户有权访问的全部技能名（由请求入口按 user_id 解析得到）。
     # 仅用于说明/调试，不作为本地读取的前置条件。
     available_skill_names: list[str] = field(default_factory=list)
+    project_id: str = ""
+    project_plugin_names: tuple[str, ...] | None = None
+    project_files_root: Path | None = None
     _runtime_skills_dir: Path | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -236,7 +252,11 @@ class ConversationWorkspaceRuntime:
     @property
     def runtime_skills_dir(self) -> Path:
         """本次运行固定的 runtime-skills 目录；未解析时回退旧会话路径。"""
-        return self._runtime_skills_dir or runtime_skills_snapshot_dir_from_workspace(self.workspace_root)
+        if self._runtime_skills_dir is not None:
+            return self._runtime_skills_dir
+        if self.project_id:
+            return project_runtime_skills_cache_dir(self.user_id, self.project_id)
+        return runtime_skills_snapshot_dir_from_workspace(self.workspace_root)
 
     async def ensure_runtime_skills_async(self) -> Path:
         """解析并返回本次运行最新的共享技能快照目录。"""
@@ -247,6 +267,8 @@ class ConversationWorkspaceRuntime:
             self.user_id,
             cid,
             username=self.username,
+            project_id=self.project_id,
+            plugin_names=self.project_plugin_names,
         )
         return self._runtime_skills_dir
 
@@ -280,6 +302,8 @@ class ConversationWorkspaceRuntime:
                 self.user_id,
                 cid,
                 username=self.username,
+                project_id=self.project_id,
+                plugin_names=self.project_plugin_names,
                 target_dir=snapshot_dir,
             )
         except Exception as err:
@@ -681,6 +705,17 @@ def resolve_workspace_path(
     else:
         WORKSPACE_PATH_POLICY.assert_readable(logical_path)
 
+    relative_path = str(getattr(logical_path, "relative_path", "") or "")
+    if is_project_mount_relative_path(relative_path):
+        project_target = resolve_project_mount_path(
+            workspace_root,
+            relative_path=relative_path,
+            writable=writable,
+        )
+        if project_target is None:
+            raise FileNotFoundError(f"项目文件目录未挂载: {path}")
+        return project_target
+
     semantic_target = _resolve_semantic_workspace_path(
         workspace_root,
         logical_path,
@@ -726,6 +761,9 @@ def is_managed_semantic_model_workspace_path(workspace_root: str, path: Path) ->
 def to_visible_path(workspace_root: str, path: Path) -> str:
     """把物理路径转为模型/前端可见路径（统一规范前缀 /mnt/user-data/）。"""
     root = Path(workspace_root).resolve()
+    project_visible = project_mount_visible_path(root, path)
+    if project_visible is not None:
+        return project_visible
     target = path.resolve()
     semantic_root = conversation_semantic_dir_from_workspace(workspace_root).resolve()
     # 仅做物理路径→规范前缀的显示映射；旧目录不再被读取、列举或上传。
@@ -810,6 +848,9 @@ class WorkspacePathMapping:
         self._semantic_physical = str(
             self.semantic_cache_dir or conversation_semantic_dir_from_workspace(self.workspace_root)
         ).rstrip("/")
+        self._project_virtual = PROJECT_VIRTUAL_ROOT
+        project_mount = project_mount_path(self.workspace_root)
+        self._project_physical = str(project_mount.resolve()) if project_mount.is_symlink() else ""
         # 语义前缀必须按「路径段边界」替换：裸 str.replace 会把 semantic-backup、
         # semanticX、semantic.yaml 之类同前缀路径一并改写，导致校验解析到共享根、
         # 执行却翻到缓存目录。段字符含 . 与 -，结尾只允许分隔符或串尾。
@@ -843,6 +884,8 @@ class WorkspacePathMapping:
             out = out.replace(virtual_root, physical)
         # 3) 语义缓存虚拟 → 物理（cache 在共享工作区之外，按路径段边界替换）。
         out = self._semantic_virtual_re.sub(lambda _match: self._semantic_physical, out)
+        if self._project_physical:
+            out = out.replace(self._project_virtual, self._project_physical)
         # 4) 其余工作区虚拟 → 物理（单次替换，root 不含 /mnt/user-data/，不自引用）。
         out = self._VIRTUAL_RE.sub(lambda m: f"{self._root}/{m.group(1)}", out)
         return out
@@ -857,6 +900,8 @@ class WorkspacePathMapping:
             if physical:
                 out = out.replace(physical, virtual_root)
         # 2) 语义缓存物理 → 虚拟（同样按路径段边界，避免误遮蔽 ds1-backup 一类目录）。
+        if self._project_physical:
+            out = out.replace(self._project_physical, self._project_virtual)
         if self._semantic_physical:
             out = self._semantic_physical_re.sub(lambda _match: self._virtual_semantic_prefix, out)
         # 3) 工作区物理 → 虚拟。

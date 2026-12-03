@@ -78,6 +78,20 @@ def test_format_conversation_context_empty_without_note():
     assert "## 当前语义模型" not in text
 
 
+def test_format_conversation_context_clarifies_project_mount_path():
+    text = chat_data._format_conversation_context(
+        {
+            "project": {
+                "project_id": "p1",
+                "project_name": "非现场管理项目",
+                "files_root": "/mnt/user-data/workspace/.system/project",
+            }
+        }
+    )
+
+    assert text == "## 当前项目\n- /mnt/user-data/workspace/.system/project/非现场管理项目"
+
+
 def test_build_data_context_text_returns_empty_without_data_context():
     assert chat_data.build_data_context_text() == ""
     assert chat_data.build_data_context_text(data_context=None) == ""

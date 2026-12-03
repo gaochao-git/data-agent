@@ -228,6 +228,41 @@ class AgentScheduleEnabledRequest(BaseModel):
     enabled_flag: int = Field(..., ge=0, le=1, description="启用状态：1-启用，0-停用")
 
 
+class ProjectConfigPayload(BaseModel):
+    """项目当前可执行配置；由 owner/admin 直接维护。"""
+
+    project_files: dict[str, str] = Field(
+        default_factory=dict,
+        description="项目只读文件映射，键为项目内相对路径；文本存原文，二进制存 base64 数据封装",
+    )
+    plugin_names: list[str] = Field(default_factory=list, description="项目绑定的插件名列表")
+
+
+class ProjectCreateRequest(ProjectConfigPayload):
+    """创建项目请求。"""
+
+    project_name: str = Field(..., min_length=1, max_length=128)
+    description: str = Field(default="", max_length=1000)
+
+
+class ProjectUpdateRequest(ProjectCreateRequest):
+    """更新项目基本信息与当前执行配置。"""
+
+
+class ProjectMemberItem(BaseModel):
+    """项目成员授权项。"""
+
+    user_id: str = Field(..., min_length=1, max_length=100)
+    user_name: str = Field(default="", max_length=100)
+    role: Literal["owner", "admin", "member", "viewer"] = Field(default="member")
+
+
+class ProjectMembersReplaceRequest(BaseModel):
+    """整体替换项目成员；项目 owner 始终保留。"""
+
+    members: list[ProjectMemberItem] = Field(default_factory=list)
+
+
 class ChatDataSettingUpsertRequest(BaseModel):
     """后台配置变量覆盖请求（key 限注册表白名单；已软删的 key 自动复用原行恢复）"""
 

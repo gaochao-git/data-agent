@@ -1,0 +1,113 @@
+from pathlib import Path
+
+from apps.chat_data_app.routers import projects as projects_router
+from apps.chat_data_app.services import project_service
+
+
+def test_project_api_contract(client, auth_headers, monkeypatch):
+    async def create_project(payload, *, user_id, user_name):
+        assert payload.project_name == "支付监管"
+        assert (user_id, user_name) == ("user_a", "测试用户")
+        return {
+            "project_id": "p1",
+            "project_name": payload.project_name,
+            "role": "owner",
+        }
+
+    async def list_projects(user_id):
+        assert user_id == "user_a"
+        return [{"project_id": "p1", "project_name": "支付监管", "role": "owner"}]
+
+    async def update_project(project_id, payload, *, user_id, user_name):
+        assert (
+            project_id,
+            payload.project_name,
+            user_id,
+            user_name,
+        ) == (
+            "p1",
+            "支付监管（增强）",
+            "user_a",
+            "测试用户",
+        )
+        return {
+            "project_id": "p1",
+            "project_name": payload.project_name,
+        }
+
+    async def delete_project(project_id, *, user_id, user_name):
+        assert (project_id, user_id, user_name) == ("p1", "user_a", "测试用户")
+
+    monkeypatch.setattr(project_service, "create_project", create_project)
+    monkeypatch.setattr(project_service, "list_projects", list_projects)
+    monkeypatch.setattr(project_service, "update_project", update_project)
+    monkeypatch.setattr(project_service, "delete_project", delete_project)
+
+    created = client.post(
+        "/api/chatdata/projects",
+        json={
+            "project_name": "支付监管",
+            "project_files": {"AGENTS.md": "规则"},
+            "plugin_names": ["ontology-tools"],
+        },
+        headers=auth_headers,
+    )
+    assert created.status_code == 200
+    assert created.json()["data"]["project_id"] == "p1"
+
+    listed = client.get("/api/chatdata/projects", headers=auth_headers)
+    assert listed.json()["data"]["projects"][0]["project_name"] == "支付监管"
+
+    updated = client.put(
+        "/api/chatdata/projects/p1",
+        json={
+            "project_name": "支付监管（增强）",
+            "description": "更新后的项目",
+            "project_files": {},
+            "plugin_names": [],
+        },
+        headers=auth_headers,
+    )
+    assert updated.json()["data"]["project_name"] == "支付监管（增强）"
+
+    deleted = client.delete("/api/chatdata/projects/p1", headers=auth_headers)
+    assert deleted.json()["msg"] == "项目已删除"
+
+
+def test_project_api_maps_permission_error(client, auth_headers, monkeypatch):
+    async def list_projects(_user_id):
+        raise project_service.ProjectPermissionError("无权访问项目")
+
+    monkeypatch.setattr(project_service, "list_projects", list_projects)
+    response = client.get("/api/chatdata/projects", headers=auth_headers)
+    assert response.json()["code"] == 40301
+
+
+def test_project_office_preview_api_reuses_renderer(client, auth_headers, monkeypatch):
+    target_path = Path("/tmp/report.docx")
+
+    async def resolve_preview_file(project_id, *, file_path):
+        assert (project_id, file_path) == ("p1", "references/report.docx")
+        return target_path
+
+    async def render_preview(target, user_id, *, max_bytes):
+        assert target == target_path
+        assert user_id == "system"
+        assert max_bytes == project_service.PROJECT_FILE_MAX_BYTES
+        return {
+            "available": True,
+            "renderer": "officecli-html",
+            "html": "<div>项目报告</div>",
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(project_service, "resolve_project_office_preview_file", resolve_preview_file)
+    monkeypatch.setattr(projects_router, "render_skill_office_preview", render_preview)
+    response = client.get(
+        "/api/chatdata/projects/p1/files/office-preview",
+        params={"file_path": "references/report.docx"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["html"] == "<div>项目报告</div>"

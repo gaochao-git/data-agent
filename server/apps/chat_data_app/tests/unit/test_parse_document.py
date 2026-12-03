@@ -10,6 +10,7 @@ import pytest
 from apps.chat_data_app.agent.tools import parse_document as parse_document_module
 from apps.chat_data_app.agent.tools.parse_document import create_parse_document_tool
 from apps.chat_data_app.agent.workspace.runtime import ConversationWorkspaceRuntime
+from apps.chat_data_app.agent.workspace.workspace_project_mount import prepare_project_mount
 
 
 def _make_runtime(tmp_path) -> ConversationWorkspaceRuntime:
@@ -96,8 +97,15 @@ async def test_parse_document_rejects_invalid_source_path(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_rejects_source_outside_uploads(tmp_path):
+async def test_parse_document_accepts_workspace_source(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
+    (Path(runtime.workspace_root) / "workspace" / "a.txt").write_text("hello", encoding="utf-8")
+
+    async def _fake_parse(path):
+        assert path.name == "a.txt"
+        return "# parsed"
+
+    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
     tool = create_parse_document_tool(runtime)[0]
     result = await tool.ainvoke(
         {
@@ -106,8 +114,31 @@ async def test_parse_document_rejects_source_outside_uploads(tmp_path):
         }
     )
     payload = _payload(result)
-    assert payload["success"] is False
-    assert "uploads" in payload["error"]
+    assert payload["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_parse_document_accepts_project_mount_source(tmp_path, monkeypatch):
+    runtime = _make_runtime(tmp_path)
+    project_root = tmp_path / "project-files"
+    project_root.mkdir()
+    (project_root / "规则.pdf").write_bytes(b"%PDF-1.4")
+    prepare_project_mount(runtime.workspace_root, project_root)
+
+    async def _fake_parse(path):
+        assert path.name == "规则.pdf"
+        return "# 规则"
+
+    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
+    tool = create_parse_document_tool(runtime)[0]
+    result = await tool.ainvoke(
+        {
+            "source_path": "/mnt/user-data/workspace/.system/project/规则.pdf",
+            "target_path": "/mnt/user-data/workspace/规则.md",
+        }
+    )
+    payload = _payload(result)
+    assert payload["success"] is True
 
 
 @pytest.mark.asyncio

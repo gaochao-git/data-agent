@@ -9,6 +9,12 @@ import requestStream from '@/utils/requestStream'
 import { parseSseChunk } from '../utils/sse'
 import type { AdminSkillInfo } from '../utils/skillAdmin'
 import type {
+  ChatDataProject,
+  ChatDataProjectCreatePayload,
+  ChatDataProjectMember,
+  ChatDataProjectMemberPayload,
+} from '../types/project'
+import type {
   ApiResponse,
   DataSource,
   ConversationItem,
@@ -65,6 +71,7 @@ export {
 const CHATDATA_API_PREFIX = '/agents/api/chatdata'
 const DATASOURCE_API_PREFIX = `${CHATDATA_API_PREFIX}/datasources`
 const ADMIN_DATASOURCE_API_PREFIX = `${CHATDATA_API_PREFIX}/admin/datasources`
+const PROJECT_API_PREFIX = `${CHATDATA_API_PREFIX}/projects`
 
 type DatasourceListParams = { include_tables?: boolean }
 type SemanticConfigCreatePayload = Omit<
@@ -104,6 +111,90 @@ type DatasourceGroupPayload = {
   }>
 }
 type DatasourceGroupMetadataSyncPayload = { template_table_names: string[] }
+
+// ============ 通用智能体项目 API ============
+
+export interface ProjectOfficeHtmlPreview {
+  available: boolean
+  reason?: string
+  renderer?: 'officecli-html'
+  html?: string
+  truncated?: boolean
+}
+
+export function getProjects(): Promise<ApiResponse<{ projects: ChatDataProject[] }>> {
+  return request({
+    url: PROJECT_API_PREFIX,
+    method: 'get'
+  })
+}
+
+export function getProject(projectId: string): Promise<ApiResponse<ChatDataProject>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
+    method: 'get'
+  })
+}
+
+export function createProject(
+  data: ChatDataProjectCreatePayload
+): Promise<ApiResponse<ChatDataProject>> {
+  return request({
+    url: PROJECT_API_PREFIX,
+    method: 'post',
+    data
+  })
+}
+
+export function updateProject(
+  projectId: string,
+  data: ChatDataProjectCreatePayload
+): Promise<ApiResponse<ChatDataProject>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
+    method: 'put',
+    data
+  })
+}
+
+export function deleteProject(projectId: string): Promise<ApiResponse<null>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
+    method: 'delete'
+  })
+}
+
+export function getProjectMembers(
+  projectId: string
+): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
+    method: 'get'
+  })
+}
+
+export function replaceProjectMembers(
+  projectId: string,
+  members: ChatDataProjectMemberPayload[]
+): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
+    method: 'put',
+    data: { members }
+  })
+}
+
+/** 获取项目内 Office 文件的服务端 HTML 预览。 */
+export function getProjectOfficeHtmlPreview(
+  projectId: string,
+  filePath: string
+): Promise<ApiResponse<ProjectOfficeHtmlPreview>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/office-preview`,
+    method: 'get',
+    params: { file_path: filePath }
+  })
+}
 
 // ============ 技能 API ============
 
@@ -847,8 +938,9 @@ export function getConversations(
 export function createConversation(data: {
   agent_id: string
   datasource_id?: string
+  project_id?: string
   title?: string
-}): Promise<ApiResponse<{ id: string; conversation?: ConversationItem; create_time?: string }>> {
+}): Promise<ApiResponse<{ id: string; project_id?: string; conversation?: ConversationItem; create_time?: string }>> {
   return request({
     url: '/agents/api/chatdata/conversations',
     method: 'post',
@@ -1851,8 +1943,14 @@ export function getConversationTokenUsageDetail(conversationId: string): Promise
   })
 }
 
-/** 获取历史会话绑定的数据源组与实际使用模型。 */
-export function getConversationContext(conversationId: string): Promise<ApiResponse<{ conversation_id: string; datasource_id?: string | null; model_id?: string | null }>> {
+/** 获取历史会话绑定的项目/数据源组与实际使用模型。 */
+export function getConversationContext(conversationId: string): Promise<ApiResponse<{
+  conversation_id: string
+  datasource_id?: string | null
+  project_id?: string | null
+  project_name?: string | null
+  model_id?: string | null
+}>> {
   return request({
     url: `/agents/api/chatdata/conversations/${conversationId}/context`,
     method: 'get',

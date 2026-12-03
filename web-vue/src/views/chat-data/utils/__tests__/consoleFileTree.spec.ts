@@ -376,6 +376,27 @@ describe('buildProducedFileTree 同级排序', () => {
     expect(outputs.children[0]!.children.length).toBeGreaterThan(0)
     expect(outputs.children[1]!.file).toBeTruthy()
   })
+
+  it('项目目录按真实路径展示在 .system/project 下', () => {
+    const relativePath = 'workspace/.system/project/非现场管理项目/制度.xlsx'
+    const { directories } = buildProducedFileTree(
+      buildProducedFiles([{ relative_path: relativePath, size: 1, mtime: 0 }]),
+      [
+        { relative_path: 'workspace/.system/project' },
+        { relative_path: 'workspace/.system/project/空目录' },
+      ],
+    )
+    const workspace = directories.find(node => node.path === 'workspace')!
+    const system = workspace.children.find(node => node.name === '.system')!
+    const project = system.children.find(node => node.name === 'project')!
+    const businessDirectory = project.children.find(node => node.name === '非现场管理项目')!
+    const emptyDirectory = project.children.find(node => node.name === '空目录')!
+    const projectFile = businessDirectory.children.find(node => node.name === '制度.xlsx')!
+
+    expect(project.path).toBe('workspace/.system/project')
+    expect(emptyDirectory.file).toBeUndefined()
+    expect(projectFile.file?.relativePath).toBe(relativePath)
+  })
 })
 
 describe('getFileSize（目录占用总大小）', () => {

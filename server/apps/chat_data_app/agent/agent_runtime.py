@@ -19,6 +19,7 @@ from utils.logger import get_logger
 
 from ..services.llm_config import get_chat_data_llm
 from .middleware.assembly import assemble_middleware
+from .middleware.project_permission import create_project_permission_middleware
 from .middleware.skill_prerequisite import SkillPrerequisiteMiddleware
 from .middleware.tool_call_normalizer import (
     create_tool_call_name_normalizer_middleware,
@@ -150,6 +151,7 @@ def on_tool_error(exc: Exception, request: Any) -> str:
 MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "ToolExecutionFenceMiddleware",  # 租约围栏必须最外层：所有权丢失不能被内层转成普通工具失败
     "MCPToolDiscoveryMiddleware",  # 先拦幻觉直调 MCP 目标工具，再进入审批；避免用户先批一次才被拒
+    "ProjectPermissionMiddleware",  # 每次工具调用前重新校验项目成员、版本和工具策略
     "SkillPrerequisiteMiddleware",  # 工具声明 required_skills 时，先拦未加载技能，再进入审批
     "ToolApprovalMiddleware",  # 工具审批：在围栏之内、任何工具副作用之前中断询问（交互会话装配）
     "ImageInjectionMiddleware",  # 图片注入在压缩/预算外层：注入的图片要被正确计费与统计
@@ -207,6 +209,7 @@ def build_standard_agent_middleware(
         "ToolApprovalMiddleware": tool_approval_middleware,
         "ImageInjectionMiddleware": image_injection_middleware,
         "MCPToolDiscoveryMiddleware": mcp_tool_discovery_middleware,
+        "ProjectPermissionMiddleware": create_project_permission_middleware(),
         "SkillPrerequisiteMiddleware": SkillPrerequisiteMiddleware(TOOL_REQUIRED_SKILLS),
         "ToolTimingMiddleware": create_tool_timing_middleware(),
         "ToolCallRateAlertMiddleware": create_tool_call_rate_alert_middleware(),

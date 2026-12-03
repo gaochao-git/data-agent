@@ -36,6 +36,59 @@ CREATE TABLE `chat_data_plugin_permission` (
 `chat_data_plugin_permission` 的唯一键不含 `delete_flag`。生产库账号无 DELETE 权限，
 撤销授权只能软删；重新授权必须复活同一行，不能插新行。
 
+### 通用智能体项目
+
+项目使用稳定 `project_id`，数据库只保存项目元数据、绑定的插件和成员关系；
+项目文件正文保存在 `CHAT_DATA_HOME/projects/<project_id>/files/`，单文件上限
+20MB、项目总上限 50MB。会话暂复用 `user_threads.datasource_id` 列保存项目 ID，
+不新增项目列、不记录版本号。该列为临时承载方案，后续项目契约稳定后再改成
+正式 `project_id` 列。上线前执行：
+
+```sql
+CREATE TABLE `chat_data_project` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
+  `project_name` varchar(128) NOT NULL DEFAULT '' COMMENT '项目名称',
+  `project_description` varchar(1000) NOT NULL DEFAULT '' COMMENT '项目说明',
+  `owner_user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户ID',
+  `owner_user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户名',
+  `plugin_names_json` text NOT NULL COMMENT '项目绑定的插件名JSON数组',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_project_id` (`project_id`),
+  KEY `idx_project_owner` (`owner_user_id`, `delete_flag`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目';
+
+CREATE TABLE `chat_data_project_member` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
+  `user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户ID',
+  `user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户名',
+  `member_role` varchar(20) NOT NULL DEFAULT 'member' COMMENT '成员角色: owner/admin/member/viewer',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_project_member` (`project_id`, `user_id`),
+  KEY `idx_project_member_user` (`user_id`, `delete_flag`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目成员';
+```
+
+会话创建时把 `project_id` 暂写入 `user_threads.datasource_id`；项目文件更新后，
+绑定该项目的会话在下一次运行从项目文件目录重新复制到只读工作区。
+成员被移除或角色失效后，下一次工具调用会由 `ProjectPermissionMiddleware`
+重新查库并拒绝，不需要重建会话。
+
 ### 子智能体多轮会话快照
 
 上线前执行：

@@ -375,6 +375,19 @@ def test_selected_plugin_skills_and_mcp_servers_are_filtered_by_username():
     assert enabled_plugin_mcp_servers()
 
 
+def test_project_plugin_binding_filters_skills_and_mcp_servers():
+    _install_default_plugin()
+    _set_enabled_snapshot({"ops-readonly"})
+    plugin_loader._access_state = {"ops-readonly": ("all", frozenset())}
+
+    assert enabled_plugin_skill_sources(plugin_names=("ops-readonly",))
+    assert enabled_plugin_mcp_servers(plugin_names=("ops-readonly",))
+    assert enabled_plugin_skill_sources(plugin_names=()) == []
+    assert enabled_plugin_mcp_servers(plugin_names=()) == []
+    assert enabled_plugin_skill_sources(plugin_names=("other-plugin",)) == []
+    assert enabled_plugin_mcp_servers(plugin_names=("other-plugin",)) == []
+
+
 def test_admin_plugin_skill_sources_ignore_current_user_permission():
     _install_default_plugin()
     _set_enabled_snapshot({"ops-readonly"})

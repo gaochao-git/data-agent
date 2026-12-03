@@ -9,7 +9,11 @@ from typing import Protocol
 class SkillSourcePort(Protocol):
     """已启用插件声明的技能源。"""
 
-    def enabled_plugin_skill_sources(self, username: str = "") -> list[tuple[str, Path]]: ...
+    def enabled_plugin_skill_sources(
+        self,
+        username: str = "",
+        plugin_names: tuple[str, ...] | None = None,
+    ) -> list[tuple[str, Path]]: ...
 
     def enabled_plugin_skill_sources_for_admin(self) -> list[tuple[str, Path]]: ...
 
@@ -39,6 +43,7 @@ class SkillSnapshotPort(Protocol):
         self,
         user_id: str,
         username: str = "",
+        plugin_names: tuple[str, ...] | None = None,
     ) -> list[tuple[str, Path]]: ...
 
 

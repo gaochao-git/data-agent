@@ -717,6 +717,7 @@ class SkillService:
         self,
         user_id: str,
         username: str = "",
+        plugin_names: tuple[str, ...] | None = None,
     ) -> list[tuple[str, Path]]:
         """返回运行期可加载技能的 ``(name, 当前版本目录)``。
 
@@ -735,7 +736,12 @@ class SkillService:
                 out.append((name, skill_dir))
         # 插件技能：与系统/用户技能同名时跳过（快照是扁平 /mnt/skills/<name>，不允许重名）。
         existing_names = {name for name, _dir in out}
-        plugin_sources = source.enabled_plugin_skill_sources(username) if source is not None else []
+        if source is None:
+            plugin_sources = []
+        elif plugin_names is None:
+            plugin_sources = source.enabled_plugin_skill_sources(username)
+        else:
+            plugin_sources = source.enabled_plugin_skill_sources(username, plugin_names)
         for name, skill_dir in plugin_sources:
             if name in existing_names:
                 logger.warning("插件技能与现有技能同名，跳过快照纳入: %s", name)
@@ -1753,7 +1759,16 @@ class SkillSnapshotSource:
         self,
         user_id: str,
         username: str = "",
+        plugin_names: tuple[str, ...] | None = None,
     ) -> list[tuple[str, Path]]:
+        if username and plugin_names is not None:
+            return await skill_service.list_runtime_skill_sources_async(
+                user_id,
+                username=username,
+                plugin_names=plugin_names,
+            )
         if username:
             return await skill_service.list_runtime_skill_sources_async(user_id, username=username)
+        if plugin_names is not None:
+            return await skill_service.list_runtime_skill_sources_async(user_id, plugin_names=plugin_names)
         return await skill_service.list_runtime_skill_sources_async(user_id)

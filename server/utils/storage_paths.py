@@ -25,6 +25,7 @@ def _resolve_chat_data_home() -> Path:
 
 CHAT_DATA_HOME = str(_resolve_chat_data_home())
 THREADS_DIR = Path(CHAT_DATA_HOME) / "threads"
+PROJECTS_DIR = Path(CHAT_DATA_HOME) / "projects"
 
 _CREATED_DATE_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 
@@ -102,6 +103,11 @@ def conversation_thread_dir(user_id: str, conversation_id: str, *, created_date:
 def user_runtime_dir(user_id: str) -> Path:
     """用户级运行依赖目录：``THREADS_DIR/<uid>/runtime``。"""
     return THREADS_DIR / normalize_user_id(user_id or "system") / "runtime"
+
+
+def project_files_dir(project_id: str) -> Path:
+    """项目文件根目录：``CHAT_DATA_HOME/projects/<project>/files``。"""
+    return PROJECTS_DIR / _normalize_segment(project_id, replace_invalid=True) / "files"
 
 
 def _workspace_relative_parts(workspace_root: str) -> tuple[str, str, str]:
@@ -199,6 +205,12 @@ def runtime_skills_cache_dir(user_id: str) -> Path:
     return user_runtime_dir(user_id) / "skills"
 
 
+def project_runtime_skills_cache_dir(user_id: str, project_id: str) -> Path:
+    """项目技能快照目录：``threads/<uid>/runtime/projects/<project>/skills``。"""
+    project_segment = _normalize_segment(project_id, replace_invalid=True)
+    return user_runtime_dir(user_id) / "projects" / project_segment / "skills"
+
+
 def semantic_cache_dir(user_id: str, datasource_id: str) -> Path:
     """用户语义缓存目录：``threads/<uid>/runtime/semantic/<datasource>``。"""
     datasource_segment = _normalize_segment(datasource_id, replace_invalid=True)
@@ -230,6 +242,7 @@ __all__ = [
     "CHAT_DATA_HOME",
     "assert_workspace_root",
     "THREADS_DIR",
+    "PROJECTS_DIR",
     "user_runtime_dir",
     "workspace_user_id",
     "conversation_semantic_dir_from_workspace",
@@ -242,4 +255,5 @@ __all__ = [
     "runtime_skills_cache_dir",
     "normalize_created_date",
     "normalize_user_id",
+    "project_files_dir",
 ]

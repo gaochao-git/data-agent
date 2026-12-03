@@ -25,23 +25,21 @@ def _install_accessible_workspace(monkeypatch):
 def test_conversation_workspace_file_routes_read_shared_persisted_workspace(client, auth_headers, monkeypatch):
     _install_accessible_workspace(monkeypatch)
 
-    async def list_files(conversation_id, *, user_id):
+    async def list_tree(conversation_id, *, user_id):
         assert (conversation_id, user_id) == ("conv_a", "user_a")
-        return [
-            {"path": "/workspace/data_context.json", "relative_path": "workspace/data_context.json"},
-            {"path": "/outputs/chart.json", "relative_path": "outputs/chart.json"},
-        ]
-
-    async def list_directories(conversation_id, *, user_id):
-        assert (conversation_id, user_id) == ("conv_a", "user_a")
-        return [{"path": "/mnt/user-data/outputs/123", "relative_path": "outputs/123", "name": "123"}]
+        return SimpleNamespace(
+            files=[
+                {"path": "/workspace/data_context.json", "relative_path": "workspace/data_context.json"},
+                {"path": "/outputs/chart.json", "relative_path": "outputs/chart.json"},
+            ],
+            directories=[{"path": "/mnt/user-data/outputs/123", "relative_path": "outputs/123", "name": "123"}],
+        )
 
     async def read_file(conversation_id, *, user_id, path):
         assert (conversation_id, user_id, path) == ("conv_a", "user_a", "/outputs/chart.json")
         return {"path": "/outputs/chart.json", "content": "{}"}
 
-    monkeypatch.setattr(workspace_routes, "list_workspace_files_for_conversation", list_files)
-    monkeypatch.setattr(workspace_routes, "list_workspace_directories_for_conversation", list_directories)
+    monkeypatch.setattr(workspace_routes, "list_conversation_workspace_tree", list_tree)
     monkeypatch.setattr(workspace_routes, "read_workspace_file_for_conversation", read_file)
 
     list_response = client.get("/api/chatdata/conversations/conv_a/workspace-files", headers=auth_headers)
@@ -175,10 +173,11 @@ def test_conversation_workspace_rejects_inaccessible_conversation(client, auth_h
         lambda _request: SimpleNamespace(user_id="user_a", username="测试用户"),
     )
 
-    async def can_access(_conversation_id, _user_id):
-        return False
+    async def list_tree(_conversation_id, *, user_id):
+        assert user_id == "user_a"
+        return None
 
-    monkeypatch.setattr(workspace_routes, "can_access_conversation_workspace", can_access)
+    monkeypatch.setattr(workspace_routes, "list_conversation_workspace_tree", list_tree)
 
     response = client.get("/api/chatdata/conversations/missing/workspace-files", headers=auth_headers)
 
@@ -247,7 +246,7 @@ def test_conversation_workspace_file_error_mapping(client, auth_headers, monkeyp
         params={"path": "/outputs/missing.json"},
         headers=auth_headers,
     )
-    monkeypatch.setattr(workspace_routes, "list_workspace_files_for_conversation", bad_list)
+    monkeypatch.setattr(workspace_routes, "list_conversation_workspace_tree", bad_list)
     bad_list_response = client.get("/api/chatdata/conversations/conv_a/workspace-files", headers=auth_headers)
     monkeypatch.setattr(workspace_routes, "read_workspace_file_for_conversation", bad_read)
     bad_read_response = client.get(
@@ -255,7 +254,7 @@ def test_conversation_workspace_file_error_mapping(client, auth_headers, monkeyp
         params={"path": "/outputs/../bad.json"},
         headers=auth_headers,
     )
-    monkeypatch.setattr(workspace_routes, "list_workspace_files_for_conversation", crashed)
+    monkeypatch.setattr(workspace_routes, "list_conversation_workspace_tree", crashed)
     crashed_list_response = client.get("/api/chatdata/conversations/conv_a/workspace-files", headers=auth_headers)
     monkeypatch.setattr(workspace_routes, "read_workspace_file_for_conversation", crashed)
     crashed_read_response = client.get(

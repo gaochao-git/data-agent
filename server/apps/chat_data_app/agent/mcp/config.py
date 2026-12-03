@@ -214,7 +214,10 @@ def _admit_config(config: MCPServerConfig, source: str) -> bool:
     return True
 
 
-def load_mcp_server_configs(username: str | None = None) -> list[MCPServerConfig]:
+def load_mcp_server_configs(
+    username: str | None = None,
+    plugin_names: tuple[str, ...] | None = None,
+) -> list[MCPServerConfig]:
     """读取已启用插件声明的 MCP server 配置，并逐条做准入检查。
 
     暂不支持环境变量单独挂载 MCP server：当前唯一来源是插件 ``plugin.json``
@@ -230,7 +233,12 @@ def load_mcp_server_configs(username: str | None = None) -> list[MCPServerConfig
 
     source = get_mcp_server_source()
     try:
-        plugin_entries = source.enabled_plugin_mcp_servers(username) if source is not None else []
+        if source is None:
+            plugin_entries = []
+        elif plugin_names is None:
+            plugin_entries = source.enabled_plugin_mcp_servers(username)
+        else:
+            plugin_entries = source.enabled_plugin_mcp_servers(username, plugin_names)
     except Exception as err:  # pragma: no cover - 插件加载自身已兜底，这里防御
         logger.warning("读取插件 MCP 配置失败，忽略插件侧配置: %s", err)
         plugin_entries = []

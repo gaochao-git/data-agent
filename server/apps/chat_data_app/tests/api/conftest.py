@@ -50,6 +50,17 @@ app.add_exception_handler(RequestValidationError, chatdata_validation_exception_
 app.include_router(chat_data_router)
 
 
+@pytest.fixture(autouse=True)
+def _no_project_binding_db(monkeypatch):
+    """API 合约测试默认不查业务库；会话项目绑定由专项测试单独覆盖。"""
+    from apps.chat_data_app.services import conversation_service
+
+    async def _no_binding(_conversation_id, _user_id):
+        return None
+
+    monkeypatch.setattr(conversation_service, "get_project_binding", _no_binding)
+
+
 @pytest.fixture()
 def auth_headers():
     return {

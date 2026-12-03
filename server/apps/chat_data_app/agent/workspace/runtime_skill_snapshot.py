@@ -35,7 +35,7 @@ from uuid import uuid4
 
 from utils.logger import get_logger
 from utils.redis_lock import redis_lease, runtime_skills_lease_key
-from utils.storage_paths import runtime_skills_cache_dir, workspace_user_id
+from utils.storage_paths import project_runtime_skills_cache_dir, runtime_skills_cache_dir, workspace_user_id
 
 logger = get_logger(__name__)
 
@@ -425,6 +425,8 @@ async def build_runtime_skill_snapshot_async(
     conversation_id: str,
     *,
     username: str = "",
+    project_id: str = "",
+    plugin_names: tuple[str, ...] | None = None,
     target_dir: Path | None = None,
 ) -> Path:
     """按管理域当前状态构建（指纹一致时复用）该用户的 runtime-skills 快照。
@@ -437,20 +439,34 @@ async def build_runtime_skill_snapshot_async(
     """
     from ..contracts.skill_source import get_skill_snapshot_source
 
-    target = Path(target_dir) if target_dir is not None else runtime_skills_cache_dir(user_id)
+    if target_dir is not None:
+        target = Path(target_dir)
+    elif project_id:
+        target = project_runtime_skills_cache_dir(user_id, project_id)
+    else:
+        target = runtime_skills_cache_dir(user_id)
     was_ready = is_runtime_skill_snapshot_ready(target)
     source = get_skill_snapshot_source()
     if source is None:
         sources = []
+    elif username and plugin_names is not None:
+        sources = await source.list_runtime_skill_sources_async(
+            user_id,
+            username=username,
+            plugin_names=plugin_names,
+        )
     elif username:
         sources = await source.list_runtime_skill_sources_async(user_id, username=username)
+    elif plugin_names is not None:
+        sources = await source.list_runtime_skill_sources_async(user_id, plugin_names=plugin_names)
     else:
         sources = await source.list_runtime_skill_sources_async(user_id)
     current_fingerprints = compute_skill_fingerprints(sources)
     if was_ready and _read_snapshot_fingerprints(target) == current_fingerprints:
         return target
 
-    async with _snapshot_lock_for(target), redis_lease(runtime_skills_lease_key(user_id)) as leased:
+    lease_scope = project_id
+    async with _snapshot_lock_for(target), redis_lease(runtime_skills_lease_key(user_id, lease_scope)) as leased:
         return await _build_snapshot_locked_async(
             user_id,
             conversation_id,

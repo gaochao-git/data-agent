@@ -73,6 +73,7 @@ def test_conversation_formatting_helpers():
         "title": "标题",
         "agent_id": "agent_a",
         "datasource_id": "ds_a",
+        "project_id": "",
         "create_time": "2026-01-02 03:04:05",
         "update_time": "2026-01-02 03:04:05",
         "is_favorited": True,

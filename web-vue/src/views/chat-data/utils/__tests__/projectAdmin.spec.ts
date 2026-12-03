@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import {
+  projectFileCount,
+  projectRoleLabel
+} from '../projectAdmin'
+import { buildProjectFileTree } from '../projectFileTree'
+
+describe('projectAdmin', () => {
+  it('counts files from either list or detail payloads', () => {
+    expect(projectFileCount(null)).toBe(0)
+    expect(projectFileCount({ project_file_count: 3 } as never)).toBe(3)
+    expect(
+      projectFileCount({
+        project_files: { 'a.md': 'a', 'b.md': 'b' }
+      } as never)
+    ).toBe(2)
+  })
+
+  it('displays stable labels', () => {
+    expect(projectRoleLabel('viewer')).toBe('只读成员')
+    expect(projectRoleLabel('')).toBe('非成员')
+  })
+
+  it('builds a stable project file directory tree', () => {
+    const tree = buildProjectFileTree([
+      { key: 'a', path: 'context/rules.md' },
+      { key: 'b', path: 'AGENTS.md' }
+    ])
+    expect(tree[0]?.label).toBe('context')
+    expect(tree[0]?.children?.[0]?.label).toBe('rules.md')
+    expect(tree[1]?.label).toBe('AGENTS.md')
+  })
+})

@@ -49,6 +49,14 @@ class FakeWorkspaceService:
             raise exc
         return self.files
 
+    async def list_tree(self, conversation_id, *, user_id):
+        if not self.access:
+            return None
+        exc = self.errors.get("list")
+        if exc:
+            raise exc
+        return SimpleNamespace(files=self.files, directories=await self.list_directories(conversation_id, user_id))
+
     async def read_file(self, conversation_id, user_id=None, path=None):
         exc = self.errors.get("read")
         if exc:
@@ -90,8 +98,7 @@ class FakeWorkspaceService:
 def fake_service(monkeypatch):
     service = FakeWorkspaceService()
     monkeypatch.setattr(cw_routes, "can_access_conversation_workspace", service.can_access)
-    monkeypatch.setattr(cw_routes, "list_workspace_files_for_conversation", service.list_files)
-    monkeypatch.setattr(cw_routes, "list_workspace_directories_for_conversation", service.list_directories)
+    monkeypatch.setattr(cw_routes, "list_conversation_workspace_tree", service.list_tree)
     monkeypatch.setattr(cw_routes, "read_workspace_file_for_conversation", service.read_file)
     monkeypatch.setattr(cw_routes, "save_workspace_file_for_conversation", service.save_memory)
     monkeypatch.setattr(cw_routes, "read_conversation_workspace_raw_file", service.read_raw)

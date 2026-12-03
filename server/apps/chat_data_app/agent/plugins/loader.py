@@ -216,13 +216,18 @@ def _enabled_plugin_skill_sources(plugins: list[PluginMetadata]) -> list[tuple[s
     return sources
 
 
-def enabled_plugin_skill_sources(username: str = "") -> list[tuple[str, Path]]:
-    """当前 username 可用的插件技能源；selected 插件按授权用户名过滤。"""
+def enabled_plugin_skill_sources(
+    username: str = "",
+    plugin_names: tuple[str, ...] | None = None,
+) -> list[tuple[str, Path]]:
+    """当前 username 且项目绑定的插件技能源；selected 插件按授权用户名过滤。"""
     access_state = _access_state or {}
+    allowed = set(plugin_names) if plugin_names is not None else None
     return _enabled_plugin_skill_sources(
         [
             plugin
             for plugin in enabled_plugins()
+            if allowed is None or plugin.manifest.name in allowed
             if _can_access_plugin(
                 access_state.get(plugin.manifest.name, ("all", frozenset())),
                 username,
@@ -236,15 +241,21 @@ def enabled_plugin_skill_sources_for_admin() -> list[tuple[str, Path]]:
     return _enabled_plugin_skill_sources(enabled_plugins())
 
 
-def enabled_plugin_mcp_servers(username: str | None = None) -> list[dict[str, Any]]:
+def enabled_plugin_mcp_servers(
+    username: str | None = None,
+    plugin_names: tuple[str, ...] | None = None,
+) -> list[dict[str, Any]]:
     """已启用插件声明的 MCP server 配置。
 
     ``username is None`` 仅供系统/管理端读取全量；普通运行必须传入可信 username，
     selected 插件按 ``chat_data_plugin_permission`` 过滤，空 username fail-closed。
     """
     access_state = _access_state or {}
+    allowed = set(plugin_names) if plugin_names is not None else None
     entries: list[dict[str, Any]] = []
     for plugin in enabled_plugins():
+        if allowed is not None and plugin.manifest.name not in allowed:
+            continue
         if username is not None and not _can_access_plugin(
             access_state.get(plugin.manifest.name, ("all", frozenset())),
             username,
@@ -258,8 +269,14 @@ def enabled_plugin_mcp_servers(username: str | None = None) -> list[dict[str, An
 class PluginSkillSource:
     """把 plugins.loader 的现有函数适配成 SkillSourcePort。"""
 
-    def enabled_plugin_skill_sources(self, username: str = "") -> list[tuple[str, Path]]:
-        return enabled_plugin_skill_sources(username)
+    def enabled_plugin_skill_sources(
+        self,
+        username: str = "",
+        plugin_names: tuple[str, ...] | None = None,
+    ) -> list[tuple[str, Path]]:
+        if plugin_names is None:
+            return enabled_plugin_skill_sources(username)
+        return enabled_plugin_skill_sources(username, plugin_names)
 
     def enabled_plugin_skill_sources_for_admin(self) -> list[tuple[str, Path]]:
         return enabled_plugin_skill_sources_for_admin()
@@ -271,8 +288,14 @@ class PluginSkillSource:
 class PluginMcpServerSource:
     """把 plugins.loader 的 MCP server 声明适配成 McpServerSourcePort。"""
 
-    def enabled_plugin_mcp_servers(self, username: str | None = None) -> list[dict[str, Any]]:
-        return enabled_plugin_mcp_servers(username)
+    def enabled_plugin_mcp_servers(
+        self,
+        username: str | None = None,
+        plugin_names: tuple[str, ...] | None = None,
+    ) -> list[dict[str, Any]]:
+        if plugin_names is None:
+            return enabled_plugin_mcp_servers(username)
+        return enabled_plugin_mcp_servers(username, plugin_names)
 
 
 __all__ = [

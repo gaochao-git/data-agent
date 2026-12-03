@@ -356,6 +356,7 @@ export interface ConversationItem {
   updated_at?: string
   agent_id?: string
   datasource_id?: string
+  project_id?: string
   is_favorited?: boolean
   run_status?: 'pending' | 'active' | 'cancelling' | 'interrupting' | 'waiting_user' | 'finished' | 'failed' | 'cancelled' | 'interrupted' | null
   /** 最近一次成功完成时间（ISO 8601，带服务端时区偏移）；未读判断由浏览器本地记录，不落库。 */

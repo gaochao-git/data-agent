@@ -43,6 +43,7 @@ from apps.chat_data_app.agent.workspace import (
 )
 from apps.chat_data_app.agent.workspace.runtime_skill_snapshot import runtime_skills_snapshot_dir_from_workspace
 from apps.chat_data_app.agent.workspace.workspace_ops import _artifact_payload_from_bytes
+from apps.chat_data_app.agent.workspace.workspace_project_mount import prepare_project_mount
 from apps.chat_data_app.agent.workspace.workspace_special_services import (
     WorkspaceOfficePreviewService,
     stabilize_office_preview_html,
@@ -242,6 +243,38 @@ def test_ensure_conversation_workspace_creates_expected_dirs(tmp_path, monkeypat
     assert not runtime_skills_snapshot_dir_from_workspace(paths["root"]).exists()
     assert not (Path(paths["root"]).parent / "runtime-skills").exists()
     assert "runtime_skills" not in paths
+
+
+def test_project_mount_is_visible_without_following_other_symlinks(tmp_path, monkeypatch):
+    paths = _isolated_workspace(monkeypatch, tmp_path, "conv_project_files")
+    project_root = tmp_path / "projects" / "p1" / "files"
+    (project_root / "references").mkdir(parents=True)
+    (project_root / "AGENTS.md").write_text("rules", encoding="utf-8")
+    (project_root / "references" / "regulation.pdf").write_bytes(b"%PDF-1.4")
+    prepare_project_mount(paths["root"], project_root)
+
+    outside_root = tmp_path / "outside"
+    outside_root.mkdir()
+    (outside_root / "secret.txt").write_text("secret", encoding="utf-8")
+    (Path(paths["workspace"]) / ".system" / "outside-link").symlink_to(outside_root, target_is_directory=True)
+
+    files = list_workspace_files("conv_project_files", "user_a")
+    project_files = [item for item in files if item["relative_path"].startswith("workspace/.system/project/")]
+    assert {item["relative_path"] for item in project_files} == {
+        "workspace/.system/project/AGENTS.md",
+        "workspace/.system/project/references/regulation.pdf",
+    }
+    assert not any("secret.txt" in item["relative_path"] for item in files)
+
+    directories = list_workspace_directories("conv_project_files", "user_a")
+    project_directories = [
+        item for item in directories if item["relative_path"].startswith("workspace/.system/project")
+    ]
+    assert {item["relative_path"] for item in project_directories} == {
+        "workspace/.system/project",
+        "workspace/.system/project/references",
+    }
+    assert not any("outside-link" in item["relative_path"] for item in directories)
 
 
 def test_ensure_conversation_workspace_date_layering(tmp_path, monkeypatch):

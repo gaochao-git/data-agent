@@ -17,9 +17,10 @@ import '../styles/scrollbars.css'
 // 「工作中」九宫格像素动画（流式状态行指示器，定义见文件头注释）
 import '../styles/loading-pixel.css'
 import useUserStore from '@/store/modules/user'
-import { getDatasources, createConversation, getConversationContext, getSemanticConfigs, getMySemanticConfigs, createSemanticConfig, getDatasourceSchema } from '../api'
+import { getDatasources, getProjects, createConversation, getConversationContext, getSemanticConfigs, getMySemanticConfigs, createSemanticConfig, getDatasourceSchema } from '../api'
 import { listDashboards, type Dashboard } from '../api/dashboard'
 import type { BuilderDragFieldData, DataSource, ViewMode, ChatDataOptions, SemanticConfigItem, SemanticYamlFile, ExecutionTargetOption, TableInfo } from '../types'
+import type { ChatDataProject } from '../types/project'
 import { normalizeTableInfoList, resolveDatasourceType } from '../utils/datasourceSchema'
 import Conversation from '../components/conversation/Conversation.vue'
 import SqlEditor from '../components/SqlEditor.vue'
@@ -111,7 +112,14 @@ const allDatasources = ref<DataSource[]>([])
 const datasources = ref<DataSource[]>([])
 const selectedDatasourceId = ref<string>('')
 const loadingDatasources = ref(true)
+const allProjects = ref<ChatDataProject[]>([])
+const selectedProjectId = ref('')
+const loadingProjects = ref(true)
 const noMatchedDatasource = ref(false)
+const selectableProjects = computed(() => allProjects.value.filter(project => Boolean(project.role)))
+const currentProject = computed(() => (
+  selectableProjects.value.find(project => project.project_id === selectedProjectId.value) || null
+))
 // 无数据源整页空态开关：2026-09-20 起按用户要求改为「页面常显、仅禁查询」——
 // 无数据源时仍展示侧栏/各模式页签（SQL 编辑框等场景需要），查询动作在各自入口被守卫拦截，
 // 数据源组切换位置显示「请先配置数据源组」。恢复整页空态：把本开关改回 true 即可（模板四处
@@ -188,6 +196,10 @@ const handleAdminDatasourcesUpdated = () => {
   void loadDatasources()
   void reloadDatasourceSchemaAfterAdminChange()
 }
+
+watch(showAdminModal, (visible) => {
+  if (!visible) void loadProjects()
+})
 
 // 数据源管理回调：更新本地数据源列表
 const handleDatasourcesChange = (newDatasources: DataSource[]) => {
@@ -303,7 +315,6 @@ const sidebarTabs = computed(() => {
   const tabs: Array<{ key: string; label: string; icon: string }> = []
   if (viewMode.value === 'conversation') {
     tabs.push({ key: 'conversation', label: '对话历史', icon: 'fa-comments' })
-    tabs.push({ key: 'metrics', label: '语义模型', icon: 'fa-bullseye' })
   } else if (viewMode.value === 'dashboard') {
     tabs.push({ key: 'dashboard', label: '数据看板', icon: 'fa-chart-pie' })
   } else if (viewMode.value === 'builder') {
@@ -474,6 +485,7 @@ const handleImportSemanticYamlFromConversation = (files: SemanticYamlFile[]) => 
 const currentConversationId = ref<string | null>(null)
 const currentConversationTitle = ref<string>('新会话')
 const currentConversationDatasourceId = ref<string | null>(null)
+const currentConversationProjectId = ref<string | null>(null)
 const conversationPageSize = 20
 const conversationKey = ref(0)
 // 新会话优先沿用用户在当前标签页最后一次手选的模型；没有缓存才由对话组件
@@ -508,6 +520,31 @@ const conversationConsoleVisible = ref(false)
 
 const toggleConversationConsole = () => {
   conversationRef.value?.toggleConsolePanel()
+}
+
+const loadProjects = async () => {
+  loadingProjects.value = true
+  try {
+    const res = await getProjects()
+    if (res.status !== 'success') {
+      allProjects.value = []
+      selectedProjectId.value = ''
+      return
+    }
+    allProjects.value = res.data.projects || []
+    const available = allProjects.value.filter(project => Boolean(project.role))
+    if (selectedProjectId.value && !available.some(project => project.project_id === selectedProjectId.value)) {
+      selectedProjectId.value = ''
+    }
+    if (!selectedProjectId.value && available.length > 0) {
+      selectedProjectId.value = available[0]!.project_id
+    }
+  } catch (err) {
+    console.error('加载项目失败:', err)
+    allProjects.value = []
+  } finally {
+    loadingProjects.value = false
+  }
 }
 
 // 加载数据源
@@ -568,7 +605,7 @@ const handleRefreshEditorTables = async () => {
   }
 }
 
-// 确保会话 ID 存在（发送首条消息时兜底创建），创建即绑定当前数据源组；
+// 确保会话 ID 存在（发送首条消息时兜底创建），创建即绑定当前项目；
 // 服务端建会话时同步物化启用语义模型到工作区，发送后 @ 引用即可选。
 // 选择器弹窗确认只记草稿不调本函数——与「新建任务」同口径，重活延迟到发送首条消息。
 const ensureConversationId = async (): Promise<string | null> => {
@@ -576,16 +613,19 @@ const ensureConversationId = async (): Promise<string | null> => {
     return currentConversationId.value
   }
   try {
-    const res = await createConversation({ agent_id: 'chat_data', datasource_id: selectedDatasourceId.value || undefined })
+    const projectId = currentConversationProjectId.value || selectedProjectId.value || undefined
+    const res = await createConversation({ agent_id: 'chat_data', project_id: projectId })
     if (res.status === 'success' && res.data?.id) {
       currentConversationId.value = res.data.id
       currentConversationTitle.value = '新会话'
-      currentConversationDatasourceId.value = selectedDatasourceId.value || null
+      currentConversationDatasourceId.value = null
+      currentConversationProjectId.value = res.data.project_id || projectId || null
       upsertHistoryConversation({
         id: res.data.id,
         title: '新会话',
         agent_id: 'chat_data',
-        datasource_id: selectedDatasourceId.value || '',
+        datasource_id: projectId || '',
+        project_id: projectId || '',
         create_time: res.data.create_time || new Date().toISOString(),
         updated_at: res.data.create_time || new Date().toISOString(),
         is_favorited: false,
@@ -610,6 +650,17 @@ const conversationSortBy = ref<ConversationSortBy>(
   readLocalStorage(CONVERSATION_SORT_BY_KEY) === 'created' ? 'created' : 'updated',
 )
 
+const historyContextSources = computed<Array<Pick<DataSource, 'id' | 'group_name'>>>(() => {
+  const byId = new Map<string, Pick<DataSource, 'id' | 'group_name'>>()
+  selectableProjects.value.forEach(project => {
+    byId.set(project.project_id, { id: project.project_id, group_name: project.project_name })
+  })
+  datasources.value.forEach(datasource => {
+    byId.set(datasource.id, { id: datasource.id, group_name: datasource.group_name })
+  })
+  return [...byId.values()]
+})
+
 const {
   conversations,
   groupedConversations,
@@ -631,7 +682,7 @@ const {
   agentId: 'chat_data',
   pageSize: conversationPageSize,
   viewMode: conversationViewMode,
-  datasources: allDatasources,
+  datasources: historyContextSources,
   sortBy: conversationSortBy,
   currentUserId: computed(() => currentUser.value.id),
 })
@@ -666,12 +717,12 @@ watch(visibleModes, () => {
   }
 })
 
-// 新建会话（只清空状态；选数据源确认时创建会话，发送消息兜底创建）
-const handleNewConversation = () => {
+const resetConversationDraft = () => {
   conversationSelectionSeq++
   currentConversationId.value = null
   currentConversationTitle.value = '新会话'
   currentConversationDatasourceId.value = null
+  currentConversationProjectId.value = null
   conversationKey.value++ // 强制重新渲染以清空消息
   // 模型注册表是模块级会话期缓存，后端改配置后本页不会自动感知；新建会话
   // 时强制重拉 /config（后台静默）。新会话优先沿用当前标签页最后一次手选
@@ -680,9 +731,14 @@ const handleNewConversation = () => {
   loadModelOptions(true)
 }
 
+// 新建会话只清空当前任务状态；项目/数据源选择保留，首条消息时再落库。
+const handleNewConversation = () => {
+  resetConversationDraft()
+}
+
 const loadConversationContext = async (
   conversationId: string,
-): Promise<{ datasourceId: string | null; modelId: string | null } | undefined> => {
+): Promise<{ datasourceId: string | null; projectId: string | null; modelId: string | null } | undefined> => {
   try {
     const response = await getConversationContext(conversationId)
     if (response.status !== 'success') {
@@ -690,6 +746,7 @@ const loadConversationContext = async (
     }
     return {
       datasourceId: String(response.data?.datasource_id || '').trim() || null,
+      projectId: String(response.data?.project_id || '').trim() || null,
       modelId: String(response.data?.model_id || '').trim() || null,
     }
   } catch (error) {
@@ -719,7 +776,13 @@ const selectConversation = async (id: string): Promise<boolean> => {
     return false
   }
   const conversationDatasourceId = context.datasourceId
-  if (conversationDatasourceId) {
+  const conversationProjectId = context.projectId
+  if (conversationProjectId) {
+    if (!selectableProjects.value.some(project => project.project_id === conversationProjectId)) {
+      ElMessage.warning('该历史会话关联的项目已不可用，仅可查看历史内容')
+    }
+    selectedProjectId.value = conversationProjectId
+  } else if (conversationDatasourceId) {
     if (!datasources.value.some(datasource => datasource.id === conversationDatasourceId)) {
       ElMessage.warning('该历史会话关联的数据源组已不可用，仅可查看历史内容')
     } else {
@@ -728,7 +791,8 @@ const selectConversation = async (id: string): Promise<boolean> => {
   }
   currentConversationId.value = id
   currentConversationTitle.value = conv?.title || '会话'
-  currentConversationDatasourceId.value = conversationDatasourceId || null
+  currentConversationDatasourceId.value = conversationProjectId ? null : (conversationDatasourceId || null)
+  currentConversationProjectId.value = conversationProjectId
   // 历史会话显示最近一次实际使用的模型；新会话走手选缓存/默认模型。
   // 运行中由后端 context 优先返回当前 Run 的模型，避免显示成上一次的模型。
   selectedConversationModelId.value = context.modelId || ''
@@ -749,7 +813,7 @@ const handleReplayConversation = async (conversationId: string) => {
   conversationRef.value?.requestReplay()
 }
 
-const ensureConversationDatasource = async (): Promise<boolean> => {
+const ensureBoundDatasource = async (): Promise<boolean> => {
   // 无任何可用数据源：发送必被后端拒绝，这里提前拦下并说明原因
   if (noMatchedDatasource.value) {
     ElMessage.warning('请先配置数据源组')
@@ -776,6 +840,26 @@ const ensureConversationDatasource = async (): Promise<boolean> => {
   } catch {
     return false
   }
+}
+
+const ensureConversationContext = async (): Promise<boolean> => {
+  if (currentConversationProjectId.value) {
+    if (!selectableProjects.value.some(project => project.project_id === currentConversationProjectId.value)) {
+      ElMessage.warning('该历史会话关联的项目已不可用，无法继续提问')
+      return false
+    }
+    selectedProjectId.value = currentConversationProjectId.value
+    return true
+  }
+  if (currentConversationId.value) {
+    return ensureBoundDatasource()
+  }
+  if (!selectedProjectId.value || !currentProject.value) {
+    ElMessage.warning('请先选择项目')
+    return false
+  }
+  currentConversationProjectId.value = selectedProjectId.value
+  return true
 }
 
 const handleHistoryConversationSelect = async (id: string) => {
@@ -880,16 +964,23 @@ const handleFirstMessageStarted = (convId: string) => {
   invalidateInactiveView()
   void loadConversationContext(convId).then(context => {
     const boundDatasourceId = context?.datasourceId
+    const boundProjectId = context?.projectId
+    if (currentConversationId.value === convId && boundProjectId) {
+      currentConversationProjectId.value = boundProjectId
+      currentConversationDatasourceId.value = null
+    }
     if (currentConversationId.value === convId && boundDatasourceId) {
+      currentConversationProjectId.value = null
       currentConversationDatasourceId.value = boundDatasourceId
     }
     if (currentConversationId.value === convId && context?.modelId) {
       selectedConversationModelId.value = context.modelId
     }
-    if (boundDatasourceId) {
+    if (boundProjectId || boundDatasourceId) {
       upsertHistoryConversation({
         id: convId,
-        datasource_id: boundDatasourceId,
+        datasource_id: boundProjectId || boundDatasourceId || '',
+        project_id: boundProjectId || '',
         updated_at: new Date().toISOString(),
       })
     }
@@ -1051,13 +1142,6 @@ const ensureStructuredViewSemanticConfig = () => {
   selectedSemanticConfigId.value = enabledSemanticConfigs.value[0]?.id || null
 }
 
-const conversationSidebarBootstrapLoading = computed(() => {
-  if (loadingDatasources.value) return true
-  if (!selectedDatasourceId.value && datasources.value.length > 0) return true
-  if (!!selectedDatasourceId.value && loadingSemanticConfigs.value) return true
-  return false
-})
-
 const executionTargets = computed<ExecutionTargetOption[]>(() => (
   buildExecutionTargets({ datasource: currentDatasource.value, fallbackId: currentDatasource.value?.id })
 ))
@@ -1142,6 +1226,7 @@ const selectedExecutionTargetSummary = computed(() => {
 })
 
 const showContextSelectorDialog = ref(false)
+const draftSelectedProjectId = ref('')
 const draftSelectedDatasourceId = ref<string>('')
 const draftSelectedMemberDatasourceIds = ref<string[]>([])
 const draftDefaultAllExecutionTargets = ref(false)
@@ -1150,31 +1235,50 @@ const draftDatasource = computed(() => {
   const datasourceId = draftSelectedDatasourceId.value || selectedDatasourceId.value
   return datasources.value.find(ds => ds.id === datasourceId) || null
 })
+const draftProject = computed(() => (
+  selectableProjects.value.find(project => project.project_id === draftSelectedProjectId.value) || null
+))
 
 const draftExecutionTargets = computed<ExecutionTargetOption[]>(() => (
   buildExecutionTargets({ datasource: draftDatasource.value, fallbackId: draftDatasource.value?.id })
 ))
 
 const canChangeDraftDatasource = computed(() => datasources.value.length > 1)
+const canChangeDraftProject = computed(() => selectableProjects.value.length > 1)
+const projectSelectLockReason = computed(() => {
+  if (!showContextSelectorDialog.value || !isConversationContextMode.value) return ''
+  if (selectableProjects.value.length <= 1) return '当前仅有一个可参与项目，无可切换项'
+  return ''
+})
 
-// 数据源组下拉被禁用时的原因提示：仅剩「只有一个数据源组」一条路径；
-// 会话已绑定组不再锁死下拉——换组语义 = 基于新组新建任务（见 isGroupSwitchNewTask）
+const isProjectSwitchNewTask = computed(() => (
+  isConversationContextMode.value
+  && Boolean(currentConversationId.value)
+  && Boolean(draftSelectedProjectId.value)
+  && draftSelectedProjectId.value !== (currentConversationProjectId.value || '')
+))
+
+// 辅助查询的数据源组下拉只在一项时禁用；智能问数上下文使用独立项目选择器。
 const datasourceSelectLockReason = computed(() => {
   if (!showContextSelectorDialog.value) return ''
   if (datasources.value.length <= 1) return '当前仅有一个数据源组，无可切换项'
   return ''
 })
 
-// 会话模式下把数据源组换成别的组 = 基于新组新建任务（与侧栏「新建任务」按钮同一条链路）：
-// 当前会话保留在历史列表，确认后进入绑定新组的新任务。同组确认仍只调整执行对象，不新建。
-const isGroupSwitchNewTask = computed(() => (
-  isConversationContextMode.value
-  && Boolean(currentConversationDatasourceId.value)
-  && Boolean(draftSelectedDatasourceId.value)
-  && draftSelectedDatasourceId.value !== currentConversationDatasourceId.value
-))
-
 const openContextSelector = () => {
+  if (isConversationContextMode.value) {
+    if (loadingProjects.value) {
+      ElMessage.info('项目加载中，请稍后')
+      return
+    }
+    if (selectableProjects.value.length === 0) {
+      ElMessage.warning('暂无已参与项目，请先在后台创建项目或添加项目成员')
+      return
+    }
+    draftSelectedProjectId.value = selectedProjectId.value || selectableProjects.value[0]!.project_id
+    showContextSelectorDialog.value = true
+    return
+  }
   // 无数据源：不打开选择器（无可选项），提示原因；管理员可走旁边齿轮入口配置
   if (noMatchedDatasource.value) {
     ElMessage.warning(noMatchedDatasourceDesc.value)
@@ -1205,7 +1309,23 @@ watch(
   }
 )
 
-const handleConfirmContextSelector = () => {
+const handleConfirmProjectContext = () => {
+  const project = draftProject.value
+  if (!project) {
+    ElMessage.warning('请选择项目')
+    return
+  }
+  if (isProjectSwitchNewTask.value) {
+    resetConversationDraft()
+  }
+  selectedProjectId.value = project.project_id
+  currentConversationProjectId.value = project.project_id
+  currentConversationDatasourceId.value = null
+  conversationMemberDatasourceIds.value = []
+  showContextSelectorDialog.value = false
+}
+
+const handleConfirmDatasourceContext = () => {
   if (draftExecutionTargets.value.length > 0 && draftSelectedMemberDatasourceIds.value.length === 0) {
     ElMessage.warning('请选择执行对象')
     return
@@ -1221,32 +1341,24 @@ const handleConfirmContextSelector = () => {
   if (datasourceChanged) {
     selectedDatasourceId.value = draftSelectedDatasourceId.value
   }
-  if (isConversationContextMode.value) {
-    if (isGroupSwitchNewTask.value) {
-      // 换组 = 基于新组新建任务：重置会话态（已有会话保留在历史），新任务在
-      // 首次使用会话工作区（发送首条消息 / 输入 @）时兜底创建；模型选择同
-      // 「新建任务」口径——沿用当前标签页最后一次手选，无缓存才回默认模型
-      conversationSelectionSeq++
-      currentConversationId.value = null
-      currentConversationTitle.value = '新会话'
-      currentConversationDatasourceId.value = null
-      conversationKey.value++
-      selectedConversationModelId.value = readCachedModelId()
-      loadModelOptions(true)
-    }
-    conversationMemberDatasourceIds.value = nextIds
-    // 确认 = 草稿记录，与「新建任务」「分析模式切组」同口径（0 请求瞬时完成）。
-    // 会话落库与语义模型物化延迟到发送首条消息时兜底发生，三条路径体感一致。
-    if (!currentConversationId.value) {
-      currentConversationDatasourceId.value = selectedDatasourceId.value || null
-    }
-  } else {
-    selectedMemberDatasourceIds.value = nextIds
-  }
+  selectedMemberDatasourceIds.value = nextIds
   showContextSelectorDialog.value = false
 }
 
+const handleConfirmContextSelector = () => {
+  if (isConversationContextMode.value) {
+    handleConfirmProjectContext()
+    return
+  }
+  handleConfirmDatasourceContext()
+}
+
 const currentContextSummary = computed(() => {
+  if (isConversationContextMode.value) {
+    if (loadingProjects.value) return '项目加载中'
+    if (!selectedProjectId.value) return selectableProjects.value.length > 0 ? '请选择项目' : '请先创建项目'
+    return currentProject.value?.project_name || `未知项目（${selectedProjectId.value}）`
+  }
   // 无数据源：数据源组位置直接提示待配置（页面常显方案下这是主要提示位）
   if (noMatchedDatasource.value) return '请先配置数据源组'
   const datasourceName = currentDatasource.value?.group_name || '暂无数据源'
@@ -1254,6 +1366,7 @@ const currentContextSummary = computed(() => {
 })
 
 const showSidebarContextBar = computed(() => {
+  if (isConversationContextMode.value) return true
   return noMatchedDatasource.value || datasources.value.length > 0 || executionTargets.value.length > 0
 })
 
@@ -1261,6 +1374,10 @@ const showSidebarFooter = computed(() => {
   if (viewMode.value === 'dashboard') return false
   return showSidebarContextBar.value || canManageDatasource.value
 })
+
+const contextSelectorTitle = computed(() => (
+  isConversationContextMode.value ? '选择项目' : '选择数据源组和执行对象'
+))
 
 watch(selectedDatasourceId, () => {
   metricSelectedSemanticConfigId.value = null
@@ -1342,11 +1459,6 @@ const handleInsertColumn = (tableName: string, columnName: string) => {
   }
 }
 
-const handleFillSemanticQuestion = (payload: { fieldName: string; fieldType: 'dimension' | 'metric' }) => {
-  if (viewMode.value !== 'conversation') return
-  conversationRef.value?.fillSemanticFieldQuestion(payload)
-}
-
 const handleBuilderSemanticConfigSelected = (configId: string) => {
   const normalizedId = String(configId || '').trim()
   if (!enabledSemanticConfigs.value.some(config => config.id === normalizedId)) return
@@ -1398,7 +1510,7 @@ onMounted(async () => {
     ElMessage.error('未获取到当前登录用户')
     return
   }
-  await loadDatasources()
+  await Promise.all([loadDatasources(), loadProjects()])
   void ensureConversationsLoaded()
   // 不立即创建会话，等发送第一条消息时才创建
 })
@@ -1638,7 +1750,7 @@ onMounted(async () => {
               />
             </div>
 
-            <!-- 智能问数：对话 / 语义模型 -->
+            <!-- 智能问数：项目上下文只保留对话历史 -->
             <template v-if="viewMode === 'conversation'">
               <div v-show="activeSidebarTab === 'conversation'" class="sidebar-unified-shell sidebar-unified-shell--conversation h-full">
                 <ConversationSidebar
@@ -1664,19 +1776,6 @@ onMounted(async () => {
                   @refresh-conversations="handleRefreshConversations"
                   @open-agent-schedules="handleOpenAgentSchedules"
                   @open-skill-manager="handleOpenSkillManager"
-                />
-              </div>
-              <div v-show="activeSidebarTab === 'metrics'" class="sidebar-unified-shell sidebar-unified-shell--conversation h-full">
-                <ConversationSidebar
-                  active-tab="metrics"
-                  :datasource-id="selectedDatasourceId"
-                  :semantic-configs="enabledSemanticConfigs"
-                  :loading-configs="loadingSemanticConfigs"
-                  :bootstrap-loading="conversationSidebarBootstrapLoading"
-                  :tables="currentDatasource?.ds_tables || []"
-                  :hide-management="!!parentComponentName"
-                  @refresh-semantic-configs="loadSemanticConfigs"
-                  @fill-question="handleFillSemanticQuestion"
                 />
               </div>
             </template>
@@ -1808,10 +1907,11 @@ onMounted(async () => {
                   ref="conversationRef"
                   :key="conversationKey"
                   :datasource="currentDatasource"
+                  :project-id="selectedProjectId"
                   :conversation-id="currentConversationId"
                   :selected-datasource-id="selectedDatasourceId"
                   :ensure-conversation-id="ensureConversationId"
-                  :ensure-conversation-datasource="ensureConversationDatasource"
+                  :ensure-conversation-context="ensureConversationContext"
                   :execution-targets="executionTargets"
                   :execution-target-multiple="true"
                   :selected-member-datasource-ids="conversationMemberDatasourceIds"
@@ -1893,10 +1993,40 @@ onMounted(async () => {
     <el-dialog
       v-model="showContextSelectorDialog"
       width="520px"
-      title="选择执行对象"
+      :title="contextSelectorTitle"
     >
       <div class="space-y-4">
-        <div>
+        <div v-if="isConversationContextMode">
+          <div class="mb-2 text-[13px] font-medium text-slate-700">项目</div>
+          <el-select
+            v-model="draftSelectedProjectId"
+            class="w-full"
+            :disabled="!canChangeDraftProject"
+            placeholder="请选择项目"
+            filterable
+          >
+            <el-option
+              v-for="project in selectableProjects"
+              :key="project.project_id"
+              :value="project.project_id"
+              :label="project.project_name"
+            >
+              <div class="flex min-w-0 items-center justify-between gap-3">
+                <span class="truncate">{{ project.project_name }}</span>
+                <span class="shrink-0 text-xs text-slate-400">{{ project.description || project.project_id }}</span>
+              </div>
+            </el-option>
+          </el-select>
+          <div
+            v-if="projectSelectLockReason"
+            class="mt-1.5 flex items-start gap-1.5 text-xs text-slate-500"
+          >
+            <i class="fa-solid fa-circle-info mt-0.5 shrink-0 text-[11px]"></i>
+            <span>{{ projectSelectLockReason }}</span>
+          </div>
+        </div>
+
+        <div v-else>
           <div class="mb-2 text-[13px] font-medium text-slate-700">当前数据源组</div>
           <el-select
             v-model="draftSelectedDatasourceId"
@@ -1921,7 +2051,7 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div>
+        <div v-if="!isConversationContextMode">
           <div class="mb-2 text-[13px] font-medium text-slate-700">执行对象</div>
           <ExecutionTargetPicker
             v-if="draftExecutionTargets.length > 0"

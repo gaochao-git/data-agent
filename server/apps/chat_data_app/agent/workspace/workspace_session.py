@@ -14,6 +14,7 @@ import httpx
 
 from utils.crypto import decrypt_env_value
 from utils.logger import get_logger
+from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
 
 from .workspace_sandbox_api import (
     SandboxExecutionSession,
@@ -196,11 +197,31 @@ def _validate_workspace_backend_config() -> None:
         raise ValueError("sandbox 模式下 CHAT_DATA_HOME 必须为应用节点上的绝对路径")
 
 
+def _project_mount_volume(project_files_root: Path | None) -> Any | None:
+    """把项目源目录只读 bind mount 到固定系统虚拟路径。"""
+    if project_files_root is None:
+        return None
+    source = Path(project_files_root).expanduser().resolve(strict=True)
+    if not source.is_dir():
+        raise ValueError(f"项目文件源路径不是目录: {source}")
+    try:
+        from opensandbox.models.sandboxes import Host, Volume
+    except ImportError as exc:
+        raise ValueError("当前 OpenSandbox SDK 不支持项目目录 Volume 挂载") from exc
+    return Volume(
+        name="project-context",
+        host=Host(path=str(source)),
+        mountPath=PROJECT_VIRTUAL_ROOT,
+        readOnly=True,
+    )
+
+
 async def prepare_workspace_execution_session(
     workspace_root: str,
     user_id: str = "system",
     mode: str = "sandbox",
     runtime_skills_dir: Path | None = None,
+    project_files_root: Path | None = None,
 ) -> SandboxExecutionSession:
     _validate_workspace_backend_config()
     Sandbox, _, _, _ = _import_opensandbox_sdk()
@@ -229,6 +250,9 @@ async def prepare_workspace_execution_session(
     network_policy = _build_network_policy()
     if network_policy is not None:
         create_kwargs["network_policy"] = network_policy
+    project_volume = _project_mount_volume(project_files_root)
+    if project_volume is not None:
+        create_kwargs["volumes"] = [project_volume]
     try:
         sandbox = await asyncio.wait_for(
             Sandbox.create(**create_kwargs),
@@ -263,6 +287,7 @@ async def get_workspace_execution_session(
     user_id: str = "system",
     mode: str = "sandbox",
     runtime_skills_dir: Path | None = None,
+    project_files_root: Path | None = None,
 ) -> SandboxExecutionSession:
     cache_key = _workspace_session_cache_key(
         workspace_root,
@@ -295,6 +320,7 @@ async def get_workspace_execution_session(
             user_id,
             mode,
             runtime_skills_dir,
+            project_files_root,
         )
         _WORKSPACE_EXECUTION_SESSION_CACHE[cache_key] = CachedSandboxExecutionSession(
             session=session,

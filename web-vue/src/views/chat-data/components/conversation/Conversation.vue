@@ -71,10 +71,11 @@ import {
 import { ACCEPTED_FILE_TYPES, MAX_FILE_SIZE } from '../../utils/uploadLimits'
 interface Props {
   datasource?: DataSource | null
+  projectId?: string
   conversationId?: string | null
   selectedDatasourceId?: string
   ensureConversationId?: () => Promise<string | null>
-  ensureConversationDatasource?: () => Promise<boolean>
+  ensureConversationContext?: () => Promise<boolean>
   executionTargets?: ExecutionTargetOption[]
   executionTargetMultiple?: boolean
   selectedMemberDatasourceIds?: string[]
@@ -874,6 +875,9 @@ watch(() => props.conversationId || localConversationId.value, () => {
 const creatingDashboardToolCallId = ref<string | null>(null)
 const createdDashboardByToolId = ref<Record<string, Dashboard>>({})
 const selectedDatasource = computed(() => props.selectedDatasourceId || props.datasource?.id || '')
+const selectedProjectId = computed(() => String(props.projectId || '').trim())
+const selectedContextId = computed(() => selectedProjectId.value || selectedDatasource.value)
+const selectedContextLabel = computed(() => selectedProjectId.value ? '项目' : '数据源')
 // 产物内容缓存与会话上下文在这里绑定，模板保持单参调用（纯函数在 utils/messageArtifacts.ts）。
 const dashboardSpecContext = computed(() => ({
   datasourceId: selectedDatasource.value,
@@ -1334,16 +1338,6 @@ const handleDownloadPresentedArtifact = async (artifact: { path: string; name: s
   }
 }
 
-const fillSemanticFieldQuestion = (payload: { fieldName: string; fieldType: 'dimension' | 'metric' }) => {
-  const fieldName = String(payload?.fieldName || '').trim()
-  if (!fieldName) return
-  clearSelectedSkills()
-  const currentInput = input.value.trim()
-  const prefix = payload.fieldType === 'dimension' ? '按' : '查询'
-  input.value = currentInput ? `${currentInput}、${fieldName}` : `${prefix}${fieldName}`
-  inputBarRef.value?.focus()
-}
-
 const syncHistoryToolCalls = () => {
   const nextMap = new Map<string, ToolCallInfo>()
   for (const message of messages.value) {
@@ -1421,7 +1415,6 @@ watch(replayArmed, (armed, prev) => {
 defineExpose({
   openConsolePanel,
   toggleConsolePanel,
-  fillSemanticFieldQuestion,
   requestReplay,
   openSkillManager: () => {
     isSkillManagerOpen.value = true
@@ -2205,7 +2198,7 @@ const submitAnalysisQuery = async (
       return
     }
     const resolvedConversationId = convId
-    if (props.ensureConversationDatasource && !await props.ensureConversationDatasource()) {
+    if (props.ensureConversationContext && !await props.ensureConversationContext()) {
       if (options.appendUserMessage !== false) {
         messages.value = messages.value.filter(item => item.id !== userMessage.id && item.id !== assistantMessage.id)
       }
@@ -2218,7 +2211,7 @@ const submitAnalysisQuery = async (
     await generateSqlStream(
       requestText,
       true,
-      selectedDatasource.value,
+      selectedProjectId.value ? null : selectedDatasource.value,
       resolvedConversationId,
       {
         mode: 'query',
@@ -2539,8 +2532,8 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
       || hasActiveRun.value
       || isGenerating.value
     ) return
-    if (!selectedDatasource.value) {
-      ElMessage.warning('请先选择数据源')
+    if (!selectedContextId.value) {
+      ElMessage.warning(`请先选择${selectedContextLabel.value}`)
       return
     }
     executingQueueMessageId.value = options.queuedMessageId
@@ -2646,8 +2639,8 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
     f => f.status === 'uploaded' && f.file_id && !f.file_id.startsWith('temp-'),
   )
   if (!input.value.trim() && !hasUploadedFiles && quotedSnippets.value.length === 0 && documentAnnotations.value.length === 0) return
-  if (!selectedDatasource.value) {
-    ElMessage.warning('请先选择数据源')
+  if (!selectedContextId.value) {
+    ElMessage.warning(`请先选择${selectedContextLabel.value}`)
     return
   }
   if (props.executionTargets.length > 0 && selectedMemberDatasourceIds.value.length === 0) {
@@ -3273,9 +3266,9 @@ const handleKeyDown = (event: KeyboardEvent) => {
             :model-options="modelOptions"
             :is-generating="replayGroup ? replayPlayer.status.value === 'playing' : runBusy"
             :is-stopping="isStoppingRun"
-            :can-submit="replayArmed ? true : (replayGroup ? false : (runBusy ? Boolean(input.trim() && !isSteering) : Boolean((input.trim() || hasCompletedPendingFiles || quotedSnippets.length > 0 || documentAnnotations.length > 0) && selectedDatasource)))"
+            :can-submit="replayArmed ? true : (replayGroup ? false : (runBusy ? Boolean(input.trim() && !isSteering) : Boolean((input.trim() || hasCompletedPendingFiles || quotedSnippets.length > 0 || documentAnnotations.length > 0) && selectedContextId)))"
             :input-focused="inputFocused"
-            :submit-title="replayArmed ? '回车开始回放' : (!selectedDatasource ? '请先选择数据源' : '发送 (Enter)')"
+            :submit-title="replayArmed ? '回车开始回放' : (!selectedContextId ? `请先选择${selectedContextLabel}` : '发送 (Enter)')"
             @submit="handleSubmit"
             @stop="handleStop"
             @model-picked="emit('modelPicked', $event)"

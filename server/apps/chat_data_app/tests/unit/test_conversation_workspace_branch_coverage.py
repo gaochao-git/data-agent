@@ -9,7 +9,9 @@
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,6 +27,7 @@ from apps.chat_data_app.agent.workspace.runtime_skill_snapshot import runtime_sk
 from apps.chat_data_app.services.agent_run import conversation_workspace as cw
 from apps.chat_data_app.services.agent_run.conversation_workspace import (
     ConversationWorkspaceRuntime,
+    ConversationWorkspaceTree,
     WorkspacePathMapping,
     _absolute_command_path_tokens,
     _ensure_workspace_root_in_chat_data_home,
@@ -36,6 +39,7 @@ from apps.chat_data_app.services.agent_run.conversation_workspace import (
     ensure_conversation_workspace,
     is_managed_semantic_model_workspace_path,
     list_conversation_workspace_files,
+    list_conversation_workspace_tree,
     list_workspace_files,
     read_conversation_query_result,
     read_conversation_workspace_file,
@@ -456,6 +460,57 @@ async def test_async_workspace_wrappers_delegate(tmp_path, monkeypatch):
     assert raw["mime"] == "application/pdf"
     assert raw["data"] == b"%PDF-1.4"
     assert raw["relative_path"] == "workspace/b.pdf"
+
+
+@pytest.mark.asyncio
+async def test_list_conversation_workspace_tree_uses_one_snapshot_and_one_traversal(monkeypatch):
+    snapshot_calls = []
+    traversal_calls = []
+
+    async def get_snapshot(**kwargs):
+        snapshot_calls.append(kwargs)
+        return SimpleNamespace(create_time=datetime(2026, 12, 3, 9, 30))
+
+    def list_entries(conversation_id, user_id, *, created_date=None):
+        traversal_calls.append((conversation_id, user_id, created_date))
+        return ConversationWorkspaceTree(
+            files=[{"relative_path": "workspace/.system/project/AGENTS.md"}],
+            directories=[{"relative_path": "workspace/.system/project"}],
+        )
+
+    monkeypatch.setattr(cw.conversation_dao, "get_user_agent_thread", get_snapshot)
+    monkeypatch.setattr(cw, "list_workspace_entries", list_entries)
+
+    tree = await list_conversation_workspace_tree(" conv_1 ", user_id=" user_a ")
+
+    assert snapshot_calls == [
+        {
+            "conversation_id": "conv_1",
+            "user_id": "user_a",
+            "agent_id": "chat_data",
+        }
+    ]
+    assert traversal_calls == [("conv_1", "user_a", "2026-12-03")]
+    assert tree == ConversationWorkspaceTree(
+        files=[{"relative_path": "workspace/.system/project/AGENTS.md"}],
+        directories=[{"relative_path": "workspace/.system/project"}],
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_conversation_workspace_tree_fails_closed_without_snapshot(monkeypatch):
+    async def get_snapshot(**_kwargs):
+        return None
+
+    def list_entries(*_args, **_kwargs):
+        raise AssertionError("无权限时不应遍历工作区")
+
+    monkeypatch.setattr(cw.conversation_dao, "get_user_agent_thread", get_snapshot)
+    monkeypatch.setattr(cw, "list_workspace_entries", list_entries)
+
+    assert await list_conversation_workspace_tree("conv_missing", user_id="user_a") is None
+    assert await list_conversation_workspace_tree("", user_id="user_a") is None
+    assert await list_conversation_workspace_tree("conv_1", user_id=" ") is None
 
 
 # ---------------------------------------------------------------------------

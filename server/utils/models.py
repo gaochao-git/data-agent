@@ -46,6 +46,65 @@ class UserThread(Base):
     update_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
+    @property
+    def project_id(self) -> str:
+        """临时复用 datasource_id 列承载项目 ID；后续正式拆列时再迁移。"""
+        return self.datasource_id or ""
+
+
+class ChatDataProject(Base):
+    """通用智能体项目：保存项目配置与当前可执行上下文。"""
+
+    __tablename__ = "chat_data_project"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    project_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    project_description: Mapped[str] = mapped_column(String(1000), nullable=False, default="", server_default="")
+    owner_user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    owner_user_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    plugin_names_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("project_id", name="uniq_project_id"),
+        Index("idx_project_owner", "owner_user_id", "delete_flag"),
+    )
+
+
+class ChatDataProjectMember(Base):
+    """项目成员与角色；资源授权仍由各资源自身权限实时判断。"""
+
+    __tablename__ = "chat_data_project_member"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    user_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    member_role: Mapped[str] = mapped_column(String(20), nullable=False, default="member", server_default="member")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id", name="uniq_project_member"),
+        Index("idx_project_member_user", "user_id", "delete_flag"),
+    )
+
 
 class ChatDataConversationEvent(Base):
     """ChatData 会话的追加式原始事件历史。"""

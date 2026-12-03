@@ -13,6 +13,7 @@ import mimetypes
 import os
 import tempfile
 import zipfile
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from apps.chat_data_app.agent.workspace.runtime import (  # noqa: F401
     ensure_conversation_workspace,
     is_managed_semantic_model_workspace_path,
     is_system_result_workspace_path,
+    project_mount_source,
     resolve_output_skill_directory,
     resolve_uploads_root,
     resolve_workspace_path,
@@ -53,7 +55,7 @@ from utils.database import get_session
 from utils.logger import get_logger
 from utils.storage_paths import conversation_semantic_dir_from_workspace
 from utils.tool_result_store import ToolResultStore
-from utils.workspace_system_paths import SEMANTIC_DIR_NAME, SYSTEM_DIR_NAME
+from utils.workspace_system_paths import PROJECT_DIR_NAME, SEMANTIC_DIR_NAME, SYSTEM_DIR_NAME
 
 from ... import AGENT_ID
 from ...daos.agent_inbox_dao import AgentInboxDao
@@ -123,6 +125,14 @@ class WorkspaceArchiveTooLargeError(RuntimeError):
     def __init__(self, max_bytes: int) -> None:
         self.max_bytes = max_bytes
         super().__init__(f"压缩包超过大小限制（{_format_size_limit(max_bytes)}），已中止打包")
+
+
+@dataclass(frozen=True)
+class ConversationWorkspaceTree:
+    """一次工作区遍历得到的文件与目录清单。"""
+
+    files: list[dict[str, Any]]
+    directories: list[dict[str, Any]]
 
 
 def resolve_workspace_date(create_time: datetime | None) -> str:
@@ -309,72 +319,84 @@ def _append_semantic_workspace_entries(root: Path, files: list[dict[str, Any]]) 
         )
 
 
-def list_workspace_files(
-    conversation_id: str,
-    user_id: str = "system",
-    *,
-    created_date: str | None = None,
-) -> list[dict[str, Any]]:
-    """列出会话工作区中的文件（含系统数据目录，可展示/预览/下载、不可删改），不跟随逃逸符号链接。"""
-    paths = ensure_conversation_workspace(conversation_id, user_id, created_date=created_date)
-    root = Path(paths["root"]).resolve()
-    files: list[dict[str, Any]] = []
-    for directory_name in WORKSPACE_DIR_NAMES:
-        directory = root / directory_name
-        if not directory.exists():
+def _append_project_workspace_entries(
+    root: Path,
+    files: list[dict[str, Any]],
+    directories: list[dict[str, Any]],
+) -> None:
+    """把受控项目挂载点中的普通文件和目录一次投影到工作区清单。"""
+    try:
+        source_root = project_mount_source(root)
+    except (OSError, ValueError) as err:
+        logger.warning("读取项目文件挂载点失败: root=%s error=%s", root, err)
+        return
+    if source_root is None:
+        return
+    logical_root = f"workspace/{SYSTEM_DIR_NAME}/{PROJECT_DIR_NAME}"
+
+    def append_directory_item(item: Path, relative_path: str, name: str) -> None:
+        try:
+            stat = item.stat()
+        except OSError:
+            return
+        directories.append(
+            {
+                "path": f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}",
+                "relative_path": relative_path,
+                "directory": "workspace",
+                "name": name,
+                "mtime": stat.st_mtime,
+                "source": "workspace",
+            }
+        )
+
+    append_directory_item(source_root, logical_root, PROJECT_DIR_NAME)
+    try:
+        entries = sorted(source_root.rglob("*"))
+    except OSError as err:
+        logger.warning("遍历项目文件目录失败: root=%s error=%s", source_root, err)
+        return
+    for item in entries:
+        if item.is_symlink():
             continue
-        for item in sorted(directory.rglob("*")):
-            if not item.is_file():
-                continue
-            if _is_stale_legacy_semantic(root, item):
-                continue
-            try:
-                relative_path = item.relative_to(root).as_posix()
-                resolved_item = resolve_workspace_path(
-                    str(root), f"/mnt/user-data/{relative_path}", materialize_uploads=False
-                )
-                stat = item.stat()
-            except (OSError, ValueError):
-                continue
-            files.append(
-                {
-                    "path": to_visible_path(str(root), resolved_item),
-                    "relative_path": relative_path,
-                    "directory": directory_name,
-                    "name": item.name,
-                    "size": stat.st_size,
-                    "mtime": stat.st_mtime,
-                    "source": directory_name,
-                }
-            )
-    _append_semantic_workspace_entries(root, files)
-    return files
+        suffix = item.relative_to(source_root).as_posix()
+        if item.is_dir():
+            append_directory_item(item, f"{logical_root}/{suffix}", item.name)
+            continue
+        if not item.is_file():
+            continue
+        try:
+            stat = item.stat()
+        except OSError:
+            continue
+        relative_path = f"{logical_root}/{suffix}"
+        files.append(
+            {
+                "path": f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}",
+                "relative_path": relative_path,
+                "directory": "workspace",
+                "name": item.name,
+                "size": stat.st_size,
+                "mtime": stat.st_mtime,
+                "source": "workspace",
+            }
+        )
 
 
-def list_workspace_directories(
-    conversation_id: str,
-    user_id: str = "system",
-    *,
-    created_date: str | None = None,
-) -> list[dict[str, Any]]:
-    """列出会话工作区中的目录（用于展示空目录），不跟随符号链接。"""
-    paths = ensure_conversation_workspace(conversation_id, user_id, created_date=created_date)
-    root = Path(paths["root"]).resolve()
-    directories: list[dict[str, Any]] = []
-    for directory_name in WORKSPACE_DIR_NAMES:
-        directory = root / directory_name
-        if not directory.exists():
-            continue
-        for item in sorted(directory.rglob("*")):
-            if not item.is_dir() or item.is_symlink():
-                continue
-            if _is_stale_legacy_semantic(root, item):
-                continue
-            try:
-                relative_path = item.relative_to(root).as_posix()
-                stat = item.stat()
-            except OSError:
-                continue
+def _append_workspace_fs_entry(
+    root: Path,
+    directory_name: str,
+    item: Path,
+    files: list[dict[str, Any]],
+    directories: list[dict[str, Any]],
+) -> None:
+    """把工作区中的一个普通文件或目录追加到对应清单。"""
+    if item.is_symlink() or _is_stale_legacy_semantic(root, item):
+        return
+    try:
+        relative_path = item.relative_to(root).as_posix()
+        if item.is_dir():
+            stat = item.stat()
             directories.append(
                 {
                     "path": f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}",
@@ -385,7 +407,78 @@ def list_workspace_directories(
                     "source": directory_name,
                 }
             )
-    return directories
+            return
+        if not item.is_file():
+            return
+        resolved_item = resolve_workspace_path(
+            str(root),
+            f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}",
+            materialize_uploads=False,
+        )
+        stat = item.stat()
+    except (OSError, ValueError):
+        return
+    files.append(
+        {
+            "path": to_visible_path(str(root), resolved_item),
+            "relative_path": relative_path,
+            "directory": directory_name,
+            "name": item.name,
+            "size": stat.st_size,
+            "mtime": stat.st_mtime,
+            "source": directory_name,
+        }
+    )
+
+
+def list_workspace_entries(
+    conversation_id: str,
+    user_id: str = "system",
+    *,
+    created_date: str | None = None,
+) -> ConversationWorkspaceTree:
+    """一次遍历工作区，同时产出文件与目录清单，不跟随符号链接。"""
+    paths = ensure_conversation_workspace(conversation_id, user_id, created_date=created_date)
+    root = Path(paths["root"]).resolve()
+    files: list[dict[str, Any]] = []
+    directories: list[dict[str, Any]] = []
+    for directory_name in WORKSPACE_DIR_NAMES:
+        directory = root / directory_name
+        if not directory.exists():
+            continue
+        for item in sorted(directory.rglob("*")):
+            _append_workspace_fs_entry(root, directory_name, item, files, directories)
+    _append_semantic_workspace_entries(root, files)
+    _append_project_workspace_entries(root, files, directories)
+    return ConversationWorkspaceTree(files=files, directories=directories)
+
+
+def list_workspace_files(
+    conversation_id: str,
+    user_id: str = "system",
+    *,
+    created_date: str | None = None,
+) -> list[dict[str, Any]]:
+    """列出会话工作区中的文件；保留为单清单调用入口。"""
+    return list_workspace_entries(
+        conversation_id,
+        user_id,
+        created_date=created_date,
+    ).files
+
+
+def list_workspace_directories(
+    conversation_id: str,
+    user_id: str = "system",
+    *,
+    created_date: str | None = None,
+) -> list[dict[str, Any]]:
+    """列出会话工作区中的目录；保留为单清单调用入口。"""
+    return list_workspace_entries(
+        conversation_id,
+        user_id,
+        created_date=created_date,
+    ).directories
 
 
 def read_workspace_text_file(
@@ -482,6 +575,31 @@ async def can_access_conversation_workspace(conversation_id: str, user_id: str) 
         conversation_id=conversation_id,
         user_id=user_id,
         agent_id=AGENT_ID,
+    )
+
+
+async def list_conversation_workspace_tree(
+    conversation_id: str,
+    *,
+    user_id: str,
+) -> ConversationWorkspaceTree | None:
+    """校验会话权限并返回工作区树；无权限时返回 ``None``。"""
+    normalized_conversation_id = str(conversation_id or "").strip()
+    normalized_user_id = str(user_id or "").strip()
+    if not normalized_conversation_id or not normalized_user_id:
+        return None
+    thread = await conversation_dao.get_user_agent_thread(
+        conversation_id=normalized_conversation_id,
+        user_id=normalized_user_id,
+        agent_id=AGENT_ID,
+    )
+    if thread is None:
+        return None
+    return await asyncio.to_thread(
+        list_workspace_entries,
+        normalized_conversation_id,
+        normalized_user_id,
+        created_date=resolve_workspace_date(thread.create_time),
     )
 
 

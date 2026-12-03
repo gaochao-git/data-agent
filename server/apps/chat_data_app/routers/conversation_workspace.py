@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from urllib.parse import quote
 
@@ -24,6 +25,7 @@ from ..services.agent_run.conversation_workspace import (
     can_access_conversation_workspace,
     ensure_conversation_workspace,
     get_conversation_created_date,
+    list_conversation_workspace_tree,
     read_conversation_query_result,
     read_conversation_workspace_raw_file,
     render_conversation_workspace_office_preview,
@@ -31,12 +33,6 @@ from ..services.agent_run.conversation_workspace import (
 )
 from ..services.agent_run.conversation_workspace import (
     delete_conversation_workspace_file as delete_workspace_file_for_conversation,
-)
-from ..services.agent_run.conversation_workspace import (
-    list_conversation_workspace_directories as list_workspace_directories_for_conversation,
-)
-from ..services.agent_run.conversation_workspace import (
-    list_conversation_workspace_files as list_workspace_files_for_conversation,
 )
 from ..services.agent_run.conversation_workspace import (
     read_conversation_workspace_file as read_workspace_file_for_conversation,
@@ -86,17 +82,15 @@ async def list_conversation_workspace_files(conversation_id: str, request: Reque
     """获取 ChatData 会话工作区文件列表。"""
     try:
         current_user = _get_current_user(request)
-        if not await can_access_conversation_workspace(conversation_id, str(current_user.user_id)):
+        user_id = str(current_user.user_id)
+        workspace_tree, (limit_mb, limit_bytes) = await asyncio.gather(
+            list_conversation_workspace_tree(conversation_id, user_id=user_id),
+            get_workspace_size_limit(),
+        )
+        if workspace_tree is None:
             return business_response(msg="对话不存在或无权访问", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
-        files = await list_workspace_files_for_conversation(
-            conversation_id,
-            user_id=str(current_user.user_id),
-        )
-        directories = await list_workspace_directories_for_conversation(
-            conversation_id,
-            user_id=str(current_user.user_id),
-        )
-        limit_mb, limit_bytes = await get_workspace_size_limit()
+        files = workspace_tree.files
+        directories = workspace_tree.directories
         used_bytes = sum(int(item.get("size") or 0) for item in files)
         return business_response(
             data={
