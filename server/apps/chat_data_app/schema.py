@@ -231,11 +231,38 @@ class AgentScheduleEnabledRequest(BaseModel):
 class ProjectConfigPayload(BaseModel):
     """项目当前可执行配置；由 owner/admin 直接维护。"""
 
-    project_files: dict[str, str] = Field(
-        default_factory=dict,
-        description="项目只读文件映射，键为项目内相对路径；文本存原文，二进制存 base64 数据封装",
+    project_files: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "项目只读文件映射，键为项目内相对路径；文本存原文，二进制存 base64 数据封装。"
+            "创建时省略视为空项目；更新时省略或传 null 表示不改动已有文件（单文件改走 /files/content）"
+        ),
     )
     plugin_names: list[str] = Field(default_factory=list, description="项目绑定的插件名列表")
+
+
+class ProjectFileWriteRequest(BaseModel):
+    """单个项目文件写入请求。"""
+
+    path: str = Field(..., min_length=1, max_length=512, description="项目内相对路径")
+    content: str = Field(..., description="文本存原文，二进制存 base64 数据封装")
+    original_path: str | None = Field(
+        default=None,
+        max_length=512,
+        description="文件改名时的原路径；设置后服务端在同一锁内完成写入与源文件删除",
+    )
+
+
+class ProjectFileChangeRequest(BaseModel):
+    """项目配置保存时附带的一次性文件变更。"""
+
+    path: str = Field(..., min_length=1, max_length=512, description="目标项目内相对路径")
+    content: str = Field(..., description="文本存原文，二进制存 base64 数据封装")
+    original_path: str | None = Field(
+        default=None,
+        max_length=512,
+        description="文件改名时的原路径；为空表示新增或覆盖目标文件",
+    )
 
 
 class ProjectCreateRequest(ProjectConfigPayload):
@@ -247,6 +274,17 @@ class ProjectCreateRequest(ProjectConfigPayload):
 
 class ProjectUpdateRequest(ProjectCreateRequest):
     """更新项目基本信息与当前执行配置。"""
+
+    file_changes: list[ProjectFileChangeRequest] = Field(
+        default_factory=list,
+        max_length=200,
+        description="与元信息一起原子提交的单文件写入或改名变更",
+    )
+    delete_paths: list[str] = Field(
+        default_factory=list,
+        max_length=200,
+        description="与元信息一起原子提交的文件删除路径",
+    )
 
 
 class ProjectMemberItem(BaseModel):

@@ -10,12 +10,20 @@ import os
 import re
 import shutil
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
+from utils.redis_lock import (
+    file_lock,
+    project_files_lease_key,
+    redis_lease,
+    redis_lease_enabled,
+)
 from utils.storage_paths import project_files_dir
 
 from ..daos.project_dao import ProjectDao
@@ -35,6 +43,8 @@ PROJECT_FILE_BINARY_EXTENSIONS = frozenset({"docx", "xlsx", "pptx", "pdf", "png"
 PROJECT_FILE_ALLOWED_EXTENSIONS = PROJECT_FILE_TEXT_EXTENSIONS | PROJECT_FILE_BINARY_EXTENSIONS
 PROJECT_OFFICE_PREVIEW_EXTENSIONS = frozenset({"docx", "xlsx", "pptx"})
 PROJECT_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
+PROJECT_FILE_READ_ROLES = frozenset(PROJECT_ROLES)
+PROJECT_FILE_WRITE_ROLES = frozenset({"owner", "admin"})
 
 project_dao = ProjectDao()
 
@@ -53,6 +63,10 @@ class ProjectPermissionError(ProjectError):
 
 class ProjectValidationError(ProjectError):
     """项目配置非法。"""
+
+
+class ProjectFileConflictError(ProjectError):
+    """项目文件正在被其他节点修改。"""
 
 
 def _json_list(value: str) -> list[str]:
@@ -99,15 +113,17 @@ def _normalize_project_file_path(raw_path: str) -> str:
     return normalized
 
 
-def _normalize_project_files(files: dict[str, str] | None) -> dict[str, str]:
-    raw_files = files or {}
-    if not isinstance(raw_files, dict):
+def _normalize_project_files(files: dict[str, str] | None) -> dict[str, str] | None:
+    """校验全量文件映射；None 表示「不改动文件」，原样透传。"""
+    if files is None:
+        return None
+    if not isinstance(files, dict):
         raise ProjectValidationError("project_files 必须是对象")
-    if len(raw_files) > PROJECT_FILE_MAX_COUNT:
+    if len(files) > PROJECT_FILE_MAX_COUNT:
         raise ProjectValidationError(f"项目文件最多 {PROJECT_FILE_MAX_COUNT} 个")
     normalized: dict[str, str] = {}
     total_bytes = 0
-    for raw_path, raw_content in raw_files.items():
+    for raw_path, raw_content in files.items():
         path = _normalize_project_file_path(raw_path)
         if not isinstance(raw_content, str):
             raise ProjectValidationError(f"项目文件内容必须是字符串: {path}")
@@ -136,7 +152,8 @@ def _safe_project_file_target(root: Path, relative_path: str) -> Path:
 def _write_project_file(root: Path, relative_path: str, content: str) -> None:
     target = _safe_project_file_target(root, relative_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    # 临时文件放在项目目录外：避免写入瞬间把 .xxx.tmp 暴露给只读挂载的智能体
+    temporary = root.parent / f".{uuid.uuid4().hex}.tmp"
     try:
         binary_content = _project_file_binary_bytes(content)
         if binary_content is None:
@@ -226,6 +243,149 @@ async def _remove_project_files(project_id: str) -> None:
     await asyncio.to_thread(_remove_project_files_sync, project_id)
 
 
+def _project_file_entries_sync(project_id: str) -> list[tuple[str, int, float]]:
+    """返回 (相对路径, 字节数, mtime)；只统计真实文件，跳过符号链接与目录。"""
+    root = project_files_dir(project_id)
+    if not root.is_dir():
+        return []
+    entries: list[tuple[str, int, float]] = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        stat = path.stat()
+        entries.append((path.relative_to(root).as_posix(), stat.st_size, stat.st_mtime))
+    return entries
+
+
+def _project_file_entry(path: str, size: int, mtime: float) -> dict[str, Any]:
+    return {
+        "path": path,
+        "size": size,
+        "update_time": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def _project_file_entry_sync(root: Path, relative_path: str) -> dict[str, Any]:
+    stat = _safe_project_file_target(root, relative_path).stat()
+    return _project_file_entry(relative_path, stat.st_size, stat.st_mtime)
+
+
+async def _list_project_file_entries(project_id: str) -> list[dict[str, Any]]:
+    entries = await asyncio.to_thread(_project_file_entries_sync, project_id)
+    return [_project_file_entry(*entry) for entry in entries]
+
+
+def _prune_empty_dirs_sync(root: Path, directory: Path) -> None:
+    """删除文件后自底向上清理空目录，避免残留空壳目录。"""
+    root = root.resolve()
+    current = directory.resolve()
+    while current != root and root in current.parents:
+        try:
+            current.rmdir()
+        except OSError:
+            return
+        current = current.parent
+
+
+def _remove_project_file_sync(root: Path, relative_path: str) -> None:
+    target = _safe_project_file_target(root, relative_path)
+    if not target.is_file():
+        raise ProjectValidationError(f"项目文件不存在: {relative_path}")
+    target.unlink()
+    _prune_empty_dirs_sync(root, target.parent)
+
+
+def _write_project_file_with_source_sync(
+    root: Path,
+    relative_path: str,
+    content: str,
+    original_path: str,
+) -> None:
+    """写入目标文件后删除改名源文件；调用方必须持有项目写锁。"""
+    source = _safe_project_file_target(root, original_path)
+    if original_path != relative_path and not source.is_file():
+        raise ProjectValidationError(f"项目文件不存在: {original_path}")
+    _write_project_file(root, relative_path, content)
+    if original_path != relative_path:
+        source.unlink()
+        _prune_empty_dirs_sync(root, source.parent)
+
+
+def _read_project_file_content_sync(target: Path, relative_path: str) -> dict[str, Any]:
+    data = target.read_bytes()
+    if _project_file_extension(relative_path) in PROJECT_FILE_TEXT_EXTENSIONS:
+        try:
+            content = data.decode("utf-8")
+        except UnicodeDecodeError as err:
+            raise ProjectValidationError(f"项目文本文件不是 UTF-8 编码: {relative_path}") from err
+    else:
+        content = PROJECT_FILE_BINARY_PREFIX + base64.b64encode(data).decode("ascii")
+    return {"path": relative_path, "content": content, "size": len(data)}
+
+
+@asynccontextmanager
+async def _project_write_lock(project_id: str) -> AsyncIterator[None]:
+    """项目文件写互斥：Redis 启用时 fail-closed，未启用才降级同机文件锁。"""
+    if redis_lease_enabled():
+        async with redis_lease(project_files_lease_key(project_id)) as leased:
+            if not leased:
+                raise ProjectFileConflictError("项目文件正在写入，请稍后重试")
+            yield
+        return
+    # 锁文件放在项目目录之外，删除项目时不会被一并清掉
+    lock_path = project_files_dir(project_id).parent.parent / ".locks" / f"{project_id}.lock"
+    async with file_lock(lock_path):
+        yield
+
+
+async def _write_project_file_locked(
+    project_id: str,
+    *,
+    file_path: str,
+    content: str,
+    original_path: str = "",
+) -> dict[str, Any]:
+    """在项目写锁内新增、覆盖或改名单个文件，并按最终状态检查配额。"""
+    normalized, size = _normalize_project_file_write(file_path, content)
+    normalized_original = _normalize_project_file_path(original_path) if original_path else normalized
+    root = project_files_dir(project_id)
+    entries = await asyncio.to_thread(_project_file_entries_sync, project_id)
+    sizes = {path: entry_size for path, entry_size, _ in entries}
+    source_exists = normalized_original in sizes
+    target_exists = normalized in sizes
+    if normalized_original != normalized and not source_exists:
+        raise ProjectValidationError(f"项目文件不存在: {normalized_original}")
+
+    if normalized_original == normalized:
+        final_count = len(entries) + (0 if target_exists else 1)
+        final_size = sum(sizes.values()) - sizes.get(normalized, 0) + size
+    else:
+        final_count = len(entries) - 1 - int(target_exists) + 1
+        final_size = sum(sizes.values()) - sizes.get(normalized_original, 0) - sizes.get(normalized, 0) + size
+    if final_count > PROJECT_FILE_MAX_COUNT:
+        raise ProjectValidationError(f"项目文件最多 {PROJECT_FILE_MAX_COUNT} 个")
+    if final_size > PROJECT_FILES_MAX_BYTES:
+        raise ProjectValidationError(f"项目文件总大小不能超过 {PROJECT_FILES_MAX_BYTES // (1024 * 1024)}MB")
+
+    await asyncio.to_thread(
+        _write_project_file_with_source_sync,
+        root,
+        normalized,
+        content,
+        normalized_original,
+    )
+    return await asyncio.to_thread(_project_file_entry_sync, root, normalized)
+
+
+async def _delete_project_file_locked(project_id: str, file_path: str) -> None:
+    normalized = _normalize_project_file_path(file_path)
+    await asyncio.to_thread(
+        _remove_project_file_sync,
+        project_files_dir(project_id),
+        normalized,
+    )
+
+
 def _normalize_plugin_names(plugin_names: list[str] | None) -> list[str]:
     normalized: list[str] = []
     for raw_name in plugin_names or []:
@@ -247,20 +407,86 @@ def _normalize_project_payload(payload: Any) -> dict[str, Any]:
     }
 
 
+def _normalize_project_file_write(file_path: str, content: str) -> tuple[str, int]:
+    normalized = _normalize_project_file_path(file_path)
+    if not isinstance(content, str):
+        raise ProjectValidationError(f"项目文件内容必须是字符串: {normalized}")
+    try:
+        binary_content = _project_file_binary_bytes(content)
+    except ValueError as err:
+        raise ProjectValidationError(f"{err}: {normalized}") from err
+    size = len(binary_content) if binary_content is not None else len(content.encode("utf-8"))
+    if size > PROJECT_FILE_MAX_BYTES:
+        raise ProjectValidationError(f"单个项目文件不能超过 {PROJECT_FILE_MAX_BYTES // 1024}KB: {normalized}")
+    return normalized, size
+
+
+def _normalize_file_mutations(
+    changes: list[Any],
+    delete_paths: list[str],
+) -> tuple[list[dict[str, str]], list[str]]:
+    normalized_changes: list[dict[str, str]] = []
+    targets: set[str] = set()
+    for raw in changes:
+        item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw or {})
+        path, _ = _normalize_project_file_write(str(item.get("path") or ""), str(item.get("content") or ""))
+        if path in targets:
+            raise ProjectValidationError(f"项目文件目标路径重复: {path}")
+        targets.add(path)
+        original_path = str(item.get("original_path") or "").strip()
+        normalized_original = _normalize_project_file_path(original_path) if original_path else ""
+        normalized_changes.append(
+            {
+                "path": path,
+                "content": str(item.get("content") or ""),
+                "original_path": normalized_original,
+            }
+        )
+    normalized_deletes = [_normalize_project_file_path(path) for path in delete_paths]
+    if len(set(normalized_deletes)) != len(normalized_deletes):
+        raise ProjectValidationError("待删除项目文件路径重复")
+    deleted = set(normalized_deletes)
+    if targets & deleted:
+        raise ProjectValidationError("同一项目文件不能同时写入和删除")
+    _validate_file_rename_conflicts(normalized_changes, targets, deleted)
+    return normalized_changes, normalized_deletes
+
+
+def _validate_file_rename_conflicts(
+    changes: list[dict[str, str]],
+    targets: set[str],
+    delete_paths: set[str],
+) -> None:
+    """拒绝同批变更中的改名源复用，避免处理顺序改变最终文件内容。"""
+    rename_sources = [
+        change["original_path"]
+        for change in changes
+        if change["original_path"] and change["original_path"] != change["path"]
+    ]
+    if len(set(rename_sources)) != len(rename_sources):
+        raise ProjectValidationError("同一项目文件不能在多笔改名中重复作为源文件")
+    source_paths = set(rename_sources)
+    if source_paths & targets:
+        raise ProjectValidationError("改名源不能同时作为本批次其他文件的目标路径")
+    if source_paths & delete_paths:
+        raise ProjectValidationError("同一项目文件不能同时改名和删除")
+
+
 async def _project_to_dict(
     project: ChatDataProject,
     *,
     member: ChatDataProjectMember | None = None,
     include_files: bool = True,
 ) -> dict[str, Any]:
-    result = {
+    """项目视图：详情只返回文件清单（路径/大小/更新时间），正文按需走单文件接口。"""
+    result: dict[str, Any] = {
         "plugin_names": _json_list(project.plugin_names_json),
         "project_file_count": 0,
     }
     if include_files:
-        project_files = await _read_project_files(project.project_id)
-        result["project_file_count"] = len(project_files)
-        result["project_files"] = project_files
+        file_entries = await _list_project_file_entries(project.project_id)
+        result["project_file_count"] = len(file_entries)
+        result["project_files"] = file_entries
     else:
         result["project_file_count"] = await _count_project_files(project.project_id)
     return {
@@ -282,6 +508,19 @@ def _ensure_member(project_id: str, member: ChatDataProjectMember | None) -> Cha
     if member.member_role not in PROJECT_ROLES:
         raise ProjectPermissionError(f"项目角色非法: {member.member_role}")
     return member
+
+
+def _ensure_project_role(
+    project_id: str,
+    member: ChatDataProjectMember | None,
+    allowed_roles: frozenset[str],
+    *,
+    action: str,
+) -> ChatDataProjectMember:
+    normalized = _ensure_member(project_id, member)
+    if normalized.member_role not in allowed_roles:
+        raise ProjectPermissionError(f"当前项目角色无权{action}")
+    return normalized
 
 
 def build_project_runtime_context(
@@ -306,7 +545,7 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
         raise ProjectValidationError("project_name 不能为空")
     now = datetime.now()
     project_id = uuid.uuid4().hex
-    await _replace_project_files(project_id, data["project_files"])
+    await _replace_project_files(project_id, data["project_files"] or {})
     try:
         project, _ = await project_dao.create_project(
             project_id=project_id,
@@ -324,6 +563,97 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
     return await _project_to_dict(project, member=member)
 
 
+def _normalize_project_update(
+    payload: Any,
+) -> tuple[dict[str, Any], dict[str, str] | None, list[dict[str, str]], list[str]]:
+    raw_payload = payload.model_dump() if hasattr(payload, "model_dump") else dict(payload or {})
+    data = _normalize_project_payload(payload)
+    if not data["project_name"]:
+        raise ProjectValidationError("project_name 不能为空")
+    file_changes, delete_paths = _normalize_file_mutations(
+        list(raw_payload.get("file_changes") or []),
+        list(raw_payload.get("delete_paths") or []),
+    )
+    full_replace = data["project_files"]
+    if full_replace is not None and (file_changes or delete_paths):
+        raise ProjectValidationError("全量替换项目文件时不能再提交单文件变更")
+    return data, full_replace, file_changes, delete_paths
+
+
+async def _persist_project_update(
+    project_id: str,
+    data: dict[str, Any],
+    *,
+    user_id: str,
+    user_name: str,
+) -> ChatDataProject | None:
+    return await project_dao.update_project(
+        project_id=project_id,
+        project_name=data["project_name"],
+        description=data["description"],
+        plugin_names_json=json.dumps(data["plugin_names"], ensure_ascii=False),
+        operator_id=user_id,
+        operator_name=user_name,
+        now=datetime.now(),
+    )
+
+
+async def _apply_project_file_mutations(
+    project_id: str,
+    *,
+    full_replace: dict[str, str] | None,
+    file_changes: list[dict[str, str]],
+    delete_paths: list[str],
+) -> None:
+    if full_replace is not None:
+        await _replace_project_files(project_id, full_replace)
+        return
+    for change in file_changes:
+        await _write_project_file_locked(
+            project_id,
+            file_path=change["path"],
+            content=change["content"],
+            original_path=change["original_path"],
+        )
+    for path in delete_paths:
+        await _delete_project_file_locked(project_id, path)
+
+
+async def _update_project_with_files(
+    project_id: str,
+    data: dict[str, Any],
+    *,
+    full_replace: dict[str, str] | None,
+    file_changes: list[dict[str, str]],
+    delete_paths: list[str],
+    user_id: str,
+    user_name: str,
+) -> ChatDataProject:
+    """在同一项目锁内写入文件和元信息；失败时恢复原文件目录。"""
+    async with _project_write_lock(project_id):
+        previous_files = await _read_project_files(project_id)
+        try:
+            await _apply_project_file_mutations(
+                project_id,
+                full_replace=full_replace,
+                file_changes=file_changes,
+                delete_paths=delete_paths,
+            )
+            updated = await _persist_project_update(
+                project_id,
+                data,
+                user_id=user_id,
+                user_name=user_name,
+            )
+        except Exception:
+            await _replace_project_files(project_id, previous_files)
+            raise
+        if updated is None:
+            await _replace_project_files(project_id, previous_files)
+            raise ProjectNotFoundError(f"项目不存在: {project_id}")
+        return updated
+
+
 async def update_project(
     project_id: str,
     payload: Any,
@@ -331,32 +661,36 @@ async def update_project(
     user_id: str,
     user_name: str,
 ) -> dict[str, Any]:
-    """后台更新项目基本信息和当前执行配置。"""
+    """原子更新项目元信息与文件变更；元信息或文件失败时恢复原文件目录。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     member = await project_dao.get_member(project_id, user_id)
-    data = _normalize_project_payload(payload)
-    if not data["project_name"]:
-        raise ProjectValidationError("project_name 不能为空")
-    previous_files = await _read_project_files(project_id)
-    await _replace_project_files(project_id, data["project_files"])
-    try:
-        updated = await project_dao.update_project(
-            project_id=project_id,
-            project_name=data["project_name"],
-            description=data["description"],
-            plugin_names_json=json.dumps(data["plugin_names"], ensure_ascii=False),
-            operator_id=user_id,
-            operator_name=user_name,
-            now=datetime.now(),
+    data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
+    has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
+    if has_file_mutation:
+        _ensure_project_role(
+            project_id,
+            member,
+            PROJECT_FILE_WRITE_ROLES,
+            action="修改项目文件",
         )
-    except Exception:
-        await _replace_project_files(project_id, previous_files)
-        raise
-    if updated is None:
-        await _replace_project_files(project_id, previous_files)
-        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+
+    if not has_file_mutation:
+        updated = await _persist_project_update(project_id, data, user_id=user_id, user_name=user_name)
+        if updated is None:
+            raise ProjectNotFoundError(f"项目不存在: {project_id}")
+        return await _project_to_dict(updated, member=member)
+
+    updated = await _update_project_with_files(
+        project_id,
+        data,
+        full_replace=full_replace,
+        file_changes=file_changes,
+        delete_paths=delete_paths,
+        user_id=user_id,
+        user_name=user_name,
+    )
     return await _project_to_dict(updated, member=member)
 
 
@@ -377,7 +711,9 @@ async def delete_project(
         now=datetime.now(),
     )
     try:
-        await _remove_project_files(project_id)
+        # 与单文件写入共用项目锁，避免删除过程中被并发写重建目录
+        async with _project_write_lock(project_id):
+            await _remove_project_files(project_id)
     except Exception as err:
         logger.error("删除项目文件失败: project_id=%s error=%s", project_id, err, exc_info=True)
 
@@ -394,6 +730,81 @@ async def get_project_detail(project_id: str, *, user_id: str) -> dict[str, Any]
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     member = await project_dao.get_member(project_id, user_id)
     return await _project_to_dict(project, member=member)
+
+
+async def list_project_files(project_id: str, *, user_id: str) -> list[dict[str, Any]]:
+    """项目文件清单（路径/大小/更新时间），不返回正文。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_READ_ROLES,
+        action="读取项目文件",
+    )
+    return await _list_project_file_entries(project_id)
+
+
+async def read_project_file_content(project_id: str, *, file_path: str, user_id: str) -> dict[str, Any]:
+    """读取单个项目文件正文：文本返回原文，二进制返回 base64 数据封装。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_READ_ROLES,
+        action="读取项目文件",
+    )
+    normalized = _normalize_project_file_path(file_path)
+    target = _safe_project_file_target(project_files_dir(project_id), normalized)
+    if not target.is_file():
+        raise ProjectValidationError(f"项目文件不存在: {normalized}")
+    return await asyncio.to_thread(_read_project_file_content_sync, target, normalized)
+
+
+async def write_project_file(
+    project_id: str,
+    *,
+    file_path: str,
+    content: str,
+    user_id: str,
+    original_path: str = "",
+) -> dict[str, Any]:
+    """写入单个项目文件；只影响该文件，副作用限定在项目锁内。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_WRITE_ROLES,
+        action="修改项目文件",
+    )
+
+    async with _project_write_lock(project_id):
+        return await _write_project_file_locked(
+            project_id,
+            file_path=file_path,
+            content=content,
+            original_path=original_path,
+        )
+
+
+async def delete_project_file(project_id: str, *, file_path: str, user_id: str) -> None:
+    """删除单个项目文件并清理空目录。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_WRITE_ROLES,
+        action="删除项目文件",
+    )
+    async with _project_write_lock(project_id):
+        await _delete_project_file_locked(project_id, file_path)
 
 
 async def list_project_members(project_id: str) -> list[dict[str, Any]]:
@@ -490,11 +901,18 @@ async def resolve_project_office_preview_file(
     project_id: str,
     *,
     file_path: str,
+    user_id: str,
 ) -> Path:
     """校验项目 Office 文件并返回可交给预览适配层渲染的本地路径。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_READ_ROLES,
+        action="预览项目文件",
+    )
     normalized_path = _normalize_project_file_path(file_path)
     if _project_file_extension(normalized_path) not in PROJECT_OFFICE_PREVIEW_EXTENSIONS:
         raise ProjectValidationError(f"仅支持预览 Office 文件: {normalized_path}")
@@ -507,6 +925,7 @@ async def resolve_project_office_preview_file(
 __all__ = [
     "PROJECT_FILE_BINARY_PREFIX",
     "ProjectError",
+    "ProjectFileConflictError",
     "ProjectNotFoundError",
     "ProjectPermissionError",
     "ProjectValidationError",
@@ -514,12 +933,16 @@ __all__ = [
     "build_project_runtime_context",
     "create_project",
     "delete_project",
+    "delete_project_file",
     "get_project_detail",
     "get_runtime_context",
+    "list_project_files",
     "list_project_members",
     "list_projects",
+    "read_project_file_content",
     "replace_project_members",
     "resolve_project_office_preview_file",
     "resolve_project_for_conversation",
     "update_project",
+    "write_project_file",
 ]

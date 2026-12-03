@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
 from utils.error_codes import ErrorCode
@@ -12,6 +12,7 @@ from utils.response import business_response
 from ..agent.workspace.skill_office_preview import render_skill_office_preview
 from ..schema import (
     ProjectCreateRequest,
+    ProjectFileWriteRequest,
     ProjectMembersReplaceRequest,
     ProjectUpdateRequest,
 )
@@ -47,6 +48,13 @@ def _error_response(exc: Exception) -> JSONResponse:
             msg=str(exc),
             code=ErrorCode.CHATDATA_PROJECT_INVALID,
             status="error",
+        )
+    if isinstance(exc, project_service.ProjectFileConflictError):
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_PROJECT_FILE_CONFLICT,
+            status="error",
+            http_status_code=status.HTTP_409_CONFLICT,
         )
     raise exc
 
@@ -99,6 +107,110 @@ async def get_project(project_id: str, request: Request) -> JSONResponse:
         return business_response(
             msg="获取项目详情失败，请稍后重试",
             code=ErrorCode.CHATDATA_PROJECT_OPERATION_FAILED,
+            status="error",
+        )
+
+
+@router.get("/{project_id}/files")
+async def list_project_files(project_id: str, request: Request) -> JSONResponse:
+    """项目文件清单：只给路径、大小与更新时间，正文按文件单独拉取。"""
+    try:
+        user_id, _ = _operator(request)
+        files = await project_service.list_project_files(project_id, user_id=user_id)
+        return business_response(data={"files": files}, msg="获取成功")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error("获取项目文件清单失败: project_id=%s error=%s", project_id, exc, exc_info=True)
+        return business_response(
+            msg="获取项目文件清单失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_OPERATION_FAILED,
+            status="error",
+        )
+
+
+@router.get("/{project_id}/files/content")
+async def read_project_file(project_id: str, file_path: str, request: Request) -> JSONResponse:
+    """读取单个项目文件正文；文本返回原文，二进制返回 base64 数据封装。"""
+    try:
+        user_id, _ = _operator(request)
+        data = await project_service.read_project_file_content(
+            project_id,
+            file_path=file_path,
+            user_id=user_id,
+        )
+        return business_response(data=data, msg="获取成功")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error(
+            "读取项目文件失败: project_id=%s file_path=%s error=%s",
+            project_id,
+            file_path,
+            exc,
+            exc_info=True,
+        )
+        return business_response(
+            msg="读取项目文件失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_OPERATION_FAILED,
+            status="error",
+        )
+
+
+@router.put("/{project_id}/files/content")
+async def write_project_file(
+    project_id: str,
+    payload: ProjectFileWriteRequest,
+    request: Request,
+) -> JSONResponse:
+    """写入单个项目文件，只影响该文件。"""
+    try:
+        user_id, _ = _operator(request)
+        data = await project_service.write_project_file(
+            project_id,
+            file_path=payload.path,
+            content=payload.content,
+            original_path=payload.original_path or "",
+            user_id=user_id,
+        )
+        return business_response(data=data, msg="文件已保存")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error(
+            "写入项目文件失败: project_id=%s file_path=%s error=%s",
+            project_id,
+            payload.path,
+            exc,
+            exc_info=True,
+        )
+        return business_response(
+            msg="写入项目文件失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
+            status="error",
+        )
+
+
+@router.delete("/{project_id}/files/content")
+async def delete_project_file(project_id: str, file_path: str, request: Request) -> JSONResponse:
+    """删除单个项目文件。"""
+    try:
+        user_id, _ = _operator(request)
+        await project_service.delete_project_file(project_id, file_path=file_path, user_id=user_id)
+        return business_response(msg="文件已删除")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error(
+            "删除项目文件失败: project_id=%s file_path=%s error=%s",
+            project_id,
+            file_path,
+            exc,
+            exc_info=True,
+        )
+        return business_response(
+            msg="删除项目文件失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
             status="error",
         )
 
@@ -201,10 +313,11 @@ async def render_project_office_preview(
 ) -> JSONResponse:
     """渲染项目内 Office 文件的 HTML 预览，复用工作区 OfficeCLI 引擎。"""
     try:
-        _get_current_user(request)
+        user_id, _ = _operator(request)
         target = await project_service.resolve_project_office_preview_file(
             project_id,
             file_path=file_path,
+            user_id=user_id,
         )
         preview = await render_skill_office_preview(
             target,

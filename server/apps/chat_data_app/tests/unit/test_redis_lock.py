@@ -93,6 +93,21 @@ def test_lease_error_degrades(monkeypatch):
     assert fake.closed is True
 
 
+def test_lease_client_build_error_degrades(monkeypatch):
+    monkeypatch.setenv("CHAT_DATA_REDIS_SENTINELS", "127.0.0.1:26379")
+
+    def fail_build():
+        raise RuntimeError("missing master")
+
+    monkeypatch.setattr(redis_lock, "_build_client", fail_build)
+
+    async def _run() -> bool:
+        async with redis_lock.redis_lease("test:lock") as acquired:
+            return acquired
+
+    assert asyncio.run(_run()) is False
+
+
 def test_file_lock_timeout(monkeypatch, tmp_path):
     def _always_busy(_fd: int, _operation: int) -> None:
         raise BlockingIOError

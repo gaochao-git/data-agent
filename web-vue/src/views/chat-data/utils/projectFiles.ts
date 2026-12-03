@@ -14,8 +14,18 @@ export const projectDirectoryImportPath = (file: File): string => {
   return (relativePath || file.name).trim().replace(/\\/g, '/').replace(/^\/+/, '')
 }
 
+/** 统一项目内相对路径（去空白、反斜杠转正斜杠），后端按同一口径校验。 */
+export const normalizeProjectFilePath = (path: string): string =>
+  path.trim().replace(/\\/g, '/')
+
 export const isProjectTextFilePath = (path: string): boolean =>
   PROJECT_TEXT_FILE_TYPES.includes(projectFileExtension(path))
+
+/** 允许列表内非文本后缀即按二进制处理，用于正文未加载时判断展示形态。 */
+export const isProjectBinaryFilePath = (path: string): boolean => {
+  const name = path.trim().split('/').pop() || ''
+  return name.includes('.') && !isProjectTextFilePath(path)
+}
 
 export const isProjectBinaryContent = (content: string): boolean =>
   content.startsWith(PROJECT_FILE_BINARY_PREFIX)

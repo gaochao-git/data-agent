@@ -13,6 +13,7 @@ import OfficePreviewFrame from './conversation/OfficePreviewFrame.vue'
 import {
   deleteProject,
   getProject,
+  getProjectFileContent,
   getProjectOfficeHtmlPreview,
   getProjectMembers,
   getProjects,
@@ -20,6 +21,7 @@ import {
 } from '../api'
 import type {
   ChatDataProject,
+  ChatDataProjectFileEntry,
   ChatDataProjectMember,
   ChatDataProjectMemberPayload,
   ChatDataProjectRole
@@ -83,18 +85,31 @@ const filteredProjects = computed(() => {
   )
 })
 
-const currentFiles = computed(() =>
-  Object.entries(project.value?.project_files || {}).sort(([left], [right]) =>
-    left.localeCompare(right)
+const currentFiles = computed<ChatDataProjectFileEntry[]>(() =>
+  [...(project.value?.project_files || [])].sort((left, right) =>
+    left.path.localeCompare(right.path)
   )
 )
-const currentFileMap = computed(() => new Map(currentFiles.value))
+const currentFileMap = computed(
+  () => new Map(currentFiles.value.map(item => [item.path, item] as const))
+)
 const projectFileTree = computed(() =>
-  buildProjectFileTree(currentFiles.value.map(([path]) => ({ key: path, path })))
+  buildProjectFileTree(currentFiles.value.map(item => ({ key: item.path, path: item.path })))
 )
-const selectedProjectFileContent = computed(
-  () => currentFileMap.value.get(selectedProjectFilePath.value) || ''
+// 详情接口只返回清单，正文按选中文件单独拉取，避免一次传输整个项目
+const projectFileContent = ref('')
+const projectFileContentLoading = ref(false)
+let projectFileContentRequestId = 0
+const selectedProjectFileContent = computed(() => projectFileContent.value)
+const selectedProjectFileEntry = computed(
+  () => currentFileMap.value.get(selectedProjectFilePath.value) || null
 )
+const selectedProjectFileSizeLabel = computed(() => {
+  const bytes = selectedProjectFileEntry.value?.size ?? projectFileContentBytes(projectFileContent.value)
+  if (bytes < 0) return '内容异常'
+  if (bytes < 1024) return `${bytes} B`
+  return `${(bytes / 1024).toFixed(1)} KB`
+})
 const selectedProjectFileIsMarkdown = computed(() => {
   if (isProjectBinaryContent(selectedProjectFileContent.value)) return false
   const extension = selectedProjectFilePath.value.split('.').pop()?.toLowerCase() || ''
@@ -174,6 +189,37 @@ watch(
   }
 )
 
+watch(
+  () => [selectedProjectId.value, selectedProjectFilePath.value] as const,
+  async ([projectId, filePath]) => {
+    projectFileContentRequestId += 1
+    const requestId = projectFileContentRequestId
+    projectFileContent.value = ''
+    if (!projectId || !filePath || getPreviewFileKind(filePath) === 'office') {
+      // Office 走服务端 HTML 预览，不需要把二进制正文拉到前端
+      projectFileContentLoading.value = false
+      return
+    }
+    projectFileContentLoading.value = true
+    try {
+      const res = await getProjectFileContent(projectId, filePath)
+      if (requestId !== projectFileContentRequestId) return
+      if (res.status !== 'success') {
+        ElMessage.error(res.msg || '读取项目文件失败')
+        return
+      }
+      projectFileContent.value = res.data.content
+    } catch (err) {
+      if (requestId !== projectFileContentRequestId) return
+      console.error('读取项目文件失败:', err)
+    } finally {
+      if (requestId === projectFileContentRequestId) {
+        projectFileContentLoading.value = false
+      }
+    }
+  }
+)
+
 const roleTagType = (role: ChatDataProjectRole | '') => {
   if (role === 'owner') return 'danger'
   if (role === 'admin') return 'warning'
@@ -201,7 +247,7 @@ const loadProjectData = async (projectId: string) => {
       return
     }
     project.value = detailRes.data
-    selectedProjectFilePath.value = Object.keys(project.value.project_files || {})[0] || ''
+    selectedProjectFilePath.value = project.value.project_files?.[0]?.path || ''
     projectFileViewMode.value = 'preview'
     members.value =
       membersRes.status === 'success' ? membersRes.data.members || [] : []
@@ -427,13 +473,6 @@ const saveMembers = async () => {
   } finally {
     savingMembers.value = false
   }
-}
-
-const fileContentSize = (content: string): string => {
-  const bytes = projectFileContentBytes(content)
-  if (bytes < 0) return '内容异常'
-  if (bytes < 1024) return `${bytes} B`
-  return `${(bytes / 1024).toFixed(1)} KB`
 }
 
 defineExpose({ ensureLoaded })
@@ -665,7 +704,7 @@ defineExpose({ ensureLoaded })
                         {{ selectedProjectFilePath }}
                       </span>
                       <span class="shrink-0 text-[11px] text-slate-400">
-                        {{ fileContentSize(selectedProjectFileContent) }}
+                        {{ selectedProjectFileSizeLabel }}
                       </span>
                       <div
                         v-if="selectedProjectFileIsMarkdown"
@@ -689,8 +728,14 @@ defineExpose({ ensureLoaded })
                         </button>
                       </div>
                     </div>
+                    <div
+                      v-if="projectFileContentLoading"
+                      class="flex min-h-0 flex-1 items-center justify-center bg-slate-50 text-xs text-slate-400"
+                    >
+                      文件加载中...
+                    </div>
                     <OfficePreviewFrame
-                      v-if="selectedProjectFileIsOffice && projectOfficePreviewHtml"
+                      v-else-if="selectedProjectFileIsOffice && projectOfficePreviewHtml"
                       :html="projectOfficePreviewHtml"
                       :file-path="selectedProjectFilePath"
                       :file-name="selectedProjectFilePath.split('/').pop() || selectedProjectFilePath"

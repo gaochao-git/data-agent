@@ -8,11 +8,17 @@ import { ElMessage } from 'element-plus'
 import {
   createProject,
   getAdminPlugins,
+  getProjectFileContent,
   updateProject
 } from '../api'
-import type { ChatDataProject } from '../types/project'
+import type {
+  ChatDataProject,
+  ChatDataProjectFileChangePayload
+} from '../types/project'
 import {
   isProjectBinaryContent,
+  isProjectBinaryFilePath,
+  normalizeProjectFilePath,
   projectFileContentBytes,
   projectDirectoryImportPath,
   readProjectFileContent
@@ -38,7 +44,17 @@ interface ProjectFileRow {
   key: number
   path: string
   content: string
-  status: 'success' | 'failed'
+  /** 正文是否已就绪：清单行初始为 false，选中后按需拉取 */
+  loaded: boolean
+  /** 服务端已有该文件，决定删除/改名是否要走接口 */
+  persisted: boolean
+  /** 服务端上的原始路径，用于识别改名 */
+  originalPath: string
+  /** 正文或路径有未保存改动 */
+  dirty: boolean
+  /** 清单给出的字节数，正文未加载时用于展示与总量校验 */
+  size: number
+  status: 'success' | 'failed' | 'pending'
   error: string
 }
 
@@ -56,6 +72,9 @@ const fileRows = ref<ProjectFileRow[]>([])
 const selectedFileKey = ref<number | null>(null)
 const fileViewMode = ref<'edit' | 'preview'>('edit')
 const projectDirectoryInputRef = ref<HTMLInputElement | null>(null)
+const loadingFileKey = ref<number | null>(null)
+/** 待删除的服务端文件路径，点「保存项目」时才真正删除 */
+let deletedPaths = new Set<string>()
 let nextFileKey = 1
 
 const form = reactive<EditorForm>({
@@ -88,21 +107,28 @@ const selectedFileIndex = computed(() =>
 const selectedFile = computed(() =>
   selectedFileIndex.value >= 0 ? fileRows.value[selectedFileIndex.value] || null : null
 )
+const selectedFileIsBinary = computed(() => {
+  const file = selectedFile.value
+  if (!file) return false
+  // 正文未加载时按后缀判断，避免把二进制文件当成文本去渲染
+  return file.loaded ? isProjectBinaryContent(file.content) : isProjectBinaryFilePath(file.path)
+})
 const selectedFileIsMarkdown = computed(() => {
   const file = selectedFile.value
-  if (!file || isProjectBinaryContent(file.content)) return false
+  if (!file || selectedFileIsBinary.value) return false
   const extension = file.path.split('.').pop()?.toLowerCase() || ''
   return extension === 'md' || extension === 'markdown'
 })
-const selectedFileIsBinary = computed(
-  () => Boolean(selectedFile.value && isProjectBinaryContent(selectedFile.value.content))
-)
 const fileTree = computed(() => buildProjectFileTree(fileRows.value))
 const fileRowMap = computed(() => new Map(fileRows.value.map(row => [row.key, row])))
 const projectFileRow = (rowKey?: string | number) =>
   fileRowMap.value.get(Number(rowKey)) || null
+const fileRowBytes = (row?: ProjectFileRow | null): number => {
+  if (!row) return 0
+  return row.loaded ? projectFileContentBytes(row.content) : row.size
+}
 const successfulFileCount = computed(
-  () => fileRows.value.filter(row => row.status === 'success').length
+  () => fileRows.value.filter(row => row.status !== 'failed').length
 )
 const failedFileCount = computed(
   () => fileRows.value.filter(row => row.status === 'failed').length
@@ -119,18 +145,75 @@ const resetForm = () => {
   fileRows.value = []
   selectedFileKey.value = null
   fileViewMode.value = 'edit'
+  loadingFileKey.value = null
+  deletedPaths = new Set<string>()
 }
 
-const addFileRow = (path = '', content = '', status: ProjectFileRow['status'] = 'success', error = '') => {
-  const row = { key: nextFileKey++, path, content, status, error }
+const addFileRow = (
+  path = '',
+  content = '',
+  options: Partial<
+    Pick<
+      ProjectFileRow,
+      'loaded' | 'persisted' | 'originalPath' | 'dirty' | 'size' | 'status' | 'error'
+    >
+  > = {}
+) => {
+  const row: ProjectFileRow = {
+    key: nextFileKey++,
+    path,
+    content,
+    loaded: options.loaded ?? true,
+    persisted: options.persisted ?? false,
+    originalPath: options.originalPath ?? '',
+    dirty: options.dirty ?? false,
+    size: options.size ?? 0,
+    status: options.status ?? 'success',
+    error: options.error ?? ''
+  }
   fileRows.value.push(row)
   selectedFileKey.value = row.key
   fileViewMode.value = 'edit'
   return row
 }
 
+/** 选中清单文件时按需拉取正文，避免打开弹窗就下载整个项目。 */
+const ensureFileContent = async (row: ProjectFileRow) => {
+  // 二进制文件只展示信息，正文等到改名真正需要时才补拉
+  if (row.loaded || isProjectBinaryFilePath(row.path)) return
+  const expectedProjectId = projectId.value
+  const expectedKey = row.key
+  loadingFileKey.value = expectedKey
+  try {
+    const res = await getProjectFileContent(expectedProjectId, row.path)
+    const current = fileRows.value.find(item => item.key === expectedKey)
+    if (!current || projectId.value !== expectedProjectId) return
+    if (res.status !== 'success') {
+      current.status = 'failed'
+      current.error = res.msg || '读取文件失败'
+      return
+    }
+    current.content = res.data.content
+    current.size = res.data.size
+    current.loaded = true
+    current.status = 'success'
+    current.error = ''
+  } catch (err) {
+    console.error('读取项目文件失败:', err)
+    const current = fileRows.value.find(item => item.key === expectedKey)
+    if (current) {
+      current.status = 'failed'
+      current.error = '读取文件失败'
+    }
+  } finally {
+    if (loadingFileKey.value === expectedKey) loadingFileKey.value = null
+  }
+}
+
 const removeFileRow = (index: number) => {
-  const removedKey = fileRows.value[index]?.key
+  const removed = fileRows.value[index]
+  const removedKey = removed?.key
+  if (removed?.persisted && removed.originalPath) deletedPaths.add(removed.originalPath)
   fileRows.value.splice(index, 1)
   if (fileRows.value.length === 0) {
     selectedFileKey.value = null
@@ -171,17 +254,24 @@ const loadOptions = async () => {
 const fillProjectConfig = (project?: ChatDataProject) => {
   if (!project) return
   form.plugin_names = [...(project.plugin_names || [])]
-  fileRows.value = Object.entries(project.project_files || {})
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([path, content]) => ({
+  fileRows.value = [...(project.project_files || [])]
+    .sort((left, right) => left.path.localeCompare(right.path))
+    .map(entry => ({
       key: nextFileKey++,
-      path,
-      content,
-      status: 'success' as const,
+      path: entry.path,
+      content: '',
+      loaded: false,
+      persisted: true,
+      originalPath: entry.path,
+      dirty: false,
+      size: entry.size,
+      status: 'pending' as const,
       error: ''
     }))
   if (fileRows.value.length === 0) addFileRow()
-  selectedFileKey.value = fileRows.value[0]?.key || null
+  const first = fileRows.value[0]
+  selectedFileKey.value = first?.key || null
+  if (first) void ensureFileContent(first)
 }
 
 const openCreate = () => {
@@ -209,13 +299,23 @@ const upsertProjectFile = (
   status: ProjectFileRow['status'],
   error = ''
 ) => {
-  const existingIndex = fileRows.value.findIndex(row => row.path === path)
-  if (existingIndex >= 0 && fileRows.value[existingIndex]) {
-    Object.assign(fileRows.value[existingIndex], { content, status, error })
-    selectedFileKey.value = fileRows.value[existingIndex].key
+  // 重新导入同路径文件时撤销之前的删除意图
+  deletedPaths.delete(path)
+  const existing = fileRows.value.find(row => row.path === path)
+  const imported = {
+    content,
+    loaded: true,
+    dirty: status === 'success',
+    size: status === 'success' ? projectFileContentBytes(content) : 0,
+    status,
+    error
+  }
+  if (existing) {
+    Object.assign(existing, imported)
+    selectedFileKey.value = existing.key
     return
   }
-  selectedFileKey.value = addFileRow(path, content, status, error).key
+  selectedFileKey.value = addFileRow(path, content, imported).key
 }
 
 const importProjectFile = async (raw: File): Promise<boolean> => {
@@ -266,17 +366,20 @@ const handleFileNodeClick = (node: ProjectFileTreeNode) => {
   if (node.type !== 'file' || node.rowKey === undefined) return
   selectedFileKey.value = Number(node.rowKey)
   fileViewMode.value = 'edit'
+  const row = fileRows.value.find(item => item.key === selectedFileKey.value)
+  if (row) void ensureFileContent(row)
 }
 
 const addAndSelectFile = () => {
   addFileRow()
 }
 
+/** 创建项目时一次性提交初始文件集合；编辑项目改走单文件接口。 */
 const buildProjectFiles = (): Record<string, string> => {
   const files: Record<string, string> = {}
   fileRows.value.forEach(row => {
-    if (row.status !== 'success') return
-    const path = row.path.trim().replace(/\\/g, '/')
+    if (row.status !== 'success' || !row.loaded) return
+    const path = normalizeProjectFilePath(row.path)
     if (!path && !row.content) return
     files[path] = row.content
   })
@@ -287,9 +390,9 @@ const validate = (): string => {
   if (isCreateProject.value && !form.project_name.trim()) return '请填写项目名称'
   if (!isCreateProject.value && !projectId.value) return '项目标识缺失'
   const incomingRows = fileRows.value.filter(
-    row => row.status === 'success' && (row.path.trim() || row.content)
+    row => row.status !== 'failed' && (normalizeProjectFilePath(row.path) || row.content)
   )
-  const paths = incomingRows.map(row => row.path.trim().replace(/\\/g, '/'))
+  const paths = incomingRows.map(row => normalizeProjectFilePath(row.path))
   if (paths.length > 200) return '项目文件最多 200 个'
   if (paths.some(path => !path)) return '请填写项目文件路径'
   if (
@@ -304,7 +407,7 @@ const validate = (): string => {
     return '项目文件路径不能是绝对路径、.system 目录或包含 ..'
   }
   if (new Set(paths).size !== paths.length) return '项目文件路径不能重复'
-  const fileSizes = incomingRows.map(row => projectFileContentBytes(row.content))
+  const fileSizes = incomingRows.map(row => fileRowBytes(row))
   if (fileSizes.some(size => size < 0)) return '项目文件内容格式异常'
   if (fileSizes.some(size => size > PROJECT_FILE_MAX_SIZE)) {
     return '单个项目文件不能超过 20MB'
@@ -314,24 +417,70 @@ const validate = (): string => {
   return ''
 }
 
+/** 编辑态准备一次性文件变更；与项目元信息由后端原子提交。 */
+const prepareChangedFiles = async (): Promise<{
+  error: string
+  changes: ChatDataProjectFileChangePayload[]
+  deletePaths: string[]
+}> => {
+  // 改名等价于「写新路径 + 删旧路径」；未加载正文时先补拉，避免写空内容
+  for (const row of fileRows.value) {
+    if (row.status === 'failed' || !row.persisted || !row.originalPath) continue
+    const path = normalizeProjectFilePath(row.path)
+    if (row.originalPath === path) continue
+    if (!row.loaded) {
+      const read = await getProjectFileContent(projectId.value, row.originalPath)
+      if (read.status !== 'success') {
+        return {
+          error: read.msg || `读取文件失败：${row.originalPath}`,
+          changes: [],
+          deletePaths: []
+        }
+      }
+      row.content = read.data.content
+      row.size = read.data.size
+      row.loaded = true
+    }
+    row.dirty = true
+  }
+  const changes: ChatDataProjectFileChangePayload[] = []
+  for (const row of fileRows.value) {
+    if (row.status === 'failed' || !row.loaded || !row.dirty) continue
+    const path = normalizeProjectFilePath(row.path)
+    changes.push({
+      path,
+      content: row.content,
+      ...(row.persisted && row.originalPath && row.originalPath !== path
+        ? { original_path: row.originalPath }
+        : {})
+    })
+  }
+  const livePaths = new Set(
+    fileRows.value
+      .filter(row => row.status !== 'failed')
+      .map(row => normalizeProjectFilePath(row.path))
+  )
+  return {
+    error: '',
+    changes,
+    deletePaths: [...deletedPaths].filter(path => !livePaths.has(path))
+  }
+}
+
 const submit = async () => {
-  const projectFiles = buildProjectFiles()
   const validationError = validate()
   if (validationError) {
     ElMessage.warning(validationError)
     return
   }
-  const configPayload = {
-    project_files: projectFiles,
-    plugin_names: form.plugin_names
-  }
   saving.value = true
   try {
     if (isCreateProject.value) {
       const res = await createProject({
-        ...configPayload,
         project_name: form.project_name.trim(),
-        description: form.description.trim()
+        description: form.description.trim(),
+        plugin_names: form.plugin_names,
+        project_files: buildProjectFiles()
       })
       if (res.status !== 'success') {
         ElMessage.error(res.msg || '创建项目失败')
@@ -342,10 +491,17 @@ const submit = async () => {
       emit('saved', res.data.project_id, true)
       return
     }
+    const prepared = await prepareChangedFiles()
+    if (prepared.error) {
+      ElMessage.error(prepared.error)
+      return
+    }
     const res = await updateProject(projectId.value, {
-      ...configPayload,
       project_name: form.project_name.trim(),
-      description: form.description.trim()
+      description: form.description.trim(),
+      plugin_names: form.plugin_names,
+      file_changes: prepared.changes,
+      delete_paths: prepared.deletePaths
     })
     if (res.status !== 'success') {
       ElMessage.error(res.msg || '保存项目配置失败')
@@ -412,6 +568,7 @@ defineExpose({ openCreate, openEdit })
             multiple
             collapse-tags
             collapse-tags-tooltip
+            :max-collapse-tags="4"
             filterable
             :loading="loadingOptions"
             placeholder="不绑定插件"
@@ -503,11 +660,7 @@ defineExpose({ openCreate, openEdit })
                     {{ projectFileRow(data.rowKey)?.error }}
                   </span>
                   <span v-else class="shrink-0 text-[11px] text-slate-400">
-                    {{
-                      formatByteSize(
-                        projectFileContentBytes(projectFileRow(data.rowKey)?.content || '')
-                      )
-                    }}
+                    {{ formatByteSize(fileRowBytes(projectFileRow(data.rowKey))) }}
                   </span>
                   <el-button
                     link
@@ -563,9 +716,10 @@ defineExpose({ openCreate, openEdit })
                 size="small"
                 placeholder="文件路径，例如 context/业务说明.md"
                 class="min-w-0 flex-1"
+                @input="selectedFile.dirty = true"
               />
               <span class="shrink-0 text-[11px] text-slate-400">
-                {{ formatByteSize(projectFileContentBytes(selectedFile.content)) }}
+                {{ formatByteSize(fileRowBytes(selectedFile)) }}
               </span>
               <div
                 v-if="!selectedFileIsBinary"
@@ -598,8 +752,14 @@ defineExpose({ openCreate, openEdit })
                 @click="removeFileRow(selectedFileIndex)"
               />
             </div>
+            <div
+              v-if="loadingFileKey === selectedFile.key"
+              class="flex min-h-0 flex-1 items-center justify-center bg-slate-50 text-xs text-slate-400"
+            >
+              文件加载中...
+            </div>
             <textarea
-              v-if="selectedFileIsBinary"
+              v-else-if="selectedFileIsBinary"
               :value="''"
               class="min-h-0 flex-1 resize-none border-0 bg-slate-50 p-4 text-xs text-slate-400 outline-none"
               readonly
@@ -611,6 +771,7 @@ defineExpose({ openCreate, openEdit })
               class="min-h-0 flex-1 resize-none border-0 bg-white p-4 font-mono text-xs leading-6 text-slate-700 outline-none"
               spellcheck="false"
               placeholder="输入文件内容"
+              @input="selectedFile.dirty = true"
             ></textarea>
             <div v-else class="min-h-0 flex-1 overflow-y-auto bg-white">
               <MarkdownFilePreview :content="selectedFile.content" />

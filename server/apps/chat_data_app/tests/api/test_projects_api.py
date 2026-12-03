@@ -83,11 +83,78 @@ def test_project_api_maps_permission_error(client, auth_headers, monkeypatch):
     assert response.json()["code"] == 40301
 
 
+def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monkeypatch):
+    async def list_project_files(project_id, *, user_id):
+        assert (project_id, user_id) == ("p1", "user_a")
+        return [{"path": "AGENTS.md", "size": 6, "update_time": "2026-12-03 10:00:00"}]
+
+    async def read_project_file_content(project_id, *, file_path, user_id):
+        assert (project_id, file_path, user_id) == ("p1", "AGENTS.md", "user_a")
+        return {"path": "AGENTS.md", "content": "规则", "size": 6}
+
+    async def write_project_file(project_id, *, file_path, content, original_path, user_id):
+        assert (project_id, file_path, content, original_path, user_id) == (
+            "p1",
+            "AGENTS.md",
+            "新规则",
+            "old.md",
+            "user_a",
+        )
+        return {"path": "AGENTS.md", "size": 9, "update_time": "2026-12-03 10:05:00"}
+
+    async def delete_project_file(project_id, *, file_path, user_id):
+        assert (project_id, file_path, user_id) == ("p1", "AGENTS.md", "user_a")
+
+    monkeypatch.setattr(project_service, "list_project_files", list_project_files)
+    monkeypatch.setattr(project_service, "read_project_file_content", read_project_file_content)
+    monkeypatch.setattr(project_service, "write_project_file", write_project_file)
+    monkeypatch.setattr(project_service, "delete_project_file", delete_project_file)
+
+    listed = client.get("/api/chatdata/projects/p1/files", headers=auth_headers)
+    assert listed.json()["data"]["files"] == [{"path": "AGENTS.md", "size": 6, "update_time": "2026-12-03 10:00:00"}]
+
+    read = client.get(
+        "/api/chatdata/projects/p1/files/content",
+        params={"file_path": "AGENTS.md"},
+        headers=auth_headers,
+    )
+    assert read.json()["data"]["content"] == "规则"
+
+    written = client.put(
+        "/api/chatdata/projects/p1/files/content",
+        json={"path": "AGENTS.md", "content": "新规则", "original_path": "old.md"},
+        headers=auth_headers,
+    )
+    assert written.json()["data"]["size"] == 9
+
+    deleted = client.delete(
+        "/api/chatdata/projects/p1/files/content",
+        params={"file_path": "AGENTS.md"},
+        headers=auth_headers,
+    )
+    assert deleted.json()["msg"] == "文件已删除"
+
+
+def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatch):
+    async def write_project_file(project_id, *, file_path, content, original_path, user_id):
+        raise project_service.ProjectFileConflictError("项目文件正在写入，请稍后重试")
+
+    monkeypatch.setattr(project_service, "write_project_file", write_project_file)
+    response = client.put(
+        "/api/chatdata/projects/p1/files/content",
+        json={"path": "AGENTS.md", "content": "新规则"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == 40977
+
+
 def test_project_office_preview_api_reuses_renderer(client, auth_headers, monkeypatch):
     target_path = Path("/tmp/report.docx")
 
-    async def resolve_preview_file(project_id, *, file_path):
-        assert (project_id, file_path) == ("p1", "references/report.docx")
+    async def resolve_preview_file(project_id, *, file_path, user_id):
+        assert (project_id, file_path, user_id) == ("p1", "references/report.docx", "user_a")
         return target_path
 
     async def render_preview(target, user_id, *, max_bytes):

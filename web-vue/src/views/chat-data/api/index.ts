@@ -11,6 +11,9 @@ import type { AdminSkillInfo } from '../utils/skillAdmin'
 import type {
   ChatDataProject,
   ChatDataProjectCreatePayload,
+  ChatDataProjectUpdatePayload,
+  ChatDataProjectFileContent,
+  ChatDataProjectFileEntry,
   ChatDataProjectMember,
   ChatDataProjectMemberPayload,
 } from '../types/project'
@@ -148,7 +151,7 @@ export function createProject(
 
 export function updateProject(
   projectId: string,
-  data: ChatDataProjectCreatePayload
+  data: ChatDataProjectUpdatePayload
 ): Promise<ApiResponse<ChatDataProject>> {
   return request({
     url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
@@ -192,6 +195,58 @@ export function getProjectOfficeHtmlPreview(
   return request({
     url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/office-preview`,
     method: 'get',
+    params: { file_path: filePath }
+  })
+}
+
+/** 项目文件清单：只含路径、大小与更新时间。 */
+export function getProjectFiles(
+  projectId: string
+): Promise<ApiResponse<{ files: ChatDataProjectFileEntry[] }>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files`,
+    method: 'get'
+  })
+}
+
+/** 读取单个项目文件正文（文本原文 / 二进制 base64 封装）。 */
+export function getProjectFileContent(
+  projectId: string,
+  filePath: string
+): Promise<ApiResponse<ChatDataProjectFileContent>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
+    method: 'get',
+    params: { file_path: filePath }
+  })
+}
+
+/** 写入单个项目文件，只影响该文件。 */
+export function putProjectFileContent(
+  projectId: string,
+  path: string,
+  content: string,
+  originalPath?: string
+): Promise<ApiResponse<ChatDataProjectFileEntry>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
+    method: 'put',
+    data: {
+      path,
+      content,
+      ...(originalPath ? { original_path: originalPath } : {})
+    }
+  })
+}
+
+/** 删除单个项目文件。 */
+export function deleteProjectFileContent(
+  projectId: string,
+  filePath: string
+): Promise<ApiResponse<null>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
+    method: 'delete',
     params: { file_path: filePath }
   })
 }

@@ -11,7 +11,21 @@ describe('projectAdmin', () => {
     expect(projectFileCount({ project_file_count: 3 } as never)).toBe(3)
     expect(
       projectFileCount({
-        project_files: { 'a.md': 'a', 'b.md': 'b' }
+        project_file_count: 0,
+        plugin_names: [],
+        project_files: [
+          { path: 'a.md', size: 1, update_time: '' },
+          { path: 'b.md', size: 2, update_time: '' }
+        ]
+      })
+    ).toBe(0)
+    expect(
+      projectFileCount({
+        plugin_names: [],
+        project_files: [
+          { path: 'a.md', size: 1, update_time: '' },
+          { path: 'b.md', size: 2, update_time: '' }
+        ]
       } as never)
     ).toBe(2)
   })

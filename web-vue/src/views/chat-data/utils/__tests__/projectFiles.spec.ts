@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   PROJECT_FILE_BINARY_PREFIX,
   isProjectBinaryContent,
+  isProjectBinaryFilePath,
   isProjectTextFilePath,
+  normalizeProjectFilePath,
   projectFileContentBytes,
   projectDirectoryImportPath,
   projectFilePreviewDataUrl,
@@ -10,6 +12,17 @@ import {
 } from '../projectFiles'
 
 describe('projectFiles', () => {
+  it('normalizes project relative paths before comparing with the server side', () => {
+    expect(normalizeProjectFilePath('  context\\rules.md ')).toBe('context/rules.md')
+    expect(normalizeProjectFilePath('AGENTS.md')).toBe('AGENTS.md')
+  })
+
+  it('treats non-text allowed extensions as binary before content is loaded', () => {
+    expect(isProjectBinaryFilePath('references/regulation.pdf')).toBe(true)
+    expect(isProjectBinaryFilePath('AGENTS.md')).toBe(false)
+    expect(isProjectBinaryFilePath('no-extension')).toBe(false)
+  })
+
   it('distinguishes text project files from document and image files', () => {
     expect(isProjectTextFilePath('AGENTS.md')).toBe(true)
     expect(isProjectTextFilePath('ontology/model.yaml')).toBe(true)

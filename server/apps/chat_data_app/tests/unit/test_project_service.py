@@ -133,7 +133,7 @@ async def test_conversation_binds_project_id(project_db):
 @pytest.mark.asyncio
 async def test_admin_project_management_is_separate_from_runtime_membership(project_db):
     owner_project = await project_service.create_project(
-        ProjectCreateRequest(project_name="所有者项目"),
+        ProjectCreateRequest(project_name="所有者项目", project_files={"AGENTS.md": "规则"}),
         user_id="owner_user",
         user_name="项目所有者",
     )
@@ -160,13 +160,13 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
         ProjectUpdateRequest(
             project_name="后台更新项目",
             description="后台管理员维护",
-            project_files={},
             plugin_names=[],
         ),
         user_id="admin_user",
         user_name="后台管理员",
     )
     assert updated["project_name"] == "后台更新项目"
+    assert [item["path"] for item in updated["project_files"]] == ["AGENTS.md"]
 
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.get_runtime_context(owner_project["project_id"], user_id="admin_user")
@@ -242,7 +242,121 @@ async def test_binary_project_file_is_saved_to_file_root_and_round_trips(project
     assert stored.read_bytes() == binary
 
     detail = await project_service.get_project_detail(created["project_id"], user_id="u1")
-    assert detail["project_files"]["references/regulation.pdf"] == encoded
+    # 详情只返回清单，不再内联正文
+    assert detail["project_files"] == [
+        {
+            "path": "references/regulation.pdf",
+            "size": len(binary),
+            "update_time": detail["project_files"][0]["update_time"],
+        }
+    ]
+    assert detail["project_file_count"] == 1
+
+    content = await project_service.read_project_file_content(
+        created["project_id"],
+        file_path="references/regulation.pdf",
+        user_id="u1",
+    )
+    assert content["content"] == encoded
+    assert content["size"] == len(binary)
+
+
+@pytest.mark.asyncio
+async def test_single_file_write_and_delete_only_touch_that_file(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="单文件读写项目",
+            project_files={"AGENTS.md": "规则", "notes/a.md": "A"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    written = await project_service.write_project_file(
+        project_id,
+        file_path="notes/b.md",
+        content="B 正文",
+        user_id="u1",
+    )
+    assert written["path"] == "notes/b.md"
+    assert written["size"] == len("B 正文".encode())
+
+    files = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
+    assert files == {"AGENTS.md", "notes/a.md", "notes/b.md"}
+
+    await project_service.delete_project_file(project_id, file_path="notes/a.md", user_id="u1")
+    files_after_delete = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
+    assert files_after_delete == {"AGENTS.md", "notes/b.md"}
+
+    # 删掉目录内最后一个文件后，空目录一并清理
+    await project_service.delete_project_file(project_id, file_path="notes/b.md", user_id="u1")
+    assert not (project_files_dir(project_id) / "notes").exists()
+    assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
+
+
+@pytest.mark.asyncio
+async def test_update_project_without_project_files_keeps_existing_files(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="只改元信息", project_files={"AGENTS.md": "规则"}),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    updated = await project_service.update_project(
+        project_id,
+        ProjectUpdateRequest(project_name="只改元信息（新）"),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    assert updated["project_name"] == "只改元信息（新）"
+    assert [item["path"] for item in updated["project_files"]] == ["AGENTS.md"]
+    assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
+
+
+@pytest.mark.asyncio
+async def test_single_file_write_rejects_oversized_project(project_db, monkeypatch):
+    monkeypatch.setattr(project_service, "PROJECT_FILES_MAX_BYTES", 10)
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="总量上限"),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    await project_service.write_project_file(project_id, file_path="a.txt", content="123456", user_id="u1")
+    with pytest.raises(project_service.ProjectValidationError, match="总大小"):
+        await project_service.write_project_file(project_id, file_path="b.txt", content="123456", user_id="u1")
+
+    # 覆盖同一个文件时按「减旧加新」计算，不重复计入旧体积
+    await project_service.write_project_file(project_id, file_path="a.txt", content="12345", user_id="u1")
+
+
+@pytest.mark.asyncio
+async def test_single_file_write_serializes_concurrent_writers(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="并发写"),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    await asyncio.gather(
+        *(
+            project_service.write_project_file(
+                project_id,
+                file_path=f"f{index}.txt",
+                content=str(index),
+                user_id="u1",
+            )
+            for index in range(5)
+        )
+    )
+
+    files = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
+    assert files == {f"f{index}.txt" for index in range(5)}
 
 
 @pytest.mark.asyncio
@@ -260,6 +374,7 @@ async def test_project_office_preview_resolves_file_for_renderer(project_db):
     target = await project_service.resolve_project_office_preview_file(
         created["project_id"],
         file_path="references/report.docx",
+        user_id="u1",
     )
 
     assert target == project_files_dir(created["project_id"]) / "references" / "report.docx"
@@ -277,7 +392,285 @@ async def test_project_office_preview_rejects_non_office_file(project_db):
         await project_service.resolve_project_office_preview_file(
             created["project_id"],
             file_path="AGENTS.md",
+            user_id="u1",
         )
+
+
+@pytest.mark.asyncio
+async def test_project_file_permissions_follow_member_roles(project_db):
+    encoded = project_service.PROJECT_FILE_BINARY_PREFIX + base64.b64encode(b"docx-content").decode("ascii")
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="权限项目",
+            project_files={"AGENTS.md": "规则", "references/report.docx": encoded},
+        ),
+        user_id="owner",
+        user_name="项目所有者",
+    )
+    project_id = created["project_id"]
+    await project_service.replace_project_members(
+        project_id,
+        [
+            ProjectMemberItem(user_id="viewer", user_name="只读成员", role="viewer"),
+            ProjectMemberItem(user_id="member", user_name="普通成员", role="member"),
+            ProjectMemberItem(user_id="admin", user_name="项目管理员", role="admin"),
+        ],
+        user_id="owner",
+        user_name="项目所有者",
+    )
+
+    for user_id in ("owner", "admin", "member", "viewer"):
+        assert len(await project_service.list_project_files(project_id, user_id=user_id)) == 2
+        assert (
+            await project_service.read_project_file_content(
+                project_id,
+                file_path="AGENTS.md",
+                user_id=user_id,
+            )
+        )["content"] == "规则"
+        assert await project_service.resolve_project_office_preview_file(
+            project_id,
+            file_path="references/report.docx",
+            user_id=user_id,
+        )
+
+    for user_id in ("member", "viewer"):
+        with pytest.raises(project_service.ProjectPermissionError):
+            await project_service.write_project_file(
+                project_id,
+                file_path="notes/new.md",
+                content="new",
+                user_id=user_id,
+            )
+        with pytest.raises(project_service.ProjectPermissionError):
+            await project_service.delete_project_file(project_id, file_path="AGENTS.md", user_id=user_id)
+
+    written = await project_service.write_project_file(
+        project_id,
+        file_path="notes/admin.md",
+        content="admin",
+        user_id="admin",
+    )
+    assert written["path"] == "notes/admin.md"
+    await project_service.delete_project_file(project_id, file_path="notes/admin.md", user_id="admin")
+
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.list_project_files(project_id, user_id="outsider")
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.read_project_file_content(
+            project_id,
+            file_path="AGENTS.md",
+            user_id="outsider",
+        )
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.resolve_project_office_preview_file(
+            project_id,
+            file_path="references/report.docx",
+            user_id="outsider",
+        )
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.write_project_file(
+            project_id,
+            file_path="notes/outsider.md",
+            content="outsider",
+            user_id="outsider",
+        )
+
+
+@pytest.mark.asyncio
+async def test_project_file_rename_works_at_count_limit(project_db, monkeypatch):
+    monkeypatch.setattr(project_service, "PROJECT_FILE_MAX_COUNT", 2)
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="数量上限改名",
+            project_files={"a.md": "A", "b.md": "B"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    renamed = await project_service.write_project_file(
+        project_id,
+        file_path="c.md",
+        content="C",
+        original_path="a.md",
+        user_id="u1",
+    )
+    assert renamed["path"] == "c.md"
+    assert {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")} == {
+        "b.md",
+        "c.md",
+    }
+    with pytest.raises(project_service.ProjectValidationError, match="最多"):
+        await project_service.write_project_file(
+            project_id,
+            file_path="d.md",
+            content="D",
+            user_id="u1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_project_file_rename_works_at_size_limit(project_db, monkeypatch):
+    monkeypatch.setattr(project_service, "PROJECT_FILES_MAX_BYTES", 10)
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="大小上限改名",
+            project_files={"a.md": "12345", "b.md": "12345"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    await project_service.write_project_file(
+        project_id,
+        file_path="c.md",
+        content="12345",
+        original_path="a.md",
+        user_id="u1",
+    )
+    with pytest.raises(project_service.ProjectValidationError, match="总大小"):
+        await project_service.write_project_file(
+            project_id,
+            file_path="d.md",
+            content="1",
+            user_id="u1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_project_file_write_rejects_missing_rename_source(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="改名源校验"),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    with pytest.raises(project_service.ProjectValidationError, match="项目文件不存在"):
+        await project_service.write_project_file(
+            created["project_id"],
+            file_path="new.md",
+            content="new",
+            original_path="missing.md",
+            user_id="u1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_project_rejects_rename_source_reused_by_another_change(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="改名冲突",
+            project_files={"a.md": "A", "b.md": "B"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    with pytest.raises(project_service.ProjectValidationError, match="改名源"):
+        await project_service.update_project(
+            created["project_id"],
+            ProjectUpdateRequest(
+                project_name="不应保存",
+                file_changes=[
+                    {"path": "b.md", "content": "A2", "original_path": "a.md"},
+                    {"path": "a.md", "content": "A3"},
+                ],
+            ),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+    detail = await project_service.get_project_detail(created["project_id"], user_id="u1")
+    assert detail["project_name"] == "改名冲突"
+    assert [item["path"] for item in detail["project_files"]] == ["a.md", "b.md"]
+
+
+@pytest.mark.asyncio
+async def test_update_project_atomically_persists_metadata_and_file_changes(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="原子保存",
+            project_files={"AGENTS.md": "old", "remove.md": "remove"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    updated = await project_service.update_project(
+        project_id,
+        ProjectUpdateRequest(
+            project_name="原子保存（新）",
+            file_changes=[
+                {
+                    "path": "rules.md",
+                    "content": "new",
+                    "original_path": "AGENTS.md",
+                }
+            ],
+            delete_paths=["remove.md"],
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    assert updated["project_name"] == "原子保存（新）"
+    assert {item["path"] for item in updated["project_files"]} == {"rules.md"}
+    assert (project_files_dir(project_id) / "rules.md").read_text(encoding="utf-8") == "new"
+    assert not (project_files_dir(project_id) / "AGENTS.md").exists()
+    assert not (project_files_dir(project_id) / "remove.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_update_project_rolls_back_files_when_metadata_save_fails(project_db, monkeypatch):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="回滚项目",
+            project_files={"AGENTS.md": "old"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    async def fail_update(**_kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(project_service.project_dao, "update_project", fail_update)
+
+    with pytest.raises(RuntimeError, match="db down"):
+        await project_service.update_project(
+            project_id,
+            ProjectUpdateRequest(
+                project_name="不应保存",
+                file_changes=[{"path": "new.md", "content": "new"}],
+            ),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+    detail = await project_service.get_project_detail(project_id, user_id="u1")
+    assert detail["project_name"] == "回滚项目"
+    assert [item["path"] for item in detail["project_files"]] == ["AGENTS.md"]
+    assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "old"
+    assert not (project_files_dir(project_id) / "new.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_project_write_lock_fails_closed_when_redis_lease_is_unavailable(project_db, monkeypatch):
+    @asynccontextmanager
+    async def unavailable(_key):
+        yield False
+
+    monkeypatch.setattr(project_service, "redis_lease_enabled", lambda: True)
+    monkeypatch.setattr(project_service, "redis_lease", unavailable)
+
+    with pytest.raises(project_service.ProjectFileConflictError):
+        async with project_service._project_write_lock("p1"):
+            pass
 
 
 @pytest.mark.asyncio

@@ -95,7 +95,12 @@ async def redis_lease(key: str, *, ttl_seconds: int = 300) -> AsyncIterator[bool
     token = uuid4().hex
     acquired = False
     try:
-        client = _build_client()
+        try:
+            client = _build_client()
+        except Exception as exc:  # noqa: BLE001 - Redis 连接失败时由调用方决定降级策略
+            logger.warning("创建 Redis 租约客户端失败: key=%s error=%s", key, exc)
+            yield False
+            return
         deadline = time.monotonic() + LEASE_WAIT_SECONDS
         while time.monotonic() < deadline:
             try:
@@ -105,12 +110,12 @@ async def redis_lease(key: str, *, ttl_seconds: int = 300) -> AsyncIterator[bool
                 if acquired_result:
                     acquired = True
                     break
-            except Exception as exc:  # noqa: BLE001 - 降级本地锁
-                logger.warning("获取 Redis 租约失败，降级本地锁: key=%s error=%s", key, exc)
+            except Exception as exc:  # noqa: BLE001 - 调用方决定是否降级
+                logger.warning("获取 Redis 租约失败: key=%s error=%s", key, exc)
                 break
             await asyncio.sleep(LEASE_POLL_SECONDS)
         if not acquired:
-            logger.warning("Redis 租约等待超时，降级本地锁: key=%s", key)
+            logger.warning("Redis 租约等待超时或不可用: key=%s", key)
         yield acquired
     finally:
         if client is not None:
@@ -130,6 +135,11 @@ def runtime_skills_lease_key(user_id: str, scope: str = "") -> str:
 
 def semantic_lease_key(user_id: str, datasource_id: str) -> str:
     return f"chatdata:lock:runtime:semantic:{user_id}:{datasource_id}"
+
+
+def project_files_lease_key(project_id: str) -> str:
+    """项目文件目录写互斥；同一项目任意文件的增删改都串行。"""
+    return f"chatdata:lock:project:files:{project_id}"
 
 
 class FileLockTimeoutError(TimeoutError):

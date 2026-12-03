@@ -19,5 +19,5 @@ export const projectRoleLabel = (value: ChatDataProjectRole | ''): string =>
 export const projectFileCount = (project?: ChatDataProjectConfig | null): number => {
   if (!project) return 0
   if (typeof project.project_file_count === 'number') return project.project_file_count
-  return Object.keys(project.project_files || {}).length
+  return (project.project_files || []).length
 }
