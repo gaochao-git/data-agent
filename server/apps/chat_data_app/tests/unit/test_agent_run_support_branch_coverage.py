@@ -15,47 +15,6 @@ from apps.chat_data_app import agent_run_support
 
 
 @pytest.mark.asyncio
-async def test_materialize_conversation_semantic_models_meta_failure_keeps_empty_source_type(monkeypatch):
-    """数据源组元信息读取失败只告警，物化以空 source_type 继续执行。"""
-    captured: dict = {}
-
-    async def fake_created_date(_conversation_id, *, user_id):
-        return "2026-10-20"
-
-    async def fake_prepare_workspace(_conversation_id, _user_id, *, created_date):
-        return {"root": "/tmp/chatdata-test-workspace"}
-
-    class _BrokenManager:
-        async def get_datasource_meta_async(self, _datasource_id):
-            raise RuntimeError("meta down")
-
-    async def fake_prematerialize(**kwargs):
-        captured.update(kwargs)
-        return {"total": 0, "failed_ids": []}
-
-    monkeypatch.setattr(agent_run_support, "get_conversation_created_date", fake_created_date)
-    monkeypatch.setattr(agent_run_support, "prepare_conversation_workspace", fake_prepare_workspace)
-    monkeypatch.setattr(agent_run_support, "get_datasource_manager", lambda: _BrokenManager())
-    monkeypatch.setattr(agent_run_support, "prematerialize_enabled_semantic_models", fake_prematerialize)
-
-    result = await agent_run_support.materialize_conversation_semantic_models(
-        "conv-1",
-        user_id="user-1",
-        datasource_id="ds-1",
-    )
-    assert result == {"total": 0, "failed_ids": []}
-    assert captured["source_type"] == ""
-    assert captured["datasource_id"] == "ds-1"
-
-
-@pytest.mark.asyncio
-async def test_materialize_skips_empty_datasource_id():
-    assert await agent_run_support.materialize_conversation_semantic_models(
-        "conv-1", user_id="user-1", datasource_id=""
-    ) == {"total": 0, "failed_ids": []}
-
-
-@pytest.mark.asyncio
 async def test_write_agent_model_snapshot_without_adapter_returns_early():
     callbacks = SimpleNamespace(stream_adapter=None)
     await agent_run_support._write_agent_model_snapshot(callbacks, {"k": "v"})  # type: ignore[arg-type]

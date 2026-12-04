@@ -16,7 +16,7 @@ class ProjectRuntimeContext:
     project_name: str
     owner_user_id: str
     role: str
-    files_root: str = ""
+    project_root: str = ""
     plugin_names: tuple[str, ...] = ()
 
     def to_run_context(self) -> dict[str, Any]:

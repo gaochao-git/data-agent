@@ -21,8 +21,7 @@ from .security_prompt import SECURITY_PROMPT
 def _format_conversation_context(data_context: dict) -> str:
     """格式化注入系统提示词的会话数据上下文。
 
-    两段相互独立可各自存在：智能问数说明（用户规则，带标题）在前，
-    物化说明（环境事实，无标题）在后；仅剩一段时不加空行。
+    项目上下文与智能问数说明相互独立，可各自存在；仅剩一段时不加空行。
     """
     if not isinstance(data_context, dict):
         return "{}"
@@ -30,15 +29,14 @@ def _format_conversation_context(data_context: dict) -> str:
     project = data_context.get("project")
     if isinstance(project, dict) and str(project.get("project_id") or "").strip():
         project_name = str(project.get("project_name") or project.get("project_id") or "").strip()
-        files_root = str(project.get("files_root") or "").strip()
-        project_path = f"{files_root.rstrip('/')}/{project_name}" if files_root else project_name
-        parts.append(f"## 当前项目\n- {project_path}")
+        project_root = str(project.get("project_root") or "").strip()
+        parts.append(
+            f"## 当前项目\n- 名称：{project_name}\n- 根目录：{project_root}"
+            f"\n- 项目规则：{project_root}/AGENTS.md（存在时先读取）"
+        )
     query_context = str(data_context.get("query_context") or "").strip()
     if query_context:
         parts.append("## 数据源组智能问数说明\n" + query_context)
-    note = str(data_context.get("semantic_materialize_note") or "").strip()
-    if note:
-        parts.append(note)
     return "\n\n".join(parts)
 
 
@@ -88,9 +86,8 @@ ENVIRONMENT_BLOCK = """## 环境
 ├── user-data/
 │   ├── workspace/   中间文件写入该工作区（可读写，脚本、草稿、中间文件）
 │   │   └── .system/ 系统数据区（只读，不可写、不可删）
-│   │       ├── project/       当前项目文件只读映射
-│   │       ├── query_result/  查询结果卸载文件（按工具返回的 result_path 读取）
-│   │       └── tool-offload/  其它工具大结果卸载文件（按工具返回的 result_path 读取）
+│   │       ├── <项目名>/      当前项目文件只读映射（AGENTS.md 等项目规则在此）
+│   │       └── tool-result/   查询结果与工具大结果（按工具返回的 result_path 读取）
 │   ├── outputs/     给用户展示的文件产物区（可读写，最终交付文件）
 │   └── uploads/     上传区（只读，不可写）
 └── skills/          当前可用技能（只读，含 SKILL.md、references、assets），入口一律用 load_skill(name) 加载

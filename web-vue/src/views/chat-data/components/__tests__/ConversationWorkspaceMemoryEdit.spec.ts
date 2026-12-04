@@ -203,8 +203,8 @@ describe('工作区文本文件编辑', () => {
       data: {
         files: [{
           ...memoryFile,
-          path: '/mnt/user-data/workspace/.system/semantic/model.yaml',
-          relative_path: 'workspace/.system/semantic/model.yaml',
+          path: '/mnt/user-data/workspace/.system/支付领域本体/ontology/model.yaml',
+          relative_path: 'workspace/.system/支付领域本体/ontology/model.yaml',
           source: 'workspace',
         }],
       },
@@ -214,8 +214,8 @@ describe('工作区文本文件编辑', () => {
       code: 200,
       msg: '',
       data: {
-        path: '/mnt/user-data/workspace/.system/semantic/model.yaml',
-        relative_path: 'workspace/.system/semantic/model.yaml',
+        path: '/mnt/user-data/workspace/.system/支付领域本体/ontology/model.yaml',
+        relative_path: 'workspace/.system/支付领域本体/ontology/model.yaml',
         content: 'name: model\n',
         size: 12,
         mtime: 3_000,
@@ -224,7 +224,9 @@ describe('工作区文本文件编辑', () => {
 
     const wrapper = mountPanel()
     await flush()
-    await (wrapper.vm as unknown as { openFile: (path: string) => Promise<void> }).openFile('workspace/.system/semantic/model.yaml')
+    await (wrapper.vm as unknown as { openFile: (path: string) => Promise<void> }).openFile(
+      'workspace/.system/支付领域本体/ontology/model.yaml',
+    )
     await flush()
 
     expect(wrapper.find('[data-console-memory-edit]').exists()).toBe(false)

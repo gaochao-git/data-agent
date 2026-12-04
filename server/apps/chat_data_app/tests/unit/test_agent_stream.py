@@ -209,9 +209,9 @@ def test_normalize_enable_thinking_branches():
 def test_validate_workspace_file_selections_filters_invalid(tmp_path):
     root = tmp_path / "user-data"
     (root / "uploads").mkdir(parents=True)
-    (root / "workspace" / ".system" / "query_result").mkdir(parents=True)
+    (root / "workspace" / ".system" / "tool-result").mkdir(parents=True)
     (root / "uploads" / "a.pdf").write_text("data", encoding="utf-8")
-    (root / "workspace" / ".system" / "query_result" / "r.json").write_text("{}", encoding="utf-8")
+    (root / "workspace" / ".system" / "tool-result" / "r.json").write_text("{}", encoding="utf-8")
     root_str = str(root)
 
     # 合法文件保留；不存在/系统结果区/越界路径丢弃；按序去重
@@ -219,75 +219,13 @@ def test_validate_workspace_file_selections_filters_invalid(tmp_path):
         [
             "uploads/a.pdf",
             "uploads/missing.pdf",
-            "workspace/.system/query_result/r.json",
+            "workspace/.system/tool-result/r.json",
             "uploads/a.pdf",
             "../../etc/passwd",
             "/abs/path.pdf",
         ],
         root_str,
     ) == ["uploads/a.pdf"]
-
-
-def test_materialize_conversation_semantic_models_failure_is_non_blocking(monkeypatch):
-    """建会话物化 helper 的契约：失败吞异常返回 total=0，不阻断会话创建。"""
-    import asyncio
-
-    from apps.chat_data_app import agent_run_support
-
-    # datasource_id 缺省：短路，不触任何 IO
-    assert asyncio.run(
-        agent_run_support.materialize_conversation_semantic_models(
-            "conv_x",
-            user_id="u1",
-            datasource_id="",
-        )
-    ) == {"total": 0, "failed_ids": []}
-
-    # 前置步骤（读会话日期）失败：吞异常
-    def date_boom(*args, **kwargs):
-        raise RuntimeError("date boom")
-
-    monkeypatch.setattr(agent_run_support, "get_conversation_created_date", date_boom)
-    assert asyncio.run(
-        agent_run_support.materialize_conversation_semantic_models(
-            "conv_x",
-            user_id="u1",
-            datasource_id="ds_1",
-        )
-    ) == {"total": 0, "failed_ids": []}
-
-    # 正常路径：透传 prematerialize 结果
-    async def fake_created_date(conversation_id, user_id=None):
-        return None
-
-    async def fake_prepare(conversation_id, user_id, created_date=None):
-        return {"root": "/tmp/whatever"}
-
-    class _FakeRuntime:
-        def __init__(self, *, workspace_root, user_id):
-            self.workspace_root = workspace_root
-            self.user_id = user_id
-
-    class _FakeManager:
-        async def get_datasource_meta_async(self, datasource_id):
-            return {"source_type": "mysql"}
-
-    async def fake_prematerialize(**kwargs):
-        return {"total": 2, "failed_ids": []}
-
-    monkeypatch.setattr(agent_run_support, "get_conversation_created_date", fake_created_date)
-    monkeypatch.setattr(agent_run_support, "prepare_conversation_workspace", fake_prepare)
-    monkeypatch.setattr(agent_run_support, "ConversationWorkspaceRuntime", _FakeRuntime)
-    monkeypatch.setattr(agent_run_support, "get_datasource_manager", lambda: _FakeManager())
-    monkeypatch.setattr(agent_run_support, "prematerialize_enabled_semantic_models", fake_prematerialize)
-
-    assert asyncio.run(
-        agent_run_support.materialize_conversation_semantic_models(
-            "conv_x",
-            user_id="u1",
-            datasource_id="ds_1",
-        )
-    ) == {"total": 2, "failed_ids": []}
 
 
 def test_parse_tool_args_buffer_falls_back_on_invalid_json():
@@ -604,93 +542,6 @@ def test_generate_chat_data_stream_enters_agent_when_semantic_config_not_selecte
     assert "skill_names" not in human_message.additional_kwargs
 
 
-def test_generate_chat_data_stream_injects_note_on_partial_prematerialize(monkeypatch):
-    """部分模型物化失败不终止本轮，但缺失清单必须注入上下文，让模型能区分“真没有”与“没物化”。"""
-    import asyncio
-
-    captured_agent_kwargs = {}
-
-    def create_agent(_runtime_options, **kwargs):
-        captured_agent_kwargs.update(kwargs)
-        return _FakeGraph(
-            events=[_format_sse("message", {"content": "ok"})],
-            state=SimpleNamespace(tasks=[], values={}),
-        )
-
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", create_agent)
-
-    async def partial_prematerialize(**_kwargs):
-        return {"total": 2, "failed_ids": ["sc_broken"]}
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.prematerialize_enabled_semantic_models",
-        partial_prematerialize,
-    )
-    _override_semantic_context(monkeypatch)
-
-    asyncio.run(
-        _collect_async_iter(
-            _generate_chat_data_stream(
-                ChatDataStreamRequest(
-                    user_id="u_test",
-                    thread_id="conv_partial_prematerialize",
-                    user_query="查询订单数",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
-                )
-            )
-        )
-    )
-
-    system_prompt = captured_agent_kwargs["model_invocation"].system_prompt
-    assert "本轮语义目录物化不完整" in system_prompt
-    assert "sc_broken" in system_prompt
-    assert "不要判定为数据缺失" in system_prompt
-    # 部分失败不终止本轮：agent 正常进入循环
-    assert captured_agent_kwargs
-
-
-def test_generate_chat_data_stream_aborts_when_semantic_prematerialize_fails(monkeypatch):
-    """语义目录物化失败属基础设施故障：必须终止本轮，不能带着空目录进 agent 循环。"""
-    import asyncio
-
-    agent_calls = {"count": 0}
-
-    def create_agent(_runtime_options, **_kwargs):
-        agent_calls["count"] += 1
-        return _FakeGraph(events=[], state=SimpleNamespace(tasks=[], values={}))
-
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", create_agent)
-
-    async def failing_prematerialize(**_kwargs):
-        raise RuntimeError("workspace 写盘失败")
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.prematerialize_enabled_semantic_models",
-        failing_prematerialize,
-    )
-
-    events, failure = asyncio.run(
-        _collect_async_iter_until_failure(
-            _generate_chat_data_stream(
-                ChatDataStreamRequest(
-                    user_id="u_test",
-                    thread_id="conv_prematerialize_failed",
-                    user_query="查询订单数",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
-                )
-            )
-        )
-    )
-
-    assert failure is not None
-    assert "语义模型目录初始化失败" in "".join(events)
-    assert agent_calls["count"] == 0
-
-
 def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monkeypatch, tmp_path):
     import asyncio
 
@@ -829,8 +680,8 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
     workspace_root = tmp_path / "user-data"
     (workspace_root / "uploads").mkdir(parents=True)
     (workspace_root / "uploads" / "a.pdf").write_text("data", encoding="utf-8")
-    (workspace_root / "workspace" / ".system" / "query_result").mkdir(parents=True)
-    (workspace_root / "workspace" / ".system" / "query_result" / "r.json").write_text("{}", encoding="utf-8")
+    (workspace_root / "workspace" / ".system" / "tool-result").mkdir(parents=True)
+    (workspace_root / "workspace" / ".system" / "tool-result" / "r.json").write_text("{}", encoding="utf-8")
 
     async def fake_prepare_workspace(*_args, **_kwargs):
         return {"root": str(workspace_root)}
@@ -852,7 +703,7 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
                     thread_id="conv_file_selections",
                     user_query="分析这个文件",
                     datasource_id="ds_a",
-                    file_selections=["uploads/a.pdf", "uploads/missing.pdf", "workspace/.system/query_result/r.json"],
+                    file_selections=["uploads/a.pdf", "uploads/missing.pdf", "workspace/.system/tool-result/r.json"],
                 )
             )
         )

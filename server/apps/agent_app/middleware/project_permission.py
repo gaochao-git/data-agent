@@ -11,9 +11,8 @@ from langgraph.types import Command
 
 from apps.agent_app.contracts.project_access import ProjectAccessDeniedError
 from apps.agent_app.project_access import authorize_tool_call
-from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
+from utils.workspace_system_paths import project_virtual_root
 
-_PROJECT_WRITE_PATH_PREFIX = f"{PROJECT_VIRTUAL_ROOT}/"
 _PROJECT_PATH_WRITE_TOOLS = frozenset(
     {
         "file_edit",
@@ -36,12 +35,16 @@ def _deny_message(request: ToolCallRequest, reason: str) -> ToolMessage:
     )
 
 
-def _touches_project_files(tool_name: str, args: Any) -> bool:
+def _touches_project_files(tool_name: str, args: Any, project_name: str) -> bool:
     if tool_name not in _PROJECT_PATH_WRITE_TOOLS or not isinstance(args, dict):
+        return False
+    try:
+        project_root = project_virtual_root(project_name)
+    except ValueError:
         return False
     for key in ("path", "source_path", "destination_path"):
         value = str(args.get(key) or "").strip()
-        if value.startswith(_PROJECT_WRITE_PATH_PREFIX):
+        if value == project_root or value.startswith(f"{project_root}/"):
             return True
     return False
 
@@ -61,10 +64,11 @@ def create_project_permission_middleware() -> AgentMiddleware:
         project_id = str(context.get("project_id") or "").strip()
         if not project_id:
             return await handler(request)
+        project_name = str(context.get("project_name") or "").strip()
         tool_call = request.tool_call if isinstance(request.tool_call, dict) else {}
         tool_name = str(tool_call.get("name") or "").strip()
         args = tool_call.get("args") or {}
-        if _touches_project_files(tool_name, args):
+        if _touches_project_files(tool_name, args, project_name):
             return _deny_message(request, "项目文件是只读上下文，不能在会话内修改")
         try:
             await authorize_tool_call(

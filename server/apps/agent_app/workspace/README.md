@@ -10,15 +10,13 @@
   `workspace_path_policy.WORKSPACE_PATH_POLICY.parse` 拒绝，错误消息携带规范形式要求，模型可自纠。
 - 输出统一规范前缀：`to_visible_path`（runtime.py）产出 `/mnt/user-data/...`；提示词、工具
   docstring、错误消息、技能内容均以此口径教学。
-- 权限分层：`uploads/` 模型只读；`workspace/.system/semantic/`、`workspace/.system/query_result/`、
-  `workspace/.system/tool-offload/`、`workspace/.system/project/` 为系统管理只读/隐藏区（`assert_writable` 强制）。
+- 权限分层：`uploads/` 模型只读；整个 `workspace/.system/` 为系统管理只读/隐藏区
+  （`assert_writable` 强制）。当前包含 `tool-result/` 与当前项目映射目录。
 - 项目文件目录不复制正文：local 后端使用受控符号链接映射，sandbox 后端使用宿主机目录只读 bind mount，
-  模型统一通过 `/mnt/user-data/workspace/.system/project/` 访问。
-- 存储分层：`workspace/.system/semantic/` 的逻辑路径不变，物理文件落
-  `CHAT_DATA_HOME/threads/{user}/runtime/semantic/{datasource}/`，
-  会话 ref 在会话目录 `{date}/{conversation_id}/semantic-ref.json`；
-  `runtime-skills` 落 `CHAT_DATA_HOME/threads/{user}/runtime/skills/`；
-  会话只保存 semantic ref；二者都是共享根下的派生缓存。
+  模型统一通过 `/mnt/user-data/workspace/.system/<项目名>/` 访问。一个会话只允许一个项目，
+  项目改名后下次运行会清理旧链接并按新项目名重建。
+- 存储分层：项目文件由平台项目域维护，会话只保存受控只读映射；
+  运行时技能快照落 `CHAT_DATA_HOME/threads/{user}/runtime/skills/`。
 
 ## 模块
 
@@ -35,7 +33,7 @@
 | `workspace_ops.py` | 模型面文件操作（read/list/create/delete/move/copy/write）与 artifact/office 渲染（原 workspace_execution.py） |
 | `workspace_search.py` | rg 文本搜索 + glob（原 workspace_execution.py） |
 | `officecli_adapter.py` | OfficeCLI 参数解析、路径值提取、argv 翻译 |
-| `workspace_special_services.py` | 语义模型物料化、工具结果写入、产物加载、Office 预览四个 special service |
+| `workspace_special_services.py` | 工具结果写入、产物加载、Office 预览三个 special service |
 | `workspace_text_budget.py` | 分页读取的行字符预算 |
 | `uploaded_file_parser.py` | 上传文件 → Markdown 解析（markitdown 主链路，`EmptyExtractionError` 表示提取为空） |
 | `scanned_pdf.py` | 扫描版 PDF（无文本层）判定、页面渲染与视觉模型转写兜底；由 `parse_document` 在 PDF 空提取时调用 |

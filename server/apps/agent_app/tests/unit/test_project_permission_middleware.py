@@ -12,6 +12,7 @@ def _request(tool_name: str, *, project_id: str = "project-1", args=None):
             context={
                 "user_id": "u1",
                 "project_id": project_id,
+                "project_name": "支付监管",
             }
         ),
     )
@@ -39,7 +40,7 @@ async def test_project_permission_middleware_denies_membership_and_project_write
     project_write = await middleware.awrap_tool_call(
         _request(
             "file_write",
-            args={"path": "/mnt/user-data/workspace/.system/project/AGENTS.md"},
+            args={"path": "/mnt/user-data/workspace/.system/支付监管/AGENTS.md"},
         ),
         handler,
     )

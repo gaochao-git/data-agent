@@ -31,8 +31,7 @@ python crypto.py encrypt '数据库密码'
 ## 共享 runtime 清理
 
 ```bash
-# 默认清理 7 天前、没有被会话 ref 引用的共享 semantic，
-# 以及过期的 skills.building-* / skills.old-* 临时目录
+# 默认清理 7 天前过期的 skills.building-* / skills.old-* 临时目录
 python scripts/cleanup_shared_runtime.py
 
 # 只查看，不删除
@@ -49,7 +48,7 @@ python scripts/cleanup_shared_runtime.py --max-age-days 14
 0 4 * * * cd /path/to/data-agent/server && python scripts/cleanup_shared_runtime.py --max-age-days 7
 ```
 
-共享 runtime 清理需要保护 semantic ref；脚本已按 ref 保护，建议只由单个维护任务执行。
+脚本只删除技能快照构建临时目录，不删除已就绪的 `runtime/skills` 快照。
 
 ## 旧会话目录迁移到 workspace/.system
 
@@ -68,11 +67,13 @@ CHAT_DATA_HOME=/path/to/chat_data python scripts/migrate_workspace_system_layout
 迁移映射：
 
 ```text
-outputs/query_result/   -> workspace/.system/query_result/
-outputs/.tool-offload/  -> workspace/.system/tool-offload/
+outputs/query_result/   -> workspace/.system/tool-result/
+outputs/.tool-offload/  -> workspace/.system/tool-result/
+workspace/.system/query_result/  -> workspace/.system/tool-result/
+workspace/.system/tool-offload/  -> workspace/.system/tool-result/
 ```
 
-脚本不处理旧 `workspace/semantic/`：应用会按当前数据源重新物化，旧文件不再读取。
+旧 `workspace/semantic/` 不参与工作区读取、占用统计或沙箱同步。
 
 脚本幂等，目标已存在时不覆盖；只处理会话 `user-data`，不碰用户技能、插件和运行缓存。
 

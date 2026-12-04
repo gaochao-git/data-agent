@@ -19,8 +19,8 @@ metadata:
 ## 开始前
 
 1. 读取当前项目根目录的 `AGENTS.md`。
-2. 读取 `ontology/README.md`、`ontology/object-types.yaml`、
-   `ontology/relations.yaml` 和 `ontology/query-guide.md`。
+2. 读取 `ontology/object-types.yaml`、`ontology/relations.yaml` 和
+   `ontology/query-guide.md`。
 3. 调用 `ontology_help` 确认当前 MCP 的数据库类型和只读策略。
 
 项目没有定义的对象、关系或口径时先说明缺失，不要自行补造业务语义。

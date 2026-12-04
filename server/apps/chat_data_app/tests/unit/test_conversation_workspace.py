@@ -65,11 +65,6 @@ from apps.chat_data_app.services.agent_run.conversation_workspace import (
 from apps.chat_data_app.services.query import actions as query_actions
 from apps.chat_data_app.services.semantic.run import semantic_query_service
 from utils import tool_result_store
-from utils.storage_paths import (
-    conversation_semantic_dir_from_workspace,
-    conversation_semantic_ref_path,
-    semantic_cache_dir,
-)
 
 present_artifacts_tool_module = importlib.import_module("apps.agent_app.tools.present_artifacts")
 filesystem_tool_module = importlib.import_module("apps.agent_app.tools.filesystem")
@@ -184,11 +179,9 @@ async def test_runtime_rejects_execution_for_file_only_backend(tmp_path):
     )
     with pytest.raises(ValueError, match="不支持命令执行"):
         await runtime.run_bash(command="pwd", cwd="workspace", timeout_seconds=1)
-    with pytest.raises(ValueError, match="不支持语义模型物料化"):
-        await runtime.write_internal_text_files([("/mnt/user-data/workspace/.system/semantic/model.yaml", "model")])
     with pytest.raises(ValueError, match="不支持隐藏工具结果存储"):
         await runtime.write_tool_result(
-            file_path="/mnt/user-data/workspace/.system/tool-offload/result.txt",
+            file_path="/mnt/user-data/workspace/.system/tool-result/result.txt",
             content="result",
         )
     with pytest.raises(ValueError, match="不支持产物读取"):
@@ -277,7 +270,7 @@ def test_ensure_conversation_workspace_creates_expected_dirs(tmp_path, monkeypat
     assert Path(paths["workspace"]).exists()
     assert Path(paths["outputs"]).exists()
     assert Path(paths["uploads"]).exists()
-    assert (Path(paths["workspace"]) / ".system" / "tool-offload").exists()
+    assert (Path(paths["workspace"]) / ".system" / "tool-result").exists()
     # 技能快照按用户/技能集合哈希共享，不在会话目录预建，也不进入 paths 字典
     assert not runtime_skills_snapshot_dir_from_workspace(paths["root"]).exists()
     assert not (Path(paths["root"]).parent / "runtime-skills").exists()
@@ -286,11 +279,11 @@ def test_ensure_conversation_workspace_creates_expected_dirs(tmp_path, monkeypat
 
 def test_project_mount_is_visible_without_following_other_symlinks(tmp_path, monkeypatch):
     paths = _isolated_workspace(monkeypatch, tmp_path, "conv_project_files")
-    project_root = tmp_path / "projects" / "p1" / "files"
+    project_root = tmp_path / "projects" / "p1"
     (project_root / "references").mkdir(parents=True)
     (project_root / "AGENTS.md").write_text("rules", encoding="utf-8")
     (project_root / "references" / "regulation.pdf").write_bytes(b"%PDF-1.4")
-    prepare_project_mount(paths["root"], project_root)
+    prepare_project_mount(paths["root"], project_root, "支付监管")
 
     outside_root = tmp_path / "outside"
     outside_root.mkdir()
@@ -298,20 +291,20 @@ def test_project_mount_is_visible_without_following_other_symlinks(tmp_path, mon
     (Path(paths["workspace"]) / ".system" / "outside-link").symlink_to(outside_root, target_is_directory=True)
 
     files = list_workspace_files("conv_project_files", "user_a")
-    project_files = [item for item in files if item["relative_path"].startswith("workspace/.system/project/")]
+    project_files = [item for item in files if item["relative_path"].startswith("workspace/.system/支付监管/")]
     assert {item["relative_path"] for item in project_files} == {
-        "workspace/.system/project/AGENTS.md",
-        "workspace/.system/project/references/regulation.pdf",
+        "workspace/.system/支付监管/AGENTS.md",
+        "workspace/.system/支付监管/references/regulation.pdf",
     }
     assert not any("secret.txt" in item["relative_path"] for item in files)
 
     directories = list_workspace_directories("conv_project_files", "user_a")
     project_directories = [
-        item for item in directories if item["relative_path"].startswith("workspace/.system/project")
+        item for item in directories if item["relative_path"].startswith("workspace/.system/支付监管")
     ]
     assert {item["relative_path"] for item in project_directories} == {
-        "workspace/.system/project",
-        "workspace/.system/project/references",
+        "workspace/.system/支付监管",
+        "workspace/.system/支付监管/references",
     }
     assert not any("outside-link" in item["relative_path"] for item in directories)
 
@@ -390,212 +383,27 @@ def test_resolve_workspace_path_restricts_writes():
         resolve_workspace_path(paths["root"], "other-files/demo/SKILL.md", writable=True)
     with pytest.raises(ValueError):
         resolve_workspace_path(
-            paths["root"], "/mnt/user-data/workspace/.system/tool-offload/private.json", writable=True
+            paths["root"], "/mnt/user-data/workspace/.system/tool-result/private.json", writable=True
         )
-    with pytest.raises(ValueError, match="语义模型只读快照"):
-        resolve_workspace_path(paths["root"], "/mnt/user-data/workspace/.system/semantic/model.yaml", writable=True)
-    snapshot = resolve_workspace_path(
-        paths["root"],
-        "/mnt/user-data/workspace/.system/semantic/model.yaml",
-        writable=True,
-        allow_managed_semantic_model_write=True,
-    )
-    assert snapshot.name == "model.yaml"
-
-
-@pytest.mark.asyncio
-async def test_internal_semantic_model_write_overwrites_only_selected_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    paths = ensure_conversation_workspace("conv_semantic_replace", "user_a")
-    semantic_root = conversation_semantic_dir_from_workspace(paths["root"])
-    semantic_root.mkdir(parents=True, exist_ok=True)
-    (semantic_root / "old.yaml").write_text("old", encoding="utf-8")
-    runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a", backend="local")
-
-    result = await runtime.write_internal_text_files(
-        [
-            ("/mnt/user-data/workspace/.system/semantic/new.yaml", "new"),
-        ]
-    )
-
-    assert (semantic_root / "old.yaml").read_text(encoding="utf-8") == "old"
-    assert (semantic_root / "new.yaml").read_text(encoding="utf-8") == "new"
-    assert result[0]["file_path"] == "/mnt/user-data/workspace/.system/semantic/new.yaml"
-
-
-@pytest.mark.asyncio
-async def test_semantic_cache_shared_by_datasource_and_config(tmp_path, monkeypatch):
-    """同一数据源/权限/配置的语义缓存跨会话共享。"""
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    first_paths = ensure_conversation_workspace("conv_semantic_shared_a", "user_a")
-    second_paths = ensure_conversation_workspace("conv_semantic_shared_b", "user_a")
-    first = ConversationWorkspaceRuntime(workspace_root=first_paths["root"], user_id="user_a")
-    second = ConversationWorkspaceRuntime(workspace_root=second_paths["root"], user_id="user_a")
-
-    expected = first.activate_semantic_cache(datasource_id="ds_a")
-    second.activate_semantic_cache(datasource_id="ds_a")
-    await first.write_internal_text_files([("/mnt/user-data/workspace/.system/semantic/shared.yaml", "shared: true")])
-
-    assert conversation_semantic_dir_from_workspace(first_paths["root"]) == expected
-    assert conversation_semantic_dir_from_workspace(second_paths["root"]) == expected
-    assert (expected / "shared.yaml").read_text(encoding="utf-8") == "shared: true"
-    assert (
-        await second.read_text_file(
-            file_path="/mnt/user-data/workspace/.system/semantic/shared.yaml", offset=0, limit=10, max_chars=100
+    with pytest.raises(ValueError, match="不允许修改 workspace/.system"):
+        resolve_workspace_path(
+            paths["root"],
+            "/mnt/user-data/workspace/.system/支付领域本体/ontology/model.yaml",
+            writable=True,
         )
-    )["lines"] == ["shared: true"]
 
 
-def test_workspace_path_mapping_translates_semantic_cache():
-    """bash 通道的 semantic 虚拟路径必须映射到本地缓存，而不是共享工作区。"""
-    workspace_root = "/tmp/chat_cache_map/threads/u1/2026-11-11/c1/user-data"
-    runtime = ConversationWorkspaceRuntime(workspace_root=workspace_root, user_id="u1")
-    runtime.activate_semantic_cache(datasource_id="ds_a")
-    mapping = workspace_runtime_module.WorkspacePathMapping(workspace_root=workspace_root)
-
-    translated = mapping.translate("cat /mnt/user-data/workspace/.system/semantic/a.yaml")
-    expected = str(conversation_semantic_dir_from_workspace(workspace_root) / "a.yaml")
-
-    assert expected in translated
-    assert mapping.mask(translated) == "cat /mnt/user-data/workspace/.system/semantic/a.yaml"
-
-
-def test_semantic_path_handles_symlinked_shared_root(tmp_path, monkeypatch):
-    """共享根经符号链接配置时，语义路径反推不能抛 ValueError。"""
-    real_root = tmp_path / "real-root"
-    real_root.mkdir()
-    linked_root = tmp_path / "root-link"
-    try:
-        linked_root.symlink_to(real_root, target_is_directory=True)
-    except (OSError, NotImplementedError):
-        pytest.skip("当前平台不支持目录符号链接")
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", linked_root / "threads")
-    workspace_root = linked_root / "threads" / "user_a" / "2026-11-11" / "c1" / "user-data"
-    workspace_root.mkdir(parents=True)
-
-    assert conversation_semantic_dir_from_workspace(str(workspace_root)).is_absolute()
-
-
-def test_to_visible_path_semantic_root_is_canonical(tmp_path, monkeypatch):
-    """语义缓存目录本身的可见路径不能含 '.' 段（会被 _assert_canonical 拒绝）。"""
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    paths = ensure_conversation_workspace("conv_visible_semantic_root", "user_a")
-    runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a")
-    semantic_root = runtime.activate_semantic_cache(datasource_id="ds_a")
-
-    assert to_visible_path(paths["root"], semantic_root) == "/mnt/user-data/workspace/.system/semantic"
-    assert (
-        to_visible_path(paths["root"], semantic_root / "model.yaml")
-        == "/mnt/user-data/workspace/.system/semantic/model.yaml"
-    )
-
-
-@pytest.mark.asyncio
-async def test_semantic_cache_isolated_between_users(tmp_path, monkeypatch):
-    """同一数据源组下不同用户的语义缓存不能互相共享。"""
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    user_a_paths = ensure_conversation_workspace("conv_semantic_user_a", "user_a")
-    user_b_paths = ensure_conversation_workspace("conv_semantic_user_b", "user_b")
-    user_a = ConversationWorkspaceRuntime(workspace_root=user_a_paths["root"], user_id="user_a")
-    user_b = ConversationWorkspaceRuntime(workspace_root=user_b_paths["root"], user_id="user_b")
-
-    a_dir = user_a.activate_semantic_cache(datasource_id="ds_a")
-    b_dir = user_b.activate_semantic_cache(datasource_id="ds_a")
-    await user_a.write_internal_text_files(
-        [("/mnt/user-data/workspace/.system/semantic/private.yaml", "private: true")]
-    )
-
-    assert a_dir != b_dir
-    assert (a_dir / "private.yaml").read_text(encoding="utf-8") == "private: true"
-    assert not (b_dir / "private.yaml").exists()
-
-
-@pytest.mark.asyncio
-async def test_hash_ref_resolves_only_new_layout(tmp_path, monkeypatch):
-    """旧版带 hash 的 ref 不再解析旧共享路径，只按 user + datasource 落到新布局。"""
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    paths = ensure_conversation_workspace("conv_semantic_old_ref", "user_a")
-    ref_path = conversation_semantic_ref_path(paths["root"])
-    ref_path.parent.mkdir(parents=True, exist_ok=True)
-    ref_path.write_text('{"datasource_id":"ds_a","scope_hash":"scope_a","config_hash":"cfg_a"}', encoding="utf-8")
-
-    resolved = conversation_semantic_dir_from_workspace(paths["root"])
-
-    assert resolved == semantic_cache_dir("user_a", "ds_a").resolve()
-    assert "scope_a" not in resolved.parts
-    assert "cfg_a" not in resolved.parts
-
-
-@pytest.mark.asyncio
-async def test_legacy_shared_semantic_is_not_readable_or_listed(tmp_path, monkeypatch):
-    """历史会话共享 semantic 目录不再兜底读取、不进入工作区文件列表。"""
+def test_legacy_shared_semantic_is_not_listed(tmp_path, monkeypatch):
+    """历史会话 workspace/semantic 目录不进入工作区文件列表。"""
     monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
     monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
     paths = ensure_conversation_workspace("conv_semantic_legacy", "user_a")
     legacy_root = Path(paths["workspace"]) / "semantic"
     legacy_root.mkdir()
     (legacy_root / "legacy.yaml").write_text("legacy: true", encoding="utf-8")
-    runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a", backend="local")
-
-    target = resolve_workspace_path(paths["root"], "/mnt/user-data/workspace/.system/semantic/legacy.yaml")
-    assert not target.exists()
-    assert legacy_root not in target.parents
-    read = await runtime.read_text_file(
-        file_path="/mnt/user-data/workspace/.system/semantic/legacy.yaml", offset=0, limit=10, max_chars=100
-    )
-    assert read["exists"] is False
     assert not any(
         item["path"].endswith("legacy.yaml") for item in list_workspace_files("conv_semantic_legacy", "user_a")
     )
-
-
-@pytest.mark.asyncio
-async def test_internal_semantic_model_writes_cache_not_shared_workspace(tmp_path, monkeypatch):
-    """语义模型物化只落本地缓存，不进入共享 user-data。"""
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    paths = ensure_conversation_workspace("conv_semantic_cache", "user_a")
-    runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a", backend="local")
-
-    await runtime.write_internal_text_files([("/mnt/user-data/workspace/.system/semantic/cache-only.yaml", "a: 1")])
-
-    cache_file = conversation_semantic_dir_from_workspace(paths["root"]) / "cache-only.yaml"
-    assert cache_file.read_text(encoding="utf-8") == "a: 1"
-    assert not (Path(paths["workspace"]) / "semantic" / "cache-only.yaml").exists()
-    assert any(
-        item["path"] == "/mnt/user-data/workspace/.system/semantic/cache-only.yaml"
-        for item in list_workspace_files("conv_semantic_cache", "user_a")
-    )
-
-
-@pytest.mark.asyncio
-async def test_internal_semantic_model_delete_cleans_residual_file(tmp_path, monkeypatch):
-    """系统残留清理通道：允许删 semantic 下 YAML；语义目录外的路径仍被拒。"""
-    monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
-    paths = ensure_conversation_workspace("conv_semantic_delete", "user_a")
-    semantic_root = conversation_semantic_dir_from_workspace(paths["root"])
-    semantic_root.mkdir(parents=True, exist_ok=True)
-    stale = semantic_root / "已停用模型__deadbeef.yaml"
-    stale.write_text("stale", encoding="utf-8")
-    runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a", backend="local")
-
-    result = await runtime.delete_internal_text_files(
-        path="/mnt/user-data/workspace/.system/semantic/已停用模型__deadbeef.yaml"
-    )
-
-    assert not stale.exists()
-    assert result["path"] == "/mnt/user-data/workspace/.system/semantic/已停用模型__deadbeef.yaml"
-    assert result["type"] == "file"
-
-    # 通道限定语义 YAML：semantic 之外的文件即使走内部通道也必须被拒
-    with pytest.raises(ValueError, match="内部语义模型写入"):
-        await runtime.delete_internal_text_files(path="/mnt/user-data/workspace/plan.md")
 
 
 @pytest.mark.asyncio
@@ -604,17 +412,17 @@ async def test_tool_results_are_listed_but_read_only_and_reusable_by_file_read(m
     monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "users")
     monkeypatch.setattr(tool_result_store, "CHAT_DATA_HOME", str(tmp_path))
     paths = ensure_conversation_workspace("conv_private", "user_a")
-    private_file = Path(paths["workspace"]) / ".system" / "tool-offload" / "result_1.json"
+    private_file = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
     private_file.write_text('{"rows":[1]}', encoding="utf-8")
     runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a", backend="local")
 
     assert any(item["name"] == "result_1.json" for item in list_workspace_files("conv_private", "user_a"))
     preview = read_workspace_text_file(
-        "conv_private", "/mnt/user-data/workspace/.system/tool-offload/result_1.json", user_id="user_a"
+        "conv_private", "/mnt/user-data/workspace/.system/tool-result/result_1.json", user_id="user_a"
     )
     assert preview["content"] == '{"rows":[1]}'
     result = await runtime.read_text_file(
-        file_path="/mnt/user-data/workspace/.system/tool-offload/result_1.json",
+        file_path="/mnt/user-data/workspace/.system/tool-result/result_1.json",
         offset=0,
         limit=10,
         max_chars=100,
@@ -622,7 +430,7 @@ async def test_tool_results_are_listed_but_read_only_and_reusable_by_file_read(m
     assert result["lines"] == ['{"rows":[1]}']
     with pytest.raises(ValueError):
         resolve_workspace_path(
-            paths["root"], "/mnt/user-data/workspace/.system/tool-offload/result_1.json", writable=True
+            paths["root"], "/mnt/user-data/workspace/.system/tool-result/result_1.json", writable=True
         )
 
 
@@ -659,7 +467,7 @@ async def test_query_result_is_listed_read_only_and_reusable_by_file_read(monkey
     monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
     monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "users")
     paths = ensure_conversation_workspace("conv_query_result", "user_a")
-    result_file = Path(paths["workspace"]) / ".system" / "query_result" / "result_1.json"
+    result_file = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
     result_file.parent.mkdir(parents=True, exist_ok=True)
     result_file.write_text('{\n  "rows": [1, 2]\n}', encoding="utf-8")
     runtime = ConversationWorkspaceRuntime(
@@ -675,7 +483,7 @@ async def test_query_result_is_listed_read_only_and_reusable_by_file_read(monkey
     assert any(item["name"] == "result_1.json" for item in listed)
     content = await file_read.ainvoke(
         {
-            "file_path": "/mnt/user-data/workspace/.system/query_result/result_1.json",
+            "file_path": "/mnt/user-data/workspace/.system/tool-result/result_1.json",
             "offset": 0,
             "limit": 2,
         }
@@ -687,7 +495,7 @@ async def test_query_result_is_listed_read_only_and_reusable_by_file_read(monkey
     with pytest.raises(ValueError, match="workspace/.system"):
         resolve_workspace_path(
             paths["root"],
-            "/mnt/user-data/workspace/.system/query_result/result_1.json",
+            "/mnt/user-data/workspace/.system/tool-result/result_1.json",
             writable=True,
         )
 
@@ -743,7 +551,7 @@ async def test_file_copy_rejects_invalid_source_and_destination(monkeypatch, tmp
     source.write_bytes(b"a")
     existing = Path(paths["workspace"]) / "b.bin"
     existing.write_bytes(b"b")
-    offload = Path(paths["workspace"]) / ".system" / "tool-offload" / "r.json"
+    offload = Path(paths["workspace"]) / ".system" / "tool-result" / "r.json"
     offload.write_text("{}", encoding="utf-8")
     runtime = ConversationWorkspaceRuntime(workspace_root=paths["root"], user_id="user_a", backend="local")
 
@@ -759,9 +567,9 @@ async def test_file_copy_rejects_invalid_source_and_destination(monkeypatch, tmp
         await runtime.copy_path(
             source_path="/mnt/user-data/workspace", destination_path="/mnt/user-data/workspace/d.bin"
         )
-    with pytest.raises(ValueError, match="tool-offload"):
+    with pytest.raises(ValueError, match="tool-result"):
         await runtime.copy_path(
-            source_path="/mnt/user-data/workspace/.system/tool-offload/r.json",
+            source_path="/mnt/user-data/workspace/.system/tool-result/r.json",
             destination_path="/mnt/user-data/workspace/e.json",
         )
     with pytest.raises(FileNotFoundError):
@@ -820,7 +628,7 @@ def test_workspace_json_list_read_and_visible_paths():
         resolve_workspace_path(paths["root"], "././workspace/context.json")
     with pytest.raises(ValueError):
         resolve_workspace_path(paths["root"], "")
-    (Path(paths["workspace"]) / ".system" / "tool-offload").rmdir()
+    (Path(paths["workspace"]) / ".system" / "tool-result").rmdir()
     (Path(paths["root"]) / "outputs").rmdir()
     (Path(paths["workspace"]) / "nested-dir").mkdir()
     empty_dir = Path(paths["outputs"]) / "123"
@@ -1274,13 +1082,13 @@ async def test_present_artifacts_rejects_non_artifact(monkeypatch):
 @pytest.mark.asyncio
 async def test_present_artifacts_rejects_hidden_tool_result(monkeypatch):
     paths = ensure_conversation_workspace(f"conv_present_private_{uuid.uuid4().hex}")
-    private_file = Path(paths["workspace"]) / ".system" / "tool-offload" / "result_1.json"
+    private_file = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
     private_file.write_text('{"rows":[1]}', encoding="utf-8")
     tools = _create_local_workspace_tools(monkeypatch, paths)
 
     result = await tools["present_artifacts"].ainvoke(
         {
-            "files": ["/mnt/user-data/workspace/.system/tool-offload/result_1.json"],
+            "files": ["/mnt/user-data/workspace/.system/tool-result/result_1.json"],
         }
     )
 
@@ -1289,7 +1097,7 @@ async def test_present_artifacts_rejects_hidden_tool_result(monkeypatch):
     assert payload["artifacts"] == []
     assert payload["errors"] == [
         {
-            "file_path": "/mnt/user-data/workspace/.system/tool-offload/result_1.json",
+            "file_path": "/mnt/user-data/workspace/.system/tool-result/result_1.json",
             "error": "文件不是可展示的 outputs 产物",
         }
     ]
@@ -1463,12 +1271,6 @@ async def test_file_read_delegates_to_runtime_backend():
 
         async def write_binary_file(self, *_args, **_kwargs):
             raise AssertionError("unexpected binary write")
-
-        async def write_internal_text_files(self, *_args, **_kwargs):
-            raise AssertionError("unexpected internal semantic model write")
-
-        async def delete_internal_text_files(self, *_args, **_kwargs):
-            raise AssertionError("unexpected internal semantic model delete")
 
         async def write_tool_result(self, *_args, **_kwargs):
             raise AssertionError("unexpected tool result")
@@ -1703,7 +1505,7 @@ async def test_file_glob_recursively_matches_filenames_and_includes_tool_results
     (Path(paths["workspace"]) / "reports" / "daily").mkdir(parents=True)
     (Path(paths["workspace"]) / "reports" / "daily" / "sales.json").write_text("{}", encoding="utf-8")
     (Path(paths["workspace"]) / "summary.json").write_text("{}", encoding="utf-8")
-    hidden = Path(paths["workspace"]) / ".system" / "tool-offload" / "query.json"
+    hidden = Path(paths["workspace"]) / ".system" / "tool-result" / "query.json"
     hidden.write_text("{}", encoding="utf-8")
 
     result = await tools["file_glob"].ainvoke(
@@ -1715,19 +1517,19 @@ async def test_file_glob_recursively_matches_filenames_and_includes_tool_results
 
     payload = json.loads(result.replace("[file_glob]\n", "", 1))
     assert payload["entries"] == [
-        {"path": "/mnt/user-data/workspace/.system/tool-offload/query.json", "type": "file"},
+        {"path": "/mnt/user-data/workspace/.system/tool-result/query.json", "type": "file"},
         {"path": "/mnt/user-data/workspace/reports/daily/sales.json", "type": "file"},
         {"path": "/mnt/user-data/workspace/summary.json", "type": "file"},
     ]
 
     offload_result = await tools["file_glob"].ainvoke(
         {
-            "path": "/mnt/user-data/workspace/.system/tool-offload",
+            "path": "/mnt/user-data/workspace/.system/tool-result",
             "pattern": "*.json",
         }
     )
     offload_payload = json.loads(offload_result.replace("[file_glob]\n", "", 1))
-    assert {"path": "/mnt/user-data/workspace/.system/tool-offload/query.json", "type": "file"} in offload_payload[
+    assert {"path": "/mnt/user-data/workspace/.system/tool-result/query.json", "type": "file"} in offload_payload[
         "entries"
     ]
 
@@ -2535,8 +2337,8 @@ def test_resolve_workspace_path_opens_uploads_only_for_explicit_switch(monkeypat
     assert target == Path(paths["uploads"]) / "a.txt"
     # 审计目录的保护不随开关放宽
     for audit_path in (
-        "/mnt/user-data/workspace/.system/query_result/result_1.json",
-        "/mnt/user-data/workspace/.system/tool-offload/result_1.json",
+        "/mnt/user-data/workspace/.system/tool-result/result_1.json",
+        "/mnt/user-data/workspace/.system/tool-result/result_1.json",
     ):
         with pytest.raises(ValueError, match="workspace/.system"):
             resolve_workspace_path(
@@ -2569,7 +2371,7 @@ def test_delete_local_workspace_file_rejects_dirs_roots_and_audit_paths(monkeypa
     nested = Path(paths["workspace"]) / "reports"
     nested.mkdir()
     (nested / "a.txt").write_text("x", encoding="utf-8")
-    audit = Path(paths["workspace"]) / ".system" / "query_result" / "result_1.json"
+    audit = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
     audit.parent.mkdir(parents=True, exist_ok=True)
     audit.write_text("{}", encoding="utf-8")
     uploaded = Path(paths["uploads"]) / "a.txt"
@@ -2596,7 +2398,7 @@ def test_delete_local_workspace_file_rejects_dirs_roots_and_audit_paths(monkeypa
     with pytest.raises(ValueError, match="workspace/.system"):
         workspace_local_backend_module.delete_local_workspace_file(
             paths["root"],
-            "/mnt/user-data/workspace/.system/query_result/result_1.json",
+            "/mnt/user-data/workspace/.system/tool-result/result_1.json",
             allow_uploads=True,
         )
     # 不开开关时（模型工具链路）uploads 同样不可删
@@ -2658,7 +2460,7 @@ async def test_delete_conversation_workspace_file_deletes_output_and_keeps_audit
     paths = _isolated_workspace(monkeypatch, tmp_path, conversation_id, created_date="2026-09-14")
     report = Path(paths["outputs"]) / "report.docx"
     report.write_bytes(b"docx")
-    audit = Path(paths["workspace"]) / ".system" / "query_result" / "result_1.json"
+    audit = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
     audit.parent.mkdir(parents=True, exist_ok=True)
     audit.write_text('{"rows":[1]}', encoding="utf-8")
 
@@ -2690,7 +2492,7 @@ async def test_delete_conversation_workspace_file_deletes_output_and_keeps_audit
         await conversation_workspace_module.delete_conversation_workspace_file(
             conversation_id,
             user_id="user_a",
-            path="/mnt/user-data/workspace/.system/query_result/result_1.json",
+            path="/mnt/user-data/workspace/.system/tool-result/result_1.json",
         )
     assert audit.exists()
 
@@ -2851,10 +2653,10 @@ def test_archive_excludes_system_result_and_internal_files(monkeypatch, tmp_path
     root = Path(paths["root"])
     (root / "outputs").mkdir(parents=True, exist_ok=True)
     (root / "outputs" / "result.csv").write_text("visible", encoding="utf-8")
-    (root / "workspace" / ".system" / "query_result").mkdir(parents=True, exist_ok=True)
-    (root / "workspace" / ".system" / "query_result" / "secret.csv").write_text("audit", encoding="utf-8")
-    (root / "workspace" / ".system" / "tool-offload").mkdir(parents=True, exist_ok=True)
-    (root / "workspace" / ".system" / "tool-offload" / "blob.bin").write_bytes(b"\x00\x01")
+    (root / "workspace" / ".system" / "tool-result").mkdir(parents=True, exist_ok=True)
+    (root / "workspace" / ".system" / "tool-result" / "secret.csv").write_text("audit", encoding="utf-8")
+    (root / "workspace" / ".system" / "tool-result").mkdir(parents=True, exist_ok=True)
+    (root / "workspace" / ".system" / "tool-result" / "blob.bin").write_bytes(b"\x00\x01")
     (root / "workspace" / "data_context.json").write_text("{}", encoding="utf-8")
     (root / "workspace" / "note.txt").write_text("other dir", encoding="utf-8")
 

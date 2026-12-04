@@ -120,6 +120,39 @@ def _override_semantic_context(monkeypatch, **overrides):
 
 @pytest.fixture(autouse=True)
 def _stub_semantic_conversation_context(monkeypatch):
+    from apps.agent_app import runtime_settings
+
+    class _RuntimeSettings:
+        async def get_runtime_setting(self, key, default=None):
+            values = {
+                "CHAT_DATA_MAX_IMAGE_SIZE_MB": 10,
+                "CHAT_DATA_MAX_SCAN_PDF_PAGES": 10,
+                "CHAT_DATA_MAX_UPLOAD_SIZE_MB": 50,
+            }
+            raw = os.getenv(key)
+            if raw is None:
+                return values.get(key, default)
+            if raw.lower() in {"true", "false"}:
+                return raw.lower() == "true"
+            try:
+                return int(raw)
+            except ValueError:
+                return raw
+
+        async def get_upload_size_limit(self):
+            size_mb = int(await self.get_runtime_setting("CHAT_DATA_MAX_UPLOAD_SIZE_MB", 50))
+            return size_mb, size_mb * 1024 * 1024
+
+    class _DatasourceManager:
+        async def get_query_context(self, _datasource_id):
+            return ""
+
+    monkeypatch.setattr(runtime_settings, "_provider", _RuntimeSettings())
+    monkeypatch.setattr(
+        "apps.chat_data_app.agent_stream.get_datasource_manager",
+        lambda: _DatasourceManager(),
+    )
+
     async def noop_event_write(**_kwargs):
         return None
 
@@ -147,12 +180,13 @@ def _stub_semantic_conversation_context(monkeypatch):
         noop_event_write,
     )
 
-    # 预物化不是这些用例的关注点：默认桩为“本轮无模型需物化”，
-    # 需要验证物化行为的用例自行覆盖。
-    async def noop_prematerialize(**_kwargs):
-        return {"total": 0, "failed_ids": []}
+    async def noop_hot_defaults():
+        return {
+            "explore_subagent_enabled": False,
+            "general_subagent_enabled": False,
+        }
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.prematerialize_enabled_semantic_models",
-        noop_prematerialize,
+        "apps.chat_data_app.agent_stream.get_subagent_hot_defaults",
+        noop_hot_defaults,
     )

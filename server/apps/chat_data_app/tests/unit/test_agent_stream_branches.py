@@ -28,12 +28,6 @@ def _stub_datasource_binding(monkeypatch):
     monkeypatch.setattr(agent_stream.conversation_event_service, "persist_user_message", noop_event_write)
     monkeypatch.setattr(agent_stream.conversation_event_service, "persist_turn", noop_event_write)
 
-    # 预物化不是这些用例的关注点：默认桩为“本轮无模型需物化”。
-    async def noop_prematerialize(**_kwargs):
-        return {"total": 0, "failed_ids": []}
-
-    monkeypatch.setattr(agent_run_support, "prematerialize_enabled_semantic_models", noop_prematerialize)
-
     # 数据源组智能问数说明注入（2026-11-10 恢复）：桩为空串，避免用例触达真实数据源 DAO
     class _StubPromptDatasourceManager:
         async def get_query_context(self, _datasource_id):

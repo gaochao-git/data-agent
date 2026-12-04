@@ -116,7 +116,7 @@ from apps.chat_data_app.services.plugin_loader import refresh_plugin_state
 from utils.alarm import emit_llm_connection_alarm_if_needed, emit_llm_first_token_timeout_alarm
 from utils.logger import get_logger
 from utils.tool_call_markup import sanitize_message_payload
-from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
+from utils.workspace_system_paths import project_virtual_root
 
 # 运行准备与历史持久化层（源模块：agent_run_support），以下均为 handlers 内部直接使用的符号。
 from .agent_run_support import (
@@ -385,7 +385,7 @@ def _validate_workspace_file_selections(file_selections: list[str], workspace_ro
     """校验 @ 引用文件：必须落在当前会话工作区白名单目录内且真实存在。
 
     白名单校验复用 WORKSPACE_PATH_POLICY（拒越界/裸别名），系统结果区
-    （workspace/.system/query_result、workspace/.system/tool-offload）不可引用；不存在的文件
+    （workspace/.system/tool-result）不可引用；不存在的文件
     （@ 后被删除）丢弃。无效条目记日志后跳过，不阻断本轮。
     """
     if not file_selections:
@@ -1513,7 +1513,7 @@ def _project_data_context(project_context: ProjectRuntimeContext | None) -> dict
         "project": {
             "project_id": project_context.project_id,
             "project_name": project_context.project_name,
-            "files_root": PROJECT_VIRTUAL_ROOT,
+            "project_root": project_virtual_root(project_context.project_name),
         }
     }
 
@@ -1527,7 +1527,6 @@ class _ChatDataRunPreparation:
     runtime_options: Any
     workspace_paths: dict[str, str]
     workspace_runtime: Any
-    semantic_materialize_note: str
     file_attachments: list[dict[str, Any]]
 
 
@@ -1551,12 +1550,10 @@ async def _prepare_chat_data_run(
     datasource_id = semantic_context.datasource_id
     runtime_options = resolve_agent_runtime_options(user_id=req.user_id, **hot_defaults)
     log_phase("prepare_inputs")
-    workspace_paths, workspace_runtime, semantic_materialize_note = await _prepare_agent_workspace_runtime(
+    workspace_paths, workspace_runtime = await _prepare_agent_workspace_runtime(
         thread_id=req.thread_id,
-        datasource_id=datasource_id,
         user_id=req.user_id,
         username=req.username,
-        semantic_context=semantic_context,
         runtime_options=runtime_options,
         created_date=created_date,
         project_context=project_context,
@@ -1570,7 +1567,6 @@ async def _prepare_chat_data_run(
         runtime_options=runtime_options,
         workspace_paths=workspace_paths,
         workspace_runtime=workspace_runtime,
-        semantic_materialize_note=semantic_materialize_note,
         file_attachments=file_attachments,
     )
 
@@ -1619,7 +1615,6 @@ async def _run_chat_data_agent_stream(
     runtime_options = prepared.runtime_options
     workspace_paths = prepared.workspace_paths
     workspace_runtime = prepared.workspace_runtime
-    semantic_materialize_note = prepared.semantic_materialize_note
     file_attachments = prepared.file_attachments
     # 引用文件校验必须在 workspace 就绪之后：@ 菜单可引用的文件以工作区实际内容为准。
     valid_file_selections = _validate_workspace_file_selections(selected_files, workspace_paths["root"])
@@ -1635,9 +1630,8 @@ async def _run_chat_data_agent_stream(
                 thread_id=thread_id,
             )
 
-    # 数据上下文区承载物化说明与数据源组智能问数说明（2026-11-10 恢复注入）；
-    # 恒传 dict 兼容 build_unified_system_prompt 的既有口径（无内容时空 dict → 空文本）。
-    data_context: Any = {"semantic_materialize_note": semantic_materialize_note} if semantic_materialize_note else {}
+    # 数据上下文区承载当前项目与数据源组说明。
+    data_context: Any = {}
     data_context.update(_project_data_context(project_context))
     if query_context := await get_datasource_manager().get_query_context(datasource_id):
         data_context["query_context"] = query_context

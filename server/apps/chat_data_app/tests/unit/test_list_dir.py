@@ -70,16 +70,16 @@ def test_dir_list_outputs_and_uploads(tmp_path):
 
 def test_dir_list_shows_tool_results(tmp_path):
     paths = ensure_conversation_workspace(str(tmp_path), user_id="system")
-    private_file = Path(paths["workspace"]) / ".system" / "tool-offload" / "result_1.json"
+    private_file = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
     private_file.write_text('{"rows":[1]}')
     _, tools = _build_tools(paths)
 
     output = _call(tools["dir_list"], path="/mnt/user-data/workspace/.system", max_depth=3)
-    direct = _call(tools["dir_list"], path="/mnt/user-data/workspace/.system/tool-offload")
+    direct = _call(tools["dir_list"], path="/mnt/user-data/workspace/.system/tool-result")
 
-    assert "type=dir  path=/mnt/user-data/workspace/.system/tool-offload/" in output
+    assert "type=dir  path=/mnt/user-data/workspace/.system/tool-result/" in output
     assert "result_1.json" in output
-    assert "type=file  path=/mnt/user-data/workspace/.system/tool-offload/result_1.json" in direct
+    assert "type=file  path=/mnt/user-data/workspace/.system/tool-result/result_1.json" in direct
 
 
 def test_dir_list_rejects_out_of_session(tmp_path):

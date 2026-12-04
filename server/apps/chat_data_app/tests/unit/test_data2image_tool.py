@@ -60,10 +60,10 @@ def _write_workspace_file(paths, name: str, content: str) -> str:
 
 
 def _write_result_file(paths, name: str, content: str) -> str:
-    target = Path(paths["workspace"]) / ".system" / "query_result" / name
+    target = Path(paths["workspace"]) / ".system" / "tool-result" / name
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
-    return f"/mnt/user-data/workspace/.system/query_result/{name}"
+    return f"/mnt/user-data/workspace/.system/tool-result/{name}"
 
 
 def _assert_valid_png(png_bytes: bytes) -> None:
@@ -436,7 +436,7 @@ async def test_data2image_success_saves_png_to_outputs(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_data2image_reads_tool_offload_json(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
-    offload_dir = Path(paths["workspace"]) / ".system" / "tool-offload"
+    offload_dir = Path(paths["workspace"]) / ".system" / "tool-result"
     offload_dir.mkdir(parents=True, exist_ok=True)
     (offload_dir / "result-1.json").write_text(_rows_json(_ROWS), encoding="utf-8")
 
@@ -444,7 +444,7 @@ async def test_data2image_reads_tool_offload_json(monkeypatch, tmp_path):
     result = _payload(
         await tool.ainvoke(
             {
-                "file_path": "/mnt/user-data/workspace/.system/tool-offload/result-1.json",
+                "file_path": "/mnt/user-data/workspace/.system/tool-result/result-1.json",
                 "x_field": "日期",
                 "y_fields": ["订单量"],
             }

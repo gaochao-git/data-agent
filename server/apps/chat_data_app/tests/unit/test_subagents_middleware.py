@@ -956,7 +956,7 @@ async def test_offload_subagent_report_returns_recovery_for_long_report(monkeypa
     async def fake_externalize(content, *, source_tool, state, user_id, suffix, preview_chars):
         return "offloaded-envelope", {
             "source_tool": source_tool,
-            "result_path": "/mnt/user-data/workspace/.system/tool-results/report.md",
+            "result_path": "/mnt/user-data/workspace/.system/tool-result/report.md",
             "result_size_chars": len(content),
         }
 
@@ -1889,7 +1889,7 @@ async def test_compiled_subagent_mounts_tool_result_middleware(monkeypatch, tmp_
     # 全量数据被外置，不内联进子图上下文
     assert '[{"value": 1}]' not in inner_result
     # 完整结果落到会话工作区私有目录
-    saved = list((Path(paths["workspace"]) / ".system" / "query_result").glob("*.json"))
+    saved = list((Path(paths["workspace"]) / ".system" / "tool-result").glob("*.json"))
     assert len(saved) == 1
     assert json.loads(saved[0].read_text(encoding="utf-8"))["results"][0]["data"] == [{"value": 1}]
 

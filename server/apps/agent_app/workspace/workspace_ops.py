@@ -28,11 +28,9 @@ from .workspace_sandbox_api import (
     run_command_in_sandbox,
 )
 from .workspace_sandbox_paths import (
-    _SANDBOX_READONLY_DIRECTORY_MODE,
     _SANDBOX_READONLY_FILE_MODE,
     _SANDBOX_WRITABLE_DIRECTORY_MODE,
     _SANDBOX_WRITABLE_FILE_MODE,
-    _is_managed_semantic_model_sandbox_path,
     _is_sandbox_file_not_found,
     _is_tool_results_sandbox_path,
     _sandbox_entry_type,
@@ -489,7 +487,7 @@ async def sandbox_copy_path(
         await _recover_pending_persistence(session)
         source = await _resolve_sandbox_real_path(session=session, file_path=source_path)
         if _is_tool_results_sandbox_path(source):
-            raise ValueError("系统结果目录（tool-offload/query_result）不能复制")
+            raise ValueError("系统结果目录（tool-result）不能复制")
         source_kind = await _sandbox_path_kind(session=session, path=source)
         if source_kind != "file":
             raise ValueError(f"file_copy 只支持复制单个文件: {source_path}")
@@ -618,115 +616,6 @@ async def sandbox_write_binary_file(
             "file_path": sandbox_path_to_visible(target),
             "bytes": len(data),
         }
-
-
-async def sandbox_write_internal_text_files(
-    *,
-    session_ref: SandboxExecutionSessionRef,
-    entries: list[tuple[str, str]],
-) -> list[dict[str, Any]]:
-    """Write generated text files in one OpenSandbox Files API request."""
-    session = require_sandbox_session(session_ref)
-    async with session.operation_lock:
-        await _recover_pending_persistence(session)
-        targets = [(_resolve_sandbox_target_for_batch(session, path), str(content or "")) for path, content in entries]
-        parents = [str(PurePosixPath(target).parent) for target, _ in targets]
-        semantic_parents = [path for path in parents if _is_managed_semantic_model_sandbox_path(path)]
-        writable_parents = [path for path in parents if not _is_managed_semantic_model_sandbox_path(path)]
-        await _create_sandbox_directories(
-            sandbox=session.sandbox,
-            paths=writable_parents,
-            mode=_SANDBOX_WRITABLE_DIRECTORY_MODE,
-        )
-        await _create_sandbox_directories(
-            sandbox=session.sandbox,
-            paths=semantic_parents,
-            mode=_SANDBOX_READONLY_DIRECTORY_MODE,
-        )
-        _, _, WriteEntry = _import_opensandbox_filesystem_models()
-        writer = getattr(getattr(session.sandbox, "files", None), "write_files", None)
-        if not callable(writer):
-            raise ValueError("当前 OpenSandbox SDK 不支持 files.write_files")
-        await writer(
-            [
-                WriteEntry(
-                    path=target,
-                    data=content.encode("utf-8"),
-                    mode=(
-                        _SANDBOX_READONLY_FILE_MODE
-                        if _is_managed_semantic_model_sandbox_path(target)
-                        else _SANDBOX_WRITABLE_FILE_MODE
-                    ),
-                )
-                for target, content in targets
-            ]
-        )
-        await _persist_sandbox_paths(
-            session=session,
-            changed_paths=[target for target, _ in targets if not _is_managed_semantic_model_sandbox_path(target)],
-        )
-        results: list[dict[str, Any]] = [
-            {
-                "operation": "write",
-                "file_path": sandbox_path_to_visible(target),
-                "mode": "overwrite",
-                "bytes": len(content.encode("utf-8")),
-            }
-            for target, content in targets
-        ]
-        logger.info(
-            "OpenSandbox Files API 批量上传完成: sandbox_id=%s files=%s bytes=%s",
-            session.sandbox_id,
-            len(results),
-            sum(item["bytes"] for item in results),
-        )
-        return results
-
-
-def _resolve_sandbox_target_for_batch(session: SandboxExecutionSession, file_path: str) -> str:
-    """Resolve a generated workspace path before the batch Files API call."""
-    target = sandbox_visible_path(
-        file_path,
-        writable=True,
-        allow_managed_semantic_model_write=True,
-    )
-    if not _is_managed_semantic_model_sandbox_path(target):
-        raise ValueError("系统批量写入仅允许 /mnt/user-data/workspace/.system/semantic/ 下的 YAML 语义模型文件")
-    return target
-
-
-async def sandbox_delete_internal_text_file(
-    *,
-    session_ref: SandboxExecutionSessionRef,
-    path: str,
-) -> dict[str, Any]:
-    """Delete one system-owned semantic model file via the OpenSandbox Files API.
-
-    仅服务于系统内部的语义残留清理通道（停用/删除模型遗留），路径解析带
-    ``allow_managed_semantic_model_write=True``，模型工具面仍保持 semantic 只读。
-    """
-    session = require_sandbox_session(session_ref)
-    async with session.operation_lock:
-        await _recover_pending_persistence(session)
-        target = sandbox_visible_path(
-            path,
-            writable=True,
-            allow_managed_semantic_model_write=True,
-        )
-        if not _is_managed_semantic_model_sandbox_path(target):
-            raise ValueError("系统删除仅允许 /mnt/user-data/workspace/.system/semantic/ 下的 YAML 语义模型文件")
-        files = getattr(session.sandbox, "files", None)
-        deleter = getattr(files, "delete_files", None)
-        if not callable(deleter):
-            raise ValueError("当前 OpenSandbox SDK 不支持 files.delete_files")
-        await deleter([target])
-        await sync_sandbox_working_trees(session)
-        logger.info(
-            "OpenSandbox 语义模型残留文件删除完成: sandbox_id=%s path=%s",
-            session.sandbox_id,
-            target,
-        )
-        return {"path": sandbox_path_to_visible(target), "type": "file"}
 
 
 async def sandbox_replace_text_file(

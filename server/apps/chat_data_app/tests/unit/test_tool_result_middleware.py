@@ -77,10 +77,13 @@ async def test_query_result_is_saved_as_reference_only(monkeypatch, tmp_path):
     assert payload["err"] is None
     assert payload["render_format"] == "result_set"
     result_id = payload["render_data"]["result_id"]
-    assert payload["render_data"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
-    assert result.artifact["chatdata_tool_result_recovery"]["source_tool"] == "mcp_chatdata_query_execute"
+    assert payload["render_data"]["result_path"] == f"/mnt/user-data/workspace/.system/tool-result/{result_id}.json"
+    recovery = result.artifact["chatdata_tool_result_recovery"]
+    assert recovery["source_tool"] == "mcp_chatdata_query_execute"
+    assert recovery["result_kind"] == "query"
+    assert recovery["render_format"] == "result_set"
     assert json.loads(
-        (Path(paths["workspace"]) / ".system" / "query_result" / f"{result_id}.json").read_text(encoding="utf-8")
+        (Path(paths["workspace"]) / ".system" / "tool-result" / f"{result_id}.json").read_text(encoding="utf-8")
     )["results"][0]["data"] == [{"value": 1}]
 
 
@@ -147,9 +150,9 @@ async def test_query_result_is_offloaded_to_hidden_outputs_store(monkeypatch, tm
 
     assert payload["err"] is None
     assert payload["render_format"] == "result_set"
-    assert payload["render_data"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
+    assert payload["render_data"]["result_path"] == f"/mnt/user-data/workspace/.system/tool-result/{result_id}.json"
     assert payload["render_data"]["content_in_context"] is False
-    saved_path = Path(paths["workspace"]) / ".system" / "query_result" / f"{result_id}.json"
+    saved_path = Path(paths["workspace"]) / ".system" / "tool-result" / f"{result_id}.json"
     assert json.loads(saved_path.read_text(encoding="utf-8"))["results"][0]["data"][0]["content"] == "x" * 200
 
 
@@ -163,12 +166,15 @@ async def test_generic_tool_result_is_offloaded_to_hidden_outputs_text_file(monk
 
     assert result.content.startswith("[tool_result_offloaded]\n")
     assert "source_tool=calculator_tool" in result.content
-    assert "result_path=/mnt/user-data/workspace/.system/tool-offload/" in result.content
+    assert "result_path=/mnt/user-data/workspace/.system/tool-result/" in result.content
     assert "content_in_context=false" in result.content
     assert "file_read" not in result.content
-    files = list((Path(paths["workspace"]) / ".system" / "tool-offload").glob("*.txt"))
+    files = list((Path(paths["workspace"]) / ".system" / "tool-result").glob("*.txt"))
     assert len(files) == 1
     assert files[0].read_text(encoding="utf-8") == "x" * 200
+    recovery = result.artifact["chatdata_tool_result_recovery"]
+    assert recovery["result_kind"] == "text"
+    assert recovery["render_format"] == "none"
 
 
 @pytest.mark.asyncio
@@ -180,8 +186,8 @@ async def test_structured_generic_tool_result_is_serialized_before_offload(monke
 
     result = await tool_result._finalize_tool_message(message, request)
 
-    assert "/mnt/user-data/workspace/.system/tool-offload/" in result.content
-    files = list((Path(paths["workspace"]) / ".system" / "tool-offload").glob("*.txt"))
+    assert "/mnt/user-data/workspace/.system/tool-result/" in result.content
+    files = list((Path(paths["workspace"]) / ".system" / "tool-result").glob("*.txt"))
     assert len(files) == 1
     assert json.loads(files[0].read_text(encoding="utf-8")) == content
 
@@ -225,7 +231,7 @@ async def test_mcp_tool_result_over_budget_is_offloaded(monkeypatch, tmp_path):
     assert "content_in_context=false" in result.content
     assert f"result_size_chars={len(raw)}" in result.content
     assert "preview:" in result.content
-    files = list((Path(paths["workspace"]) / ".system" / "tool-offload").glob("*.txt"))
+    files = list((Path(paths["workspace"]) / ".system" / "tool-result").glob("*.txt"))
     assert len(files) == 1
     assert files[0].read_text(encoding="utf-8") == raw
     # 信封里的 result_path 就是实际落盘文件，模型可据此分页读取
@@ -253,7 +259,7 @@ async def test_remaining_context_budget_does_not_change_per_result_threshold(mon
     result = await tool_result._finalize_tool_message(message, request)
 
     assert result.content == message.content
-    assert not list((Path(_paths["workspace"]) / ".system" / "tool-offload").glob("*"))
+    assert not list((Path(_paths["workspace"]) / ".system" / "tool-result").glob("*"))
 
 
 @pytest.mark.asyncio

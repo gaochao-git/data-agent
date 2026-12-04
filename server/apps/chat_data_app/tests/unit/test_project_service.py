@@ -19,7 +19,7 @@ from apps.chat_data_app.schema import (
 from apps.chat_data_app.services import conversation_service as conversation_module
 from apps.chat_data_app.services import project_service
 from utils.models import Base, ChatDataProject, ChatDataProjectMember
-from utils.storage_paths import project_files_dir
+from utils.storage_paths import project_dir
 
 _REAL_GET_PROJECT_BINDING = conversation_module.get_project_binding
 
@@ -84,7 +84,7 @@ async def test_project_config_members_and_runtime_permission(project_db):
 
     runtime = await project_service.get_runtime_context(project_id, user_id="u1")
     assert runtime is not None
-    assert (Path(runtime.files_root) / "AGENTS.md").read_text(encoding="utf-8") == "只使用项目内规则"
+    assert (Path(runtime.project_root) / "AGENTS.md").read_text(encoding="utf-8") == "只使用项目内规则"
     assert runtime.plugin_names == ("ontology-tools",)
 
     await project_service.authorize_tool_call(project_id, user_id="u1")
@@ -103,7 +103,7 @@ async def test_project_config_members_and_runtime_permission(project_db):
     assert updated["project_name"] == "支付监管（增强）"
     latest_runtime = await project_service.get_runtime_context(project_id, user_id="u1")
     assert latest_runtime is not None
-    assert (Path(latest_runtime.files_root) / "AGENTS.md").read_text(encoding="utf-8") == "更新后的规则"
+    assert (Path(latest_runtime.project_root) / "AGENTS.md").read_text(encoding="utf-8") == "更新后的规则"
 
     await project_service.replace_project_members(
         project_id,
@@ -184,45 +184,76 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
 @pytest.mark.asyncio
 async def test_project_files_are_mounted_read_only_without_copying(tmp_path):
     binary = b"%PDF-1.4\nproject reference"
-    files_root = tmp_path / "project-files"
-    (files_root / "references").mkdir(parents=True)
-    (files_root / "AGENTS.md").write_bytes(b"rules")
-    (files_root / "references" / "regulation.pdf").write_bytes(binary)
+    project_root = tmp_path / "projects" / "project-files"
+    (project_root / "references").mkdir(parents=True)
+    (project_root / "AGENTS.md").write_bytes(b"rules")
+    (project_root / "references" / "regulation.pdf").write_bytes(binary)
     project_context = ProjectRuntimeContext(
         project_id="p1",
         project_name="支付监管",
         owner_user_id="u1",
         role="owner",
-        files_root=str(files_root),
+        project_root=str(project_root),
     )
 
     workspace_root = tmp_path / "user-data"
     (workspace_root / "workspace" / ".system").mkdir(parents=True)
     await _mount_project_files(str(workspace_root), project_context)
 
-    mount = prepare_project_mount(workspace_root, files_root)
+    mount = prepare_project_mount(workspace_root, project_root, project_context.project_name)
     assert mount is not None and mount.is_symlink()
-    assert not (workspace_root / "workspace" / ".system" / "project" / "AGENTS.md").is_symlink()
+    assert not (workspace_root / "workspace" / ".system" / "支付监管" / "AGENTS.md").is_symlink()
     assert (
         resolve_workspace_path(
             str(workspace_root),
-            "/mnt/user-data/workspace/.system/project/AGENTS.md",
+            "/mnt/user-data/workspace/.system/支付监管/AGENTS.md",
         ).read_bytes()
         == b"rules"
     )
     assert (
         to_visible_path(
             str(workspace_root),
-            files_root / "references" / "regulation.pdf",
+            project_root / "references" / "regulation.pdf",
         )
-        == "/mnt/user-data/workspace/.system/project/references/regulation.pdf"
+        == "/mnt/user-data/workspace/.system/支付监管/references/regulation.pdf"
     )
     with pytest.raises(ValueError, match="不允许修改"):
         resolve_workspace_path(
             str(workspace_root),
-            "/mnt/user-data/workspace/.system/project/AGENTS.md",
+            "/mnt/user-data/workspace/.system/支付监管/AGENTS.md",
             writable=True,
         )
+
+
+def test_project_mount_replaces_fixed_name_and_removes_renamed_link(tmp_path):
+    project_root = tmp_path / "projects" / "p1"
+    project_root.mkdir(parents=True)
+    workspace_root = tmp_path / "user-data"
+    system_root = workspace_root / "workspace" / ".system"
+    system_root.mkdir(parents=True)
+    (system_root / "project").symlink_to(project_root, target_is_directory=True)
+
+    mount = prepare_project_mount(workspace_root, project_root, "支付监管")
+
+    assert mount == system_root / "支付监管"
+    assert not (system_root / "project").exists()
+    assert mount.is_symlink()
+
+    renamed = prepare_project_mount(workspace_root, project_root, "非现场管理项目")
+
+    assert renamed == system_root / "非现场管理项目"
+    assert not (system_root / "支付监管").exists()
+    assert renamed.is_symlink()
+
+
+@pytest.mark.parametrize("project_name", ["tool-result", ".hidden", "支付/监管"])
+def test_project_name_must_be_one_safe_system_directory_segment(project_name):
+    with pytest.raises(project_service.ProjectValidationError):
+        project_service._normalize_project_payload({"project_name": project_name})
+
+
+def test_project_name_semantic_is_not_reserved():
+    assert project_service._normalize_project_payload({"project_name": "semantic"})["project_name"] == "semantic"
 
 
 @pytest.mark.asyncio
@@ -238,7 +269,7 @@ async def test_binary_project_file_is_saved_to_file_root_and_round_trips(project
         user_name="用户一",
     )
 
-    stored = project_files_dir(created["project_id"]) / "references" / "regulation.pdf"
+    stored = project_dir(created["project_id"]) / "references" / "regulation.pdf"
     assert stored.read_bytes() == binary
 
     detail = await project_service.get_project_detail(created["project_id"], user_id="u1")
@@ -291,9 +322,9 @@ async def test_single_file_write_and_delete_only_touch_that_file(project_db):
 
     # 目录是显式资源：删掉最后一个文件后仍保留，由目录接口单独删除
     await project_service.delete_project_file(project_id, file_path="notes/b.md", user_id="u1")
-    assert (project_files_dir(project_id) / "notes").is_dir()
+    assert (project_dir(project_id) / "notes").is_dir()
     assert await project_service.list_project_directories(project_id, user_id="u1") == [{"path": "notes"}]
-    assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
+    assert (project_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
 
 
 @pytest.mark.asyncio
@@ -447,7 +478,7 @@ async def test_update_project_without_project_files_keeps_existing_files(project
 
     assert updated["project_name"] == "只改元信息（新）"
     assert [item["path"] for item in updated["project_files"]] == ["AGENTS.md"]
-    assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
+    assert (project_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
 
 
 @pytest.mark.asyncio
@@ -511,7 +542,7 @@ async def test_project_office_preview_resolves_file_for_renderer(project_db):
         user_id="u1",
     )
 
-    assert target == project_files_dir(created["project_id"]) / "references" / "report.docx"
+    assert target == project_dir(created["project_id"]) / "references" / "report.docx"
 
 
 @pytest.mark.asyncio
@@ -753,9 +784,9 @@ async def test_update_project_atomically_persists_metadata_and_file_changes(proj
 
     assert updated["project_name"] == "原子保存（新）"
     assert {item["path"] for item in updated["project_files"]} == {"rules.md"}
-    assert (project_files_dir(project_id) / "rules.md").read_text(encoding="utf-8") == "new"
-    assert not (project_files_dir(project_id) / "AGENTS.md").exists()
-    assert not (project_files_dir(project_id) / "remove.md").exists()
+    assert (project_dir(project_id) / "rules.md").read_text(encoding="utf-8") == "new"
+    assert not (project_dir(project_id) / "AGENTS.md").exists()
+    assert not (project_dir(project_id) / "remove.md").exists()
 
 
 @pytest.mark.asyncio
@@ -789,8 +820,8 @@ async def test_update_project_rolls_back_files_when_metadata_save_fails(project_
     detail = await project_service.get_project_detail(project_id, user_id="u1")
     assert detail["project_name"] == "回滚项目"
     assert [item["path"] for item in detail["project_files"]] == ["AGENTS.md"]
-    assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "old"
-    assert not (project_files_dir(project_id) / "new.md").exists()
+    assert (project_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "old"
+    assert not (project_dir(project_id) / "new.md").exists()
 
 
 @pytest.mark.asyncio
@@ -818,12 +849,12 @@ async def test_delete_project_soft_deletes_metadata_and_removes_files(project_db
         user_name="用户一",
     )
     project_id = created["project_id"]
-    files_root = project_files_dir(project_id)
-    assert files_root.is_dir()
+    project_root = project_dir(project_id)
+    assert project_root.is_dir()
 
     await project_service.delete_project(project_id, user_id="u1", user_name="用户一")
 
-    assert not files_root.exists()
+    assert not project_root.exists()
     with pytest.raises(project_service.ProjectNotFoundError):
         await project_service.get_project_detail(project_id, user_id="u1")
     with pytest.raises(project_service.ProjectNotFoundError):

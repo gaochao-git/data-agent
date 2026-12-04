@@ -218,7 +218,7 @@ const {
                       <i class="fa-solid" :class="importingSemanticFilePath === item.node.file.relativePath ? 'fa-spinner fa-spin' : 'fa-file-import'"></i>
                     </button>
                     <!-- 删除：与预览/下载同列（行尾操作组），危险动作用红色区分。
-                         查询结果（workspace/.system/query_result、workspace/.system/tool-offload）不提供删除，
+                         查询结果与工具大结果（workspace/.system/tool-result）不提供删除，
                          那是审计留存；run 执行中禁用，避免打断沙箱回写。 -->
                     <button
                       v-if="isWorkspaceFileDeletable(item.node.file.relativePath)"

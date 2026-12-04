@@ -120,10 +120,10 @@ async def test_parse_document_accepts_workspace_source(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_parse_document_accepts_project_mount_source(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
-    project_root = tmp_path / "project-files"
-    project_root.mkdir()
+    project_root = tmp_path / "projects" / "project-files"
+    project_root.mkdir(parents=True)
     (project_root / "规则.pdf").write_bytes(b"%PDF-1.4")
-    prepare_project_mount(runtime.workspace_root, project_root)
+    prepare_project_mount(runtime.workspace_root, project_root, "支付监管")
 
     async def _fake_parse(path):
         assert path.name == "规则.pdf"
@@ -133,7 +133,7 @@ async def test_parse_document_accepts_project_mount_source(tmp_path, monkeypatch
     tool = create_parse_document_tool(runtime)[0]
     result = await tool.ainvoke(
         {
-            "source_path": "/mnt/user-data/workspace/.system/project/规则.pdf",
+            "source_path": "/mnt/user-data/workspace/.system/支付监管/规则.pdf",
             "target_path": "/mnt/user-data/workspace/规则.md",
         }
     )

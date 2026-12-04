@@ -30,12 +30,11 @@ from apps.agent_app.workspace.runtime import (
     _absolute_command_path_tokens,
     _ensure_workspace_root_in_chat_data_home,
     _render_local_office_html,
-    is_managed_semantic_model_workspace_path,
     is_system_result_workspace_path,
     resolve_workspace_path,
     to_visible_path,
 )
-from apps.agent_app.workspace.workspace_project_mount import PROJECT_VIRTUAL_ROOT, project_mount_path
+from apps.agent_app.workspace.workspace_project_mount import current_project_mount
 from apps.agent_app.workspace.workspace_search import (
     build_rg_args,
     parse_rg_files_or_counts,
@@ -48,8 +47,6 @@ from apps.agent_app.workspace.workspace_sync import (
 from apps.agent_app.workspace.workspace_text_budget import allocate_file_read_line_budgets
 from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT, resolve_skill_snapshot_path
-from utils.storage_paths import conversation_semantic_dir_from_workspace
-from utils.workspace_system_paths import SEMANTIC_VIRTUAL_ROOT
 
 logger = get_logger(__name__)
 
@@ -296,21 +293,10 @@ def _write_local_text_file(
     file_path: str,
     content: str,
     mode: str,
-    *,
-    allow_managed_semantic_model_write: bool = False,
 ) -> dict[str, Any]:
     if mode != "overwrite":
         raise ValueError("内部文件写入只支持 overwrite")
-    target = resolve_workspace_path(
-        workspace_root,
-        file_path,
-        writable=True,
-        allow_managed_semantic_model_write=allow_managed_semantic_model_write,
-    )
-    if allow_managed_semantic_model_write and (
-        not is_managed_semantic_model_workspace_path(workspace_root, target) or target.suffix.lower() != ".yaml"
-    ):
-        raise ValueError("内部语义模型写入只能覆盖 /mnt/user-data/workspace/.system/semantic/ 下的 YAML 文件")
+    target = resolve_workspace_path(workspace_root, file_path, writable=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
     try:
@@ -510,7 +496,8 @@ def _local_dir_entry(
 
 def _is_allowed_project_mount_entry(child: Path, root: Path) -> bool:
     """只有受控的项目目录映射允许作为符号链接进入列表。"""
-    return child.is_symlink() and child == project_mount_path(root)
+    project = current_project_mount(root)
+    return project is not None and child.is_symlink() and child == project.mount_path
 
 
 def _visit_local_dir(
@@ -577,19 +564,6 @@ def _list_local_workspace_dir(
         is_skill=is_skill,
         max_depth=max_depth,
     )
-    if not is_skill and target == (root / "workspace").resolve():
-        # 共享工作区里的历史 semantic 目录一律不展示；只有当前缓存存在时才注入虚拟目录。
-        entries = [entry for entry in entries if entry.get("path") != f"{SEMANTIC_VIRTUAL_ROOT}/"]
-        semantic_root = conversation_semantic_dir_from_workspace(str(root))
-        if semantic_root.is_dir():
-            entries.append(
-                {
-                    "type": "dir",
-                    "path": f"{SEMANTIC_VIRTUAL_ROOT}/",
-                    "size": "-",
-                    "mtime": datetime.datetime.fromtimestamp(semantic_root.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
-                }
-            )
     return entries
 
 
@@ -598,21 +572,17 @@ def _resolve_local_mutable_path(
     path: str,
     *,
     allow_uploads: bool = False,
-    allow_managed_semantic_model_write: bool = False,
 ) -> Path:
     """解析应用侧可变更路径。
 
     ``allow_uploads`` 只为人侧删除接口打开 uploads：用户要能清理自己上传的文件，
     但 uploads 根目录本身仍不可操作（只删文件，不删目录结构）。
-    ``allow_managed_semantic_model_write`` 只为系统内部的语义模型写入/残留清理
-    通道打开 semantic 目录；模型工具始终走默认值（semantic 只读快照）。
     """
     target = resolve_workspace_path(
         workspace_root,
         path,
         writable=True,
         allow_uploads_write=allow_uploads,
-        allow_managed_semantic_model_write=allow_managed_semantic_model_write,
     )
     mutable_roots = {
         resolve_workspace_path(workspace_root, "/mnt/user-data/workspace"),
@@ -640,13 +610,11 @@ def _delete_local_path(
     expected_type: Literal["file", "dir"],
     *,
     allow_uploads: bool = False,
-    allow_managed_semantic_model_write: bool = False,
 ) -> dict[str, Any]:
     target = _resolve_local_mutable_path(
         workspace_root,
         path,
         allow_uploads=allow_uploads,
-        allow_managed_semantic_model_write=allow_managed_semantic_model_write,
     )
     if target.is_symlink():
         raise ValueError("不允许操作符号链接")
@@ -736,34 +704,13 @@ def _copy_local_resolved_path(
 def _copy_local_path(workspace_root: str, source_path: str, destination_path: str) -> dict[str, Any]:
     source = resolve_workspace_path(workspace_root, source_path)
     if is_system_result_workspace_path(workspace_root, source):
-        raise ValueError("系统结果目录（tool-offload/query_result）不能复制")
+        raise ValueError("系统结果目录（tool-result）不能复制")
     return _copy_local_resolved_path(
         workspace_root,
         source,
         to_visible_path(workspace_root, source),
         destination_path,
     )
-
-
-def _append_semantic_search_matches(
-    runtime: ConversationWorkspaceRuntime,
-    matches: list[dict[str, Any]],
-    *,
-    pattern: str,
-    max_results: int,
-) -> None:
-    """根目录搜索时追加 semantic 缓存文件。"""
-    if len(matches) >= max_results:
-        return
-    semantic_root = conversation_semantic_dir_from_workspace(runtime.workspace_root)
-    if not semantic_root.is_dir():
-        return
-    for item in sorted(semantic_root.rglob("*")):
-        if len(matches) >= max_results:
-            break
-        if item.is_symlink() or not item.is_file() or not fnmatch.fnmatchcase(item.name, pattern):
-            continue
-        matches.append({"path": to_visible_path(runtime.workspace_root, item.resolve()), "type": "file"})
 
 
 def _is_stale_legacy_semantic(runtime: ConversationWorkspaceRuntime, target: Path, item: Path) -> bool:
@@ -825,16 +772,6 @@ def _search_local_workspace_files(
         pattern=pattern,
         max_results=max_results,
     )
-    if not is_skill and target == (Path(runtime.workspace_root).resolve() / "workspace"):
-        _append_semantic_search_matches(runtime, matches, pattern=pattern, max_results=max_results)
-        deduped: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for item in matches:
-            if item["path"] in seen:
-                continue
-            seen.add(item["path"])
-            deduped.append(item)
-        matches = deduped
     return matches
 
 
@@ -914,91 +851,6 @@ def _build_local_grep_match(
     return entry
 
 
-def _grep_semantic_cache(
-    runtime: ConversationWorkspaceRuntime,
-    *,
-    patterns: list[str],
-    glob: str,
-    max_results: int,
-    max_chars: int,
-    use_regex: bool,
-    ignore_case: bool,
-    context_lines: int,
-    output_mode: str,
-) -> dict[str, Any] | None:
-    """根目录 grep 时把 semantic 缓存并入结果；非根路径返回 None。"""
-    semantic_root = conversation_semantic_dir_from_workspace(runtime.workspace_root)
-    if not semantic_root.is_dir():
-        return None
-    args = build_rg_args(
-        str(semantic_root),
-        patterns,
-        glob=glob,
-        use_regex=use_regex,
-        ignore_case=ignore_case,
-        context_lines=context_lines,
-        output_mode=output_mode,
-    )
-    stdout = _run_local_rg(args)
-    if output_mode in ("files_with_matches", "count"):
-        entries, has_more = parse_rg_files_or_counts(
-            stdout,
-            str(semantic_root),
-            max_results=max_results,
-            mode=output_mode,
-        )
-        return {
-            "entries": [
-                {
-                    "path": to_visible_path(runtime.workspace_root, (semantic_root / entry["file"]).resolve()),
-                    **({"match_count": entry["match_count"]} if "match_count" in entry else {}),
-                }
-                for entry in entries
-            ],
-            "has_more": has_more,
-        }
-    raw_matches, has_more = parse_rg_output(
-        stdout,
-        str(semantic_root),
-        max_results=max_results,
-        max_chars=max_chars,
-        context_lines=context_lines if output_mode == "content" else 0,
-    )
-    return {
-        "matches": [_build_local_grep_match(match, False, semantic_root, "", runtime) for match in raw_matches],
-        "has_more": has_more,
-    }
-
-
-def _grep_semantic_for_workspace_root(
-    runtime: ConversationWorkspaceRuntime,
-    target: Path,
-    *,
-    patterns: list[str],
-    glob: str,
-    max_results: int,
-    max_chars: int,
-    use_regex: bool,
-    ignore_case: bool,
-    context_lines: int,
-    output_mode: str,
-) -> dict[str, Any] | None:
-    """仅工作区根 grep 时返回 semantic 缓存结果。"""
-    if target != (Path(runtime.workspace_root).resolve() / "workspace"):
-        return None
-    return _grep_semantic_cache(
-        runtime,
-        patterns=patterns,
-        glob=glob,
-        max_results=max_results,
-        max_chars=max_chars,
-        use_regex=use_regex,
-        ignore_case=ignore_case,
-        context_lines=context_lines,
-        output_mode=output_mode,
-    )
-
-
 def _grep_local_workspace_text(
     runtime: ConversationWorkspaceRuntime,
     path: str,
@@ -1027,19 +879,6 @@ def _grep_local_workspace_text(
         exclude_globs=exclude_globs,
     )
     stdout = _run_local_rg(args)
-    semantic = _grep_semantic_for_workspace_root(
-        runtime,
-        target,
-        patterns=patterns,
-        glob=glob,
-        max_results=max_results,
-        max_chars=max_chars,
-        use_regex=use_regex,
-        ignore_case=ignore_case,
-        context_lines=context_lines,
-        output_mode=output_mode,
-    )
-
     if output_mode in ("files_with_matches", "count"):
         entries, has_more = parse_rg_files_or_counts(
             stdout,
@@ -1054,9 +893,6 @@ def _grep_local_workspace_text(
             }
             for e in entries
         ]
-        if semantic:
-            visible_entries.extend(semantic["entries"])
-            has_more = has_more or semantic["has_more"]
         return {
             "entries": visible_entries[:max_results],
             "has_more": has_more,
@@ -1072,9 +908,6 @@ def _grep_local_workspace_text(
         context_lines=context_lines if output_mode == "content" else 0,
     )
     matches = [_build_local_grep_match(m, is_skill, target, visible_root, runtime) for m in raw_matches]
-    if semantic:
-        matches.extend(semantic["matches"])
-        has_more = has_more or semantic["has_more"]
     return {
         "matches": matches[:max_results],
         "has_more": has_more,
@@ -1132,42 +965,6 @@ class LocalWorkspaceBackend:
         data: bytes,
     ) -> dict[str, Any]:
         return await asyncio.to_thread(_write_local_binary_file, runtime.workspace_root, file_path, data)
-
-    async def write_internal_text_files(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        entries: list[tuple[str, str]],
-    ) -> list[dict[str, Any]]:
-        def write_batch() -> list[dict[str, Any]]:
-            return [
-                _write_local_text_file(
-                    runtime.workspace_root,
-                    path,
-                    content,
-                    "overwrite",
-                    allow_managed_semantic_model_write=True,
-                )
-                for path, content in entries
-            ]
-
-        return await asyncio.to_thread(write_batch)
-
-    async def delete_internal_text_files(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        path: str,
-    ) -> dict[str, Any]:
-        """Delete one system-owned semantic model file (residual cleanup path)."""
-        return await asyncio.to_thread(
-            _delete_local_path,
-            runtime.workspace_root,
-            path,
-            False,
-            "file",
-            allow_managed_semantic_model_write=True,
-        )
 
     async def write_tool_result(
         self,
@@ -1343,11 +1140,8 @@ class LocalWorkspaceBackend:
         *,
         command: str,
     ) -> None:
-        # 语义模型快照是系统只读派生数据。bash 无法可靠区分读/写意图：
-        # `cd semantic && echo x > a.yaml`、相对路径重定向、脚本间接写都不会暴露
-        # 绝对路径写目标，单纯靠命令文本白名单必然可绕过。因此命令与 cwd 一律
-        # 不向 bash_run 开放，读取改走 file_read / file_grep（后端已把缓存投影进
-        # 逻辑工作区）。sandbox 后端由只读挂载保证，但校验口径保持一致。
+        project = current_project_mount(runtime.workspace_root)
+        project_virtual = project.virtual_root if project is not None else ""
         for token in _absolute_command_path_tokens(command):
             if token.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
                 try:
@@ -1355,17 +1149,12 @@ class LocalWorkspaceBackend:
                 except ValueError as exc:
                     raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
                 continue
-            if token == PROJECT_VIRTUAL_ROOT or token.startswith(f"{PROJECT_VIRTUAL_ROOT}/"):
+            if project_virtual and (token == project_virtual or token.startswith(f"{project_virtual}/")):
                 raise ValueError("项目文件目录是只读映射，bash_run 不允许访问；请用 file_read / file_grep 读取")
             try:
-                resolved = resolve_workspace_path(runtime.workspace_root, token)
+                resolve_workspace_path(runtime.workspace_root, token)
             except ValueError as exc:
                 raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
-            if is_managed_semantic_model_workspace_path(runtime.workspace_root, resolved):
-                raise ValueError(
-                    "/mnt/user-data/workspace/.system/semantic/ 是系统只读语义模型快照，"
-                    "bash_run 不允许访问；请用 file_read / file_grep 读取"
-                )
 
     async def run_bash(
         self,
@@ -1382,15 +1171,11 @@ class LocalWorkspaceBackend:
             # to_visible_path（它只认识 /mnt/user-data 根）。
             visible_cwd = raw_cwd
         else:
-            if raw_cwd == PROJECT_VIRTUAL_ROOT or raw_cwd.startswith(f"{PROJECT_VIRTUAL_ROOT}/"):
+            project = current_project_mount(runtime.workspace_root)
+            project_virtual = project.virtual_root if project is not None else ""
+            if project_virtual and (raw_cwd == project_virtual or raw_cwd.startswith(f"{project_virtual}/")):
                 raise ValueError("bash_run 不允许将工作目录设置为项目只读映射；请使用文件工具读取")
             local_cwd = resolve_workspace_path(runtime.workspace_root, raw_cwd)
-            # cwd 本身指向语义快照时，命令里的相对路径写入会直接落进生效缓存，
-            # 与 validate_bash_paths 的只读口径必须一致。
-            if is_managed_semantic_model_workspace_path(runtime.workspace_root, local_cwd):
-                raise ValueError(
-                    "bash_run 不允许将 cwd 设置为系统只读语义模型快照目录；请用 file_read / file_grep 读取"
-                )
             visible_cwd = to_visible_path(runtime.workspace_root, local_cwd)
         path_mapping = WorkspacePathMapping(
             workspace_root=runtime.workspace_root,

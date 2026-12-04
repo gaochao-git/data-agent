@@ -16,13 +16,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from apps.agent_app.contracts import skill_source
 from apps.agent_app.workspace import runtime_skill_snapshot as snapshot_module
 from apps.agent_app.workspace import workspace_ops as we_ops
 from apps.agent_app.workspace.workspace_sandbox_api import (
     SandboxExecutionSession,
     SandboxExecutionSessionRef,
 )
-from apps.chat_data_app.services import skill_service as skill_service_module
 
 # --------------------------------------------------------------------------- #
 # runtime_skill_snapshot
@@ -37,15 +37,11 @@ def _make_skill(root: Path, name: str) -> Path:
 
 
 def _patch_skill_sources(monkeypatch, sources):
-    class FakeSkillService:
-        async def list_runtime_skill_sources_async(self, user_id):
+    class FakeSkillSource:
+        async def list_runtime_skill_sources_async(self, user_id, username="", plugin_names=None):
             return sources
 
-    monkeypatch.setattr(
-        skill_service_module.skill_service,
-        "list_runtime_skill_sources_async",
-        FakeSkillService().list_runtime_skill_sources_async,
-    )
+    monkeypatch.setattr(skill_source, "get_skill_snapshot_source", lambda: FakeSkillSource())
 
 
 def test_list_snapshot_skill_metadata_skips_dirs_without_skill_md(tmp_path):
@@ -172,26 +168,5 @@ def test_sandbox_move_path_propagates_unexpected_probe_error(tmp_path, monkeypat
                 session_ref=_session_ref(tmp_path),
                 source_path="/mnt/user-data/workspace/src.txt",
                 destination_path="/mnt/user-data/workspace/dest.txt",
-            )
-        )
-
-
-def test_resolve_sandbox_target_for_batch_rejects_non_semantic_path(monkeypatch):
-    """二次校验：边界层放行后仍拒绝非语义模型路径（防御分支）。"""
-    monkeypatch.setattr(we_ops, "sandbox_visible_path", lambda path, **_kwargs: "/mnt/user-data/workspace/notes.txt")
-
-    with pytest.raises(ValueError, match="系统批量写入仅允许"):
-        we_ops._resolve_sandbox_target_for_batch(None, "/mnt/user-data/workspace/notes.txt")
-
-
-def test_delete_internal_text_file_rejects_non_semantic_path(tmp_path, monkeypatch, noop_persistence):
-    """二次校验：边界层放行后仍拒绝非语义模型路径（防御分支）。"""
-    monkeypatch.setattr(we_ops, "sandbox_visible_path", lambda path, **_kwargs: "/mnt/user-data/workspace/notes.txt")
-
-    with pytest.raises(ValueError, match="系统删除仅允许"):
-        asyncio.run(
-            we_ops.sandbox_delete_internal_text_file(
-                session_ref=_session_ref(tmp_path),
-                path="/mnt/user-data/workspace/notes.txt",
             )
         )

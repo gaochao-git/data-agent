@@ -5,7 +5,7 @@
   （同 read_image 的设计：避免 checkpoint 膨胀）；
 - 生成后模型用 ``read_image`` 读取图片，由 ``ImageInjectionMiddleware`` 注入视觉上下文。
 
-输入只接受系统工具生成的结果文件（query_result/tool-offload），不接受模型生成、
+输入只接受系统工具生成的结果文件（tool-result），不接受模型生成、
 改写或上传的中间数据文件：模型只传 result_path，不把行数据带进上下文。
 """
 
@@ -70,8 +70,8 @@ def create_data2image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
         """
         把系统查询结果文件（JSON/CSV 表格）渲染成折线图 PNG 存到 outputs，供视觉分析降低上下文消耗。
 
-        只接受系统工具生成的结果文件：/mnt/user-data/workspace/.system/query_result/ 或
-        tool-offload/ 下、由工具回执给出的 result_path。禁止先用 file_read 读取数据、
+        只接受系统工具生成的结果文件：/mnt/user-data/workspace/.system/tool-result/
+        下、由工具回执给出的 result_path。禁止先用 file_read 读取数据、
         再用 file_write/file_edit 生成或改写中间 JSON/CSV，再把新文件传进来。
         本工具在服务端直接读 result_path，原始数据不进入上下文。
 
@@ -86,7 +86,7 @@ def create_data2image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
         中文日期、DD/MM/YYYY、季度（YYYY-Qn）和自然语言日期。
 
         Args:
-            file_path: 系统工具回执中的 result_path，必须位于 workspace/.system/{query_result,tool-offload}/，JSON 或 CSV。
+            file_path: 系统工具回执中的 result_path，必须位于 workspace/.system/tool-result/，JSON 或 CSV。
             x_field: X 轴时间字段名，必填；必须符合上述时间格式，无法解析会报错并列出可用格式。
             y_fields: Y 轴字段名列表（数值列），1~5 个；不满足时调整 SQL 后重新查询。
             title: 图表标题。
@@ -192,7 +192,7 @@ def _read_result_text(workspace_runtime: ConversationWorkspaceRuntime, file_path
     logical_path = WORKSPACE_PATH_POLICY.parse(file_path)
     if not logical_path.is_system_result:
         raise ChartRenderError(
-            "data2image 只接受系统工具生成的结果文件（workspace/.system/query_result/ 或 tool-offload/）；"
+            "data2image 只接受系统工具生成的结果文件（workspace/.system/tool-result/）；"
             "请直接使用查询回执里的 result_path，不要生成或改写中间数据文件"
         )
     root = workspace_runtime.workspace_root

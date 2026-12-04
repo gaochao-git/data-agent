@@ -43,7 +43,7 @@ from apps.agent_app.workspace.workspace_sandbox_api import (
     SandboxExecutionSession,
     SandboxExecutionSessionRef,
 )
-from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
+from utils.workspace_system_paths import project_virtual_root
 
 
 @pytest.fixture(autouse=True)
@@ -63,19 +63,19 @@ def _chat_data_home(tmp_path, monkeypatch):
 
 def _workspace_root(tmp_path: Path) -> Path:
     root = tmp_path / "chat-data" / "threads" / "user_a" / "conv_a" / "user-data"
-    for name in ("workspace", "outputs", "workspace/.system/tool-offload", "uploads"):
+    for name in ("workspace", "outputs", "workspace/.system/tool-result", "uploads"):
         (root / name).mkdir(parents=True, exist_ok=True)
     return root
 
 
 def test_project_files_use_readonly_sandbox_volume(tmp_path):
-    project_root = tmp_path / "projects" / "p1" / "files"
+    project_root = tmp_path / "projects" / "p1"
     project_root.mkdir(parents=True)
-    volume = we_session._project_mount_volume(project_root)
+    volume = we_session._project_mount_volume(project_root, "支付监管")
 
     assert volume is not None
     assert volume.host.path == str(project_root.resolve())
-    assert volume.mount_path == PROJECT_VIRTUAL_ROOT
+    assert volume.mount_path == project_virtual_root("支付监管")
     assert volume.read_only is True
 
 
@@ -429,16 +429,17 @@ def test_application_manifests(tmp_path, monkeypatch):
     root = _workspace_root(tmp_path)
     monkeypatch.setattr(we_paths, "CHAT_DATA_HOME", str(tmp_path))
     (root / "workspace" / "a.txt").write_text("aaa")
-    (root / "workspace" / ".system" / "semantic" / "model.yaml").parent.mkdir(parents=True, exist_ok=True)
-    (root / "workspace" / ".system" / "semantic" / "model.yaml").write_text("model")
-    (root / "workspace" / ".system" / "tool-offload" / "r.json").write_text("{}")
+    project_model = root / "workspace" / ".system" / "支付领域本体" / "ontology" / "model.yaml"
+    project_model.parent.mkdir(parents=True, exist_ok=True)
+    project_model.write_text("model")
+    (root / "workspace" / ".system" / "tool-result" / "r.json").write_text("{}")
     (root / "uploads" / "u.csv").write_text("csv")
 
     full = we_sync._application_manifest(root)
     assert set(full) == {
         "workspace/a.txt",
-        "workspace/.system/semantic/model.yaml",
-        "workspace/.system/tool-offload/r.json",
+        "workspace/.system/支付领域本体/ontology/model.yaml",
+        "workspace/.system/tool-result/r.json",
         "uploads/u.csv",
     }
     mutable = we_sync._mutable_application_manifest(root)
@@ -1235,7 +1236,7 @@ def test_sandbox_artifact_payload_branches(tmp_path, monkeypatch):
         asyncio.run(
             we_ops.sandbox_artifact_payload(
                 session_ref=ref,
-                file_path="/mnt/user-data/workspace/.system/tool-offload/x.json",
+                file_path="/mnt/user-data/workspace/.system/tool-result/x.json",
             )
         )
         == {}
@@ -1637,7 +1638,7 @@ def test_sandbox_copy_path(tmp_path, monkeypatch):
         asyncio.run(
             we_ops.sandbox_copy_path(
                 session_ref=_ref(session),
-                source_path="/mnt/user-data/workspace/.system/tool-offload/r.json",
+                source_path="/mnt/user-data/workspace/.system/tool-result/r.json",
                 destination_path="/mnt/user-data/workspace/r.json",
             )
         )
@@ -1911,74 +1912,6 @@ def test_sandbox_write_text_file(tmp_path, monkeypatch):
     assert (root / "workspace" / "a.txt").read_bytes() == b"hello"
 
 
-def test_sandbox_write_internal_text_files(tmp_path, monkeypatch):
-    root, sandbox, session = _session_with_root(tmp_path, monkeypatch)
-    with pytest.raises(ValueError, match="语义模型"):
-        asyncio.run(
-            we_ops.sandbox_write_internal_text_files(
-                session_ref=_ref(session),
-                entries=[("/mnt/user-data/workspace/plain.txt", "x")],
-            )
-        )
-    results = asyncio.run(
-        we_ops.sandbox_write_internal_text_files(
-            session_ref=_ref(session),
-            entries=[("/mnt/user-data/workspace/.system/semantic/model.yaml", "a: 1")],
-        )
-    )
-    assert results[0]["bytes"] == 4
-    target = "/mnt/user-data/workspace/.system/semantic/model.yaml"
-    assert sandbox.remote_files[target] == b"a: 1"
-    assert not (root / "workspace" / "semantic" / "model.yaml").exists()
-    no_writer_sandbox = FakeSandbox()
-    no_writer_sandbox.files.write_files = None
-    no_writer = _make_session(no_writer_sandbox, root)
-    with pytest.raises(ValueError, match="files.write_files"):
-        asyncio.run(
-            we_ops.sandbox_write_internal_text_files(
-                session_ref=_ref(no_writer),
-                entries=[("/mnt/user-data/workspace/.system/semantic/model.yaml", "a: 1")],
-            )
-        )
-
-
-def test_sandbox_delete_internal_text_file(tmp_path, monkeypatch):
-    root, sandbox, session = _session_with_root(tmp_path, monkeypatch)
-    stale = "/mnt/user-data/workspace/.system/semantic/已停用模型__deadbeef.yaml"
-    sandbox.remote_kinds[stale] = "file"
-    sandbox.remote_files[stale] = b"stale"
-
-    # 策略层先拒：内部通道只允许 semantic 下的 YAML
-    with pytest.raises(ValueError, match="内部语义模型写入"):
-        asyncio.run(
-            we_ops.sandbox_delete_internal_text_file(
-                session_ref=_ref(session),
-                path="/mnt/user-data/workspace/plain.yaml",
-            )
-        )
-    result = asyncio.run(
-        we_ops.sandbox_delete_internal_text_file(
-            session_ref=_ref(session),
-            path=stale,
-        )
-    )
-    assert result == {"path": stale, "type": "file"}
-    assert stale not in sandbox.remote_kinds
-    assert stale not in sandbox.remote_files
-
-    no_deleter_sandbox = FakeSandbox()
-    no_deleter_sandbox.remote_kinds[stale] = "file"
-    no_deleter_sandbox.files.delete_files = None
-    no_deleter = _make_session(no_deleter_sandbox, root)
-    with pytest.raises(ValueError, match="files.delete_files"):
-        asyncio.run(
-            we_ops.sandbox_delete_internal_text_file(
-                session_ref=_ref(no_deleter),
-                path=stale,
-            )
-        )
-
-
 def test_sandbox_replace_text_file(tmp_path, monkeypatch):
     root, sandbox, session = _session_with_root(tmp_path, monkeypatch)
     target = "/mnt/user-data/workspace/a.txt"
@@ -2037,7 +1970,7 @@ def test_sandbox_write_tool_result(tmp_path, monkeypatch):
     result = asyncio.run(
         we_ops.sandbox_write_tool_result(
             session_ref=_ref(session),
-            file_path="/mnt/user-data/workspace/.system/tool-offload/r_1.json",
+            file_path="/mnt/user-data/workspace/.system/tool-result/r_1.json",
             content="{}",
         )
     )
@@ -2046,7 +1979,7 @@ def test_sandbox_write_tool_result(tmp_path, monkeypatch):
         asyncio.run(
             we_ops.sandbox_write_tool_result(
                 session_ref=_ref(session),
-                file_path="/mnt/user-data/workspace/.system/tool-offload/r_1.json",
+                file_path="/mnt/user-data/workspace/.system/tool-result/r_1.json",
                 content="{}",
             )
         )
@@ -2134,21 +2067,6 @@ def test_extract_command_output_skips_blank_error_text():
     exit_code, _stdout, stderr = we_api._extract_command_output(execution, None)
     assert exit_code == 1
     assert stderr == ""
-
-
-def test_resolve_sandbox_target_for_batch_is_guarded_upstream():
-    """非语义模型路径在 sandbox_visible_path 阶段即被拒绝（1927 是不可达的二次校验）。
-
-    ``sandbox_visible_path(..., allow_managed_semantic_model_write=True)`` 已保证只有
-    ``workspace/.system/semantic/*.yaml`` 能通过，故 1926 的
-    ``_is_managed_semantic_model_sandbox_path`` 判定恒为 True，1927 的 raise 无法从
-    公开入口触发。此处锁定上游的真实报错，防止该防御被误删后行为漂移。
-    """
-    with pytest.raises(ValueError, match="内部语义模型写入只能覆盖"):
-        we_ops._resolve_sandbox_target_for_batch(
-            None,
-            "/mnt/user-data/workspace/notes.txt",
-        )
 
 
 def test_write_application_bytes_atomically_cleans_temp_file(tmp_path, monkeypatch):
@@ -2571,7 +2489,7 @@ def test_sandbox_write_tool_result_reraises_unexpected_read_error(tmp_path, monk
         asyncio.run(
             we_ops.sandbox_write_tool_result(
                 session_ref=_ref(session),
-                file_path="/mnt/user-data/workspace/.system/tool-offload/r_9.json",
+                file_path="/mnt/user-data/workspace/.system/tool-result/r_9.json",
                 content="{}",
             )
         )

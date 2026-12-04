@@ -17,9 +17,6 @@ from apps.agent_app.contracts.subagent_task import CANCEL_ORIGIN_USER, SubagentS
 from apps.agent_app.middleware.subagent_trail_snapshot import load_live_trail_snapshot
 from apps.agent_app.run.completion_options import parse_file_selections, parse_quoted_snippets
 from apps.agent_app.workspace.runtime_skill_snapshot import build_runtime_skill_snapshot_async
-from apps.chat_data_app.agent_run_support import (
-    materialize_conversation_semantic_models,
-)
 from apps.chat_data_app.services.agent_run.agent_inbox_service import (
     AgentQuestionNotFoundError,
     AgentQuestionNotWaitingError,
@@ -337,10 +334,9 @@ async def _initialize_chat_data_conversation(
     *,
     conversation_id: str,
     user_id: str,
-    datasource_id: str,
     project_id: str,
 ) -> None:
-    """初始化会话技能快照与语义模型，失败只告警并由首轮运行重试。"""
+    """初始化会话技能快照，失败只告警并由首轮运行重试。"""
     try:
         project_context = await project_service.get_runtime_context(project_id, user_id=user_id) if project_id else None
         await build_runtime_skill_snapshot_async(
@@ -351,19 +347,6 @@ async def _initialize_chat_data_conversation(
         )
     except Exception as err:
         logger.warning("创建会话时技能快照构建失败，首次运行将重试: %s", err)
-    if not datasource_id:
-        return
-    materialized = await materialize_conversation_semantic_models(
-        conversation_id,
-        user_id=user_id,
-        datasource_id=datasource_id,
-    )
-    if materialized.get("failed_ids"):
-        logger.warning(
-            "创建会话物化部分语义模型失败: conversation_id=%s failed_ids=%s",
-            conversation_id,
-            materialized["failed_ids"],
-        )
 
 
 @router.post("")
@@ -401,7 +384,6 @@ async def create_conversation(request: CreateConversationRequest, req: Request) 
             await _initialize_chat_data_conversation(
                 conversation_id=conversation_id,
                 user_id=user_id,
-                datasource_id=normalized_datasource_id,
                 project_id=normalized_project_id,
             )
         return business_response(data=result, msg="创建对话成功")

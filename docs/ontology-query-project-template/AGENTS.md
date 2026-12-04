@@ -5,11 +5,10 @@
 
 ## 开始查询
 
-1. 读取 `ontology/README.md`。
-2. 读取 `ontology/object-types.yaml` 和 `ontology/relations.yaml`。
-3. 读取 `ontology/query-guide.md`。
-4. 调用 `ontology_help`。
-5. 用元数据工具校验表字段后执行只读查询。
+1. 读取 `ontology/object-types.yaml` 和 `ontology/relations.yaml`。
+2. 读取 `ontology/query-guide.md`。
+3. 调用 `ontology_help`。
+4. 用元数据工具校验表字段后执行只读查询。
 
 ## 边界
 

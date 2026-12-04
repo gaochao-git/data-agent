@@ -37,7 +37,6 @@ from apps.chat_data_app.services.agent_run.conversation_workspace import (
     can_access_conversation_workspace,
     create_workspace_backend,
     ensure_conversation_workspace,
-    is_managed_semantic_model_workspace_path,
     list_conversation_workspace_files,
     list_conversation_workspace_tree,
     list_workspace_files,
@@ -131,14 +130,6 @@ class StubBackend:
     async def read_bytes(self, runtime, **kwargs):
         self.calls.append(("read_bytes", kwargs))
         return b""
-
-    async def write_internal_text_files(self, runtime, **kwargs):
-        self.calls.append(("write_internal_text_files", kwargs))
-        return []
-
-    async def delete_internal_text_files(self, runtime, **kwargs):
-        self.calls.append(("delete_internal_text_files", kwargs))
-        return {"path": kwargs["path"], "type": "file"}
 
     async def run_command(self, runtime, **kwargs):
         self.calls.append(("run_command", kwargs))
@@ -241,14 +232,6 @@ async def test_runtime_delegates_directory_and_preview_operations(tmp_path, monk
         old_content="a",
         new_content="b",
     ) == {"replaced": True}
-    assert (
-        await runtime.write_internal_text_files(entries=[("/mnt/user-data/workspace/.system/semantic/m.yaml", "a: 1")])
-        == []
-    )
-    assert await runtime.delete_internal_text_files(path="/mnt/user-data/workspace/.system/semantic/m.yaml") == {
-        "path": "/mnt/user-data/workspace/.system/semantic/m.yaml",
-        "type": "file",
-    }
     assert await runtime.grep_text(
         path="/mnt/user-data/workspace",
         patterns=["x"],
@@ -267,8 +250,6 @@ async def test_runtime_delegates_directory_and_preview_operations(tmp_path, monk
         "read_text_file",
         "write_text_file",
         "replace_text_file",
-        "write_internal_text_files",
-        "delete_internal_text_files",
         "grep_text",
     ]
 
@@ -312,14 +293,6 @@ def test_to_visible_path_outside_root_fails_closed(tmp_path):
         to_visible_path(str(root), Path("/somewhere/else/x.txt"))
 
 
-def test_is_managed_semantic_model_workspace_path(tmp_path):
-    root = _runtime_root(tmp_path)
-    semantic = root / "workspace" / ".system" / "semantic"
-    assert is_managed_semantic_model_workspace_path(str(root), semantic) is True
-    assert is_managed_semantic_model_workspace_path(str(root), semantic / "m.yaml") is True
-    assert is_managed_semantic_model_workspace_path(str(root), root / "workspace" / "a.txt") is False
-
-
 def test_ensure_workspace_root_in_chat_data_home_rejects_outside(tmp_path, monkeypatch):
     monkeypatch.setattr(cw_runtime_module, "CHAT_DATA_HOME", str(tmp_path / "home"))
     _ensure_workspace_root_in_chat_data_home(str(tmp_path / "home" / "threads" / "u" / "c"))
@@ -350,11 +323,11 @@ def test_resolve_output_skill_directory_success(tmp_path):
 
 def test_resolve_output_skill_directory_rejects_system_results(tmp_path):
     root = _runtime_root(tmp_path)
-    offload = root / "workspace" / ".system" / cw_runtime_module.TOOL_OFFLOAD_DIR_NAME / "demo-skill"
+    offload = root / "workspace" / ".system" / cw_runtime_module.TOOL_RESULT_DIR_NAME / "demo-skill"
     _write_output_skill(offload, "demo-skill", "demo-skill")
     with pytest.raises(ValueError, match="不允许导入系统结果目录"):
         cw_runtime_module.resolve_output_skill_directory(
-            str(root), "/mnt/user-data/workspace/.system/tool-offload/demo-skill"
+            str(root), "/mnt/user-data/workspace/.system/tool-result/demo-skill"
         )
 
 
@@ -474,8 +447,8 @@ async def test_list_conversation_workspace_tree_uses_one_snapshot_and_one_traver
     def list_entries(conversation_id, user_id, *, created_date=None):
         traversal_calls.append((conversation_id, user_id, created_date))
         return ConversationWorkspaceTree(
-            files=[{"relative_path": "workspace/.system/project/AGENTS.md"}],
-            directories=[{"relative_path": "workspace/.system/project"}],
+            files=[{"relative_path": "workspace/.system/支付监管/AGENTS.md"}],
+            directories=[{"relative_path": "workspace/.system/支付监管"}],
         )
 
     monkeypatch.setattr(cw.conversation_dao, "get_user_agent_thread", get_snapshot)
@@ -492,8 +465,8 @@ async def test_list_conversation_workspace_tree_uses_one_snapshot_and_one_traver
     ]
     assert traversal_calls == [("conv_1", "user_a", "2026-12-03")]
     assert tree == ConversationWorkspaceTree(
-        files=[{"relative_path": "workspace/.system/project/AGENTS.md"}],
-        directories=[{"relative_path": "workspace/.system/project"}],
+        files=[{"relative_path": "workspace/.system/支付监管/AGENTS.md"}],
+        directories=[{"relative_path": "workspace/.system/支付监管"}],
     )
 
 
@@ -524,7 +497,7 @@ def test_read_workspace_raw_file_branches(tmp_path):
     target.write_bytes(b"x" * 100)
 
     with pytest.raises(FileNotFoundError, match="文件不存在"):
-        read_workspace_raw_file("conv_raw", "/mnt/user-data/workspace/.system/tool-offload/r.json", 100, "user_a")
+        read_workspace_raw_file("conv_raw", "/mnt/user-data/workspace/.system/tool-result/r.json", 100, "user_a")
     with pytest.raises(FileNotFoundError, match="文件不存在"):
         read_workspace_raw_file("conv_raw", "/mnt/user-data/workspace/missing.bin", 100, "user_a")
     with pytest.raises(ValueError, match="文件过大"):
@@ -547,7 +520,7 @@ def test_validate_office_preview_source_branches(tmp_path):
     _validate_office_preview_source(root, "/mnt/user-data/workspace/report.docx")
 
     with pytest.raises(ValueError, match="不支持 Office 预览"):
-        _validate_office_preview_source(root, "/mnt/user-data/workspace/.system/tool-offload/r.docx")
+        _validate_office_preview_source(root, "/mnt/user-data/workspace/.system/tool-result/r.docx")
     with pytest.raises(ValueError, match="仅支持 .docx"):
         _validate_office_preview_source(root, "/mnt/user-data/workspace/notes.txt")
     with pytest.raises(FileNotFoundError, match="文件不存在"):

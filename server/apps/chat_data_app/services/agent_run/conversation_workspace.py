@@ -28,10 +28,9 @@ from apps.agent_app.workspace.runtime import (  # noqa: F401
     _officecli_selector_token_indices,
     _render_local_office_html,
     create_workspace_backend,
+    current_project_mount,
     ensure_conversation_workspace,
-    is_managed_semantic_model_workspace_path,
     is_system_result_workspace_path,
-    project_mount_source,
     resolve_output_skill_directory,
     resolve_uploads_root,
     resolve_workspace_path,
@@ -53,9 +52,8 @@ from apps.chat_data_app.services.memory.conversation_memory_service import (
 from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.database import get_session
 from utils.logger import get_logger
-from utils.storage_paths import conversation_semantic_dir_from_workspace
 from utils.tool_result_store import ToolResultStore
-from utils.workspace_system_paths import PROJECT_DIR_NAME, SEMANTIC_DIR_NAME, SYSTEM_DIR_NAME
+from utils.workspace_system_paths import SYSTEM_DIR_NAME
 
 from ... import AGENT_ID
 from ...daos.agent_inbox_dao import AgentInboxDao
@@ -168,7 +166,7 @@ def delete_workspace_file(
 
     只删文件、不删目录：目录递归删除需要单独的确认交互，不在这里代劳。
     路径安全全部下沉到 ``delete_local_workspace_file``（符号链接拒绝、realpath 越界校验、
-    系统结果目录拒绝），因此 ``workspace/.system/query_result`` 在这里已被挡住。
+    系统结果目录拒绝），因此 ``workspace/.system/tool-result`` 在这里已被挡住。
     """
     logical_path = WORKSPACE_PATH_POLICY.parse(path)
     if logical_path.is_system_root:
@@ -223,7 +221,7 @@ async def delete_conversation_workspace_file(
     """删除当前用户会话工作区中的单个文件。
 
     三条约束：
-    1. ``workspace/.system/query_result``（SQL 查询结果）与 ``workspace/.system/tool-offload`` 是审计留存，永不删除；
+    1. ``workspace/.system/tool-result`` 是查询结果与工具大结果的审计留存，永不删除；
     2. Run 正在执行时拒绝，避免把该 Run 的沙箱回写判成「应用侧已变更」而让它落盘失败；
     3. uploads 删除连带清理 ``uploaded_files`` 记录，避免历史附件卡片指向不存在的文件。
     """
@@ -278,45 +276,14 @@ def get_workspace_total_size(workspace_root: str | Path) -> int:
     只统计普通文件；缺失目录按 0 处理。上传前校验与文件列表里的占用展示共用这一口径。
     """
     root = Path(workspace_root)
-    semantic_cache = conversation_semantic_dir_from_workspace(str(root))
     legacy_semantic = root / "workspace" / "semantic"
-    total = sum(_tree_bytes(root / directory_name, exclude=legacy_semantic) for directory_name in WORKSPACE_DIR_NAMES)
-    return total + _tree_bytes(semantic_cache)
+    return sum(_tree_bytes(root / directory_name, exclude=legacy_semantic) for directory_name in WORKSPACE_DIR_NAMES)
 
 
 def _is_stale_legacy_semantic(root: Path, path: Path) -> bool:
     """无条件忽略共享目录里的历史 semantic 文件（是否命中当前缓存都不计）。"""
     legacy_semantic = root / "workspace" / "semantic"
     return path == legacy_semantic or legacy_semantic in path.parents
-
-
-def _append_semantic_workspace_entries(root: Path, files: list[dict[str, Any]]) -> None:
-    """把本地 semantic 缓存投影到逻辑工作区文件列表。"""
-    semantic_root = conversation_semantic_dir_from_workspace(str(root))
-    if not semantic_root.is_dir():
-        return
-    for item in sorted(semantic_root.rglob("*")):
-        if not item.is_file() or item.is_symlink():
-            continue
-        relative_path = f"workspace/{SYSTEM_DIR_NAME}/{SEMANTIC_DIR_NAME}/{item.relative_to(semantic_root).as_posix()}"
-        visible_path = f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}"
-        if any(existing["path"] == visible_path for existing in files):
-            continue
-        try:
-            stat = item.stat()
-        except OSError:
-            continue
-        files.append(
-            {
-                "path": visible_path,
-                "relative_path": relative_path,
-                "directory": "workspace",
-                "name": item.name,
-                "size": stat.st_size,
-                "mtime": stat.st_mtime,
-                "source": "workspace",
-            }
-        )
 
 
 def _append_project_workspace_entries(
@@ -326,13 +293,14 @@ def _append_project_workspace_entries(
 ) -> None:
     """把受控项目挂载点中的普通文件和目录一次投影到工作区清单。"""
     try:
-        source_root = project_mount_source(root)
+        project = current_project_mount(root)
     except (OSError, ValueError) as err:
         logger.warning("读取项目文件挂载点失败: root=%s error=%s", root, err)
         return
-    if source_root is None:
+    if project is None:
         return
-    logical_root = f"workspace/{SYSTEM_DIR_NAME}/{PROJECT_DIR_NAME}"
+    source_root = project.source_root
+    logical_root = f"workspace/{project.logical_root}"
 
     def append_directory_item(item: Path, relative_path: str, name: str) -> None:
         try:
@@ -350,7 +318,7 @@ def _append_project_workspace_entries(
             }
         )
 
-    append_directory_item(source_root, logical_root, PROJECT_DIR_NAME)
+    append_directory_item(source_root, logical_root, project.project_name)
     try:
         entries = sorted(source_root.rglob("*"))
     except OSError as err:
@@ -448,7 +416,6 @@ def list_workspace_entries(
             continue
         for item in sorted(directory.rglob("*")):
             _append_workspace_fs_entry(root, directory_name, item, files, directories)
-    _append_semantic_workspace_entries(root, files)
     _append_project_workspace_entries(root, files, directories)
     return ConversationWorkspaceTree(files=files, directories=directories)
 

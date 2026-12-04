@@ -4,7 +4,7 @@
 按需实时获取，语义模型选中信息并入当轮 Human 消息）；2026-11-10 恢复数据源组
 智能问数说明（``query_context``）静态注入——用户按数据源组维护的业务上下文，
 规则性内容每轮需遵守。本文件固化当前口径：数据上下文区 = 问数说明（可选） +
-物化说明（可选），其余历史注入字段（方言块/选中模型/旧 key）一律不出现。
+项目上下文与问数说明（可选），其余历史注入字段（方言块/选中模型/旧 key）一律不出现。
 """
 
 from __future__ import annotations
@@ -23,48 +23,45 @@ def test_format_conversation_context_rejects_non_dict():
     assert chat_data._format_conversation_context([]) == "{}"
 
 
-def test_format_conversation_context_keeps_semantic_note_only():
-    """未提供 query_context 时只渲染物化说明；历史注入 key（datasource_group_context/选中模型）被忽略。
+def test_format_conversation_context_ignores_retired_context_keys():
+    """旧上下文键都不再渲染。
 
     执行对象清单/方言走 list_execution_targets，语义模型指定由输入框 @ 引用挂在
     当轮 Human 消息；问数说明走新 key query_context（见带说明用例）。
     """
     data_context = {
         "datasource_group_context": "数据源组说明",
-        "semantic_materialize_note": "已预物化 3 个语义模型",
+        "legacy_context_note": "旧上下文说明",
         "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
     }
 
     text = chat_data._format_conversation_context(data_context)
 
-    assert text == "已预物化 3 个语义模型"
+    assert text == ""
 
 
 def test_format_conversation_context_includes_query_context():
-    """数据源组智能问数说明（2026-11-10 恢复静态注入）：带旧口径标题，规则在前、物化说明在后。"""
+    """数据源组智能问数说明（2026-11-10 恢复静态注入）：带旧口径标题。"""
     text = chat_data._format_conversation_context(
         {
             "query_context": "本数据源组按机构分库，机构范围用 member_datasource_ids 控制",
-            "semantic_materialize_note": "已预物化 3 个语义模型",
         }
     )
 
     assert "## 数据源组智能问数说明" in text
     assert "本数据源组按机构分库" in text
-    # 问数说明（用户规则）在前，物化说明（环境事实）在后，两段间空行分隔
-    assert text.index("## 数据源组智能问数说明") < text.index("已预物化 3 个语义模型")
-    assert "\n\n" in text
+    assert text == "## 数据源组智能问数说明\n本数据源组按机构分库，机构范围用 member_datasource_ids 控制"
 
 
 def test_format_conversation_context_query_context_only():
-    """只有问数说明没有物化说明时，单独成段、不产生多余空行。"""
+    """只有问数说明时单独成段、不产生多余空行。"""
     text = chat_data._format_conversation_context({"query_context": "只有一段约束"})
 
     assert text == "## 数据源组智能问数说明\n只有一段约束"
 
 
 def test_format_conversation_context_empty_without_note():
-    """没有物化说明时返回空串，不产生空标题或历史注入内容。"""
+    """没有当前上下文时返回空串，不产生空标题或历史注入内容。"""
     data_context = {
         "datasource_group_context": "数据源组说明",
         "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
@@ -84,12 +81,17 @@ def test_format_conversation_context_clarifies_project_mount_path():
             "project": {
                 "project_id": "p1",
                 "project_name": "非现场管理项目",
-                "files_root": "/mnt/user-data/workspace/.system/project",
+                "project_root": "/mnt/user-data/workspace/.system/非现场管理项目",
             }
         }
     )
 
-    assert text == "## 当前项目\n- /mnt/user-data/workspace/.system/project/非现场管理项目"
+    assert text == (
+        "## 当前项目\n"
+        "- 名称：非现场管理项目\n"
+        "- 根目录：/mnt/user-data/workspace/.system/非现场管理项目\n"
+        "- 项目规则：/mnt/user-data/workspace/.system/非现场管理项目/AGENTS.md（存在时先读取）"
+    )
 
 
 def test_build_data_context_text_returns_empty_without_data_context():
@@ -131,11 +133,8 @@ def test_system_prompt_environment_block_ignores_workspace_root():
     assert "├── workspace/   中间文件写入该工作区" in with_root
     # 项目映射与 /mnt/skills 在环境块集中声明一次（只写目录属性，检索流程在技能文档）
     assert "└── .system/ 系统数据区（只读，不可写、不可删）" in with_root
-    assert "├── project/       当前项目文件只读映射" in with_root
-    assert "semantic/      语义模型目录" not in with_root
-    assert "_semantic_catalog.yaml" not in with_root
-    assert "├── query_result/  查询结果卸载文件" in with_root
-    assert "└── tool-offload/  其它工具大结果卸载文件" in with_root
+    assert "├── <项目名>/      当前项目文件只读映射" in with_root
+    assert "└── tool-result/   查询结果与工具大结果" in with_root
     assert "└── skills/" in with_root
     assert "工作目录：\n/mnt/user-data/workspace" not in with_root
     assert "未初始化" not in with_root
@@ -167,24 +166,12 @@ def test_system_prompt_inlines_query_context():
         AgentRuntimeOptions(),
         data_context={
             "query_context": "机构范围通过 member_datasource_ids 控制",
-            "semantic_materialize_note": "已预物化 3 个语义模型",
         },
     )
 
     assert "# 数据上下文" in prompt
     assert "## 数据源组智能问数说明" in prompt
     assert "机构范围通过 member_datasource_ids 控制" in prompt
-    assert "已预物化 3 个语义模型" in prompt
-
-
-def test_system_prompt_inlines_semantic_materialize_note():
-    prompt = chat_data.build_unified_system_prompt(
-        AgentRuntimeOptions(),
-        data_context={"semantic_materialize_note": "已预物化 3 个语义模型"},
-    )
-
-    assert "# 数据上下文" in prompt
-    assert "已预物化 3 个语义模型" in prompt
 
 
 def test_system_prompt_is_stable():

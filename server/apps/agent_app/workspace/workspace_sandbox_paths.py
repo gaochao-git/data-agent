@@ -8,8 +8,7 @@ from typing import Any
 from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT
 from utils.storage_paths import CHAT_DATA_HOME, assert_workspace_root
-from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME
-from utils.workspace_system_paths import SYSTEM_DIR_NAME
+from utils.workspace_system_paths import SYSTEM_DIR_NAME, TOOL_RESULT_DIR_NAME
 
 from .workspace_path_policy import WORKSPACE_PATH_POLICY
 
@@ -68,37 +67,28 @@ def _is_sandbox_descendant(path: str, root: str) -> bool:
     return bool(relative.parts)
 
 
-def _is_hidden_tool_results_local_path(application_root: Path, path: Path) -> bool:
+def _is_hidden_system_local_path(application_root: Path, path: Path) -> bool:
     # 整个 .system 都由应用侧维护，不参与沙箱双向同步；否则沙箱侧没有该目录时
     # 回写会尝试 rmdir 非空目录。
     system_root = application_root / "workspace" / SYSTEM_DIR_NAME
     if path == system_root or system_root in path.parents:
         return True
-    roots = (
-        system_root / TOOL_OFFLOAD_DIR_NAME,
-        system_root / QUERY_RESULT_DIR_NAME,
-    )
-    return any(path == root or root in path.parents for root in roots)
+    return path == system_root or system_root in path.parents
 
 
-def _is_managed_semantic_model_local_path(application_root: Path, path: Path) -> bool:
-    roots = (
-        application_root / "workspace" / SYSTEM_DIR_NAME / "semantic",
-        # 历史会话的 workspace/semantic 已不再读取，但仍必须保持只读，避免旧文件被沙箱回写。
-        application_root / "workspace" / "semantic",
-    )
-    return any(path == root or root in path.parents for root in roots)
+def _is_legacy_semantic_local_path(application_root: Path, path: Path) -> bool:
+    """Historical shared semantic files are not part of the workspace surface."""
+    root = application_root / "workspace" / "semantic"
+    return path == root or root in path.parents
 
 
 def _is_unmanaged_sandbox_path(path: str) -> bool:
     system_root = sandbox_system_dir()
-    if path == system_root or path.startswith(f"{system_root}/"):
-        return False
-    return not _is_managed_semantic_model_sandbox_path(path) and not _is_tool_results_sandbox_path(path)
+    return not (path == system_root or path.startswith(f"{system_root}/"))
 
 
 def _is_unmanaged_local_path(application_root: Path, path: Path) -> bool:
-    return not _is_hidden_tool_results_local_path(application_root, path) and not _is_managed_semantic_model_local_path(
+    return not _is_hidden_system_local_path(application_root, path) and not _is_legacy_semantic_local_path(
         application_root, path
     )
 
@@ -117,17 +107,13 @@ def sandbox_visible_path(
     path: str,
     *,
     writable: bool = False,
-    allow_managed_semantic_model_write: bool = False,
 ) -> str:
     if not str(path or "").strip():
         return sandbox_thread_root()
     logical_path = WORKSPACE_PATH_POLICY.parse(path)
     WORKSPACE_PATH_POLICY.assert_readable(logical_path)
     if writable:
-        WORKSPACE_PATH_POLICY.assert_writable(
-            logical_path,
-            allow_managed_semantic_model_write=allow_managed_semantic_model_write,
-        )
+        WORKSPACE_PATH_POLICY.assert_writable(logical_path)
     return WORKSPACE_PATH_POLICY.to_sandbox_path(logical_path)
 
 
@@ -153,20 +139,12 @@ def _is_outputs_sandbox_path(path: str) -> bool:
 
 def _is_tool_results_sandbox_path(path: str) -> bool:
     system_root = sandbox_system_dir()
-    roots = (
-        f"{system_root}/{TOOL_OFFLOAD_DIR_NAME}",
-        f"{system_root}/{QUERY_RESULT_DIR_NAME}",
-    )
+    roots = (f"{system_root}/{TOOL_RESULT_DIR_NAME}",)
     return any(path == root or path.startswith(f"{root}/") for root in roots)
 
 
 def _is_uploads_sandbox_path(path: str) -> bool:
     root = sandbox_uploads_dir()
-    return path == root or path.startswith(f"{root}/")
-
-
-def _is_managed_semantic_model_sandbox_path(path: str) -> bool:
-    root = f"{sandbox_system_dir()}/semantic"
     return path == root or path.startswith(f"{root}/")
 
 

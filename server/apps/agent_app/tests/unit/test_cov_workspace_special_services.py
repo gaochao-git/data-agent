@@ -18,57 +18,11 @@ from apps.agent_app.workspace.scanned_pdf import (
     transcribe_scanned_pdf,
 )
 from apps.agent_app.workspace.workspace_special_services import (
-    SemanticModelWorkspaceService,
     WorkspaceOfficePreviewService,
     stabilize_office_preview_html,
 )
 
 WORD_HTML = '<html><head></head><body><div class="page" data-page="1"></div></body></html>'
-
-
-class _SemanticBackend:
-    def __init__(self) -> None:
-        self.written: list[list[tuple[str, str]]] = []
-        self.deleted: list[str] = []
-
-    async def write_internal_text_files(self, runtime, *, entries):
-        self.written.append(entries)
-        return [{"path": path, "bytes": len(content.encode("utf-8"))} for path, content in entries]
-
-    async def delete_internal_text_files(self, runtime, *, path):
-        self.deleted.append(path)
-        return {"path": path, "type": "file"}
-
-
-def test_semantic_write_files_returns_empty_when_all_paths_blank():
-    service = SemanticModelWorkspaceService()
-    runtime = SimpleNamespace(backend=_SemanticBackend())
-
-    assert asyncio.run(service.write_files(runtime, [("", "content"), ("   ", "content")])) == []
-
-
-def test_semantic_write_and_delete_files_delegate_to_backend():
-    service = SemanticModelWorkspaceService()
-    backend = _SemanticBackend()
-    runtime = SimpleNamespace(backend=backend)
-
-    written = asyncio.run(service.write_files(runtime, [("  model.yaml  ", "a: 1")]))
-    deleted = asyncio.run(service.delete_files(runtime, path=" model.yaml "))
-
-    assert written == [{"path": "model.yaml", "bytes": 4}]
-    assert backend.written == [[("model.yaml", "a: 1")]]
-    assert deleted == {"path": "model.yaml", "type": "file"}
-    assert backend.deleted == ["model.yaml"]
-
-
-def test_semantic_delete_files_rejects_blank_path():
-    service = SemanticModelWorkspaceService()
-    runtime = SimpleNamespace(backend=_SemanticBackend())
-
-    with pytest.raises(ValueError, match="删除路径不能为空"):
-        asyncio.run(service.delete_files(runtime, path="   "))
-
-    assert runtime.backend.deleted == []
 
 
 def test_stabilize_office_preview_html_keeps_document_without_head_close():

@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import os
 import re
@@ -35,19 +34,13 @@ from utils.skill_paths import SKILLS_VIRTUAL_ROOT, resolve_skill_snapshot_path, 
 from utils.storage_paths import (
     CHAT_DATA_HOME,
     assert_workspace_root,
-    conversation_semantic_dir_from_workspace,
     conversation_thread_dir,
     project_runtime_skills_cache_dir,
-    semantic_cache_dir,
-    write_semantic_cache_ref,
 )
-from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME
 from utils.upload_storage_crypto import materialize_plaintext, original_upload_path
 from utils.workspace_system_paths import (
-    PROJECT_VIRTUAL_ROOT,
-    SEMANTIC_DIR_NAME,
-    SEMANTIC_VIRTUAL_ROOT,
     SYSTEM_DIR_NAME,
+    TOOL_RESULT_DIR_NAME,
 )
 
 from .artifact_registry import parse_output_artifact
@@ -55,14 +48,13 @@ from .office_preview_html import normalize_office_preview_html
 from .officecli_adapter import OFFICECLI_NO_AUTO_RESIDENT_ENV
 from .workspace_path_policy import WORKSPACE_PATH_POLICY
 from .workspace_project_mount import (
+    current_project_mount,
     is_project_mount_relative_path,
-    project_mount_path,
     project_mount_source,  # noqa: F401  # 工作区统一入口向 services 层转发，避免新增反向依赖
     project_mount_visible_path,
     resolve_project_mount_path,
 )
 from .workspace_special_services import (
-    semantic_model_workspace_service,
     workspace_artifact_service,
     workspace_office_preview_service,
     workspace_tool_result_service,
@@ -224,8 +216,9 @@ class ConversationWorkspaceRuntime:
     # 仅用于说明/调试，不作为本地读取的前置条件。
     available_skill_names: list[str] = field(default_factory=list)
     project_id: str = ""
+    project_name: str = ""
     project_plugin_names: tuple[str, ...] | None = None
-    project_files_root: Path | None = None
+    project_root: Path | None = None
     _runtime_skills_dir: Path | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -271,17 +264,6 @@ class ConversationWorkspaceRuntime:
             plugin_names=self.project_plugin_names,
         )
         return self._runtime_skills_dir
-
-    def activate_semantic_cache(self, *, datasource_id: str) -> Path:
-        """固定本次运行的数据源组语义缓存目录。"""
-        normalized_datasource = str(datasource_id or "").strip()
-        if not normalized_datasource:
-            raise ValueError("语义缓存缺少 datasource_id")
-        write_semantic_cache_ref(
-            self.workspace_root,
-            datasource_id=normalized_datasource,
-        )
-        return semantic_cache_dir(self.user_id, normalized_datasource).resolve()
 
     async def _ensure_snapshot_async(self) -> None:
         """确保本会话技能快照存在且可用；为空则按当前用户可见集合惰性构建。
@@ -355,65 +337,6 @@ class ConversationWorkspaceRuntime:
     async def write_binary_file(self, *, file_path: str, data: bytes) -> dict[str, Any]:
         """Persist binary content (e.g. generated chart PNG) through the active backend."""
         return await self._resolved_backend.write_binary_file(self, file_path=file_path, data=data)
-
-    async def write_internal_text_files(self, entries: list[tuple[str, str]]) -> list[dict[str, Any]]:
-        """Write system-owned semantic files to local cache, then sync sandbox copies."""
-        if self.backend_name != "local":
-            await asyncio.to_thread(self._write_semantic_cache, entries)
-        return await semantic_model_workspace_service.write_files(self, entries)
-
-    @staticmethod
-    def _assert_semantic_path(path: str) -> None:
-        logical_path = WORKSPACE_PATH_POLICY.parse(path)
-        if not logical_path.is_semantic_model or not logical_path.relative_path.lower().endswith(".yaml"):
-            raise ValueError("内部语义模型写入只能覆盖 /mnt/user-data/workspace/.system/semantic/ 下的 YAML 文件")
-
-    def _write_semantic_cache(self, entries: list[tuple[str, str]]) -> None:
-        """语义文件先落本地派生缓存；sandbox 仍由 backend 同步远端副本。"""
-        for raw_path, content in entries:
-            path = str(raw_path or "").strip()
-            if not path:
-                continue
-            self._assert_semantic_path(path)
-            target = resolve_workspace_path(
-                self.workspace_root,
-                path,
-                writable=True,
-                allow_managed_semantic_model_write=True,
-            )
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temporary_path: Path | None = None
-            try:
-                with tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    dir=target.parent,
-                    prefix=f".{target.name}.",
-                    suffix=".tmp",
-                    delete=False,
-                ) as file_obj:
-                    temporary_path = Path(file_obj.name)
-                    file_obj.write(content)
-                    file_obj.flush()
-                    os.fsync(file_obj.fileno())
-                os.replace(temporary_path, target)
-                temporary_path = None
-            finally:
-                if temporary_path is not None:
-                    temporary_path.unlink(missing_ok=True)
-
-    async def delete_internal_text_files(self, *, path: str) -> dict[str, Any]:
-        """Delete one system-owned semantic file from local cache, then the sandbox copy."""
-        if self.backend_name != "local":
-            self._assert_semantic_path(path)
-            target = resolve_workspace_path(
-                self.workspace_root,
-                path,
-                writable=True,
-                allow_managed_semantic_model_write=True,
-            )
-            target.unlink(missing_ok=True)
-        return await semantic_model_workspace_service.delete_files(self, path=path)
 
     async def replace_text_file(
         self,
@@ -567,6 +490,7 @@ def workspace_runtime_from_state(
         user_id=str(user_id or "system").strip() or "system",
         backend=backend_name,
         username=str(username or "").strip(),
+        project_name=str(context.get("project_name") or "").strip(),
     )
 
 
@@ -595,8 +519,7 @@ def ensure_conversation_workspace(
         path.mkdir(parents=True, exist_ok=True)
         paths[name.replace("-", "_")] = str(path)
     system_root = root / "workspace" / SYSTEM_DIR_NAME
-    (system_root / TOOL_OFFLOAD_DIR_NAME).mkdir(parents=True, exist_ok=True)
-    (system_root / QUERY_RESULT_DIR_NAME).mkdir(parents=True, exist_ok=True)
+    (system_root / TOOL_RESULT_DIR_NAME).mkdir(parents=True, exist_ok=True)
     return paths
 
 
@@ -610,40 +533,12 @@ def resolve_uploads_root(user_id: str, thread_id: str, *, created_date: str | No
     return Path(paths["uploads"])
 
 
-def _resolve_semantic_workspace_path(
-    workspace_root: str,
-    logical_path: Any,
-    *,
-    path: str,
-    writable: bool,
-    allow_managed_semantic_model_write: bool,
-) -> Path | None:
-    """语义模型逻辑路径映射到本地缓存；非语义路径返回 None。"""
-    if not getattr(logical_path, "is_semantic_model", False):
-        return None
-    if writable and not allow_managed_semantic_model_write:
-        raise ValueError("workspace/.system/semantic 是本轮语义模型只读快照，不能修改")
-    semantic_root = conversation_semantic_dir_from_workspace(workspace_root).resolve()
-    semantic_prefix = f"{SYSTEM_DIR_NAME}/{SEMANTIC_DIR_NAME}"
-    suffix = logical_path.relative_path[len(semantic_prefix) :].lstrip("/")
-    candidate = semantic_root / suffix
-    if candidate.is_symlink():
-        raise ValueError(f"不允许操作符号链接: {path}")
-    target = candidate.resolve()
-    if target != semantic_root and semantic_root not in target.parents:
-        raise ValueError(f"路径越界，禁止访问语义缓存之外的路径: {path}")
-    # 会话 ref 是语义缓存的唯一真值：没有 ref 时 semantic_root 是占位目录，
-    # 读旧版共享工作区 workspace/.system/semantic/ 里的历史 YAML 一律不兜底。
-    return target
-
-
 def _resolve_regular_workspace_path(
     root: Path,
     *,
     path: str,
     logical_path: Any,
     writable: bool,
-    allow_managed_semantic_model_write: bool,
     materialize_uploads: bool,
 ) -> Path:
     """解析非 semantic 的工作区路径并实施目录边界。"""
@@ -670,8 +565,6 @@ def _resolve_regular_workspace_path(
     if writable:
         if is_system_result_workspace_path(str(root), target):
             raise ValueError("不允许通过文件编辑工具修改系统结果目录")
-        if is_managed_semantic_model_workspace_path(str(root), target) and not allow_managed_semantic_model_write:
-            raise ValueError("workspace/.system/semantic 是本轮语义模型只读快照，不能修改")
     elif logical_path.kind == "uploads" and materialize_uploads:
         # 上传文件可能以应用层密文落盘；只有真正读取时才解密，列表/删除不触发。
         target = materialize_plaintext(target)
@@ -683,7 +576,6 @@ def resolve_workspace_path(
     path: str,
     *,
     writable: bool = False,
-    allow_managed_semantic_model_write: bool = False,
     allow_uploads_write: bool = False,
     materialize_uploads: bool = True,
 ) -> Path:
@@ -699,14 +591,13 @@ def resolve_workspace_path(
     if writable:
         WORKSPACE_PATH_POLICY.assert_writable(
             logical_path,
-            allow_managed_semantic_model_write=allow_managed_semantic_model_write,
             allow_uploads_write=allow_uploads_write,
         )
     else:
         WORKSPACE_PATH_POLICY.assert_readable(logical_path)
 
     relative_path = str(getattr(logical_path, "relative_path", "") or "")
-    if is_project_mount_relative_path(relative_path):
+    if is_project_mount_relative_path(workspace_root, relative_path):
         project_target = resolve_project_mount_path(
             workspace_root,
             relative_path=relative_path,
@@ -716,22 +607,11 @@ def resolve_workspace_path(
             raise FileNotFoundError(f"项目文件目录未挂载: {path}")
         return project_target
 
-    semantic_target = _resolve_semantic_workspace_path(
-        workspace_root,
-        logical_path,
-        path=path,
-        writable=writable,
-        allow_managed_semantic_model_write=allow_managed_semantic_model_write,
-    )
-    if semantic_target is not None:
-        return semantic_target
-
     return _resolve_regular_workspace_path(
         root,
         path=path,
         logical_path=logical_path,
         writable=writable,
-        allow_managed_semantic_model_write=allow_managed_semantic_model_write,
         materialize_uploads=materialize_uploads,
     )
 
@@ -742,20 +622,9 @@ def is_system_result_workspace_path(workspace_root: str, path: Path) -> bool:
     target = path.resolve()
     result_roots = (
         system_root.resolve(),
-        (system_root / TOOL_OFFLOAD_DIR_NAME).resolve(),
-        (system_root / QUERY_RESULT_DIR_NAME).resolve(),
+        (system_root / TOOL_RESULT_DIR_NAME).resolve(),
     )
     return any(target == root or root in target.parents for root in result_roots)
-
-
-def is_managed_semantic_model_workspace_path(workspace_root: str, path: Path) -> bool:
-    """Return whether a path belongs to the system-owned semantic model directory."""
-    # 共享工作区里的历史 semantic 目录仍属系统只读区：这是写保护边界，
-    # 只阻止写入、不提供任何读取兜底；删掉会让历史目录变成可写。
-    cache_root = conversation_semantic_dir_from_workspace(workspace_root).resolve()
-    local_system_root = (Path(workspace_root).resolve() / "workspace" / SYSTEM_DIR_NAME / SEMANTIC_DIR_NAME).resolve()
-    target = path.resolve()
-    return any(target == root or root in target.parents for root in (cache_root, local_system_root))
 
 
 def to_visible_path(workspace_root: str, path: Path) -> str:
@@ -765,16 +634,6 @@ def to_visible_path(workspace_root: str, path: Path) -> str:
     if project_visible is not None:
         return project_visible
     target = path.resolve()
-    semantic_root = conversation_semantic_dir_from_workspace(workspace_root).resolve()
-    # 仅做物理路径→规范前缀的显示映射；旧目录不再被读取、列举或上传。
-    for current_root in (semantic_root,):
-        if target == current_root or current_root in target.parents:
-            relative_semantic = target.relative_to(current_root).as_posix()
-            # Path.relative_to(self) 返回 ".", 拼进去会变成含 "." 段的非规范路径，
-            # 被 _assert_canonical 拒绝；目录本身应直接返回规范前缀。
-            if relative_semantic and relative_semantic != ".":
-                return f"{SEMANTIC_VIRTUAL_ROOT}/{relative_semantic}"
-            return SEMANTIC_VIRTUAL_ROOT
     original = original_upload_path(target)
     if original is not None:
         target = original
@@ -828,7 +687,6 @@ class WorkspacePathMapping:
 
     workspace_root: str
     runtime_skills_dir: Path | None = None
-    semantic_cache_dir: Path | None = None
 
     # 裸别名仅在路径边界处匹配：前置负向断言挡住 server/uploads 之类内部段，
     # 后置负向断言挡住 /workspaceX 误吞。与工作区虚拟前缀共用同一套边界规则。
@@ -845,18 +703,9 @@ class WorkspacePathMapping:
                 "请检查 CHAT_DATA_HOME 环境变量是否误用了 sandbox 虚拟挂载点路径"
             )
         self._root = root
-        self._semantic_physical = str(
-            self.semantic_cache_dir or conversation_semantic_dir_from_workspace(self.workspace_root)
-        ).rstrip("/")
-        self._project_virtual = PROJECT_VIRTUAL_ROOT
-        project_mount = project_mount_path(self.workspace_root)
-        self._project_physical = str(project_mount.resolve()) if project_mount.is_symlink() else ""
-        # 语义前缀必须按「路径段边界」替换：裸 str.replace 会把 semantic-backup、
-        # semanticX、semantic.yaml 之类同前缀路径一并改写，导致校验解析到共享根、
-        # 执行却翻到缓存目录。段字符含 . 与 -，结尾只允许分隔符或串尾。
-        self._semantic_virtual_re = re.compile(re.escape(SEMANTIC_VIRTUAL_ROOT) + r"(?![A-Za-z0-9_.-])")
-        self._semantic_physical_re = re.compile(re.escape(self._semantic_physical) + r"(?![A-Za-z0-9_.-])")
-        self._virtual_semantic_prefix = SEMANTIC_VIRTUAL_ROOT
+        project_mount = current_project_mount(self.workspace_root)
+        self._project_virtual = project_mount.virtual_root if project_mount is not None else ""
+        self._project_physical = str(project_mount.source_root) if project_mount is not None else ""
         self._physical_workspace = {
             "workspace": f"{root}/workspace",
             "outputs": f"{root}/outputs",
@@ -882,11 +731,9 @@ class WorkspacePathMapping:
         # 2) 技能虚拟 → 物理（最长优先）。
         for virtual_root, physical in sorted(self._skill_physical.items(), key=lambda kv: len(kv[0]), reverse=True):
             out = out.replace(virtual_root, physical)
-        # 3) 语义缓存虚拟 → 物理（cache 在共享工作区之外，按路径段边界替换）。
-        out = self._semantic_virtual_re.sub(lambda _match: self._semantic_physical, out)
-        if self._project_physical:
+        if self._project_virtual and self._project_physical:
             out = out.replace(self._project_virtual, self._project_physical)
-        # 4) 其余工作区虚拟 → 物理（单次替换，root 不含 /mnt/user-data/，不自引用）。
+        # 3) 其余工作区虚拟 → 物理（单次替换，root 不含 /mnt/user-data/，不自引用）。
         out = self._VIRTUAL_RE.sub(lambda m: f"{self._root}/{m.group(1)}", out)
         return out
 
@@ -899,12 +746,9 @@ class WorkspacePathMapping:
         for virtual_root, physical in sorted(self._skill_physical.items(), key=lambda kv: len(kv[0]), reverse=True):
             if physical:
                 out = out.replace(physical, virtual_root)
-        # 2) 语义缓存物理 → 虚拟（同样按路径段边界，避免误遮蔽 ds1-backup 一类目录）。
-        if self._project_physical:
+        if self._project_virtual and self._project_physical:
             out = out.replace(self._project_physical, self._project_virtual)
-        if self._semantic_physical:
-            out = self._semantic_physical_re.sub(lambda _match: self._virtual_semantic_prefix, out)
-        # 3) 工作区物理 → 虚拟。
+        # 2) 工作区物理 → 虚拟。
         for name, physical in self._physical_workspace.items():
             out = out.replace(physical, f"/mnt/user-data/{name}")
         return out

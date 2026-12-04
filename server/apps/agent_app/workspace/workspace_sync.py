@@ -10,9 +10,8 @@ from typing import Any
 from uuid import uuid4
 
 from utils.logger import get_logger
-from utils.storage_paths import conversation_semantic_dir_from_workspace
-from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME
 from utils.upload_storage_crypto import read_plaintext_bytes
+from utils.workspace_system_paths import TOOL_RESULT_DIR_NAME
 
 from .workspace_sandbox_api import (
     SandboxExecutionSession,
@@ -27,9 +26,8 @@ from .workspace_sandbox_paths import (
     _SANDBOX_WRITABLE_DIRECTORY_MODE,
     _SANDBOX_WRITABLE_FILE_MODE,
     _application_workspace_root,
-    _is_hidden_tool_results_local_path,
-    _is_managed_semantic_model_local_path,
-    _is_managed_semantic_model_sandbox_path,
+    _is_hidden_system_local_path,
+    _is_legacy_semantic_local_path,
     _is_sandbox_descendant,
     _is_tool_results_sandbox_path,
     _is_unmanaged_local_path,
@@ -90,7 +88,7 @@ def _mutable_application_manifest(workspace_root: Path) -> dict[str, tuple[int, 
     for directory_name in ("workspace", "outputs"):
         directory = workspace_root / directory_name
         for relative, path in _iter_application_files(directory):
-            if _is_hidden_tool_results_local_path(workspace_root, path) or _is_managed_semantic_model_local_path(
+            if _is_hidden_system_local_path(workspace_root, path) or _is_legacy_semantic_local_path(
                 workspace_root, path
             ):
                 continue
@@ -156,7 +154,7 @@ def _mutable_application_metadata_manifest(workspace_root: Path) -> dict[str, tu
     for directory_name in ("workspace", "outputs"):
         directory = workspace_root / directory_name
         for relative, path in _iter_application_files(directory):
-            if _is_hidden_tool_results_local_path(workspace_root, path) or _is_managed_semantic_model_local_path(
+            if _is_hidden_system_local_path(workspace_root, path) or _is_legacy_semantic_local_path(
                 workspace_root, path
             ):
                 continue
@@ -215,8 +213,7 @@ async def _initialize_sandbox_filesystem(
         [
             sandbox_workspace_dir(),
             sandbox_outputs_dir(),
-            f"{sandbox_system_dir()}/{TOOL_OFFLOAD_DIR_NAME}",
-            f"{sandbox_system_dir()}/{QUERY_RESULT_DIR_NAME}",
+            f"{sandbox_system_dir()}/{TOOL_RESULT_DIR_NAME}",
             sandbox_uploads_dir(),
         ]
     )
@@ -224,19 +221,13 @@ async def _initialize_sandbox_filesystem(
         path
         for path in user_data_directories
         if path != sandbox_system_dir()
-        and not _is_managed_semantic_model_sandbox_path(path)
         and not _is_tool_results_sandbox_path(path)
         and not _is_uploads_sandbox_path(path)
     ]
     readonly_directories = [
         path
         for path in user_data_directories
-        if (
-            path == sandbox_system_dir()
-            or _is_managed_semantic_model_sandbox_path(path)
-            or _is_tool_results_sandbox_path(path)
-            or _is_uploads_sandbox_path(path)
-        )
+        if (path == sandbox_system_dir() or _is_tool_results_sandbox_path(path) or _is_uploads_sandbox_path(path))
     ]
     await _create_sandbox_directories(
         sandbox=session.sandbox,
@@ -249,36 +240,15 @@ async def _initialize_sandbox_filesystem(
         mode=_SANDBOX_READONLY_DIRECTORY_MODE,
     )
     legacy_semantic_root = application_root / "workspace" / "semantic"
-    semantic_root = conversation_semantic_dir_from_workspace(session.workspace_root)
     user_data_count, user_data_bytes = await _upload_application_tree(
         sandbox=session.sandbox,
         application_root=application_root,
         sandbox_root=sandbox_thread_root(),
         file_mode=_SANDBOX_WRITABLE_FILE_MODE,
-        readonly_roots=(
-            f"{sandbox_system_dir()}/semantic",
-            f"{sandbox_system_dir()}/{TOOL_OFFLOAD_DIR_NAME}",
-            f"{sandbox_system_dir()}/{QUERY_RESULT_DIR_NAME}",
-            sandbox_uploads_dir(),
-        ),
+        readonly_roots=(sandbox_system_dir(), sandbox_uploads_dir()),
         # 历史会话的共享 semantic YAML 一律不上传沙箱；缓存是否就绪都不改这条边界。
         exclude_local_root=legacy_semantic_root,
     )
-    semantic_count = semantic_bytes = 0
-    if semantic_root.is_dir():
-        semantic_sandbox_root = f"{sandbox_system_dir()}/semantic"
-        await _create_sandbox_directories(
-            sandbox=session.sandbox,
-            paths=_sandbox_tree_directories(semantic_root, semantic_sandbox_root),
-            mode=_SANDBOX_READONLY_DIRECTORY_MODE,
-        )
-        semantic_count, semantic_bytes = await _upload_application_tree(
-            sandbox=session.sandbox,
-            application_root=semantic_root,
-            sandbox_root=semantic_sandbox_root,
-            file_mode=_SANDBOX_READONLY_FILE_MODE,
-        )
-
     skill_count = skill_bytes = 0
     if session.runtime_skills_dir is not None:
         await _create_sandbox_directories(
@@ -294,12 +264,10 @@ async def _initialize_sandbox_filesystem(
         )
     logger.info(
         "OpenSandbox 会话快照上传完成: sandbox_id=%s user_data_files=%s user_data_bytes=%s "
-        "semantic_files=%s semantic_bytes=%s skill_files=%s skill_bytes=%s",
+        "skill_files=%s skill_bytes=%s",
         session.sandbox_id,
         user_data_count,
         user_data_bytes,
-        semantic_count,
-        semantic_bytes,
         skill_count,
         skill_bytes,
     )

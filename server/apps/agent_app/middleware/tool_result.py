@@ -15,7 +15,7 @@ from apps.agent_app.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
 from apps.agent_app.workspace.runtime import workspace_runtime_from_state
 from utils.logger import get_logger
 from utils.query_result import query_result_status
-from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME, ToolResultRecord
+from utils.tool_result_store import ToolResultKind, ToolResultRecord
 
 from ..tool_results import (
     build_tool_result_recovery,
@@ -132,7 +132,7 @@ async def _finalize_query_result(
         record = await _write_private_tool_result(
             content=serialized_result,
             suffix=".json",
-            directory_name=QUERY_RESULT_DIR_NAME,
+            result_kind="query",
             state=_request_state(request),
             user_id=_request_user_id(request),
         )
@@ -148,6 +148,8 @@ async def _finalize_query_result(
     recovery = build_tool_result_recovery(
         source_tool=source_tool,
         result_path=record.virtual_path,
+        result_kind="query",
+        render_format="result_set",
         result_size_chars=result_size_chars,
         result_id=record.result_id,
     )
@@ -198,6 +200,8 @@ async def _externalize_generic_text(
     recovery = build_tool_result_recovery(
         source_tool=tool_name,
         result_path=record.virtual_path,
+        result_kind="text",
+        render_format="none",
         result_size_chars=len(content),
         result_id=record.result_id,
     )
@@ -278,7 +282,7 @@ async def _write_private_tool_result(
     content: str,
     suffix: str,
     user_id: str,
-    directory_name: str = TOOL_OFFLOAD_DIR_NAME,
+    result_kind: ToolResultKind = "text",
     state: dict[str, Any],
 ) -> ToolResultRecord:
     """Persist one hidden result through the active conversation backend.
@@ -300,7 +304,7 @@ async def _write_private_tool_result(
         suffix=suffix,
         conversation_id=conversation_id,
         user_id=user_id,
-        directory_name=directory_name,
+        result_kind=result_kind,
     )
     runtime = workspace_runtime_from_state(state, user_id=user_id)
     await runtime.write_tool_result(file_path=record.virtual_path, content=content)

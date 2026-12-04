@@ -86,7 +86,7 @@ export function isTreeFullyCollapsed(
 }
 
 /**
- * 系统数据目录（`workspace/.system/*`，含 semantic / query_result / tool-offload）。
+ * 系统数据目录（`workspace/.system/*`，含当前项目名 / tool-result）。
  *
  * 口径以 `server/utils/workspace_system_paths.py` 为准：用户可见、可预览、**可下载**，但不可删改；
  * 智能体只读。因此这组前缀只用于「删除入口」与「目录打包入口」的拦截，不再限制单文件下载。
@@ -94,8 +94,6 @@ export function isTreeFullyCollapsed(
  */
 export const SYSTEM_RESULT_WORKSPACE_PREFIXES = [
   'workspace/.system',
-  'workspace/.system/query_result',
-  'workspace/.system/tool-offload',
 ] as const
 
 /** 把相对路径、带沙箱前缀的可见路径或 Windows 分隔符写法统一成 `outputs/...` 形式。 */
@@ -153,8 +151,7 @@ export function isWorkspaceDirectoryArchiveDownloadable(directoryPath: string | 
 export function isWorkspaceFileDeletable(relativePath: string | null | undefined): boolean {
   const path = normalizeWorkspaceRelativePath(relativePath)
   if (!path || isSystemResultWorkspacePath(path)) return false
-  // 语义模型是系统物化的只读快照，即使投影到文件树也不能由用户删除。
-  return path !== 'workspace/.system/semantic' && !path.startsWith('workspace/.system/semantic/')
+  return true
 }
 
 /**

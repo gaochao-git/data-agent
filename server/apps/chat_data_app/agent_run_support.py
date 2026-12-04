@@ -44,12 +44,10 @@ from .services.agent_run.conversation_workspace import (
     get_conversation_created_date,
 )
 from .services.agent_run.uploaded_file_service import get_file_info
-from .services.datasource.manager import get_datasource_manager
 from .services.semantic.run.semantic_conversation_context import (
     SemanticConversationContext,
     prepare_semantic_conversation_context,
 )
-from .services.semantic.run.semantic_materializer import prematerialize_enabled_semantic_models
 
 if TYPE_CHECKING:
     from .agent_stream import _AgentSseStreamAdapter
@@ -87,53 +85,6 @@ def _prepare_conversation_workspace_sync(
 ) -> dict[str, str]:
     """同步创建 ChatData 会话工作目录。"""
     return ensure_conversation_workspace(conversation_id, user_id, created_date=created_date)
-
-
-async def materialize_conversation_semantic_models(
-    conversation_id: str,
-    *,
-    user_id: str,
-    datasource_id: str | None,
-) -> dict[str, Any]:
-    """会话创建时把当前数据源组全部启用语义模型物化到 ``workspace/.system/semantic/``。
-
-    输入框 @ 引用改走工作区文件后，语义模型以 YAML 文件形态出现在 @ 菜单里；
-    在建会话时就物化，用户第一条消息即可引用，不必等首轮 run。物化本身幂等
-    （sha256 缓存），首轮 run 的预物化自然降级为兜底。仅本地后端落盘：@ 菜单
-    与工作区文件列表都读物理目录，运行期再按 runtime_options 换后端重刷。
-    整体失败不抛出（返回 total=0）：创建会话不应因物化故障被阻断，首轮 run
-    的 fail-fast 语义保持不变。
-    """
-    normalized_datasource_id = str(datasource_id or "").strip()
-    if not normalized_datasource_id:
-        return {"total": 0, "failed_ids": []}
-    try:
-        created_date = await get_conversation_created_date(conversation_id, user_id=user_id)
-        workspace_paths = await prepare_conversation_workspace(conversation_id, user_id, created_date=created_date)
-        workspace_runtime = ConversationWorkspaceRuntime(
-            workspace_root=workspace_paths["root"],
-            user_id=user_id,
-        )
-        source_type = ""
-        try:
-            datasource_meta = await get_datasource_manager().get_datasource_meta_async(normalized_datasource_id)
-            source_type = str((datasource_meta or {}).get("source_type") or "")
-        except Exception as meta_err:
-            logger.warning("会话创建物化：读取数据源组元信息失败: %s", meta_err)
-        return await prematerialize_enabled_semantic_models(
-            workspace_runtime=workspace_runtime,
-            datasource_id=normalized_datasource_id,
-            user_id=user_id,
-            source_type=source_type,
-        )
-    except Exception as err:
-        logger.warning(
-            "会话创建时语义模型物化失败（首轮运行将重试）: conversation_id=%s datasource_id=%s error=%s",
-            conversation_id,
-            normalized_datasource_id,
-            err,
-        )
-        return {"total": 0, "failed_ids": []}
 
 
 def _build_agent_context_state(
@@ -593,19 +544,17 @@ async def _prepare_agent_semantic_context(
 async def _prepare_agent_workspace_runtime(
     *,
     thread_id: str,
-    datasource_id: str | None,
     user_id: str | None,
     username: str | None,
-    semantic_context: SemanticConversationContext,
     runtime_options: AgentRuntimeOptions,
     created_date: str | None,
     project_context: ProjectRuntimeContext | None = None,
-) -> tuple[dict[str, str], ConversationWorkspaceRuntime, str]:
-    """准备会话工作区并预物化语义目录；目录整体失败抛 _AgentRunPreparationError。
+) -> tuple[dict[str, str], ConversationWorkspaceRuntime]:
+    """准备会话工作区并挂载当前项目只读目录。
 
     created_date 由调用方在准备段并行解析后传入（只依赖 thread_id，与本函数无依赖）；
     会话不存在时为 None，prepare_conversation_workspace 回退当前日期。
-    返回（workspace 路径表, workspace 运行时, 语义物化缺失说明）。
+    返回（workspace 路径表, workspace 运行时）。
     """
     user_id_str = user_id or "system"
     workspace_paths = await prepare_conversation_workspace(thread_id, user_id_str, created_date=created_date)
@@ -615,64 +564,28 @@ async def _prepare_agent_workspace_runtime(
         backend=runtime_options.workspace_backend,
         username=str(username or "").strip(),
         project_id=project_context.project_id if project_context is not None else "",
+        project_name=project_context.project_name if project_context is not None else "",
         project_plugin_names=project_context.plugin_names if project_context is not None else None,
-        project_files_root=Path(project_context.files_root) if project_context is not None else None,
+        project_root=Path(project_context.project_root) if project_context is not None else None,
     )
     await _mount_project_files(workspace_paths["root"], project_context)
-    # 语义目录预物化：agent 循环前把全部启用模型写好，模型可不经 semantic_search
-    # 直接 dir_list/file_grep/file_read 检索 /mnt/user-data/workspace/.system/semantic/。
-    # 目录是语义检索的唯一来源，物化异常属基础设施故障：带着空目录继续只会让
-    # 模型误判为“没有语义模型”，因此直接终止本轮，不进入 agent 循环。
-    # 部分模型物化失败不终止本轮，但把缺失清单注入上下文，让模型能区分
-    # “数据源组没有该模型”和“该模型本轮未物化”。
-    try:
-        prematerialized = await prematerialize_enabled_semantic_models(
-            workspace_runtime=workspace_runtime,
-            datasource_id=datasource_id,
-            user_id=user_id,
-            source_type=str((semantic_context.datasource_meta or {}).get("source_type") or ""),
-        )
-    except Exception as err:
-        logger.error(
-            "语义模型预物化失败，终止本轮: thread_id=%s datasource_id=%s error=%s",
-            thread_id,
-            datasource_id,
-            err,
-        )
-        raise _AgentRunPreparationError("语义模型目录初始化失败，请稍后重试。") from None
-    if prematerialized["total"]:
-        logger.info(
-            "语义模型预物化完成: thread_id=%s datasource_id=%s files=%s",
-            thread_id,
-            datasource_id,
-            prematerialized["total"],
-        )
-    failed_ids = [str(item) for item in prematerialized.get("failed_ids") or [] if str(item).strip()]
-    if not failed_ids:
-        return workspace_paths, workspace_runtime, ""
-    logger.error(
-        "语义模型预物化部分失败: thread_id=%s datasource_id=%s failed_ids=%s",
-        thread_id,
-        datasource_id,
-        failed_ids,
-    )
-    materialize_note = (
-        "注意：本轮语义目录物化不完整，以下语义模型未能生成 YAML 文件："
-        + "、".join(failed_ids)
-        + "。目录中检索不到这些模型不代表数据源组没有该模型；如用户问题命中这些模型，如实说明本轮无法查询它们，不要判定为数据缺失。"
-    )
-    return workspace_paths, workspace_runtime, materialize_note
+    return workspace_paths, workspace_runtime
 
 
 async def _mount_project_files(
     workspace_root: str,
     project_context: ProjectRuntimeContext | None,
 ) -> None:
-    """把项目源目录映射到 workspace/.system/project，不复制文件正文。"""
+    """把项目源目录映射到 workspace/.system/<项目名>，不复制文件正文。"""
     if project_context is None:
         return
     try:
-        await asyncio.to_thread(prepare_project_mount, workspace_root, project_context.files_root)
+        await asyncio.to_thread(
+            prepare_project_mount,
+            workspace_root,
+            project_context.project_root,
+            project_context.project_name,
+        )
     except Exception as err:
         logger.error(
             "项目文件映射失败: project_id=%s error=%s",

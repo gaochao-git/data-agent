@@ -8,6 +8,8 @@ from types import SimpleNamespace
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from apps.agent_app import runtime_settings
+from apps.agent_app.contracts import subagent_task as subagent_task_contract
 from apps.agent_app.middleware.subagents import (
     build_task_tool,
 )
@@ -94,6 +96,25 @@ def create_subagent_harness(monkeypatch, tmp_path):
     monkeypatch.setattr(service_module, "get_session", get_test_session)
     monkeypatch.setattr(event_service_module, "get_session", get_test_session)
     monkeypatch.setattr(service_module, "get_runtime_setting", _settings())
+
+    class _RuntimeSettings:
+        async def get_runtime_setting(self, key, default=None):
+            values = {
+                "CHAT_DATA_AGENT_RECURSION_LIMIT": 60,
+                "CHAT_DATA_MAX_IMAGE_SIZE_MB": 10,
+                "CHAT_DATA_MAX_UPLOAD_SIZE_MB": 50,
+                "CHAT_DATA_SUBAGENT_MAX_PER_CONVERSATION": 20,
+                "CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS": 30,
+                "CHAT_DATA_SUBAGENT_TASK_MAX_ACTIVE": 5,
+                "CHAT_DATA_SUBAGENT_TASK_TIMEOUT_SECONDS": 60,
+            }
+            return values.get(key, default)
+
+        async def get_upload_size_limit(self):
+            return 50, 50 * 1024 * 1024
+
+    monkeypatch.setattr(runtime_settings, "_provider", _RuntimeSettings())
+    monkeypatch.setattr(subagent_task_contract, "_service", subagent_task_service)
     fake_events = _FakeEventService()
     monkeypatch.setattr(subagent_task_service, "_event_service", fake_events)
 

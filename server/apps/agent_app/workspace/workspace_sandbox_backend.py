@@ -19,7 +19,6 @@ from apps.agent_app.workspace.workspace_ops import (
     sandbox_artifact_payload,
     sandbox_copy_path,
     sandbox_create_dir,
-    sandbox_delete_internal_text_file,
     sandbox_delete_path,
     sandbox_list_dir,
     sandbox_move_path,
@@ -28,7 +27,6 @@ from apps.agent_app.workspace.workspace_ops import (
     sandbox_replace_text_file,
     sandbox_search_files,
     sandbox_write_binary_file,
-    sandbox_write_internal_text_files,
     sandbox_write_text_file,
     sandbox_write_tool_result,
 )
@@ -37,7 +35,6 @@ from apps.agent_app.workspace.workspace_sandbox_api import (
     run_command_in_sandbox,
 )
 from apps.agent_app.workspace.workspace_sandbox_paths import (
-    _is_managed_semantic_model_sandbox_path,
     sandbox_path_to_visible,
     sandbox_visible_path,
     sandbox_workspace_dir,
@@ -178,7 +175,8 @@ class SandboxWorkspaceBackend:
                     runtime.workspace_root,
                     runtime.user_id,
                     runtime_skills_dir=runtime.runtime_skills_dir,
-                    project_files_root=getattr(runtime, "project_files_root", None),
+                    project_root=getattr(runtime, "project_root", None),
+                    project_name=getattr(runtime, "project_name", ""),
                 )
             except Exception as exc:
                 self._session_error = str(exc) or "OpenSandbox 执行环境初始化失败"
@@ -224,28 +222,6 @@ class SandboxWorkspaceBackend:
     ) -> dict[str, Any]:
         return await sandbox_write_binary_file(
             session_ref=await self._session_ref(runtime), file_path=file_path, data=data
-        )
-
-    async def write_internal_text_files(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        entries: list[tuple[str, str]],
-    ) -> list[dict[str, Any]]:
-        return await sandbox_write_internal_text_files(
-            session_ref=await self._session_ref(runtime),
-            entries=entries,
-        )
-
-    async def delete_internal_text_files(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        path: str,
-    ) -> dict[str, Any]:
-        return await sandbox_delete_internal_text_file(
-            session_ref=await self._session_ref(runtime),
-            path=path,
         )
 
     async def write_tool_result(
@@ -410,10 +386,6 @@ class SandboxWorkspaceBackend:
             except ValueError:
                 invalid.append(token)
                 continue
-            # 与 local 后端同口径：语义模型快照只读，bash 无法区分读/写意图，
-            # 一律不开放（沙箱里是只读挂载，但校验口径保持一致）。
-            if _is_managed_semantic_model_sandbox_path(token):
-                invalid.append(token)
         if invalid:
             raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + ", ".join(invalid[:3]))
 
@@ -426,8 +398,6 @@ class SandboxWorkspaceBackend:
         timeout_seconds: int,
     ) -> dict[str, Any]:
         sandbox_cwd = sandbox_visible_path(str(cwd or sandbox_workspace_dir()))
-        if _is_managed_semantic_model_sandbox_path(sandbox_cwd):
-            raise ValueError("bash_run 不允许将 cwd 设置为系统只读语义模型快照目录；请用 file_read / file_grep 读取")
         session_ref = await self._session_ref(runtime)
         session = session_ref.current
         if session is None:

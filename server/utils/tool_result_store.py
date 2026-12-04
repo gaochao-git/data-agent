@@ -7,7 +7,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from utils.logger import get_logger
 from utils.storage_paths import (
@@ -17,17 +17,16 @@ from utils.storage_paths import (
     normalize_user_id,
 )
 from utils.workspace_system_paths import (
-    QUERY_RESULT_DIR_NAME,
-    QUERY_RESULT_VIRTUAL_ROOT,
     SYSTEM_DIR_NAME,
-    TOOL_OFFLOAD_DIR_NAME,
-    TOOL_OFFLOAD_VIRTUAL_ROOT,
+    TOOL_RESULT_DIR_NAME,
+    TOOL_RESULT_VIRTUAL_ROOT,
 )
 
 logger = get_logger(__name__)
 
 _RESULT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _ALLOWED_SUFFIXES = frozenset({".json", ".txt"})
+ToolResultKind = Literal["query", "text"]
 
 
 @dataclass(frozen=True)
@@ -38,14 +37,11 @@ class ToolResultRecord:
     suffix: str
     user_id: str
     conversation_id: str
-    directory_name: str = TOOL_OFFLOAD_DIR_NAME
+    result_kind: ToolResultKind = "text"
 
     @property
     def virtual_path(self) -> str:
-        virtual_root = (
-            QUERY_RESULT_VIRTUAL_ROOT if self.directory_name == QUERY_RESULT_DIR_NAME else TOOL_OFFLOAD_VIRTUAL_ROOT
-        )
-        return f"{virtual_root}/{self.result_id}{self.suffix}"
+        return f"{TOOL_RESULT_VIRTUAL_ROOT}/{self.result_id}{self.suffix}"
 
 
 def validate_tool_result_id(value: str) -> str:
@@ -83,7 +79,7 @@ class ToolResultStore:
             suffix=".json",
             conversation_id=conversation_id,
             user_id=user_id,
-            directory_name=QUERY_RESULT_DIR_NAME,
+            result_kind="query",
         )
         path = self._path_for_record(record)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +103,7 @@ class ToolResultStore:
             suffix=".txt",
             conversation_id=conversation_id,
             user_id=user_id,
+            result_kind="text",
         )
         path = self._path_for_record(record)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,7 +128,7 @@ class ToolResultStore:
             suffix=".json",
             conversation_id=conversation_id,
             user_id=user_id,
-            directory_name=QUERY_RESULT_DIR_NAME,
+            result_kind="query",
         )
         try:
             with self._path_for_record(record, created_date=created_date).open("r", encoding="utf-8") as handle:
@@ -148,18 +145,22 @@ class ToolResultStore:
         suffix: str,
         conversation_id: str,
         user_id: str,
-        directory_name: str = TOOL_OFFLOAD_DIR_NAME,
+        result_kind: ToolResultKind = "text",
     ) -> ToolResultRecord:
         if suffix not in _ALLOWED_SUFFIXES:
             raise ValueError("私有工具结果文件类型无效")
-        if directory_name not in {TOOL_OFFLOAD_DIR_NAME, QUERY_RESULT_DIR_NAME}:
-            raise ValueError("私有工具结果目录无效")
+        if result_kind not in {"query", "text"}:
+            raise ValueError("私有工具结果类型无效")
+        if result_kind == "query" and suffix != ".json":
+            raise ValueError("查询结果文件类型必须为 .json")
+        if result_kind == "text" and suffix != ".txt":
+            raise ValueError("文本结果文件类型必须为 .txt")
         return ToolResultRecord(
             result_id=validate_tool_result_id(result_id),
             suffix=suffix,
             user_id=str(user_id).strip(),
             conversation_id=str(conversation_id).strip(),
-            directory_name=directory_name,
+            result_kind=result_kind,
         )
 
     def _path_for_record(self, record: ToolResultRecord, *, created_date: str | None = None) -> Path:
@@ -176,7 +177,7 @@ class ToolResultStore:
             / "user-data"
             / "workspace"
             / SYSTEM_DIR_NAME
-            / record.directory_name
+            / TOOL_RESULT_DIR_NAME
             / f"{record.result_id}{record.suffix}"
         ).resolve()
         if self.base_dir != path and self.base_dir not in path.parents:

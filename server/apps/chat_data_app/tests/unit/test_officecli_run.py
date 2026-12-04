@@ -569,11 +569,11 @@ async def test_save_stdout_to_accepts_workspace_absolute_path(monkeypatch, tmp_p
         ("diff_demo.txt", "路径必须以"),
         ("workspace/../outputs/x.txt", "路径必须以"),
         ("/mnt/user-data/workspace/../outputs/x.txt", "越界"),
-        ("/mnt/user-data/workspace/.system/semantic/model.yaml", "只读快照"),
+        ("/mnt/user-data/workspace/.system/支付领域本体/ontology/model.yaml", "workspace/.system"),
     ],
 )
 async def test_save_stdout_to_rejects_non_workspace_paths(tmp_path, bad_path, expected):
-    """路径校验复用 WORKSPACE_PATH_POLICY：相对形式/越界/semantic 快照等口径与全局一致。"""
+    """路径校验复用 WORKSPACE_PATH_POLICY：相对形式、越界与系统目录口径一致。"""
     runtime = _local_runtime(tmp_path)
     with pytest.raises(ValueError, match=expected):
         await run_officecli_command(

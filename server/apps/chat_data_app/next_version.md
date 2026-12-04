@@ -39,7 +39,7 @@ CREATE TABLE `chat_data_plugin_permission` (
 ### 通用智能体项目
 
 项目使用稳定 `project_id`，数据库只保存项目元数据、绑定的插件和成员关系；
-项目文件正文保存在 `CHAT_DATA_HOME/projects/<project_id>/files/`，单文件上限
+项目文件正文保存在 `CHAT_DATA_HOME/projects/<project_id>/`，单文件上限
 20MB、项目总上限 50MB。会话暂复用 `user_threads.datasource_id` 列保存项目 ID，
 不新增项目列、不记录版本号。该列为临时承载方案，后续项目契约稳定后再改成
 正式 `project_id` 列。上线前执行：
@@ -195,15 +195,17 @@ export CHAT_DATA_HOME=/path/to/chat_data
 迁移映射：
 
 ```text
-outputs/query_result/   -> workspace/.system/query_result/
-outputs/.tool-offload/  -> workspace/.system/tool-offload/
+outputs/query_result/   -> workspace/.system/tool-result/
+outputs/.tool-offload/  -> workspace/.system/tool-result/
+workspace/.system/query_result/  -> workspace/.system/tool-result/
+workspace/.system/tool-offload/  -> workspace/.system/tool-result/
 ```
 
 脚本幂等，目标文件已存在时不覆盖。若有冲突，先人工核对源目录与目标目录，处理后再执行一次；脚本会保留未清空的源目录现场。
 
 注意：
 
-- 旧 `workspace/semantic/` 不迁移，应用会按当前数据源重新物化，旧文件不再读取。
+- 固定的系统 semantic 目录已下线，不再物化、投影或同步；历史语义目录也不参与工作区读取。
 - 历史消息中的旧 `result_path` 不会自动改写，升级后的历史结果卡片可能需要重新查询或由前端按 `result_id` 重新定位。
 - 不使用 `CHAT_DATA_HOME` 时，也可通过 `--chat-data-home` 显式指定路径。
 

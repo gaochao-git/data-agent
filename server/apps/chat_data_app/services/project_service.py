@@ -28,7 +28,8 @@ from utils.redis_lock import (
     redis_lease,
     redis_lease_enabled,
 )
-from utils.storage_paths import project_files_dir
+from utils.storage_paths import project_dir
+from utils.workspace_system_paths import validate_project_directory_name
 
 from ..daos.project_dao import ProjectDao
 
@@ -179,7 +180,7 @@ def _write_project_file(root: Path, relative_path: str, content: str) -> None:
 
 
 def _replace_project_files_sync(project_id: str, files: dict[str, str]) -> None:
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     parent = root.parent
     parent.mkdir(parents=True, exist_ok=True)
     stage = parent / f".{root.name}.{uuid.uuid4().hex}.tmp"
@@ -205,7 +206,7 @@ def _replace_project_files_sync(project_id: str, files: dict[str, str]) -> None:
 
 
 def _read_project_files_sync(project_id: str) -> dict[str, str]:
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     if not root.is_dir():
         return {}
     files: dict[str, str] = {}
@@ -225,14 +226,14 @@ def _read_project_files_sync(project_id: str) -> dict[str, str]:
 
 
 def _count_project_files_sync(project_id: str) -> int:
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     if not root.is_dir():
         return 0
     return sum(1 for path in root.rglob("*") if not path.is_symlink() and path.is_file())
 
 
 def _remove_project_files_sync(project_id: str) -> None:
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     if root.exists():
         shutil.rmtree(root)
     parent = root.parent
@@ -258,7 +259,7 @@ async def _remove_project_files(project_id: str) -> None:
 
 def _project_file_entries_sync(project_id: str) -> list[tuple[str, int, float]]:
     """返回 (相对路径, 字节数, mtime)；只统计真实文件，跳过符号链接与目录。"""
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     if not root.is_dir():
         return []
     entries: list[tuple[str, int, float]] = []
@@ -285,7 +286,7 @@ def _project_file_entry_sync(root: Path, relative_path: str) -> dict[str, Any]:
 
 def _project_directory_entries_sync(project_id: str) -> list[dict[str, str]]:
     """返回项目内全部真实目录，包含空目录并排除符号链接。"""
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     if not root.is_dir():
         return []
     return [
@@ -392,7 +393,7 @@ async def _project_write_lock(project_id: str) -> AsyncIterator[None]:
             yield
         return
     # 锁文件放在项目目录之外，删除项目时不会被一并清掉
-    lock_path = project_files_dir(project_id).parent.parent / ".locks" / f"{project_id}.lock"
+    lock_path = project_dir(project_id).parent / ".locks" / f"{project_id}.lock"
     async with file_lock(lock_path):
         yield
 
@@ -407,7 +408,7 @@ async def _write_project_file_locked(
     """在项目写锁内新增、覆盖或改名单个文件，并按最终状态检查配额。"""
     normalized, size = _normalize_project_file_write(file_path, content)
     normalized_original = _normalize_project_file_path(original_path) if original_path else normalized
-    root = project_files_dir(project_id)
+    root = project_dir(project_id)
     entries = await asyncio.to_thread(_project_file_entries_sync, project_id)
     sizes = {path: entry_size for path, entry_size, _ in entries}
     source_exists = normalized_original in sizes
@@ -440,7 +441,7 @@ async def _delete_project_file_locked(project_id: str, file_path: str) -> None:
     normalized = _normalize_project_file_path(file_path)
     await asyncio.to_thread(
         _remove_project_file_sync,
-        project_files_dir(project_id),
+        project_dir(project_id),
         normalized,
     )
 
@@ -458,8 +459,12 @@ def _normalize_plugin_names(plugin_names: list[str] | None) -> list[str]:
 
 def _normalize_project_payload(payload: Any) -> dict[str, Any]:
     data = payload.model_dump() if hasattr(payload, "model_dump") else dict(payload or {})
+    try:
+        project_name = validate_project_directory_name(str(data.get("project_name") or ""))
+    except ValueError as exc:
+        raise ProjectValidationError(str(exc)) from exc
     return {
-        "project_name": str(data.get("project_name") or "").strip(),
+        "project_name": project_name,
         "description": str(data.get("description") or "").strip(),
         "project_files": _normalize_project_files(data.get("project_files")),
         "plugin_names": _normalize_plugin_names(data.get("plugin_names")),
@@ -597,7 +602,7 @@ def build_project_runtime_context(
         project_name=project.project_name,
         owner_user_id=project.owner_user_id,
         role=member.member_role,
-        files_root=str(project_files_dir(project.project_id)),
+        project_root=str(project_dir(project.project_id)),
         plugin_names=tuple(_json_list(project.plugin_names_json)),
     )
 
@@ -836,7 +841,7 @@ async def read_project_file_content(project_id: str, *, file_path: str, user_id:
         action="读取项目文件",
     )
     normalized = _normalize_project_file_path(file_path)
-    target = _safe_project_file_target(project_files_dir(project_id), normalized)
+    target = _safe_project_file_target(project_dir(project_id), normalized)
     if not target.is_file():
         raise ProjectValidationError(f"项目文件不存在: {normalized}")
     return await asyncio.to_thread(_read_project_file_content_sync, target, normalized)
@@ -912,7 +917,7 @@ async def create_project_directory(
             raise ProjectValidationError(f"项目目录最多 {PROJECT_DIRECTORY_MAX_COUNT} 个")
         await asyncio.to_thread(
             _create_project_directory_sync,
-            project_files_dir(project_id),
+            project_dir(project_id),
             normalized,
         )
     return {"path": normalized}
@@ -941,7 +946,7 @@ async def move_project_node(
         raise ProjectValidationError("源路径和目标路径不能相同")
 
     async with _project_write_lock(project_id):
-        root = project_files_dir(project_id)
+        root = project_dir(project_id)
         source = _safe_project_file_target(root, normalized_source)
         if not source.is_symlink() and source.is_file():
             normalized_target = _normalize_project_file_path(target_path)
@@ -978,7 +983,7 @@ async def delete_project_directory(
     async with _project_write_lock(project_id):
         await asyncio.to_thread(
             _remove_project_directory_sync,
-            project_files_dir(project_id),
+            project_dir(project_id),
             normalized,
         )
 
@@ -1092,7 +1097,7 @@ async def resolve_project_office_preview_file(
     normalized_path = _normalize_project_file_path(file_path)
     if _project_file_extension(normalized_path) not in PROJECT_OFFICE_PREVIEW_EXTENSIONS:
         raise ProjectValidationError(f"仅支持预览 Office 文件: {normalized_path}")
-    target = _safe_project_file_target(project_files_dir(project_id), normalized_path)
+    target = _safe_project_file_target(project_dir(project_id), normalized_path)
     if not target.is_file():
         raise ProjectValidationError(f"项目文件不存在: {normalized_path}")
     return target

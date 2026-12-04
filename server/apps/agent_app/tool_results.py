@@ -73,6 +73,8 @@ def build_tool_result_recovery(
     *,
     source_tool: str,
     result_path: str,
+    result_kind: str = "text",
+    render_format: str = "none",
     result_size_chars: int | None = None,
     result_id: str | None = None,
     offset: int | None = None,
@@ -83,6 +85,8 @@ def build_tool_result_recovery(
         "version": TOOL_RESULT_RECOVERY_VERSION,
         "source_tool": str(source_tool or "").strip(),
         "result_path": str(result_path or "").strip(),
+        "result_kind": str(result_kind or "text").strip(),
+        "render_format": str(render_format or "none").strip(),
     }
     if result_size_chars is not None:
         recovery["result_size_chars"] = max(int(result_size_chars), 0)

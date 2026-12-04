@@ -74,18 +74,7 @@ def test_resolve_workspace_path_rejects_system_result_write_after_policy(tmp_pat
 
     with pytest.raises(ValueError, match="系统结果目录"):
         workspace_runtime.resolve_workspace_path(
-            str(root), "/mnt/user-data/workspace/.system/tool-offload/private.json", writable=True
-        )
-
-
-def test_resolve_workspace_path_rejects_semantic_model_write_after_policy(tmp_path, monkeypatch):
-    """策略放行后仍拒绝写语义模型只读快照（真实路径二次校验）。"""
-    root = _make_workspace_root(tmp_path / "root")
-    monkeypatch.setattr(workspace_runtime, "WORKSPACE_PATH_POLICY", _AllowAllPolicy())
-
-    with pytest.raises(ValueError, match="语义模型只读快照"):
-        workspace_runtime.resolve_workspace_path(
-            str(root), "/mnt/user-data/workspace/.system/semantic/model.yaml", writable=True
+            str(root), "/mnt/user-data/workspace/.system/tool-result/private.json", writable=True
         )
 
 

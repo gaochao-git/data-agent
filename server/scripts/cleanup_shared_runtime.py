@@ -39,7 +39,7 @@ async def _run_cleanup(*, max_age_seconds: float, dry_run: bool) -> dict[str, li
         async with redis_lease(_RUNTIME_GC_LOCK_KEY, ttl_seconds=1800) as acquired:
             if not acquired:
                 logger.warning("另一个 GC 持有 runtime 租约，本节点跳过本轮清理")
-                return {"semantic": [], "skill_tmp": []}
+            return {"skill_tmp": []}
             return await _cleanup_in_thread(max_age_seconds=max_age_seconds, dry_run=dry_run)
     async with file_lock(THREADS_DIR.parent / ".runtime-gc.lock"):
         return await _cleanup_in_thread(max_age_seconds=max_age_seconds, dry_run=dry_run)

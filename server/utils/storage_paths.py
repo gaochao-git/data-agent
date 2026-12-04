@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import uuid
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -105,9 +103,9 @@ def user_runtime_dir(user_id: str) -> Path:
     return THREADS_DIR / normalize_user_id(user_id or "system") / "runtime"
 
 
-def project_files_dir(project_id: str) -> Path:
-    """项目文件根目录：``CHAT_DATA_HOME/projects/<project>/files``。"""
-    return PROJECTS_DIR / _normalize_segment(project_id, replace_invalid=True) / "files"
+def project_dir(project_id: str) -> Path:
+    """项目根目录：``CHAT_DATA_HOME/projects/<project>``。"""
+    return PROJECTS_DIR / _normalize_segment(project_id, replace_invalid=True)
 
 
 def _workspace_relative_parts(workspace_root: str) -> tuple[str, str, str]:
@@ -134,48 +132,6 @@ def _workspace_relative_parts(workspace_root: str) -> tuple[str, str, str]:
     return parts[0], parts[1], parts[2]
 
 
-def conversation_semantic_ref_path(workspace_root: str) -> Path:
-    """会话与数据源组的绑定文件：会话目录下的 ``semantic-ref.json``。"""
-    workspace = Path(str(workspace_root or "")).expanduser().resolve()
-    return workspace.parent / "semantic-ref.json"
-
-
-def _read_semantic_ref_file(path: Path) -> dict[str, str] | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    datasource_id = str(data.get("datasource_id") or "").strip()
-    if not datasource_id:
-        return None
-    return {"datasource_id": datasource_id}
-
-
-def read_semantic_cache_ref(workspace_root: str) -> dict[str, str] | None:
-    """读取会话语义绑定；会话目录 ``semantic-ref.json`` 是唯一真值源。"""
-    return _read_semantic_ref_file(conversation_semantic_ref_path(workspace_root))
-
-
-def write_semantic_cache_ref(
-    workspace_root: str,
-    *,
-    datasource_id: str,
-) -> Path:
-    """原子写入会话语义缓存引用，供同会话后续读取。"""
-    path = conversation_semantic_ref_path(workspace_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({"datasource_id": datasource_id}, ensure_ascii=False, sort_keys=True)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(payload, encoding="utf-8")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return path
-
-
 def _workspace_user_id(workspace_root: str) -> str:
     return _workspace_relative_parts(workspace_root)[0]
 
@@ -183,21 +139,6 @@ def _workspace_user_id(workspace_root: str) -> str:
 def workspace_user_id(workspace_root: str) -> str:
     """返回工作区所属用户的规范化 ID。"""
     return _workspace_user_id(workspace_root)
-
-
-def conversation_semantic_dir_from_workspace(workspace_root: str) -> Path:
-    """定位会话当前语义缓存；ref 是唯一真值，无 ref 返回不存在占位目录。"""
-    ref = read_semantic_cache_ref(workspace_root)
-    user_id, created_date, conversation_id = _workspace_relative_parts(workspace_root)
-    if ref is None:
-        return (
-            user_runtime_dir(user_id)
-            / "semantic"
-            / ".no-ref"
-            / created_date
-            / normalize_conversation_id(conversation_id)
-        ).resolve()
-    return semantic_cache_dir(user_id, ref["datasource_id"]).resolve()
 
 
 def runtime_skills_cache_dir(user_id: str) -> Path:
@@ -209,12 +150,6 @@ def project_runtime_skills_cache_dir(user_id: str, project_id: str) -> Path:
     """项目技能快照目录：``threads/<uid>/runtime/projects/<project>/skills``。"""
     project_segment = _normalize_segment(project_id, replace_invalid=True)
     return user_runtime_dir(user_id) / "projects" / project_segment / "skills"
-
-
-def semantic_cache_dir(user_id: str, datasource_id: str) -> Path:
-    """用户语义缓存目录：``threads/<uid>/runtime/semantic/<datasource>``。"""
-    datasource_segment = _normalize_segment(datasource_id, replace_invalid=True)
-    return user_runtime_dir(user_id) / "semantic" / datasource_segment
 
 
 def assert_workspace_root(
@@ -245,15 +180,10 @@ __all__ = [
     "PROJECTS_DIR",
     "user_runtime_dir",
     "workspace_user_id",
-    "conversation_semantic_dir_from_workspace",
-    "conversation_semantic_ref_path",
-    "read_semantic_cache_ref",
-    "semantic_cache_dir",
-    "write_semantic_cache_ref",
     "conversation_thread_dir",
     "normalize_conversation_id",
     "runtime_skills_cache_dir",
     "normalize_created_date",
     "normalize_user_id",
-    "project_files_dir",
+    "project_dir",
 ]

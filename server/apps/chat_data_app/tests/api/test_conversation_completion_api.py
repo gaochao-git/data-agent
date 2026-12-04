@@ -9,7 +9,6 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
 
 from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.chat_data_app import agent_run_support
 from apps.chat_data_app.routers import conversations as conversation_router
 from apps.chat_data_app.services.agent_run.agent_inbox_service import ClaimedAgentMessages
 from apps.chat_data_app.services.query import actions as query_actions
@@ -33,12 +32,6 @@ def _stub_conversation_event_writes(monkeypatch):
 
     monkeypatch.setattr(handler_module.conversation_event_service, "persist_user_message", noop_event_write)
     monkeypatch.setattr(handler_module.conversation_event_service, "persist_turn", noop_event_write)
-
-    # 预物化不是这些用例的关注点：默认桩为“本轮无模型需物化”。
-    async def noop_prematerialize(**_kwargs):
-        return {"total": 0, "failed_ids": []}
-
-    monkeypatch.setattr(agent_run_support, "prematerialize_enabled_semantic_models", noop_prematerialize)
 
     async def start_run(*_args, **_kwargs):
         runtime_context = _args[3] if len(_args) > 3 else _kwargs.get("runtime_context") or {}

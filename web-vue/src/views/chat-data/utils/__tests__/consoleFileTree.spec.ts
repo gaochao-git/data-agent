@@ -150,19 +150,19 @@ describe('isWorkspaceFileDownloadable（系统结果允许下载）', () => {
   })
 
   it('查询结果与工具卸载缓存允许下载', () => {
-    expect(isWorkspaceFileDownloadable('workspace/.system/query_result/abc.csv')).toBe(true)
-    expect(isWorkspaceFileDownloadable('workspace/.system/query_result')).toBe(true)
-    expect(isWorkspaceFileDownloadable('workspace/.system/tool-offload/abc.json')).toBe(true)
+    expect(isWorkspaceFileDownloadable('workspace/.system/tool-result/abc.csv')).toBe(true)
+    expect(isWorkspaceFileDownloadable('workspace/.system/tool-result')).toBe(true)
+    expect(isWorkspaceFileDownloadable('workspace/.system/tool-result/abc.json')).toBe(true)
   })
 
   it('目录名只是前缀相似的不受影响（不是子路径就不是同一目录）', () => {
-    expect(isWorkspaceFileDownloadable('workspace/.system/query_result_backup/abc.csv')).toBe(true)
-    expect(isWorkspaceFileDownloadable('workspace/.system/query_results/abc.csv')).toBe(true)
+    expect(isWorkspaceFileDownloadable('workspace/.system/tool-result_backup/abc.csv')).toBe(true)
+    expect(isWorkspaceFileDownloadable('workspace/.system/tool-results/abc.csv')).toBe(true)
   })
 
   it('规范化带沙箱前缀与 Windows 分隔符的路径', () => {
-    expect(isWorkspaceFileDownloadable('/mnt/user-data/workspace/.system/query_result/abc.csv')).toBe(true)
-    expect(isWorkspaceFileDownloadable('\\workspace\\.system\\query_result\\abc.csv')).toBe(true)
+    expect(isWorkspaceFileDownloadable('/mnt/user-data/workspace/.system/tool-result/abc.csv')).toBe(true)
+    expect(isWorkspaceFileDownloadable('\\workspace\\.system\\tool-result\\abc.csv')).toBe(true)
     expect(isWorkspaceFileDownloadable('/mnt/user-data/outputs/经营月报.docx')).toBe(true)
   })
 
@@ -182,25 +182,27 @@ describe('isWorkspaceFileDeletable（查询结果需留存审计）', () => {
   })
 
   it('semantic 只读快照不可删除', () => {
-    expect(isWorkspaceFileDeletable('workspace/.system/semantic')).toBe(false)
-    expect(isWorkspaceFileDeletable('workspace/.system/semantic/order.yaml')).toBe(false)
-    expect(isWorkspaceFileDeletable('/mnt/user-data/workspace/.system/semantic/order.yaml')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/支付领域本体')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/支付领域本体/ontology/order.yaml')).toBe(false)
+    expect(
+      isWorkspaceFileDeletable('/mnt/user-data/workspace/.system/支付领域本体/ontology/order.yaml'),
+    ).toBe(false)
   })
 
   it('SQL 查询结果与工具卸载缓存不可删除', () => {
-    expect(isWorkspaceFileDeletable('workspace/.system/query_result/abc.csv')).toBe(false)
-    expect(isWorkspaceFileDeletable('workspace/.system/query_result')).toBe(false)
-    expect(isWorkspaceFileDeletable('workspace/.system/tool-offload/abc.json')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/tool-result/abc.csv')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/tool-result')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/tool-result/abc.json')).toBe(false)
   })
 
   it('整个 .system 都是系统区，前缀相似也不可删除', () => {
-    expect(isWorkspaceFileDeletable('workspace/.system/query_result_backup/abc.csv')).toBe(false)
-    expect(isWorkspaceFileDeletable('workspace/.system/query_results/abc.csv')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/tool-result_backup/abc.csv')).toBe(false)
+    expect(isWorkspaceFileDeletable('workspace/.system/tool-results/abc.csv')).toBe(false)
   })
 
   it('规范化带沙箱前缀与 Windows 分隔符的路径', () => {
-    expect(isWorkspaceFileDeletable('/mnt/user-data/workspace/.system/query_result/abc.csv')).toBe(false)
-    expect(isWorkspaceFileDeletable('\\workspace\\.system\\query_result\\abc.csv')).toBe(false)
+    expect(isWorkspaceFileDeletable('/mnt/user-data/workspace/.system/tool-result/abc.csv')).toBe(false)
+    expect(isWorkspaceFileDeletable('\\workspace\\.system\\tool-result\\abc.csv')).toBe(false)
     expect(isWorkspaceFileDeletable('/mnt/user-data/uploads/明细.xlsx')).toBe(true)
   })
 
@@ -316,8 +318,8 @@ describe('isWorkspaceDirectoryArchiveDownloadable（目录打包下载白名单�
     expect(isWorkspaceDirectoryArchiveDownloadable('workspace/steps')).toBe(false)
     expect(isWorkspaceDirectoryArchiveDownloadable('uploads/batch')).toBe(false)
     // 系统数据目录默认不给打包入口（打包范围仅 outputs），单文件下载仍放开；这是交互口径不是安全边界
-    expect(isWorkspaceDirectoryArchiveDownloadable('workspace/.system/query_result')).toBe(false)
-    expect(isWorkspaceDirectoryArchiveDownloadable('workspace/.system/tool-offload')).toBe(false)
+    expect(isWorkspaceDirectoryArchiveDownloadable('workspace/.system/tool-result')).toBe(false)
+    expect(isWorkspaceDirectoryArchiveDownloadable('workspace/.system/tool-result')).toBe(false)
     // 带沙箱前缀 / Windows 分隔符归一到同一口径
     expect(isWorkspaceDirectoryArchiveDownloadable('/mnt/user-data/outputs/月报')).toBe(true)
     expect(isWorkspaceDirectoryArchiveDownloadable('\\outputs\\月报')).toBe(true)
@@ -327,7 +329,7 @@ describe('isWorkspaceDirectoryArchiveDownloadable（目录打包下载白名单�
     expect(isWorkspaceDirectoryArchiveDownloadable('')).toBe(false)
     expect(isWorkspaceDirectoryArchiveDownloadable(null)).toBe(false)
     expect(isWorkspaceDirectoryArchiveDownloadable(undefined)).toBe(false)
-    expect(isWorkspaceDirectoryArchiveDownloadable('workspace/.system/query_result')).toBe(false)
+    expect(isWorkspaceDirectoryArchiveDownloadable('workspace/.system/tool-result')).toBe(false)
   })
 })
 
@@ -377,23 +379,22 @@ describe('buildProducedFileTree 同级排序', () => {
     expect(outputs.children[1]!.file).toBeTruthy()
   })
 
-  it('项目目录按真实路径展示在 .system/project 下', () => {
-    const relativePath = 'workspace/.system/project/非现场管理项目/制度.xlsx'
+  it('项目目录按真实项目名直接展示在 .system 下', () => {
+    const relativePath = 'workspace/.system/非现场管理项目/制度.xlsx'
     const { directories } = buildProducedFileTree(
       buildProducedFiles([{ relative_path: relativePath, size: 1, mtime: 0 }]),
       [
-        { relative_path: 'workspace/.system/project' },
-        { relative_path: 'workspace/.system/project/空目录' },
+        { relative_path: 'workspace/.system/非现场管理项目' },
+        { relative_path: 'workspace/.system/非现场管理项目/空目录' },
       ],
     )
     const workspace = directories.find(node => node.path === 'workspace')!
     const system = workspace.children.find(node => node.name === '.system')!
-    const project = system.children.find(node => node.name === 'project')!
-    const businessDirectory = project.children.find(node => node.name === '非现场管理项目')!
+    const project = system.children.find(node => node.name === '非现场管理项目')!
     const emptyDirectory = project.children.find(node => node.name === '空目录')!
-    const projectFile = businessDirectory.children.find(node => node.name === '制度.xlsx')!
+    const projectFile = project.children.find(node => node.name === '制度.xlsx')!
 
-    expect(project.path).toBe('workspace/.system/project')
+    expect(project.path).toBe('workspace/.system/非现场管理项目')
     expect(emptyDirectory.file).toBeUndefined()
     expect(projectFile.file?.relativePath).toBe(relativePath)
   })

@@ -38,6 +38,16 @@ from apps.chat_data_app.tests.unit.subagent_test_support import (
 from utils.models import ChatDataAgentInbox
 
 
+@pytest.fixture(autouse=True)
+def _subagent_runtime_providers(monkeypatch):
+    from apps.agent_app import model_runtime, runtime_settings
+    from apps.chat_data_app.services.model_runtime_adapter import ChatDataModelRuntime
+    from apps.chat_data_app.services.runtime_settings_adapter import ChatDataRuntimeSettings
+
+    monkeypatch.setattr(model_runtime, "_provider", ChatDataModelRuntime())
+    monkeypatch.setattr(runtime_settings, "_provider", ChatDataRuntimeSettings())
+
+
 async def _create_task(harness, *, parent_run_id="run-parent", capacity_owner="parent-owner"):
     return await harness.service.create_task(
         conversation_id=CONV,
@@ -249,13 +259,13 @@ def test_terminal_report_with_path_returns_file_path_and_preview_only():
         status="completed",
         is_terminal=True,
         report=report,
-        report_path="/mnt/user-data/workspace/.system/tool-results/report-long.md",
+        report_path="/mnt/user-data/workspace/.system/tool-result/report-long.md",
         error="",
         progress={},
     )
 
     result = _format_task_report(record)
-    assert "result_path=/mnt/user-data/workspace/.system/tool-results/report-long.md" in result
+    assert "result_path=/mnt/user-data/workspace/.system/tool-result/report-long.md" in result
     assert "file_read" in result
     assert "预览：" in result
     assert report not in result
@@ -272,7 +282,7 @@ async def test_background_offload_keeps_full_report_and_stores_result_path(monke
 
     async def fake_offload(content: str, _runtime):
         return content, {
-            "result_path": "/mnt/user-data/workspace/.system/tool-results/report.md",
+            "result_path": "/mnt/user-data/workspace/.system/tool-result/report.md",
             "result_size_chars": len(content),
         }
 
