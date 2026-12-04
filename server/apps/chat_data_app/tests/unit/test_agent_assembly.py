@@ -154,11 +154,10 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         *,
         username=None,
         user_id=None,
-        datasource_id=None,
         conversation_id=None,
         query_text=None,
     ):
-        calls.append((server_ids, username, user_id, datasource_id, conversation_id, query_text))
+        calls.append((server_ids, username, user_id, conversation_id, query_text))
         infos = [
             SimpleNamespace(server_id="ssh", name="a", qualified_name="mcp_ssh_a", description="d", input_schema={}),
             SimpleNamespace(server_id="db", name="b", qualified_name="mcp_db_b", description="d", input_schema={}),
@@ -177,12 +176,11 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         spec,
         username="张三",
         user_id="10001",
-        datasource_id="ds_a",
         conversation_id="conv_a",
         query_text="查询订单",
     )
     assert tools == ["mcp_ssh_a"]
-    assert calls[-1] == (frozenset({"ssh"}), "张三", "10001", "ds_a", "conv_a", "查询订单")
+    assert calls[-1] == (frozenset({"ssh"}), "张三", "10001", "conv_a", "查询订单")
     # None 白名单 = 全部允许
     spec_all = AgentAssemblySpec(
         agent_id="x",
@@ -190,7 +188,7 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         build_system_prompt=lambda _o, _r: "p",
     )
     assert len(_load_spec_mcp_tools(spec_all, username="李四", user_id="10002")) == 2
-    assert calls[-1] == (None, "李四", "10002", None, None, None)
+    assert calls[-1] == (None, "李四", "10002", None, None)
 
 
 def test_query_mcp_load_failure_is_fatal(monkeypatch):

@@ -515,7 +515,6 @@ def _load_spec_mcp_tools(
     username: str = "",
     user_id: str = "",
     server_ids: frozenset[str] | None = None,
-    datasource_id: str | None = None,
     conversation_id: str | None = None,
     query_text: str | None = None,
 ) -> list:
@@ -535,7 +534,6 @@ def _load_spec_mcp_tools(
                 server_ids=effective_server_ids,
                 username=username,
                 user_id=user_id,
-                datasource_id=datasource_id,
                 conversation_id=conversation_id,
                 query_text=query_text,
             )
@@ -762,7 +760,6 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
         username=username,
         user_id=str(inputs.identity.user_id or "").strip(),
         server_ids=mcp_server_ids,
-        datasource_id=str(inputs.business.get("datasource_id") or "").strip() or None,
         conversation_id=inputs.conversation_id,
         query_text=str(inputs.business.get("query_text") or "").strip() or None,
     )

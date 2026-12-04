@@ -89,7 +89,6 @@ ENVIRONMENT_BLOCK = """## 环境
 │   ├── workspace/   中间文件写入该工作区（可读写，脚本、草稿、中间文件）
 │   │   └── .system/ 系统数据区（只读，不可写、不可删）
 │   │       ├── project/       当前项目文件只读映射
-│   │       ├── semantic/      语义模型目录
 │   │       ├── query_result/  查询结果卸载文件（按工具返回的 result_path 读取）
 │   │       └── tool-offload/  其它工具大结果卸载文件（按工具返回的 result_path 读取）
 │   ├── outputs/     给用户展示的文件产物区（可读写，最终交付文件）

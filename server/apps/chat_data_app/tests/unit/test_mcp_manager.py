@@ -554,7 +554,6 @@ async def test_call_tool_async_injects_trusted_caller_meta():
         user_id="10001",
         user_name="测试用户",
         request_time="2026-12-03 18:00:00",
-        datasource_id="ds_a",
         conversation_id="conv_a",
         query_text="查交易",
     )
@@ -565,7 +564,6 @@ async def test_call_tool_async_injects_trusted_caller_meta():
         "user_id": "10001",
         "user_name": "测试用户",
         "request_time": "2026-12-03 18:00:00",
-        "datasource_id": "ds_a",
         "conversation_id": "conv_a",
         "query_text": "查交易",
     }
@@ -800,7 +798,6 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
             user_id=None,
             user_name=None,
             request_time=None,
-            datasource_id=None,
             conversation_id=None,
             query_text=None,
         ):

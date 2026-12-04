@@ -84,7 +84,6 @@ def build_mcp_caller_meta(
     user_id: str | None,
     user_name: str | None,
     request_time: str | None = None,
-    datasource_id: str | None = None,
     conversation_id: str | None = None,
     query_text: str | None = None,
 ) -> RequestParamsMeta | None:
@@ -99,7 +98,6 @@ def build_mcp_caller_meta(
         "request_time": request_time or datetime.now().strftime(MCP_REQUEST_TIME_FORMAT),
     }
     for key, value in {
-        "datasource_id": datasource_id,
         "conversation_id": conversation_id,
         "query_text": query_text,
     }.items():
@@ -434,7 +432,6 @@ class MCPToolManager:
         user_id: str | None = None,
         user_name: str | None = None,
         request_time: str | None = None,
-        datasource_id: str | None = None,
         conversation_id: str | None = None,
         query_text: str | None = None,
     ) -> str:
@@ -458,7 +455,6 @@ class MCPToolManager:
             user_id=user_id,
             user_name=user_name or username,
             request_time=request_time,
-            datasource_id=datasource_id,
             conversation_id=conversation_id,
             query_text=query_text,
         )
@@ -586,7 +582,6 @@ def load_mcp_tools(
     *,
     username: str | None = None,
     user_id: str | None = None,
-    datasource_id: str | None = None,
     conversation_id: str | None = None,
     query_text: str | None = None,
 ) -> list[StructuredTool]:
@@ -611,7 +606,6 @@ def load_mcp_tools(
             username=username,
             user_id=user_id,
             user_name=username,
-            datasource_id=datasource_id,
             conversation_id=conversation_id,
             query_text=query_text,
         )

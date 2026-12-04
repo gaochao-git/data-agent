@@ -118,9 +118,10 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 }
 ```
 
-查询插件场景还会附加可信的 `datasource_id`、`conversation_id`、`query_text`。`request_time`
-在每次实际调用时由系统生成。模型只能生成工具业务入参，不能覆盖这些上下文字段；
-MCP server 应从请求上下文的 `_meta` 读取，不要从工具参数推断调用者。
+查询插件场景还会附加可信的 `conversation_id`、`query_text`。`datasource_id` 属于
+Query MCP 自身的部署配置，不由 Agent 或项目传入。`request_time` 在每次实际调用时
+由系统生成。模型只能生成工具业务入参，不能覆盖这些上下文字段；MCP server 应从
+请求上下文的 `_meta` 读取调用者身份，不要从工具参数推断调用者。
 这些字段不会自动进入模型上下文；server 不应把 `user_id/user_name` 原样作为工具结果返回。
 
 插件可在 `tools.<工具名>.required_skills` 声明技能前置。该声明进入 LangChain 工具

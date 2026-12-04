@@ -118,12 +118,13 @@ def test_query_mcp_builds_trusted_internal_request(monkeypatch):
     from mcp_servers.query_server import server as query_server
 
     monkeypatch.setenv("CHAT_DATA_INTERNAL_SERVICE_TOKEN", "service-token")
+    monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_bound")
     headers, body = query_server._request_context(
         _context(
             {
                 "user_id": "10001",
                 "user_name": "测试用户",
-                "datasource_id": "ds_a",
+                "datasource_id": "ds_untrusted",
                 "conversation_id": "conv_a",
                 "query_text": "查交易",
             }
@@ -136,14 +137,27 @@ def test_query_mcp_builds_trusted_internal_request(monkeypatch):
         "X-Username": quote("测试用户", safe=""),
     }
     assert body == {
-        "datasource_id": "ds_a",
+        "datasource_id": "ds_bound",
         "conversation_id": "conv_a",
         "query_text": "查交易",
     }
 
 
+def test_query_mcp_requires_its_own_datasource_binding(monkeypatch):
+    from mcp_servers.query_server import server as query_server
+
+    monkeypatch.setenv("CHAT_DATA_INTERNAL_SERVICE_TOKEN", "service-token")
+    monkeypatch.delenv("QUERY_DATASOURCE_ID", raising=False)
+
+    with pytest.raises(RuntimeError, match="QUERY_DATASOURCE_ID"):
+        query_server._request_context(_context({"user_id": "10001", "datasource_id": "ds_untrusted"}))
+
+
 def test_query_mcp_execute_preserves_internal_query_protocol(monkeypatch):
     from mcp_servers.query_server import server as query_server
+
+    monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_bound")
+    monkeypatch.delenv("MOCK_MEMBER_PERMISSIONS_JSON", raising=False)
 
     async def fake_call_internal(_ctx, *, action, action_payload):
         assert action == "execute_query"
@@ -155,7 +169,7 @@ def test_query_mcp_execute_preserves_internal_query_protocol(monkeypatch):
     monkeypatch.setattr(query_server, "_call_internal", fake_call_internal)
     result = asyncio.run(
         query_server.query_execute(
-            ctx=_context({"user_id": "10001", "datasource_id": "ds_a"}),
+            ctx=_context({"user_id": "10001"}),
             sql="select 1",
         )
     )

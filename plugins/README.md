@@ -19,6 +19,10 @@ CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL=http://127.0.0.1:3004/mcp
 CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一致>
 ```
 
+当前每个 Query MCP 实例只绑定一个数据源组，数据源组 ID 配置在
+`mcp_servers/query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
+不维护数据源组 ID。
+
 该 MCP 声明为 `required=true`：未安装/未启用插件时 Agent 没有查询能力；插件启用后，
 配置缺失、连接失败、鉴权失败或工具不可用都会阻断 Agent 装配，不静默降级。
 

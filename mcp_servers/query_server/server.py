@@ -14,8 +14,10 @@ from urllib.parse import quote
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from .mcp_auth import build_bearer_auth
+from .permissions import load_member_permission_provider
 from .request_context import read_caller_context
 
 auth_settings, token_verifier = build_bearer_auth()
@@ -42,6 +44,14 @@ def _meta_value(ctx: Context, name: str) -> str:
     return str((ctx.request_context.meta or {}).get(name) or "").strip()
 
 
+def _datasource_id() -> str:
+    """Return the datasource group bound to this Query MCP instance."""
+    datasource_id = str(os.getenv("QUERY_DATASOURCE_ID") or "").strip()
+    if not datasource_id:
+        raise RuntimeError("QUERY_DATASOURCE_ID is required")
+    return datasource_id
+
+
 def _http_header_text(value: str) -> str:
     """Carry arbitrary text through ASCII-only HTTP header values."""
     return quote(value, safe="")
@@ -51,11 +61,8 @@ def _request_context(ctx: Context) -> tuple[dict[str, str], dict[str, Any]]:
     caller = read_caller_context(ctx)
     if not caller.user_id:
         raise ValueError("缺少可信调用者身份")
-    datasource_id = _meta_value(ctx, "datasource_id")
-    if not datasource_id:
-        raise ValueError("缺少可信 datasource_id")
     request_body = {
-        "datasource_id": datasource_id,
+        "datasource_id": _datasource_id(),
         "conversation_id": _meta_value(ctx, "conversation_id") or None,
         "query_text": _meta_value(ctx, "query_text"),
     }
@@ -104,11 +111,53 @@ def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, default=str)
 
 
+async def _allowed_member_ids(ctx: Context) -> frozenset[str] | None:
+    caller = read_caller_context(ctx)
+    return await load_member_permission_provider().allowed_member_ids(
+        user_id=caller.user_id,
+        user_name=caller.user_name,
+        datasource_id=_datasource_id(),
+    )
+
+
+def _filter_execution_targets(payload: dict[str, Any], allowed_member_ids: frozenset[str] | None) -> dict[str, Any]:
+    if allowed_member_ids is None:
+        return payload
+    targets = payload.get("execution_targets")
+    if not isinstance(targets, list):
+        raise RuntimeError("ChatData internal API returned invalid execution_targets")
+    filtered = [
+        target
+        for target in targets
+        if isinstance(target, dict) and str(target.get("member_datasource_id") or "").strip() in allowed_member_ids
+    ]
+    return {**payload, "execution_targets": filtered, "count": len(filtered)}
+
+
+def _authorized_member_ids(
+    requested_member_ids: list[str] | None,
+    allowed_member_ids: frozenset[str] | None,
+) -> list[str]:
+    requested = [
+        str(member_id or "").strip() for member_id in (requested_member_ids or []) if str(member_id or "").strip()
+    ]
+    if allowed_member_ids is None:
+        return requested
+    denied = sorted(set(requested) - allowed_member_ids)
+    if denied:
+        raise ToolError(f"无权查询成员: {', '.join(denied)}")
+    if requested:
+        return requested
+    if not allowed_member_ids:
+        raise ToolError("当前用户没有可查询成员")
+    return sorted(allowed_member_ids)
+
+
 @mcp.tool()
 async def query_list_targets(ctx: Context) -> str:
     """List execution members authorized for the current datasource group."""
     result = await _call_internal(ctx, action="list_execution_targets", action_payload={})
-    return _json(result["payload"])
+    return _json(_filter_execution_targets(result["payload"], await _allowed_member_ids(ctx)))
 
 
 @mcp.tool()
@@ -132,7 +181,10 @@ async def query_execute(
 ) -> str:
     """Execute a semantic DSL or read-only SQL query. Pass exactly one of dsl/sql."""
     action_payload: dict[str, Any] = {
-        "member_datasource_ids": member_datasource_ids or [],
+        "member_datasource_ids": _authorized_member_ids(
+            member_datasource_ids,
+            await _allowed_member_ids(ctx),
+        ),
     }
     if dsl is not None:
         action_payload["dsl"] = dsl
@@ -186,6 +238,8 @@ def main() -> None:
     token = os.getenv("MCP_AUTH_TOKEN", "").strip()
     if not token:
         raise RuntimeError("MCP_AUTH_TOKEN is required; clients must send Authorization: Bearer <token>")
+    _datasource_id()
+    load_member_permission_provider()
     host = os.getenv("QUERY_MCP_HOST", "0.0.0.0")
     port = int(os.getenv("QUERY_MCP_PORT", "3004"))
     mcp.run(transport="streamable-http", host=host, port=port, streamable_http_path="/mcp")

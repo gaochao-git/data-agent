@@ -106,7 +106,8 @@ mcp_servers/data_profiling_server/start.sh
 - `db_query_server/.env`：`CHAT_DATA_HOME`、`MCP_DB_QUERY_PORT`、
   `MCP_DIAG_DB_USER`、`MCP_DIAG_DB_PASSWORD`、`MCP_DIAG_SSH_*`。
 - `ssh_exec_server/.env`：`CHAT_DATA_HOME`、`MCP_SSH_EXEC_PORT`、`MCP_DIAG_SSH_*`。
-- `query_server/.env`：`QUERY_MCP_PORT`、`MCP_AUTH_TOKEN`、
+- `query_server/.env`：`QUERY_MCP_PORT`、`MCP_AUTH_TOKEN`、`QUERY_DATASOURCE_ID`、
+  `MOCK_MEMBER_PERMISSIONS_JSON`、
   `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
 
 ## 目录

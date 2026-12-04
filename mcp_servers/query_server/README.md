@@ -25,9 +25,33 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 
 - `QUERY_MCP_HOST` / `QUERY_MCP_PORT`
 - `MCP_AUTH_TOKEN`
+- `QUERY_DATASOURCE_ID`：当前 Query MCP 实例绑定的数据源组 ID
+- `MOCK_MEMBER_PERMISSIONS_JSON`：临时成员权限映射
 - `CHAT_DATA_INTERNAL_BASE_URL`
 - `CHAT_DATA_INTERNAL_SERVICE_TOKEN`
 - `CHAT_DATA_INTERNAL_TIMEOUT_SECONDS`
+
+一个 Query MCP 进程只服务一个数据源组。Agent 和项目只负责选择、绑定该插件，
+不向 MCP 传递 `datasource_id`；`query_list_targets` 使用本实例配置的数据源组
+列出组内授权执行成员。
+
+## 成员权限
+
+当前先用环境变量模拟后续权限接口：
+
+```json
+{
+  "10001": ["ORG_CODE1", "ORG_CODE2"],
+  "测试用户": ["ORG_CODE1"],
+  "*": []
+}
+```
+
+- 优先按可信 `user_id` 匹配，其次按 `user_name`，最后使用 `*`。
+- `MOCK_MEMBER_PERMISSIONS_JSON` 未配置时，沿用 ChatData 后端返回的成员权限。
+- 配置后，`query_list_targets` 只返回允许成员；`query_execute` 同时拒绝越权成员。
+- `query_execute` 未指定成员时，自动使用当前用户允许的全部成员。
+- 后续接入真实权限接口时，只替换 `permissions.py` 中的 provider 工厂。
 
 ## Lifecycle
 

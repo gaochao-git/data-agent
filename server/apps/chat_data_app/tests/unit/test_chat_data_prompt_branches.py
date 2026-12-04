@@ -124,14 +124,15 @@ def test_system_prompt_uses_provided_skills_xml_or_empty_fallback():
 
 
 def test_system_prompt_environment_block_ignores_workspace_root():
-    """环境块是纯静态目录树（含 semantic 快照与 /mnt/skills），workspace_root 入参不参与拼装。"""
+    """环境块是纯静态目录树（含项目映射与 /mnt/skills），workspace_root 入参不参与拼装。"""
     with_root = chat_data.build_unified_system_prompt(AgentRuntimeOptions(), workspace_root="/mnt/user-data/workspace")
 
     assert "## 环境" in with_root
     assert "├── workspace/   中间文件写入该工作区" in with_root
-    # semantic/ 与 /mnt/skills 在环境块集中声明一次（只写目录属性，检索流程在技能文档）
+    # 项目映射与 /mnt/skills 在环境块集中声明一次（只写目录属性，检索流程在技能文档）
     assert "└── .system/ 系统数据区（只读，不可写、不可删）" in with_root
-    assert "├── semantic/      语义模型目录" in with_root
+    assert "├── project/       当前项目文件只读映射" in with_root
+    assert "semantic/      语义模型目录" not in with_root
     assert "_semantic_catalog.yaml" not in with_root
     assert "├── query_result/  查询结果卸载文件" in with_root
     assert "└── tool-offload/  其它工具大结果卸载文件" in with_root
