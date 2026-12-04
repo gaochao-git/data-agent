@@ -13,6 +13,7 @@ import {
 } from '../api'
 import type {
   ChatDataProject,
+  ChatDataProjectDirectoryEntry,
   ChatDataProjectFileChangePayload
 } from '../types/project'
 import {
@@ -69,6 +70,7 @@ const mode = ref<EditorMode>('create-project')
 const projectId = ref('')
 const plugins = ref<Array<{ name: string; display_name: string; enabled: boolean }>>([])
 const fileRows = ref<ProjectFileRow[]>([])
+const projectDirectories = ref<ChatDataProjectDirectoryEntry[]>([])
 const selectedFileKey = ref<number | null>(null)
 const fileViewMode = ref<'edit' | 'preview'>('edit')
 const projectDirectoryInputRef = ref<HTMLInputElement | null>(null)
@@ -119,7 +121,7 @@ const selectedFileIsMarkdown = computed(() => {
   const extension = file.path.split('.').pop()?.toLowerCase() || ''
   return extension === 'md' || extension === 'markdown'
 })
-const fileTree = computed(() => buildProjectFileTree(fileRows.value))
+const fileTree = computed(() => buildProjectFileTree(fileRows.value, projectDirectories.value))
 const fileRowMap = computed(() => new Map(fileRows.value.map(row => [row.key, row])))
 const projectFileRow = (rowKey?: string | number) =>
   fileRowMap.value.get(Number(rowKey)) || null
@@ -143,6 +145,7 @@ const resetForm = () => {
   form.description = ''
   form.plugin_names = []
   fileRows.value = []
+  projectDirectories.value = []
   selectedFileKey.value = null
   fileViewMode.value = 'edit'
   loadingFileKey.value = null
@@ -218,7 +221,7 @@ const removeFileRow = (index: number) => {
   if (fileRows.value.length === 0) {
     selectedFileKey.value = null
     fileViewMode.value = 'edit'
-    if (!isCreateProject.value) addFileRow()
+    if (!isCreateProject.value && projectDirectories.value.length === 0) addFileRow()
     return
   }
   if (removedKey === selectedFileKey.value) {
@@ -254,6 +257,7 @@ const loadOptions = async () => {
 const fillProjectConfig = (project?: ChatDataProject) => {
   if (!project) return
   form.plugin_names = [...(project.plugin_names || [])]
+  projectDirectories.value = [...(project.project_directories || [])]
   fileRows.value = [...(project.project_files || [])]
     .sort((left, right) => left.path.localeCompare(right.path))
     .map(entry => ({
@@ -268,7 +272,7 @@ const fillProjectConfig = (project?: ChatDataProject) => {
       status: 'pending' as const,
       error: ''
     }))
-  if (fileRows.value.length === 0) addFileRow()
+  if (fileRows.value.length === 0 && projectDirectories.value.length === 0) addFileRow()
   const first = fileRows.value[0]
   selectedFileKey.value = first?.key || null
   if (first) void ensureFileContent(first)

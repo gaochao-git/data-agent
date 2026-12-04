@@ -786,28 +786,23 @@ const handleProjectTreeDragLeave = (event: DragEvent) => {
 }
 
 const handleProjectTreeDrop = (event: DragEvent) => {
-  if (!event.dataTransfer?.files?.length) return
-  event.preventDefault()
-  event.stopPropagation()
-  const targetDirectory = externalDragTargetDirectory(event)
-  externalDropTargetPath.value = ''
-  void uploadProjectFiles(Array.from(event.dataTransfer.files), targetDirectory, false)
-}
-
-const handleProjectRootDrop = (event: DragEvent) => {
-  if (!canManageProjectFiles.value) return
-  event.preventDefault()
   const files = Array.from(event.dataTransfer?.files || [])
   if (files.length > 0) {
+    event.preventDefault()
     event.stopPropagation()
+    const targetDirectory = externalDragTargetDirectory(event)
     externalDropTargetPath.value = ''
-    void uploadProjectFiles(files, '', false)
+    void uploadProjectFiles(files, targetDirectory, false)
     return
   }
-  const sourcePath = draggingProjectNodePath.value
-  if (!sourcePath) return
-  const targetPath = projectPathBaseName(sourcePath)
-  void performProjectNodeMove(sourcePath, targetPath)
+  if (draggingProjectNodePath.value && !externalDragTargetDirectory(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    void performProjectNodeMove(
+      draggingProjectNodePath.value,
+      projectPathBaseName(draggingProjectNodePath.value)
+    )
+  }
 }
 
 const resetMemberForm = () => {
@@ -1157,20 +1152,9 @@ defineExpose({ ensureLoaded })
                     @drop="handleProjectTreeDrop"
                   >
                     <div
-                      :class="[
-                        'mx-2 mt-2 flex shrink-0 items-center gap-1.5 rounded border border-dashed px-2 py-1.5 text-xs transition-colors',
-                        externalDropTargetPath === '' && draggingProjectNodePath
-                          ? 'border-blue-300 bg-blue-50 text-blue-700'
-                          : 'border-slate-200 bg-white text-slate-500'
-                      ]"
-                      @click="selectProjectRoot"
-                      @dragover.prevent
-                      @drop="handleProjectRootDrop"
+                      class="min-h-0 flex-1 overflow-y-auto p-2"
+                      @click.self="selectProjectRoot"
                     >
-                      <i class="fa-regular fa-folder-open w-3 text-center text-amber-500"></i>
-                      <span class="truncate">项目根目录</span>
-                    </div>
-                    <div class="mt-1 min-h-0 flex-1 overflow-y-auto p-2">
                       <el-tree
                         :data="projectFileTree"
                         node-key="key"
