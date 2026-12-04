@@ -413,7 +413,7 @@ defineExpose({ ensureLoaded })
             <el-button
               link
               size="small"
-              type="primary"
+              :type="row.scope_type === 'selected' ? 'warning' : 'primary'"
               :title="row.scope_type === 'selected' ? '指定人员可用，点击查看和修改' : '全部用户可用，点击查看和修改'"
               @click="openPermissionDialog(row)"
             >

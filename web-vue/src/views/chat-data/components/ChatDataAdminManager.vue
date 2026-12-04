@@ -184,7 +184,7 @@ const switchNav = async (item: AdminNavItem) => {
             type="button"
             :class="[
               'flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-xs transition-colors',
-              activeNav === item.key && !item.disabled ? 'bg-white text-blue-600 shadow-sm' : '',
+              activeNav === item.key && !item.disabled ? 'bg-blue-50 font-medium text-blue-600 shadow-sm' : '',
               item.disabled ? 'cursor-not-allowed text-slate-300' : '',
               !item.disabled && activeNav !== item.key ? 'text-slate-600 hover:bg-white/70 hover:text-slate-800' : ''
             ]"
