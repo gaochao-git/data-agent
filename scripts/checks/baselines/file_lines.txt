@@ -11,7 +11,7 @@ server/apps/chat_data_app/tests/unit/test_conversation_workspace.py
 server/apps/chat_data_app/tests/unit/test_skill_service.py
 server/apps/chat_data_app/tests/unit/test_datasource_manager.py
 server/apps/chat_data_app/tests/unit/test_builder_sql_compiler.py
-server/apps/chat_data_app/tests/unit/test_workspace_execution_coverage.py
+server/apps/agent_app/tests/unit/test_workspace_execution_coverage.py
 server/apps/chat_data_app/tests/unit/test_semantic_config_routes.py
 server/apps/chat_data_app/tests/unit/test_query_runtime_branches.py
 server/apps/chat_data_app/tests/unit/test_chat_data_ossie_importer.py

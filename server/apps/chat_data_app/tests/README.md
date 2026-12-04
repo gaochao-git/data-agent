@@ -1,6 +1,7 @@
 # ChatData 测试说明
 
-当前测试目录只保留仍在维护的测试资产：
+当前测试目录只保留 ChatData 业务实现、路由和业务装配测试。
+纯 `agent_app` 测试位于 `apps/agent_app/tests`。
 
 ```text
 tests/

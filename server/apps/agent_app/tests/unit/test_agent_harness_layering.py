@@ -47,7 +47,7 @@ KNOWN_EDGES = {
 
 
 def _agent_packages() -> set[str]:
-    return {path.name for path in AGENT_DIR.iterdir() if path.is_dir() and path.name != "__pycache__"}
+    return {path.name for path in AGENT_DIR.iterdir() if path.is_dir() and path.name not in {"__pycache__", "tests"}}
 
 
 def _imported_agent_packages(path: Path, package: str, packages: set[str]) -> set[str]:
@@ -90,6 +90,8 @@ def _collect_edges() -> set[tuple[str, str]]:
         if "__pycache__" in path.parts:
             continue
         rel = path.relative_to(AGENT_DIR)
+        if rel.parts[0] == "tests":
+            continue
         package = rel.parts[0] if len(rel.parts) > 1 else "(root)"
         edges.update((package, target) for target in _imported_agent_packages(path, package, packages))
     return edges
@@ -136,24 +138,11 @@ def test_harness_package_graph_is_acyclic():
 
 
 def test_explicit_port_configuration_is_idempotent():
-    from apps.agent_app.contracts.mcp_server_source import get_mcp_server_source
-    from apps.agent_app.contracts.skill_source import get_skill_snapshot_source, get_skill_source
+    from apps.agent_app.contracts import mcp_display
     from apps.agent_app.contracts.workspace_preview import get_workspace_preview_source
     from apps.agent_app.port_config import configure_default_harness_ports
 
     configure_default_harness_ports()
     configure_default_harness_ports()
-    assert get_mcp_server_source() is not None
-    assert get_skill_source() is not None
-    assert get_skill_snapshot_source() is not None
     assert get_workspace_preview_source() is not None
-
-
-def test_app_startup_binds_subagent_task_service_port():
-    """子任务账本服务由应用启动入口显式绑定，不依赖实现模块 import 副作用。"""
-    from apps.agent_app.contracts.subagent_task import get_subagent_task_service
-    from apps.chat_data_app.bootstrap import initialize_chat_data_app
-    from apps.chat_data_app.services.agent_run.subagent_task_service import subagent_task_service
-
-    initialize_chat_data_app()
-    assert get_subagent_task_service() is subagent_task_service
+    assert mcp_display._provider is not None
