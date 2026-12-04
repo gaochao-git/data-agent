@@ -721,7 +721,8 @@ export function createDashboardFromSpec(data: {
   return request({
     url: `/agents/api/chatdata/dashboards/from-spec`,
     method: 'post',
-    data
+    data,
+    timeout: 180000 // 最多 12 张卡片需要并发预执行 SQL
   })
 }
 

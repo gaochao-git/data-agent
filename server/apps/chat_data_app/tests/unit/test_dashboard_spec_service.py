@@ -138,6 +138,22 @@ def test_validate_dashboard_spec_structure_rejects_semantic_fields():
     assert "卡片「旧卡片」不允许字段 semantic_config_id；看板卡片必须直接提供 sql" in errors
 
 
+def test_validate_dashboard_spec_structure_rejects_more_than_12_cards():
+    cards = [
+        {
+            "title": f"卡片 {index + 1}",
+            "chart_type": "kpi",
+            "layout": {"x": index % 12, "y": index // 12, "w": 1, "h": 1},
+            "sql": "select 1",
+        }
+        for index in range(13)
+    ]
+
+    errors = validate_dashboard_spec_structure({"dashboard_name": "超限看板", "cards": cards})
+
+    assert "cards 最多 12 张，当前 13 张" in errors
+
+
 def test_filter_executable_dashboard_panel_plans_filters_failed_sql(monkeypatch):
     async def fake_preflight(_datasource_id: str, sql: str, user_id: str = "system", username: str | None = None):
         assert username == "测试用户"
@@ -164,6 +180,50 @@ def test_filter_executable_dashboard_panel_plans_filters_failed_sql(monkeypatch)
     assert executable[1]["card"]["title"] == "失败卡片"
     assert executable[1]["error"] == "字段不存在"
     assert warnings == ["卡片「失败卡片」预执行失败：字段不存在"]
+
+
+def test_filter_executable_dashboard_panel_plans_runs_with_bounded_concurrency(monkeypatch):
+    in_flight = 0
+    peak_in_flight = 0
+
+    async def fake_preflight(*_args, **_kwargs):
+        nonlocal in_flight, peak_in_flight
+        in_flight += 1
+        peak_in_flight = max(peak_in_flight, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return True, ""
+
+    monkeypatch.setattr(
+        "apps.chat_data_app.services.dashboard.spec_service.execute_dashboard_panel_sql_preflight",
+        fake_preflight,
+    )
+    plans = [
+        {"index": index, "card": {"title": f"卡片 {index + 1}"}, "sql": "select 1", "chart_type": "kpi"}
+        for index in range(4)
+    ]
+
+    marked, warnings = asyncio.run(filter_executable_dashboard_panel_plans(plans, datasource_id="ds_a"))
+
+    assert marked == plans
+    assert warnings == []
+    assert peak_in_flight > 1
+
+
+def test_filter_executable_dashboard_panel_plans_isolates_preflight_exceptions(monkeypatch):
+    async def fake_preflight(*_args, **_kwargs):
+        raise RuntimeError("权限接口不可用")
+
+    monkeypatch.setattr(
+        "apps.chat_data_app.services.dashboard.spec_service.execute_dashboard_panel_sql_preflight",
+        fake_preflight,
+    )
+    plans = [{"index": 0, "card": {"title": "异常卡片"}, "sql": "select 1", "chart_type": "kpi"}]
+
+    marked, warnings = asyncio.run(filter_executable_dashboard_panel_plans(plans, datasource_id="ds_a"))
+
+    assert marked[0]["error"] == "权限接口不可用"
+    assert warnings == ["卡片「异常卡片」预执行失败：权限接口不可用"]
 
 
 def test_create_dashboard_from_spec_payload_skips_sql_precheck(monkeypatch):
@@ -615,6 +675,7 @@ def test_validate_dashboard_spec_payload_validation_and_execute_sql(monkeypatch)
         )
     )
     assert invalid["valid"] is False
+    assert invalid["datasource_id"] == "ds_a"
     assert invalid["panels"] == []
 
     async def fake_filter(plans, **_kwargs):
@@ -642,6 +703,7 @@ def test_validate_dashboard_spec_payload_validation_and_execute_sql(monkeypatch)
         )
     )
     assert valid["valid"] is True
+    assert valid["datasource_id"] == "ds_a"
     assert valid["valid_count"] == 1
     assert valid["warnings"] == ["预执行警告"]
     assert valid["panels"][0]["sql"] == "select 1"

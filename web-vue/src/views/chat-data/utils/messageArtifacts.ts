@@ -6,7 +6,7 @@
  * - 交付产物（document/spreadsheet/presentation/markdown/html/yaml）清单；
  * - 看板 spec / 图表 spec 预览卡片的派生信息。
  *
- * 全部为纯函数：涉及会话上下文的（数据源/语义模型/会话 ID 兜底、产物内容缓存）
+ * 全部为纯函数：涉及会话上下文的（数据源/会话 ID 兜底、产物内容缓存）
  * 通过参数显式传入，组件层负责响应式装配。
  */
 import type { Message, ToolCallInfo } from '../types'
@@ -43,22 +43,47 @@ export const getPresentedArtifacts = (tool?: ToolCallInfo | null): Array<Record<
   return artifacts.filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object' && !Array.isArray(item))
 }
 
+const DASHBOARD_VALIDATION_TOOL_PATTERN = /(?:^|_)dashboard_validate$/
+
+const getDashboardValidationPayload = (tool: ToolCallInfo): Record<string, unknown> | null => {
+  if (tool.status !== 'completed' || !DASHBOARD_VALIDATION_TOOL_PATTERN.test(tool.tool_name)) return null
+  const payload = parseToolResultPayload(tool.result)
+  if (!payload) return null
+  const normalized: Record<string, unknown> = {}
+  if (typeof payload.datasource_id === 'string' && payload.datasource_id.trim()) {
+    normalized.datasource_id = payload.datasource_id.trim()
+  }
+  if (typeof payload.valid_count === 'number') normalized.valid_count = payload.valid_count
+  if (Array.isArray(payload.warnings)) normalized.warnings = payload.warnings.map(item => String(item))
+  return Object.keys(normalized).length ? normalized : null
+}
+
 export const getPresentedArtifactTools = (message: Message, artifactType: string): ToolCallInfo[] => {
   const tools: ToolCallInfo[] = []
+  let latestDashboardValidation: Record<string, unknown> | null = null
   for (const tool of message.toolCalls || []) {
+    const dashboardValidation = getDashboardValidationPayload(tool)
+    if (dashboardValidation) {
+      latestDashboardValidation = dashboardValidation
+      continue
+    }
     if (tool.tool_name !== 'present_artifacts') continue
     getPresentedArtifacts(tool).forEach((artifact, index) => {
       if (String(artifact.artifact_type || '').trim() !== artifactType) return
       const filePath = normalizeVisiblePath(artifact.file_path)
       if (!filePath) return
+      const resultPayload: Record<string, unknown> = {
+        ...artifact,
+        file_path: filePath,
+        presentation_tool_call_id: tool.tool_call_id,
+      }
+      if (artifactType === 'dashboard_spec' && latestDashboardValidation) {
+        Object.assign(resultPayload, latestDashboardValidation)
+      }
       tools.push({
         ...tool,
         tool_call_id: `${tool.tool_call_id}:${artifactType}:${filePath || index}`,
-        result: JSON.stringify({
-          ...artifact,
-          file_path: filePath,
-          presentation_tool_call_id: tool.tool_call_id,
-        }),
+        result: JSON.stringify(resultPayload),
       })
     })
   }

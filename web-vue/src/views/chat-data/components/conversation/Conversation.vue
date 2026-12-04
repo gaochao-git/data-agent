@@ -3022,7 +3022,7 @@ const handleKeyDown = (event: KeyboardEvent) => {
                           class="mt-2 text-[11px] text-amber-600"
                         >
                           <i class="fa-solid fa-triangle-exclamation mr-1"></i>
-                          {{ getDashboardPreviewWarningCount(getDashboardSpecFromTool(tool)) }} 条校验提示，写入时会跳过不可生成 SQL 的卡片。
+                          {{ getDashboardPreviewWarningCount(getDashboardSpecFromTool(tool)) }} 条校验提示，写入后需调整不可执行卡片。
                         </div>
                       </div>
                       <button

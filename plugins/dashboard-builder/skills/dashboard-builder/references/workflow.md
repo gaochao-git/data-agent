@@ -51,7 +51,7 @@
 5. 如枚举、状态、类型、时间或金额等字段存储口径不明确，通过查询工具做抽样确认
 6. 内部构建完整 `dashboard_spec`，每张卡片必须包含 `sql`
 7. **一次批量校验整份规格**：调用 `mcp_dashboard_validate(dashboard_spec=dashboard_spec)`，参数必须是包含 `dashboard_name` 和完整 `cards` 数组的整个规格。
-8. 工具返回 `valid_count`、逐卡 `panels` 和 `warnings`；不要为每张卡片单独调用校验。如果有卡片失败，修正完整 `dashboard_spec` 后再次整体提交，不能拆卡片重试。
+8. 工具返回绑定数据源、`valid_count`、逐卡 `panels` 和 `warnings`；不要为每张卡片单独调用校验。如果有卡片失败，修正完整 `dashboard_spec` 后再次整体提交，不能拆卡片重试。
 9. 校验通过后用 `file_write(file_path="/mnt/user-data/workspace/dashboard_draft.json", content=dashboard_spec)` 写入草稿
 10. 校验完成后用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将草稿移入最终产物区；不要再次用 `file_write` 重写相同内容
 11. 只有用户明确要求修改某个已有看板预览文件时，才先 `file_read` 该 outputs 文件并用 `file_edit(file_path, old_content, new_content)` 精确替换一段完整且唯一的原文；需要整体覆盖时改用 `file_write`

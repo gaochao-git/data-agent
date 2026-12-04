@@ -30,12 +30,12 @@ const presentTool = (artifacts: unknown[], extra: Record<string, unknown> = {}):
   result: JSON.stringify({ artifacts, ...extra }),
 })
 
-const messageWith = (tool: ToolCallInfo): Message => ({
+const messageWith = (...tools: ToolCallInfo[]): Message => ({
   id: 'm1',
   role: 'assistant',
   content: '',
   timestamp: new Date(),
-  toolCalls: [tool],
+  toolCalls: tools,
 } as unknown as Message)
 
 describe('parseToolResultPayload', () => {
@@ -72,6 +72,39 @@ describe('getPresentedArtifacts / getPresentedArtifactTools', () => {
     const payload = parseToolResultPayload(tools[0]!.result)
     expect(payload?.file_path).toBe('outputs/dash.json')
     expect(payload?.presentation_tool_call_id).toBe('call-1')
+  })
+
+  it('carries the bound datasource and validation counters from Dashboard MCP', () => {
+    const validationTool: ToolCallInfo = {
+      tool_call_id: 'call-validate',
+      tool_name: 'mcp_dashboard_validate',
+      args: {},
+      status: 'completed',
+      result: JSON.stringify({
+        datasource_id: 'ds_bound',
+        valid_count: 1,
+        warnings: ['卡片 A 不可执行'],
+      }),
+    }
+    const message = messageWith(
+      validationTool,
+      presentTool([{ artifact_type: 'dashboard_spec', file_path: 'outputs/dash.json' }]),
+    )
+    const [tool] = getPresentedArtifactTools(message, 'dashboard_spec')
+    const payload = parseToolResultPayload(tool!.result)
+    const contents = {
+      [getPresentedArtifactKey(tool)]: JSON.stringify({
+        dashboard_spec: { dashboard_name: '看板', cards: [{ title: 'A' }] },
+      }),
+    }
+    const dashboardPayload = getDashboardSpecFromTool(tool, contents, { datasourceId: 'ds_page', conversationId: 'conv_1' })
+
+    expect(payload?.datasource_id).toBe('ds_bound')
+    expect(payload?.valid_count).toBe(1)
+    expect(payload?.warnings).toEqual(['卡片 A 不可执行'])
+    expect(dashboardPayload?.datasource_id).toBe('ds_bound')
+    expect(dashboardPayload?.writable_card_count).toBe(1)
+    expect(dashboardPayload?.validation_warnings).toEqual(['卡片 A 不可执行'])
   })
 })
 

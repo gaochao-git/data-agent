@@ -69,7 +69,7 @@ async def _call_internal(
     dashboard_spec: dict[str, Any],
 ) -> dict[str, Any]:
     headers, base_body = _request_context(ctx)
-    timeout = float(os.getenv("CHAT_DATA_INTERNAL_TIMEOUT_SECONDS", "60"))
+    timeout = float(os.getenv("CHAT_DATA_INTERNAL_TIMEOUT_SECONDS", "180"))
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
             f"{_internal_base_url()}/internal/dashboard/validate",

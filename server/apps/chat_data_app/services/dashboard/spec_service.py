@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from datetime import datetime
 from typing import Any
@@ -16,6 +17,8 @@ from .service import PanelWritePayload, get_dashboard_service
 
 logger = get_logger(__name__)
 
+DASHBOARD_MAX_CARDS = 12
+DASHBOARD_PREFLIGHT_CONCURRENCY = 4
 DASHBOARD_ALLOWED_KPI_ICONS = {
     "fa-users",
     "fa-user",
@@ -128,7 +131,7 @@ def _validate_card_layout(title: str, layout: dict[str, Any]) -> list[str]:
 def _validate_spec_cards(cards: list[Any]) -> list[str]:
     """逐卡校验 SQL 看板结构。"""
     errors: list[str] = []
-    for index, card in enumerate(cards[:12]):
+    for index, card in enumerate(cards[:DASHBOARD_MAX_CARDS]):
         if not isinstance(card, dict):
             errors.append(f"卡片{index + 1} 必须是对象")
             continue
@@ -148,6 +151,8 @@ def validate_dashboard_spec_structure(dashboard_spec: dict[str, Any]) -> list[st
     if not cards:
         errors.append("cards 必须是非空数组")
         return errors
+    if len(cards) > DASHBOARD_MAX_CARDS:
+        errors.append(f"cards 最多 {DASHBOARD_MAX_CARDS} 张，当前 {len(cards)} 张")
     errors.extend(_validate_spec_cards(cards))
     return errors
 
@@ -166,7 +171,7 @@ def build_dashboard_panel_plans(cards: list[Any]) -> tuple[list[dict[str, Any]],
     """提取并校验每张看板卡片直接提供的 SQL。"""
     panel_plans: list[dict[str, Any]] = []
     warnings: list[str] = []
-    for index, card in enumerate(cards[:12]):
+    for index, card in enumerate(cards[:DASHBOARD_MAX_CARDS]):
         if not isinstance(card, dict):
             continue
         try:
@@ -249,29 +254,56 @@ async def filter_executable_dashboard_panel_plans(
     username: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """标记写入前无法执行的面板 SQL，保留原卡片用于看板占位展示。"""
-    marked_plans: list[dict[str, Any]] = []
-    warnings: list[str] = []
-    for plan in panel_plans:
-        raw_card = plan.get("card")
-        card = raw_card if isinstance(raw_card, dict) else {}
-        if plan.get("error"):
-            marked_plans.append(plan)
-            continue
-        ok, error = await execute_dashboard_panel_sql_preflight(
-            datasource_id, str(plan.get("sql") or ""), user_id=user_id, username=username
+    semaphore = asyncio.Semaphore(DASHBOARD_PREFLIGHT_CONCURRENCY)
+    results = await asyncio.gather(
+        *(
+            _mark_dashboard_panel_plan(
+                plan,
+                datasource_id=datasource_id,
+                user_id=user_id,
+                username=username,
+                semaphore=semaphore,
+            )
+            for plan in panel_plans
         )
-        if ok:
-            marked_plans.append(plan)
-        else:
-            warnings.append(f"卡片「{card.get('title') or int(plan.get('index') or 0) + 1}」预执行失败：{error}")
-            marked = dict(plan)
-            marked["error"] = error or "SQL 预执行失败"
-            marked_plans.append(marked)
-    return marked_plans, warnings
+    )
+    return [plan for plan, _warning in results], [warning for _plan, warning in results if warning]
 
 
-def _summarize_dashboard_validation(panel_plans: list[dict[str, Any]], warnings: list[str]) -> dict[str, Any]:
+async def _mark_dashboard_panel_plan(
+    plan: dict[str, Any],
+    *,
+    datasource_id: str,
+    user_id: str,
+    username: str | None,
+    semaphore: asyncio.Semaphore,
+) -> tuple[dict[str, Any], str]:
+    """并发预执行单张卡片，并保持原计划顺序返回。"""
+    raw_card = plan.get("card")
+    card = raw_card if isinstance(raw_card, dict) else {}
+    if plan.get("error"):
+        return plan, ""
+    try:
+        async with semaphore:
+            ok, error = await execute_dashboard_panel_sql_preflight(
+                datasource_id, str(plan.get("sql") or ""), user_id=user_id, username=username
+            )
+    except Exception as err:
+        logger.error("看板面板预执行标记异常: datasource_id=%s error=%s", datasource_id, err, exc_info=True)
+        ok, error = False, str(err) or "SQL 预执行异常"
+    if ok:
+        return plan, ""
+    label = card.get("title") or int(plan.get("index") or 0) + 1
+    marked = dict(plan)
+    marked["error"] = error or "SQL 预执行失败"
+    return marked, f"卡片「{label}」预执行失败：{marked['error']}"
+
+
+def _summarize_dashboard_validation(
+    panel_plans: list[dict[str, Any]], warnings: list[str], datasource_id: str
+) -> dict[str, Any]:
     return {
+        "datasource_id": datasource_id,
         "valid": any(not plan.get("error") for plan in panel_plans),
         "valid_count": len([plan for plan in panel_plans if not plan.get("error")]),
         "warnings": warnings,
@@ -309,6 +341,7 @@ async def validate_dashboard_spec_payload(
     structure_errors = validate_dashboard_spec_structure(spec)
     if structure_errors:
         return {
+            "datasource_id": datasource_id,
             "valid": False,
             "valid_count": 0,
             "warnings": structure_errors,
@@ -323,7 +356,7 @@ async def validate_dashboard_spec_payload(
             username=username,
         )
         warnings.extend(execution_warnings)
-    return _summarize_dashboard_validation(panel_plans, warnings)
+    return _summarize_dashboard_validation(panel_plans, warnings, datasource_id)
 
 
 def _chart_type_label(chart_type: str) -> str:
@@ -473,7 +506,7 @@ async def _create_dashboard_panels(
     valid_sql_by_index = {int(item["index"]): item for item in validation["panels"]}
     raw_cards = spec.get("cards")
     cards = raw_cards if isinstance(raw_cards, list) else []
-    for index, card in enumerate(cards[:12]):
+    for index, card in enumerate(cards[:DASHBOARD_MAX_CARDS]):
         plan = valid_sql_by_index.get(index)
         if not isinstance(card, dict):
             continue

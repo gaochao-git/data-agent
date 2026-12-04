@@ -255,7 +255,7 @@ SQL 应输出图表所需字段。常用约定：
 
 1. 为每张卡片取得已经确认的只读 SQL，再生成完整 `dashboard_spec`；每张卡片必须包含 `sql`。
 2. SQL 必须是当前会话绑定数据源可执行的单条只读查询。
-3. **看板必须批量校验**：调用一次 `mcp_dashboard_validate(dashboard_spec=dashboard_spec)`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会返回 `valid_count`、逐卡 `panels` 和 `warnings`。
+3. **看板必须批量校验**：调用一次 `mcp_dashboard_validate(dashboard_spec=dashboard_spec)`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会返回绑定数据源、`valid_count`、逐卡 `panels` 和 `warnings`。
 4. 根据批量返回的 `panels`、`warnings` 和执行错误修正完整 `dashboard_spec`，再整体调用 `mcp_dashboard_validate`；禁止将每张卡片的 SQL 拆开单独校验。
 5. 有效卡片数量满足用户目标后，写入 `/mnt/user-data/workspace/dashboard_draft.json` 草稿。
 6. 新建预览时用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将校验完成的草稿移入新的预览文件；只有用户明确要求修改已有预览时，才先 `file_read` 再用 `file_edit` 精确替换唯一内容，或直接在该 outputs 文件用 `file_write` 整体覆盖。

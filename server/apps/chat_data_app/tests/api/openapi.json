@@ -1078,6 +1078,7 @@
         "type": "object"
       },
       "DashboardFromSpecRequest": {
+        "additionalProperties": false,
         "description": "根据 AI 看板规格创建大屏请求",
         "properties": {
           "conversation_id": {
@@ -1109,18 +1110,6 @@
             ],
             "description": "数据源ID",
             "title": "Datasource Id"
-          },
-          "semantic_config_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "语义配置ID",
-            "title": "Semantic Config Id"
           }
         },
         "required": [
@@ -1706,6 +1695,30 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InternalDashboardValidationRequest": {
+        "additionalProperties": false,
+        "description": "Trusted SQL dashboard validation request forwarded by Dashboard MCP.",
+        "properties": {
+          "dashboard_spec": {
+            "additionalProperties": true,
+            "description": "包含 dashboard_name 与 cards 的 SQL 看板规格",
+            "title": "Dashboard Spec",
+            "type": "object"
+          },
+          "datasource_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Datasource Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dashboard_spec",
+          "datasource_id"
+        ],
+        "title": "InternalDashboardValidationRequest",
         "type": "object"
       },
       "InternalQueryActionRequest": {
@@ -15955,6 +15968,51 @@
         "summary": "Get File Content Api",
         "tags": [
           "ChatData 上传文件"
+        ]
+      }
+    },
+    "/internal/dashboard/validate": {
+      "post": {
+        "description": "Validate a SQL dashboard specification for the Dashboard MCP server.",
+        "operationId": "validate_dashboard_internal_dashboard_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InternalDashboardValidationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Validate Dashboard",
+        "tags": [
+          "ChatData Internal Dashboard"
         ]
       }
     },
