@@ -2650,10 +2650,6 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
     ElMessage.warning(`请先选择${selectedContextLabel.value}`)
     return
   }
-  if (props.executionTargets.length > 0 && selectedMemberDatasourceIds.value.length === 0) {
-    ElMessage.warning('请选择执行对象')
-    return
-  }
   if (hasParsingFiles.value) {
     ElMessage.warning('请等待文件上传完成')
     return

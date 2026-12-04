@@ -88,6 +88,7 @@ server/conf/*
 server/apps/chat_data_app/tests/reports/*
 server/apps/chat_data_app/tests/logs/*
 server/coverage.xml
+.playwright-cli/
 
 # 运行日志
 logs/*

@@ -1202,6 +1202,7 @@ const syncConversationExecutionTargets = () => {
 
 watch(
   () => [
+    selectedProjectId.value,
     selectedDatasourceId.value,
     currentDatasource.value?.template_datasource_id,
     executionTargets.value.map(item => item.member_datasource_id).join(','),
@@ -1244,7 +1245,6 @@ const draftExecutionTargets = computed<ExecutionTargetOption[]>(() => (
 ))
 
 const canChangeDraftDatasource = computed(() => datasources.value.length > 1)
-const canChangeDraftProject = computed(() => selectableProjects.value.length > 1)
 const projectSelectLockReason = computed(() => {
   if (!showContextSelectorDialog.value || !isConversationContextMode.value) return ''
   if (selectableProjects.value.length <= 1) return '当前仅有一个可参与项目，无可切换项'
@@ -1266,19 +1266,6 @@ const datasourceSelectLockReason = computed(() => {
 })
 
 const openContextSelector = () => {
-  if (isConversationContextMode.value) {
-    if (loadingProjects.value) {
-      ElMessage.info('项目加载中，请稍后')
-      return
-    }
-    if (selectableProjects.value.length === 0) {
-      ElMessage.warning('暂无已参与项目，请先在后台创建项目或添加项目成员')
-      return
-    }
-    draftSelectedProjectId.value = selectedProjectId.value || selectableProjects.value[0]!.project_id
-    showContextSelectorDialog.value = true
-    return
-  }
   // 无数据源：不打开选择器（无可选项），提示原因；管理员可走旁边齿轮入口配置
   if (noMatchedDatasource.value) {
     ElMessage.warning(noMatchedDatasourceDesc.value)
@@ -1286,9 +1273,32 @@ const openContextSelector = () => {
   }
   draftSelectedDatasourceId.value = selectedDatasourceId.value || resolveDefaultDatasourceId(datasources.value)
   draftSelectedMemberDatasourceIds.value = [...activeMemberDatasourceIds.value]
-  draftDefaultAllExecutionTargets.value = isConversationContextMode.value
+  draftDefaultAllExecutionTargets.value = false
   showContextSelectorDialog.value = true
 }
+
+const handleProjectPopoverShow = () => {
+  if (loadingProjects.value) {
+    showContextSelectorDialog.value = false
+    ElMessage.info('项目加载中，请稍后')
+    return
+  }
+  if (selectableProjects.value.length === 0) {
+    showContextSelectorDialog.value = false
+    ElMessage.warning('暂无已参与项目，请先在后台创建项目或添加项目成员')
+    return
+  }
+  draftSelectedProjectId.value = selectedProjectId.value || selectableProjects.value[0]!.project_id
+}
+
+const handleProjectPopoverSelect = (projectId: string) => {
+  draftSelectedProjectId.value = projectId
+  handleConfirmProjectContext()
+}
+
+watch(isConversationContextMode, () => {
+  showContextSelectorDialog.value = false
+})
 
 watch(
   () => [
@@ -1321,7 +1331,6 @@ const handleConfirmProjectContext = () => {
   selectedProjectId.value = project.project_id
   currentConversationProjectId.value = project.project_id
   currentConversationDatasourceId.value = null
-  conversationMemberDatasourceIds.value = []
   showContextSelectorDialog.value = false
 }
 
@@ -1346,10 +1355,6 @@ const handleConfirmDatasourceContext = () => {
 }
 
 const handleConfirmContextSelector = () => {
-  if (isConversationContextMode.value) {
-    handleConfirmProjectContext()
-    return
-  }
   handleConfirmDatasourceContext()
 }
 
@@ -1374,10 +1379,6 @@ const showSidebarFooter = computed(() => {
   if (viewMode.value === 'dashboard') return false
   return showSidebarContextBar.value || canManageDatasource.value
 })
-
-const contextSelectorTitle = computed(() => (
-  isConversationContextMode.value ? '选择项目' : '选择数据源组和执行对象'
-))
 
 watch(selectedDatasourceId, () => {
   metricSelectedSemanticConfigId.value = null
@@ -1819,8 +1820,65 @@ onMounted(async () => {
               class="flex items-stretch overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
               :class="showSidebarContextBar ? 'min-w-0 flex-1' : 'ml-auto shrink-0'"
             >
+              <el-popover
+                v-if="isConversationContextMode && showSidebarContextBar"
+                v-model:visible="showContextSelectorDialog"
+                placement="top-start"
+                trigger="click"
+                :width="360"
+                :show-arrow="false"
+                popper-class="project-context-popover"
+                @show="handleProjectPopoverShow"
+              >
+                <template #reference>
+                  <button
+                    class="flex h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left transition-colors hover:bg-slate-50"
+                    :title="currentContextSummary"
+                    :aria-expanded="showContextSelectorDialog ? 'true' : 'false'"
+                  >
+                    <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800">{{ currentContextSummary }}</span>
+                    <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 shrink-0"></i>
+                  </button>
+                </template>
+
+                <div class="p-1">
+                  <div class="px-2 pb-2 text-[11px] text-slate-500">选择本次对话使用的项目</div>
+                  <div class="max-h-72 space-y-1 overflow-y-auto">
+                    <el-tooltip
+                      v-for="project in selectableProjects"
+                      :key="project.project_id"
+                      :content="project.description || '暂无项目描述'"
+                      placement="right-start"
+                      effect="dark"
+                      :show-after="250"
+                      popper-class="project-context-tooltip"
+                    >
+                      <button
+                        type="button"
+                        class="project-context-option"
+                        :class="{ 'is-selected': draftSelectedProjectId === project.project_id }"
+                        :aria-pressed="draftSelectedProjectId === project.project_id"
+                        @click="handleProjectPopoverSelect(project.project_id)"
+                      >
+                        <span class="min-w-0 flex-1 truncate text-[13px] font-medium">{{ project.project_name }}</span>
+                        <i
+                          v-if="draftSelectedProjectId === project.project_id"
+                          class="fa-solid fa-check shrink-0 text-[11px] text-blue-600"
+                        ></i>
+                      </button>
+                    </el-tooltip>
+                  </div>
+                  <div
+                    v-if="projectSelectLockReason"
+                    class="project-context-hint mx-2 mt-2"
+                  >
+                    <i class="fa-solid fa-circle-info mt-0.5 shrink-0 text-[10px]"></i>
+                    <span>{{ projectSelectLockReason }}</span>
+                  </div>
+                </div>
+              </el-popover>
               <button
-                v-if="showSidebarContextBar"
+                v-else-if="showSidebarContextBar"
                 class="flex h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left transition-colors hover:bg-slate-50"
                 :title="currentContextSummary"
                 @click="openContextSelector"
@@ -1991,42 +2049,13 @@ onMounted(async () => {
     />
 
     <el-dialog
+      v-if="!isConversationContextMode"
       v-model="showContextSelectorDialog"
       width="520px"
-      :title="contextSelectorTitle"
+      title="选择数据源组和执行对象"
     >
       <div class="space-y-4">
-        <div v-if="isConversationContextMode">
-          <div class="mb-2 text-[13px] font-medium text-slate-700">项目</div>
-          <el-select
-            v-model="draftSelectedProjectId"
-            class="w-full"
-            :disabled="!canChangeDraftProject"
-            placeholder="请选择项目"
-            filterable
-          >
-            <el-option
-              v-for="project in selectableProjects"
-              :key="project.project_id"
-              :value="project.project_id"
-              :label="project.project_name"
-            >
-              <div class="flex min-w-0 items-center justify-between gap-3">
-                <span class="truncate">{{ project.project_name }}</span>
-                <span class="shrink-0 text-xs text-slate-400">{{ project.description || project.project_id }}</span>
-              </div>
-            </el-option>
-          </el-select>
-          <div
-            v-if="projectSelectLockReason"
-            class="mt-1.5 flex items-start gap-1.5 text-xs text-slate-500"
-          >
-            <i class="fa-solid fa-circle-info mt-0.5 shrink-0 text-[11px]"></i>
-            <span>{{ projectSelectLockReason }}</span>
-          </div>
-        </div>
-
-        <div v-else>
+        <div>
           <div class="mb-2 text-[13px] font-medium text-slate-700">当前数据源组</div>
           <el-select
             v-model="draftSelectedDatasourceId"
@@ -2051,7 +2080,7 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div v-if="!isConversationContextMode">
+        <div>
           <div class="mb-2 text-[13px] font-medium text-slate-700">执行对象</div>
           <ExecutionTargetPicker
             v-if="draftExecutionTargets.length > 0"
@@ -2104,6 +2133,61 @@ onMounted(async () => {
 </template>
 
 <style>
+.project-context-popover.el-popover.el-popper {
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 13%);
+}
+
+.project-context-popover button {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.project-context-tooltip.el-popper {
+  max-width: 320px;
+  line-height: 1.5;
+}
+
+.project-context-option {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  text-align: left;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.project-context-option:hover {
+  background: #f8fafc;
+}
+
+.project-context-option.is-selected {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.project-context-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 6px 8px;
+  color: #64748b;
+  font-size: 11px;
+}
+
 /* 竖排文字 */
 .writing-vertical {
   writing-mode: vertical-rl;
