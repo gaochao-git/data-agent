@@ -873,7 +873,7 @@ async def test_dashboard_from_spec_and_execute_routes(dashboard_context, monkeyp
                 DashboardFromSpecRequest(dashboard_spec={"cards": [{}]}, datasource_id="ds"), request
             )
         )["code"]
-        == ErrorCode.CHATDATA_SEMANTIC_CONFIG_REQUIRED
+        == ErrorCode.CHATDATA_DASHBOARD_NO_VALID_CARD
     )
 
     async def fake_create_dashboard_from_spec_payload(**kwargs):
@@ -882,7 +882,7 @@ async def test_dashboard_from_spec_and_execute_routes(dashboard_context, monkeyp
     monkeypatch.setattr(dashboard_routes, "create_dashboard_from_spec_payload", fake_create_dashboard_from_spec_payload)
     spec_result = response_payload(
         await dashboard_routes.create_dashboard_from_spec(
-            DashboardFromSpecRequest(dashboard_spec={"cards": [{}], "semantic_config_id": "cfg"}, datasource_id="ds"),
+            DashboardFromSpecRequest(dashboard_spec={"cards": [{}]}, datasource_id="ds"),
             request,
         )
     )
@@ -896,7 +896,7 @@ async def test_dashboard_from_spec_and_execute_routes(dashboard_context, monkeyp
     )
     empty_spec = response_payload(
         await dashboard_routes.create_dashboard_from_spec(
-            DashboardFromSpecRequest(dashboard_spec={"cards": [{}], "semantic_config_id": "cfg"}, datasource_id="ds"),
+            DashboardFromSpecRequest(dashboard_spec={"cards": [{}]}, datasource_id="ds"),
             request,
         )
     )
@@ -910,7 +910,7 @@ async def test_dashboard_from_spec_and_execute_routes(dashboard_context, monkeyp
     )
     failed_spec = response_payload(
         await dashboard_routes.create_dashboard_from_spec(
-            DashboardFromSpecRequest(dashboard_spec={"cards": [{}], "semantic_config_id": "cfg"}, datasource_id="ds"),
+            DashboardFromSpecRequest(dashboard_spec={"cards": [{}]}, datasource_id="ds"),
             request,
         )
     )

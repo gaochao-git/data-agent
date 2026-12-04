@@ -14,7 +14,8 @@
 | `bash_run` | `bash_run.py` | 受限命令执行；**由 `ToolDefinition.enabled` 控制注册（默认关）** |
 | `officecli_run` | `officecli_run.py` | OfficeCLI 文档解析/编辑（argv 直 execve，非通用执行器） |
 | `present_artifacts` | `present_artifacts.py` | 展示 outputs 最终产物 |
-| Query MCP | `mcp_chatdata_*` | 查询首选能力，由 `mcp_servers/query_server/` 提供：`query_list_targets`、`query_compile`、`query_execute`、`dashboard_validate`。查询工具要求插件技能 `data-analyzing`，看板校验要求系统技能 `dashboard-builder` |
+| Query MCP | `mcp_chatdata_*` | 查询能力，由 `mcp_servers/query_server/` 提供：`query_list_targets`、`query_compile`、`query_execute`。查询工具要求插件技能 `data-analyzing` |
+| Dashboard MCP | `mcp_dashboard_*` | 独立 SQL 看板校验，由 `mcp_servers/dashboard_server/` 提供：`validate`。工具要求插件技能 `dashboard-builder` |
 | `ask_user_question` | `ask_user_question.py` | 向用户追问 |
 | `calculator`/`current_time` | 同名模块 | 基础工具 |
 

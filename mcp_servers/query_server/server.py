@@ -208,21 +208,6 @@ async def query_execute(
     )
 
 
-@mcp.tool()
-async def dashboard_validate(
-    dsl: dict[str, Any] | list[dict[str, Any]],
-    ctx: Context,
-    semantic_config_id: str | None = None,
-) -> str:
-    """Validate a complete dashboard spec and return per-card results."""
-    result = await _call_internal(
-        ctx,
-        action="validate_dashboard",
-        action_payload={"dsl": dsl, "semantic_config_id": semantic_config_id},
-    )
-    return _json(result["payload"])
-
-
 def main() -> None:
     token = os.getenv("MCP_AUTH_TOKEN", "").strip()
     if not token:

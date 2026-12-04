@@ -202,17 +202,16 @@ export const getPresentedArtifactContent = (
   return key ? contents[key] ?? null : null
 }
 
-/** 会话上下文兜底值：看板 spec 未显式携带数据源/语义模型/会话 ID 时依次回退。 */
+/** 会话上下文兜底值：看板 spec 未显式携带数据源/会话 ID 时依次回退。 */
 export interface DashboardSpecContext {
   datasourceId: string
-  semanticConfigId: string | null
   conversationId: string | null
 }
 
 export const getDashboardSpecFromTool = (
   tool?: ToolCallInfo | null,
   contents: Record<string, string> = {},
-  ctx: DashboardSpecContext = { datasourceId: '', semanticConfigId: null, conversationId: null },
+  ctx: DashboardSpecContext = { datasourceId: '', conversationId: null },
 ): import('../types').DashboardSpecPayload | null => {
   if (!tool) return null
   if (!isDashboardSpecArtifactTool(tool)) return null
@@ -227,19 +226,11 @@ export const getDashboardSpecFromTool = (
   const validCount = typeof resultPayload?.valid_count === 'number'
     ? resultPayload.valid_count
     : cards.length
-  const specSemanticConfigId = typeof spec.semantic_config_id === 'string' ? spec.semantic_config_id.trim() : ''
-  const resultSemanticConfigId = typeof resultPayload?.semantic_config_id === 'string' ? resultPayload.semantic_config_id.trim() : ''
-  const resultSemanticConfigIds = Array.isArray(resultPayload?.semantic_config_ids)
-    ? resultPayload.semantic_config_ids.map(item => String(item || '').trim()).filter(Boolean)
-    : []
-
   return {
     dashboard_spec: spec,
     validation_warnings: warnings,
     writable_card_count: Math.max(0, validCount),
     datasource_id: typeof resultPayload?.datasource_id === 'string' ? resultPayload.datasource_id : ctx.datasourceId || null,
-    semantic_config_id: resultSemanticConfigId || specSemanticConfigId || ctx.semanticConfigId || null,
-    semantic_config_ids: resultSemanticConfigIds,
     conversation_id: ctx.conversationId,
   }
 }
@@ -255,7 +246,7 @@ export const getChartSpecFromTool = (
 export const getDashboardPreviewTools = (
   message: Message,
   contents: Record<string, string> = {},
-  ctx: DashboardSpecContext = { datasourceId: '', semanticConfigId: null, conversationId: null },
+  ctx: DashboardSpecContext = { datasourceId: '', conversationId: null },
 ): ToolCallInfo[] => {
   const previewTools: ToolCallInfo[] = []
   const indexByKey = new Map<string, number>()

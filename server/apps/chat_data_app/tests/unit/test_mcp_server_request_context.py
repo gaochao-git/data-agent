@@ -13,6 +13,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[5]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from mcp_servers.dashboard_server.request_context import read_caller_context as read_dashboard_context  # noqa: E402
 from mcp_servers.db_query_server.request_context import read_caller_context as read_db_context  # noqa: E402
 from mcp_servers.ontology_query_server.request_context import (  # noqa: E402
     read_caller_context as read_ontology_context,
@@ -23,7 +24,13 @@ from mcp_servers.ssh_exec_server.request_context import read_caller_context as r
 from auth import _normalize_header_text  # noqa: E402
 
 _MCP_ROOT = _REPO_ROOT / "mcp_servers"
-_INDEPENDENT_SERVERS = ("db_query_server", "ontology_query_server", "query_server", "ssh_exec_server")
+_INDEPENDENT_SERVERS = (
+    "dashboard_server",
+    "db_query_server",
+    "ontology_query_server",
+    "query_server",
+    "ssh_exec_server",
+)
 
 
 def _context(meta):
@@ -44,8 +51,8 @@ def test_mcp_servers_have_no_shared_or_cross_server_code():
 
 @pytest.mark.parametrize(
     "read_caller_context",
-    [read_db_context, read_ontology_context, read_query_context, read_ssh_context],
-    ids=["db_query_server", "ontology_query_server", "query_server", "ssh_exec_server"],
+    [read_dashboard_context, read_db_context, read_ontology_context, read_query_context, read_ssh_context],
+    ids=["dashboard_server", "db_query_server", "ontology_query_server", "query_server", "ssh_exec_server"],
 )
 def test_read_caller_context_extracts_trusted_meta(read_caller_context):
     caller = read_caller_context(
@@ -66,8 +73,8 @@ def test_read_caller_context_extracts_trusted_meta(read_caller_context):
 
 @pytest.mark.parametrize(
     "read_caller_context",
-    [read_db_context, read_ontology_context, read_query_context, read_ssh_context],
-    ids=["db_query_server", "ontology_query_server", "query_server", "ssh_exec_server"],
+    [read_dashboard_context, read_db_context, read_ontology_context, read_query_context, read_ssh_context],
+    ids=["dashboard_server", "db_query_server", "ontology_query_server", "query_server", "ssh_exec_server"],
 )
 def test_read_caller_context_tolerates_missing_meta(read_caller_context):
     caller = read_caller_context(_context(None))

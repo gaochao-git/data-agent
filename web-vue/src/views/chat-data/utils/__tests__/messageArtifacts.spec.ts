@@ -115,11 +115,10 @@ describe('getDashboardSpecFromTool（生产口径：输入为合成产物工具�
   it('derives payload with warnings and context fallbacks', () => {
     const { tool, contents } = buildTool(
       { warnings: ['w1'], valid_count: 2 },
-      { dashboard_spec: { dashboard_name: '月报', semantic_config_id: 'sc_spec', cards: [{}, {}, {}] } },
+      { dashboard_spec: { dashboard_name: '月报', cards: [{}, {}, {}] } },
     )
     const payload = getDashboardSpecFromTool(tool, contents, {
       datasourceId: 'ds_a',
-      semanticConfigId: 'sc_ctx',
       conversationId: 'conv_1',
     })
     expect(payload?.dashboard_spec?.dashboard_name).toBe('月报')
@@ -127,18 +126,7 @@ describe('getDashboardSpecFromTool（生产口径：输入为合成产物工具�
     expect(payload?.writable_card_count).toBe(3)
     expect(payload?.validation_warnings).toEqual([])
     expect(payload?.datasource_id).toBe('ds_a')
-    expect(payload?.semantic_config_id).toBe('sc_spec')
     expect(payload?.conversation_id).toBe('conv_1')
-  })
-
-  it('falls back to context semantic config when spec omits it', () => {
-    const { tool, contents } = buildTool({}, { dashboard_spec: { cards: [{}] } })
-    const payload = getDashboardSpecFromTool(tool, contents, {
-      datasourceId: 'ds_a',
-      semanticConfigId: 'sc_ctx',
-      conversationId: 'conv_1',
-    })
-    expect(payload?.semantic_config_id).toBe('sc_ctx')
   })
 
   it('returns null for content-missing or cardless specs', () => {
@@ -166,7 +154,7 @@ describe('dashboard preview helpers', () => {
         },
       }),
     }
-    return getDashboardSpecFromTool(tool, contents, { datasourceId: 'ds_a', semanticConfigId: null, conversationId: 'conv_1' })
+    return getDashboardSpecFromTool(tool, contents, { datasourceId: 'ds_a', conversationId: 'conv_1' })
   }
 
   it('derives cards / title / counters', () => {

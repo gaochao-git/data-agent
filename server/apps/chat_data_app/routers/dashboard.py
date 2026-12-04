@@ -174,11 +174,6 @@ async def create_dashboard(request: DashboardCreateRequest, http_request: Reques
         return error_response(e, fallback="创建失败", code=ErrorCode.CHATDATA_DASHBOARD_CREATE_FAILED)
 
 
-def _spec_cards_have_semantic_config(cards: list[Any]) -> bool:
-    """判断规格卡片中是否任一携带语义模型 ID。"""
-    return any(isinstance(card, dict) and str(card.get("semantic_config_id") or "").strip() for card in cards)
-
-
 def _dashboard_spec_error_response(
     request: DashboardFromSpecRequest, spec: dict[str, Any], cards: list[Any]
 ) -> JSONResponse | None:
@@ -196,11 +191,6 @@ def _dashboard_spec_error_response(
         return business_response(
             msg="看板规格缺少卡片，无法创建看板", code=ErrorCode.CHATDATA_DASHBOARD_CARD_REQUIRED, status="error"
         )
-    semantic_config_id = str(request.semantic_config_id or spec.get("semantic_config_id") or "").strip() or None
-    if not semantic_config_id and not _spec_cards_have_semantic_config(cards):
-        return business_response(
-            msg="看板规格缺少语义模型ID，无法创建看板", code=ErrorCode.CHATDATA_SEMANTIC_CONFIG_REQUIRED, status="error"
-        )
     return None
 
 
@@ -216,12 +206,10 @@ async def create_dashboard_from_spec(request: DashboardFromSpecRequest, http_req
         if spec_error:
             return spec_error
         datasource_id = str(request.datasource_id or "").strip()
-        semantic_config_id = str(request.semantic_config_id or spec.get("semantic_config_id") or "").strip() or None
 
         result = await create_dashboard_from_spec_payload(
             dashboard_spec=spec,
             datasource_id=datasource_id,
-            semantic_config_id=semantic_config_id,
             conversation_id=request.conversation_id,
             user_id=str(current_user.user_id),
             username=str(current_user.username),

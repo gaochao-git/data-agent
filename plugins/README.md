@@ -26,15 +26,25 @@ CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一
 技能边界：
 
 - `data-analyzing`：语义模型检索、DSL/SQL 查询与结果分析；
-- `dashboard-builder`：系统技能，负责看板卡片规划、图表、布局、批量校验和 `.dashboard.json` 预览产物。
-
-系统看板技能不读取项目目录。卡片查询定义由数据查询技能提供，`dashboard_validate` 通过
-`required_skills` 加载该技能，看板写入仍由平台数据源组执行。
+- 看板能力不在查询插件内，见下节独立的 `dashboard-builder` 插件。
 
 语义模型治理在项目文件侧完成；Agent 侧不再提供治理技能或 YAML 自检 MCP 工具。
 
 该 MCP 声明为 `required=true`：未安装/未启用插件时 Agent 没有查询能力；插件启用后，
 配置缺失、连接失败、鉴权失败或工具不可用都会阻断 Agent 装配，不静默降级。
+
+## dashboard-builder 看板插件
+
+`dashboard-builder/plugin.json` 提供 `dashboard-builder` 技能，并声明独立 Dashboard MCP
+（server id 为 `dashboard`，工具 `mcp_dashboard_validate`）。插件通过以下环境变量连接：
+
+```text
+CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL=http://127.0.0.1:3006/mcp
+CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN=<与 Dashboard MCP 的 MCP_AUTH_TOKEN 一致>
+```
+
+看板卡片全部使用直接只读 SQL，不接收 `semantic_config_id`、DSL 或查询结果数据。
+需要生成 SQL 时，项目同时绑定 `chatdata-query` 或本体查询插件。
 
 ## fault-analysis 示例的 MCP 接入
 

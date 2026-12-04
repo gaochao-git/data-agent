@@ -2423,28 +2423,12 @@ def test_create_dashboard_from_spec_creates_dashboard_and_panels(monkeypatch):
     monkeypatch.setattr(dashboard_spec_service, "get_dashboard_service", lambda: service)
     monkeypatch.setattr(
         dashboard_spec_service,
-        "get_dashboard_spec_semantic_config",
-        lambda *_args, **_kwargs: asyncio.sleep(0, result={"id": "sem_1"}),
-    )
-    monkeypatch.setattr(
-        dashboard_spec_service,
         "execute_dashboard_panel_sql_preflight",
         lambda *_args, **_kwargs: asyncio.sleep(0, result=(True, "")),
     )
 
-    class FakeSqlGenerator:
-        def __init__(self, _config, max_rows=None):
-            pass
-
-        def generate_sql(self, **kwargs):
-            metric = (kwargs.get("metrics") or ["cnt"])[0]
-            return {"success": True, "sql": f"select 1 as `{metric}`"}
-
-    monkeypatch.setattr(dashboard_spec_service, "SemanticAIQueryAdapter", FakeSqlGenerator)
-
     request = DashboardFromSpecRequest(
         datasource_id="ds_a",
-        semantic_config_id="sem_1",
         conversation_id="conv_1",
         dashboard_spec={
             "dashboard_name": "风险分析看板",
@@ -2453,10 +2437,8 @@ def test_create_dashboard_from_spec_creates_dashboard_and_panels(monkeypatch):
                 {
                     "title": "风险总览",
                     "chart_type": "kpi",
-                    "metrics": ["风险事件数"],
-                    "dimensions": [],
                     "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
-                    "dsl": {"metrics": ["风险事件数"], "dimensions": [], "limit": 100},
+                    "sql": "select count(*) as risk_count from risk_events limit 100",
                 }
             ],
         },
@@ -2469,14 +2451,13 @@ def test_create_dashboard_from_spec_creates_dashboard_and_panels(monkeypatch):
     assert data["data"]["dashboard"]["id"] == "dash_created"
     assert data["data"]["panels"][0]["chart_type"] == "kpi"
     assert data["data"]["panels"][0]["layout"] == {"x": 0, "y": 0, "w": 3, "h": 2}
-    assert "风险事件数" in data["data"]["panels"][0]["sql"]
+    assert "risk_events" in data["data"]["panels"][0]["sql"]
 
 
 def test_create_dashboard_from_spec_rejects_clarification_spec(monkeypatch):
     _mock_authenticated_user(monkeypatch, user_id="u_1", username="用户1")
     request = DashboardFromSpecRequest(
         datasource_id="ds_a",
-        semantic_config_id="sem_1",
         conversation_id="conv_1",
         dashboard_spec={
             "need_clarify": True,

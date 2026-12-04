@@ -21,28 +21,27 @@ from apps.chat_data_app.services.dashboard.spec_service import (
     _build_panel_name_fallback,
     _chart_type_label,
     _coerce_int,
-    _normalize_filter_node,
     _shorten_dashboard_panel_error,
     _truncate_text,
     build_dashboard_panel_plans,
-    build_panel_sql_from_dashboard_card,
     create_dashboard_from_spec_payload,
     execute_dashboard_panel_sql_preflight,
     filter_executable_dashboard_panel_plans,
-    get_dashboard_spec_semantic_config,
     normalize_dashboard_card_chart_config,
     normalize_dashboard_card_layout,
-    normalize_dashboard_spec_dimensions,
-    normalize_dashboard_spec_filters,
-    normalize_dashboard_spec_having,
-    normalize_dashboard_spec_metrics,
-    normalize_dashboard_spec_order_by,
-    normalize_semantic_dsl_payload,
-    remove_mixed_raw_metrics_for_aggregate_dsl,
-    resolve_dashboard_card_semantic_config_id,
     validate_dashboard_card_structure,
     validate_dashboard_spec_payload,
     validate_dashboard_spec_structure,
+)
+from apps.chat_data_app.services.semantic.run.semantic_query_service import (
+    _normalize_filter_node,
+    normalize_semantic_dsl_dimensions,
+    normalize_semantic_dsl_filters,
+    normalize_semantic_dsl_having,
+    normalize_semantic_dsl_metrics,
+    normalize_semantic_dsl_order_by,
+    normalize_semantic_dsl_payload,
+    remove_mixed_raw_metrics_for_aggregate_dsl,
 )
 
 
@@ -97,89 +96,46 @@ def test_remove_mixed_raw_metrics_for_aggregate_dsl_keeps_aggregate_metrics():
     assert warnings
 
 
-def test_get_dashboard_spec_semantic_config_keeps_selected_source_type(monkeypatch):
-    class FakeManager:
-        async def get_datasource_async(self, datasource_id):
-            assert datasource_id == "ds_a"
-            return {
-                "group_name": "订单数据源",
-                "source_type": "",
-                "ds_tables": [],
-                "semantic_configs": [
-                    {
-                        "id": "sc_a",
-                        "source_type": "hive",
-                        "metrics": [],
-                        "dimensions": [],
-                    }
-                ],
-            }
-
-        async def get_cached_schema_async(self, datasource_id):
-            assert datasource_id == "ds_a"
-            return []
-
-    manager = FakeManager()
-
-    class FakeSemanticService:
-        async def get_config_async(self, datasource_id, config_id, user_id=""):
-            datasource = await manager.get_datasource_async(datasource_id)
-            return datasource["semantic_configs"][0] if datasource and config_id == "sc_a" else None
-
-    monkeypatch.setattr("apps.chat_data_app.services.dashboard.spec_service.get_datasource_manager", lambda: manager)
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_semantic_config_service", lambda: FakeSemanticService()
-    )
-
-    config = asyncio.run(get_dashboard_spec_semantic_config("ds_a", "sc_a"))
-
-    assert config["source_type"] == "hive"
-
-
-def test_build_panel_sql_from_dashboard_card_rejects_compare():
-    class FakeGenerator:
-        semantic_config = {}
-
-    card = {
-        "title": "同比卡片",
-        "chart_type": "line",
-        "layout": {"x": 0, "y": 0, "w": 6, "h": 4},
-        "dsl": {
-            "metrics": ["订单金额"],
-            "dimensions": [{"name": "下单时间", "time_grain": "month"}],
-            "compare": {"type": "yoy", "mode": "trend", "strategy": "calc"},
-        },
-    }
-
-    try:
-        build_panel_sql_from_dashboard_card(card, FakeGenerator())
-    except ValueError as err:
-        assert "不再支持 compare" in str(err)
-    else:
-        raise AssertionError("compare DSL should be rejected")
-
-
-def test_validate_dashboard_spec_structure_rejects_compare():
+def test_validate_dashboard_spec_structure_requires_direct_sql():
     errors = validate_dashboard_spec_structure(
         {
-            "dashboard_name": "同比看板",
-            "semantic_config_id": "sem_1",
+            "dashboard_name": "SQL 看板",
             "cards": [
                 {
-                    "title": "同比卡片",
+                    "title": "缺 SQL 卡片",
                     "chart_type": "line",
                     "layout": {"x": 0, "y": 0, "w": 6, "h": 4},
-                    "dsl": {
-                        "metrics": ["订单金额"],
-                        "dimensions": [{"name": "下单时间", "time_grain": "month"}],
-                        "compare": {"type": "yoy", "mode": "trend", "strategy": "calc"},
-                    },
                 }
             ],
         }
     )
 
-    assert any("不支持 compare" in item for item in errors)
+    assert errors == ["卡片「缺 SQL 卡片」缺少 sql"]
+
+
+def test_validate_dashboard_spec_structure_rejects_semantic_fields():
+    errors = validate_dashboard_spec_structure(
+        {
+            "dashboard_name": "SQL 看板",
+            "semantic_config_id": "cfg_1",
+            "dsl": {},
+            "cards": [
+                {
+                    "title": "旧卡片",
+                    "chart_type": "kpi",
+                    "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
+                    "sql": "select 1",
+                    "semantic_config_id": "cfg_1",
+                    "dsl": {},
+                }
+            ],
+        }
+    )
+
+    assert "看板规格不允许字段 dsl；看板卡片必须直接提供 sql" in errors
+    assert "看板规格不允许字段 semantic_config_id；看板卡片必须直接提供 sql" in errors
+    assert "卡片「旧卡片」不允许字段 dsl；看板卡片必须直接提供 sql" in errors
+    assert "卡片「旧卡片」不允许字段 semantic_config_id；看板卡片必须直接提供 sql" in errors
 
 
 def test_filter_executable_dashboard_panel_plans_filters_failed_sql(monkeypatch):
@@ -266,13 +222,12 @@ def test_create_dashboard_from_spec_payload_skips_sql_precheck(monkeypatch):
         create_dashboard_from_spec_payload(
             dashboard_spec={
                 "dashboard_name": "订单经营分析看板",
-                "semantic_config_id": "sem_from_spec",
                 "cards": [
                     {
                         "title": "订单状态分布",
                         "chart_type": "pie",
                         "layout": {"x": 9, "y": 0, "w": 3, "h": 2},
-                        "dsl": {"metrics": ["订单数"], "dimensions": ["订单状态"]},
+                        "sql": "select status, count(*) as cnt from orders group by status",
                     }
                 ],
             },
@@ -285,7 +240,8 @@ def test_create_dashboard_from_spec_payload_skips_sql_precheck(monkeypatch):
     assert result["dashboard"]["id"] == "dash_1"
     assert len(result["panels"]) == 1
     assert result["warnings"] == []
-    assert captured_validate_kwargs["semantic_config_id"] == "sem_from_spec"
+    assert "semantic_config_id" not in captured_validate_kwargs
+    assert "execute_sql" not in captured_validate_kwargs
 
 
 def test_create_dashboard_from_spec_payload_keeps_invalid_sql_cards(monkeypatch):
@@ -348,18 +304,17 @@ def test_create_dashboard_from_spec_payload_keeps_invalid_sql_cards(monkeypatch)
                         "title": "有效趋势",
                         "chart_type": "line",
                         "layout": {"x": 0, "y": 0, "w": 6, "h": 4},
-                        "dsl": {"metrics": ["订单金额"], "dimensions": ["下单月份"]},
+                        "sql": "select month, sum(amount) from orders group by month",
                     },
                     {
                         "title": "失败排行",
                         "chart_type": "horizontal_bar",
                         "layout": {"x": 6, "y": 0, "w": 6, "h": 4},
-                        "dsl": {"metrics": ["不存在指标"], "dimensions": ["商品名称"]},
+                        "sql": "select bad_column from orders",
                     },
                 ],
             },
             datasource_id="ds_a",
-            semantic_config_id="sem_1",
             conversation_id="conv_1",
             user_id="u_1",
         )
@@ -371,43 +326,6 @@ def test_create_dashboard_from_spec_payload_keeps_invalid_sql_cards(monkeypatch)
     assert result["panels"][1]["layout"] == {"x": 6, "y": 0, "w": 6, "h": 4}
     assert result["panels"][1]["chart_config"]["creation_status"] == "invalid_sql"
     assert result["panels"][1]["chart_config"]["creation_error"] == "字段不存在"
-
-    class FakeGenerator:
-        semantic_config = {"metrics": [{"name": "订单数", "expression": "COUNT(*)"}]}
-
-        def generate_sql(self, **_kwargs):
-            return {"success": True, "sql": "select count(*) as value from orders"}
-
-    sql = build_panel_sql_from_dashboard_card(
-        {
-            "sql": "select bad_column from raw_table",
-            "dsl": {"metrics": ["订单数"], "dimensions": []},
-        },
-        FakeGenerator(),
-    )
-
-    assert sql == "select count(*) as value from orders"
-
-
-def test_build_panel_sql_from_dashboard_card_does_not_add_default_limit():
-    class FakeGenerator:
-        semantic_config = {}
-
-        def generate_sql(self, **kwargs):
-            assert kwargs["limit"] is None
-            return {"success": True, "sql": "select count(*) as value from orders"}
-
-    sql = build_panel_sql_from_dashboard_card(
-        {
-            "title": "订单数量",
-            "chart_type": "kpi",
-            "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
-            "dsl": {"metrics": ["订单数量"], "dimensions": []},
-        },
-        FakeGenerator(),
-    )
-
-    assert "LIMIT" not in sql.upper()
 
 
 def test_normalize_dashboard_card_chart_config_keeps_allowed_style_options():
@@ -458,12 +376,11 @@ def test_validate_dashboard_spec_structure_requires_layout():
     errors = validate_dashboard_spec_structure(
         {
             "dashboard_name": "订单经营看板",
-            "semantic_config_id": "sem_1",
             "cards": [
                 {
                     "title": "总订单金额",
                     "chart_type": "kpi",
-                    "dsl": {"metrics": ["订单金额"], "dimensions": []},
+                    "sql": "select sum(amount) from orders",
                 }
             ],
         }
@@ -476,13 +393,12 @@ def test_validate_dashboard_spec_structure_rejects_invalid_layout_range():
     errors = validate_dashboard_spec_structure(
         {
             "dashboard_name": "订单经营看板",
-            "semantic_config_id": "sem_1",
             "cards": [
                 {
                     "title": "趋势",
                     "chart_type": "line",
                     "layout": {"x": 8, "y": 0, "w": 6, "h": 4},
-                    "dsl": {"metrics": ["订单金额"], "dimensions": ["下单月份"]},
+                    "sql": "select month, sum(amount) from orders group by month",
                 }
             ],
         }
@@ -491,8 +407,8 @@ def test_validate_dashboard_spec_structure_rejects_invalid_layout_range():
     assert "卡片「趋势」layout.x + layout.w 不能超过 12" in errors
 
 
-def test_dashboard_spec_normalizers_drop_invalid_values():
-    assert normalize_dashboard_spec_dimensions(
+def test_semantic_dsl_normalizers_drop_invalid_values():
+    assert normalize_semantic_dsl_dimensions(
         [
             {"dimension": "", "grain": "month"},
             {"dimension": "下单时间", "grain": "day"},
@@ -500,21 +416,21 @@ def test_dashboard_spec_normalizers_drop_invalid_values():
             "商品分类",
         ]
     ) == [{"name": "下单时间", "time_grain": "day"}, "商品分类"]
-    assert normalize_dashboard_spec_filters({"dimension": "状态"}) == []
-    assert normalize_dashboard_spec_filters(
+    assert normalize_semantic_dsl_filters({"dimension": "状态"}) == []
+    assert normalize_semantic_dsl_filters(
         [
             {"and": [{"field": "状态", "op": "=", "value": "paid"}, "bad"]},
             "bad",
         ]
     ) == [{"and": [{"dimension": "状态", "operator": "=", "value": "paid"}]}]
-    assert normalize_dashboard_spec_having({"metric": "销售额"}) == []
-    assert normalize_dashboard_spec_having(
+    assert normalize_semantic_dsl_having({"metric": "销售额"}) == []
+    assert normalize_semantic_dsl_having(
         [
             {"field": "销售额", "op": ">", "value": 100},
             "bad",
         ]
     ) == [{"metric": "销售额", "operator": ">", "value": 100}]
-    assert normalize_dashboard_spec_order_by(
+    assert normalize_semantic_dsl_order_by(
         [
             {"metric": "", "order": "asc"},
             {"dimension": "月份", "order": "asc"},
@@ -523,268 +439,52 @@ def test_dashboard_spec_normalizers_drop_invalid_values():
     ) == [{"field": "月份", "direction": "ASC"}]
 
 
-def test_get_dashboard_spec_semantic_config_errors_and_lazy_configs(monkeypatch):
-    class MissingManager:
-        async def get_datasource_async(self, datasource_id):
-            return None
-
-    missing_manager = MissingManager()
-
-    class MissingSemanticService:
-        async def get_config_async(self, datasource_id, config_id, user_id=""):
-            return None
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_datasource_manager", lambda: missing_manager
-    )
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_semantic_config_service",
-        lambda: MissingSemanticService(),
-    )
-    try:
-        asyncio.run(get_dashboard_spec_semantic_config("missing", "sc_a"))
-    except ValueError as err:
-        assert str(err) == "数据源不存在"
-    else:
-        raise AssertionError("missing datasource should be rejected")
-
-    try:
-        asyncio.run(get_dashboard_spec_semantic_config("ds_a", None))
-    except ValueError as err:
-        assert "缺少语义模型ID" in str(err)
-    else:
-        raise AssertionError("missing semantic config id should be rejected")
-
-    class LazyManager:
-        async def get_datasource_async(self, datasource_id):
-            return {"source_type": "mysql", "ds_tables": [{"table_name": "orders"}], "semantic_configs": None}
-
-        async def get_semantic_configs_async(self, datasource_id):
-            return [
-                {"id": "disabled", "enabled": False},
-                {"id": "enabled", "enabled": True, "relationships": [{"left_table": "a"}]},
-            ]
-
-        async def get_cached_schema_async(self, datasource_id):
-            return [{"table_name": "orders"}]
-
-    lazy_manager = LazyManager()
-
-    class LazySemanticService:
-        async def get_config_async(self, datasource_id, config_id, user_id=""):
-            return (
-                {
-                    "id": config_id,
-                    "enabled": config_id == "enabled",
-                    "relationships": [{"left_table": "a"}],
-                }
-                if config_id in {"enabled", "disabled"}
-                else None
-            )
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_datasource_manager", lambda: lazy_manager
-    )
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_semantic_config_service", lambda: LazySemanticService()
-    )
-    config = asyncio.run(get_dashboard_spec_semantic_config("ds_a", "enabled"))
-    assert config["id"] == "enabled"
-    assert config["joins"] == [{"left_table": "a"}]
-    assert config["tables"] == [{"table_name": "orders"}]
-
-    class NoConfigManager:
-        async def get_datasource_async(self, datasource_id):
-            return {"source_type": "mysql", "semantic_configs": [{"id": "disabled", "enabled": False}]}
-
-        async def get_cached_schema_async(self, datasource_id):
-            return []
-
-    no_config_manager = NoConfigManager()
-
-    class NoConfigSemanticService:
-        async def get_config_async(self, datasource_id, config_id, user_id=""):
-            return None
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_datasource_manager", lambda: no_config_manager
-    )
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_semantic_config_service",
-        lambda: NoConfigSemanticService(),
-    )
-    try:
-        asyncio.run(get_dashboard_spec_semantic_config("ds_a", "missing_config"))
-    except ValueError as err:
-        assert "未找到可用语义配置" in str(err)
-    else:
-        raise AssertionError("missing semantic config should be rejected")
-
-
-def test_build_panel_sql_from_dashboard_card_passes_normalized_payload():
-    captured = {}
-
-    class FakeGenerator:
-        semantic_config = {
-            "metrics": [
-                {"name": "销售额", "expression": "SUM(amount)"},
-                {"name": "用户ID", "expression": "user_id"},
-            ]
-        }
-
-        def generate_sql(self, **kwargs):
-            captured.update(kwargs)
-            return {"success": True, "sql": "select sum(amount) from orders limit 5 offset 2"}
-
-    sql = build_panel_sql_from_dashboard_card(
-        {
-            "title": "销售额",
-            "chart_type": "bar",
-            "layout": {"x": 0, "y": 0, "w": 6, "h": 4},
-            "dsl": {
-                "metrics": ["销售额", "用户ID"],
-                "dimensions": [{"dimension": "月份", "grain": "month"}],
-                "filters": [{"field": "状态", "op": "=", "value": "paid"}],
-                "having": [{"field": "销售额", "op": ">", "value": 100}],
-                "order_by": [{"dimension": "月份", "order": "asc"}],
-                "limit": 5,
-                "offset": 2,
-            },
-        },
-        FakeGenerator(),
-    )
-
-    assert sql.endswith("offset 2")
-    assert captured["metrics"] == ["销售额"]
-    assert captured["dimensions"] == [{"name": "月份", "time_grain": "month"}]
-    assert captured["filters"] == [{"dimension": "状态", "operator": "=", "value": "paid"}]
-    assert captured["having"] == [{"metric": "销售额", "operator": ">", "value": 100}]
-    assert captured["order_by"] == [{"field": "月份", "direction": "ASC"}]
-    assert captured["limit"] == 5
-    assert captured["offset"] == 2
-
-
-def test_build_panel_sql_from_dashboard_card_raises_generator_error():
-    class FakeGenerator:
-        semantic_config = {}
-
-        def generate_sql(self, **_kwargs):
-            return {"success": False, "error": "指标不存在"}
-
-    try:
-        build_panel_sql_from_dashboard_card({"dsl": {"metrics": ["不存在"]}}, FakeGenerator())
-    except ValueError as err:
-        assert str(err) == "指标不存在"
-    else:
-        raise AssertionError("generator error should be raised")
-
-
 def test_validate_dashboard_card_structure_reports_invalid_shape():
     errors = validate_dashboard_card_structure(
         {
             "title": "坏卡片",
             "chart_type": "unknown",
-            "dsl": [],
             "layout": {"x": True, "y": 1.5, "w": 0, "h": 0},
         },
         0,
     )
 
     assert "卡片「坏卡片」chart_type 缺失或不支持" in errors
-    assert "卡片「坏卡片」缺少 dsl 对象" in errors
+    assert "卡片「坏卡片」缺少 sql" in errors
     assert "卡片「坏卡片」layout.x 必须是数字" in errors
     assert "卡片「坏卡片」layout.y 必须是整数" in errors
 
 
 def test_validate_dashboard_spec_structure_rejects_missing_name_and_non_object_card():
-    errors = validate_dashboard_spec_structure({"dashboard_name": "", "semantic_config_id": "sem_1", "cards": ["bad"]})
+    errors = validate_dashboard_spec_structure({"dashboard_name": "", "cards": ["bad"]})
     assert "dashboard_name 必填" in errors
     assert "卡片1 必须是对象" in errors
     assert validate_dashboard_spec_structure({"dashboard_name": "空看板", "cards": []}) == ["cards 必须是非空数组"]
 
 
-def test_dashboard_card_semantic_config_id_supports_card_override_and_legacy_default():
-    assert (
-        resolve_dashboard_card_semantic_config_id({"semantic_config_id": "card_model"}, "default_model") == "card_model"
-    )
-    assert resolve_dashboard_card_semantic_config_id({}, "default_model") == "default_model"
-    assert (
-        validate_dashboard_spec_structure(
-            {
-                "dashboard_name": "多模型看板",
-                "cards": [
-                    {
-                        "title": "订单卡片",
-                        "semantic_config_id": "order_model",
-                        "chart_type": "kpi",
-                        "layout": {"x": 0, "y": 0, "w": 6, "h": 2},
-                        "dsl": {},
-                    },
-                    {
-                        "title": "支付卡片",
-                        "semantic_config_id": "payment_model",
-                        "chart_type": "kpi",
-                        "layout": {"x": 6, "y": 0, "w": 6, "h": 2},
-                        "dsl": {},
-                    },
-                ],
-            }
-        )
-        == []
-    )
-
-
-def test_validate_dashboard_spec_payload_reuses_each_semantic_model_once(monkeypatch):
-    generator_calls = []
-    adapter_init_kwargs: list[dict] = []
-
-    class FakeGenerator:
-        def __init__(self, semantic_config, max_rows=None):
-            self.semantic_config = semantic_config
-            adapter_init_kwargs.append({"max_rows": max_rows})
-
-        def generate_sql(self, **_kwargs):
-            model_id = self.semantic_config["id"]
-            return {"success": True, "sql": f"select '{model_id}' as model_id"}
-
-    async def fake_get_config(_datasource_id, semantic_config_id, user_id=None):
-        generator_calls.append((semantic_config_id, user_id))
-        return {"id": semantic_config_id, "metrics": []}
+def test_validate_dashboard_spec_payload_accepts_direct_sql(monkeypatch):
+    async def fake_filter(plans, **_kwargs):
+        return plans, []
 
     monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_dashboard_spec_semantic_config",
-        fake_get_config,
+        "apps.chat_data_app.services.dashboard.spec_service.filter_executable_dashboard_panel_plans", fake_filter
     )
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.SemanticAIQueryAdapter",
-        FakeGenerator,
-    )
-
     result = asyncio.run(
         validate_dashboard_spec_payload(
             dashboard_spec={
-                "dashboard_name": "多模型看板",
+                "dashboard_name": "SQL 看板",
                 "cards": [
                     {
-                        "title": "订单卡片",
-                        "semantic_config_id": "orders",
+                        "title": "订单趋势",
                         "chart_type": "kpi",
                         "layout": {"x": 0, "y": 0, "w": 6, "h": 2},
-                        "dsl": {"metrics": ["订单数"]},
+                        "sql": "select count(*) as total from orders",
                     },
                     {
-                        "title": "支付卡片",
-                        "semantic_config_id": "payments",
-                        "chart_type": "kpi",
-                        "layout": {"x": 6, "y": 0, "w": 6, "h": 2},
-                        "dsl": {"metrics": ["支付数"]},
-                    },
-                    {
-                        "title": "订单趋势",
-                        "semantic_config_id": "orders",
+                        "title": "支付趋势",
                         "chart_type": "line",
-                        "layout": {"x": 0, "y": 2, "w": 12, "h": 4},
-                        "dsl": {"metrics": ["订单数"]},
+                        "layout": {"x": 6, "y": 0, "w": 6, "h": 2},
+                        "sql": "select month, sum(amount) from payments group by month",
                     },
                 ],
             },
@@ -793,113 +493,39 @@ def test_validate_dashboard_spec_payload_reuses_each_semantic_model_once(monkeyp
         )
     )
 
-    assert generator_calls == [("orders", "user_a"), ("payments", "user_a")]
     assert result["valid"] is True
-    assert result["semantic_config_ids"] == ["orders", "payments"]
-    assert [panel["semantic_config_id"] for panel in result["panels"]] == ["orders", "payments", "orders"]
     assert [panel["sql"] for panel in result["panels"]] == [
-        "select 'orders' as model_id",
-        "select 'payments' as model_id",
-        "select 'orders' as model_id",
+        "select count(*) as total from orders",
+        "select month, sum(amount) from payments group by month",
     ]
-    # 适配器必须收到运行期热值 max_rows（不再落回导入期 DEFAULT_ROW_LIMIT）
-    assert adapter_init_kwargs and all(kwargs["max_rows"] == 100 for kwargs in adapter_init_kwargs)
 
 
 def test_build_dashboard_panel_plans_records_success_warnings_and_errors():
-    class FakeGenerator:
-        semantic_config = {
-            "metrics": [
-                {"name": "销售额", "expression": "SUM(amount)"},
-                {"name": "用户ID", "expression": "user_id"},
-            ]
-        }
-
-        def generate_sql(self, metrics, **_kwargs):
-            if metrics == ["空SQL"]:
-                return {"success": True, "sql": ""}
-            return {"success": True, "sql": f"select {metrics[0]} from orders"}
-
     plans, warnings = build_dashboard_panel_plans(
         [
             "bad",
             {
-                "title": "混用指标",
+                "title": "有效 SQL",
                 "chart_type": "line",
-                "dsl": {"metrics": ["销售额", "用户ID"], "dimensions": ["月份"]},
+                "sql": "select month, sum(amount) from orders group by month",
             },
-            {"title": "空SQL", "chart_type": "table", "dsl": {"metrics": ["空SQL"]}},
-            {"title": "同比", "chart_type": "line", "dsl": {"metrics": ["销售额"], "compare": {"type": "yoy"}}},
+            {"title": "空SQL", "chart_type": "table", "sql": "  "},
         ],
-        FakeGenerator(),
     )
 
-    assert len(plans) == 3
-    assert plans[0]["sql"].startswith("select 销售额")
+    assert len(plans) == 2
+    assert plans[0]["sql"].startswith("select month")
     assert plans[1]["error"] == "SQL 为空"
-    assert "不能混用" in warnings[0]
-    assert any("SQL 为空" in item for item in warnings)
-    assert any("不再支持 compare" in item for item in warnings)
+    assert warnings == ["卡片「空SQL」创建失败：SQL 为空"]
 
 
-def test_build_panel_sql_from_dashboard_card_falls_back_to_card_top_level():
-    """dsl 缺省字段（含 offset）必须回退 card 顶层字段——预检与 SQL 生成共用同一合并口径。"""
-    captured = {}
-
-    class FakeGenerator:
-        semantic_config = {}
-
-        def generate_sql(self, **kwargs):
-            captured.update(kwargs)
-            return {"success": True, "sql": "select count(*) from orders offset 3"}
-
-    sql = build_panel_sql_from_dashboard_card(
-        {
-            "title": "订单数量",
-            "chart_type": "kpi",
-            "metrics": ["订单数量"],
-            "dimensions": ["日期"],
-            "filters": [{"field": "状态", "op": "=", "value": "paid"}],
-            "limit": 10,
-            "offset": 3,
-        },
-        FakeGenerator(),
+def test_build_dashboard_panel_plans_rejects_non_select_sql():
+    plans, warnings = build_dashboard_panel_plans(
+        [{"title": "写操作", "chart_type": "table", "sql": "delete from orders"}]
     )
 
-    assert sql.endswith("offset 3")
-    assert captured["metrics"] == ["订单数量"]
-    assert captured["dimensions"] == ["日期"]
-    assert captured["filters"] == [{"dimension": "状态", "operator": "=", "value": "paid"}]
-    assert captured["limit"] == 10
-    assert captured["offset"] == 3
-
-
-def test_build_panel_sql_from_dashboard_card_collects_normalize_warnings():
-    class FakeGenerator:
-        semantic_config = {
-            "metrics": [
-                {"name": "销售额", "expression": "SUM(amount)"},
-                {"name": "用户ID", "expression": "user_id"},
-            ]
-        }
-
-        def generate_sql(self, metrics, **_kwargs):
-            return {"success": True, "sql": f"select {metrics[0]} from orders"}
-
-    collected: list = []
-    build_panel_sql_from_dashboard_card(
-        {"title": "混用指标", "chart_type": "line", "dsl": {"metrics": ["销售额", "用户ID"], "dimensions": ["月份"]}},
-        FakeGenerator(),
-        warnings=collected,
-    )
-
-    assert len(collected) == 1
-    assert "不能混用" in collected[0]
-    # 不传 warnings 时行为不变（默认丢弃）
-    build_panel_sql_from_dashboard_card(
-        {"title": "混用指标", "chart_type": "line", "dsl": {"metrics": ["销售额", "用户ID"], "dimensions": ["月份"]}},
-        FakeGenerator(),
-    )
+    assert plans[0]["error"]
+    assert warnings
 
 
 def test_execute_dashboard_panel_sql_preflight_success_failure_and_exception(monkeypatch):
@@ -922,10 +548,10 @@ def test_execute_dashboard_panel_sql_preflight_success_failure_and_exception(mon
         async def execute(self, sql, limit, timeout, user_id, username=None, datasource_id=None):
             assert username == "测试用户"
             if self.target["mode"] == "fail":
-                return {"success": False, "error": "表不存在"}
+                return {"status": "failed", "error": "表不存在"}
             if self.target["mode"] == "raise":
                 raise RuntimeError("连接失败")
-            return {"success": True}
+            return {"status": "succeeded"}
 
         async def close(self):
             self.closed = True
@@ -984,30 +610,16 @@ def test_validate_dashboard_spec_payload_validation_and_execute_sql(monkeypatch)
 
     invalid = asyncio.run(
         validate_dashboard_spec_payload(
-            dashboard_spec={"dashboard_name": "", "semantic_config_id": "sem_1", "cards": ["bad"]},
+            dashboard_spec={"dashboard_name": "", "cards": ["bad"]},
             datasource_id="ds_a",
         )
     )
     assert invalid["valid"] is False
     assert invalid["panels"] == []
 
-    class FakeGenerator:
-        def __init__(self, semantic_config, max_rows=None):
-            self.semantic_config = semantic_config
-
-        def generate_sql(self, **_kwargs):
-            return {"success": True, "sql": "select 1"}
-
-    async def fake_semantic_config(*_args, **_kwargs):
-        return {"metrics": [], "dimensions": []}
-
     async def fake_filter(plans, **_kwargs):
         return plans, ["预执行警告"]
 
-    monkeypatch.setattr(
-        "apps.chat_data_app.services.dashboard.spec_service.get_dashboard_spec_semantic_config", fake_semantic_config
-    )
-    monkeypatch.setattr("apps.chat_data_app.services.dashboard.spec_service.SemanticAIQueryAdapter", FakeGenerator)
     monkeypatch.setattr(
         "apps.chat_data_app.services.dashboard.spec_service.filter_executable_dashboard_panel_plans", fake_filter
     )
@@ -1016,18 +628,16 @@ def test_validate_dashboard_spec_payload_validation_and_execute_sql(monkeypatch)
         validate_dashboard_spec_payload(
             dashboard_spec={
                 "dashboard_name": "看板",
-                "semantic_config_id": "sem_1",
                 "cards": [
                     {
                         "title": "卡片",
                         "chart_type": "kpi",
                         "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
-                        "dsl": {"metrics": ["订单数"]},
+                        "sql": "select 1",
                     }
                 ],
             },
             datasource_id="ds_a",
-            execute_sql=True,
             username="测试用户",
         )
     )
@@ -1107,7 +717,12 @@ def test_create_dashboard_from_spec_payload_invalid_and_cleanup_branches(monkeyp
             dashboard_spec={
                 "dashboard_name": "看板",
                 "cards": [
-                    {"title": "卡片", "chart_type": "kpi", "layout": {"x": 0, "y": 0, "w": 3, "h": 2}, "dsl": {}}
+                    {
+                        "title": "卡片",
+                        "chart_type": "kpi",
+                        "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
+                        "sql": "select 1",
+                    }
                 ],
             },
             datasource_id="ds_a",
@@ -1124,7 +739,12 @@ def test_create_dashboard_from_spec_payload_invalid_and_cleanup_branches(monkeyp
             dashboard_spec={
                 "dashboard_name": "看板",
                 "cards": [
-                    {"title": "卡片", "chart_type": "kpi", "layout": {"x": 0, "y": 0, "w": 3, "h": 2}, "dsl": {}}
+                    {
+                        "title": "卡片",
+                        "chart_type": "kpi",
+                        "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
+                        "sql": "select 1",
+                    }
                 ],
             },
             datasource_id="ds_a",
@@ -1159,21 +779,21 @@ def test_dashboard_spec_small_helper_edges():
     assert invalid_config["creation_error"] == "字段不存在 请检查"
 
 
-def test_dashboard_spec_normalizers_cover_empty_and_tree_branches():
-    assert normalize_dashboard_spec_dimensions([{}, {"name": "下单时间", "grain": "month"}, " 城市 ", ""]) == [
+def test_semantic_dsl_normalizers_cover_empty_and_tree_branches():
+    assert normalize_semantic_dsl_dimensions([{}, {"name": "下单时间", "grain": "month"}, " 城市 ", ""]) == [
         {"name": "下单时间", "time_grain": "month"},
         "城市",
     ]
-    assert normalize_dashboard_spec_metrics([{}, {"field": "销售额"}, " 订单数 ", ""]) == ["销售额", "订单数"]
-    assert normalize_dashboard_spec_filters({"bad": True}) == []
-    assert normalize_dashboard_spec_filters(
+    assert normalize_semantic_dsl_metrics([{}, {"field": "销售额"}, " 订单数 ", ""]) == ["销售额", "订单数"]
+    assert normalize_semantic_dsl_filters({"bad": True}) == []
+    assert normalize_semantic_dsl_filters(
         [
             {"and": [{"field": "城市", "op": "=", "value": "上海"}, "skip"]},
             "skip",
         ]
     ) == [{"and": [{"dimension": "城市", "operator": "=", "value": "上海"}]}]
-    assert normalize_dashboard_spec_having({"bad": True}) == []
-    assert normalize_dashboard_spec_having(
+    assert normalize_semantic_dsl_having({"bad": True}) == []
+    assert normalize_semantic_dsl_having(
         [
             "skip",
             {"field": "销售额", "op": ">", "value": 10},
@@ -1183,8 +803,8 @@ def test_dashboard_spec_normalizers_cover_empty_and_tree_branches():
         {"metric": "销售额", "operator": ">", "value": 10},
         {"metric": "订单数", "operator": ">", "value": 1},
     ]
-    assert normalize_dashboard_spec_order_by({"bad": True}) == []
-    assert normalize_dashboard_spec_order_by(
+    assert normalize_semantic_dsl_order_by({"bad": True}) == []
+    assert normalize_semantic_dsl_order_by(
         [
             "skip",
             {"field": "", "direction": "asc"},
@@ -1202,7 +822,7 @@ def test_dashboard_spec_structure_invalid_layout_branches():
         {
             "title": "坏布局",
             "chart_type": "not-supported",
-            "dsl": {},
+            "sql": "select 1",
             "layout": {"x": True, "y": 1.2, "w": 13, "h": 0},
         },
         0,
@@ -1215,7 +835,7 @@ def test_dashboard_spec_structure_invalid_layout_branches():
         {
             "title": "范围越界",
             "chart_type": "kpi",
-            "dsl": {},
+            "sql": "select 1",
             "layout": {"x": 0, "y": 0, "w": 13, "h": 0},
         },
         1,
@@ -1223,11 +843,11 @@ def test_dashboard_spec_structure_invalid_layout_branches():
     assert any("layout.w 必须在 1-12" in item for item in range_errors)
     assert any("layout.h 必须大于等于 1" in item for item in range_errors)
 
-    missing_layout = validate_dashboard_card_structure({"title": "无布局", "chart_type": "kpi", "dsl": {}}, 1)
+    missing_layout = validate_dashboard_card_structure({"title": "无布局", "chart_type": "kpi", "sql": "select 1"}, 1)
     assert missing_layout == ["卡片「无布局」缺少 layout 对象"]
 
     overflow = validate_dashboard_card_structure(
-        {"title": "越界", "chart_type": "kpi", "dsl": {}, "layout": {"x": 10, "y": -1, "w": 3, "h": 1}},
+        {"title": "越界", "chart_type": "kpi", "sql": "select 1", "layout": {"x": 10, "y": -1, "w": 3, "h": 1}},
         2,
     )
     assert any("layout.y 必须大于等于 0" in item for item in overflow)
@@ -1236,34 +856,25 @@ def test_dashboard_spec_structure_invalid_layout_branches():
     spec_errors = validate_dashboard_spec_structure(
         {
             "dashboard_name": "",
-            "semantic_config_id": "",
             "cards": [{"title": "无 DSL", "chart_type": "kpi", "layout": {"x": 0, "y": 0, "w": 3, "h": 2}}],
         }
     )
     assert "dashboard_name 必填" in spec_errors
-    assert any(item.startswith("semantic_config_id 必填") for item in spec_errors)
-    assert any("缺少 dsl 对象" in item for item in spec_errors)
+    assert any("缺少 sql" in item for item in spec_errors)
 
     x_range_errors = validate_dashboard_card_structure(
-        {"title": "X越界", "chart_type": "kpi", "dsl": {}, "layout": {"x": 12, "y": 0, "w": 1, "h": 1}},
+        {"title": "X越界", "chart_type": "kpi", "sql": "select 1", "layout": {"x": 12, "y": 0, "w": 1, "h": 1}},
         3,
     )
     assert any("layout.x 必须在 0-11" in item for item in x_range_errors)
 
 
 def test_build_dashboard_panel_plans_skips_non_dict_and_records_empty_sql():
-    class EmptySqlGenerator:
-        semantic_config = {}
-
-        def generate_sql(self, **_kwargs):
-            return {"success": True, "sql": "   "}
-
     plans, warnings = build_dashboard_panel_plans(
         [
             "skip",
-            {"title": "空 SQL", "chart_type": "kpi", "dsl": {"metrics": ["订单数"]}},
+            {"title": "空 SQL", "chart_type": "kpi", "sql": "   "},
         ],
-        EmptySqlGenerator(),
     )
 
     assert len(plans) == 1
@@ -1328,10 +939,9 @@ def test_create_dashboard_from_spec_payload_skips_non_dict_cards(monkeypatch):
             dashboard_spec={
                 "dashboard_name": "",
                 "analysis_target": "  " + "x" * 300,
-                "cards": ["skip", {"title": "", "chart_type": "kpi", "layout": {}}],
+                "cards": ["skip", {"title": "", "chart_type": "kpi", "layout": {}, "sql": "select 1"}],
             },
             datasource_id="ds_a",
-            semantic_config_id="sem_1",
             username="测试用户",
         )
     )
@@ -1343,7 +953,7 @@ def test_create_dashboard_from_spec_payload_skips_non_dict_cards(monkeypatch):
 
 
 def test_dashboard_spec_normalize_remaining_edges():
-    assert normalize_dashboard_spec_dimensions([{"name": "城市"}, {"dimension": ""}, "  省份  "]) == [
+    assert normalize_semantic_dsl_dimensions([{"name": "城市"}, {"dimension": ""}, "  省份  "]) == [
         {"name": "城市"},
         "省份",
     ]

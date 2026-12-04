@@ -377,15 +377,13 @@ async def compile_dsl_locally(
     """Compile captured DSL through the shared semantic query facade."""
     if not isinstance(dsl, dict):
         return {"success": False, "sql": "", "error": "未捕获到可编译 DSL"}
-    from apps.chat_data_app.services.dashboard.spec_service import (
-        get_dashboard_spec_semantic_config,
-        remove_mixed_raw_metrics_for_aggregate_dsl,
-    )
     from apps.chat_data_app.services.semantic.run.semantic_query_service import (
         compile_semantic_ai_dsl,
+        load_semantic_model,
+        remove_mixed_raw_metrics_for_aggregate_dsl,
     )
 
-    semantic_config = await get_dashboard_spec_semantic_config(datasource_id, semantic_config_id)
+    semantic_config = await load_semantic_model(datasource_id, semantic_config_id, mode="full")
     payload, warnings = remove_mixed_raw_metrics_for_aggregate_dsl(dsl, semantic_config)
     payload = normalize_pagination_values(payload)
     if payload.get("compare"):

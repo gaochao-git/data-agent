@@ -1,4 +1,4 @@
-"""Query stays plugin-scoped; dashboard building is a system skill."""
+"""Query and dashboard capabilities are independent plugins."""
 
 from pathlib import Path
 
@@ -7,19 +7,22 @@ from utils.skill_paths import system_skills_source_root
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 QUERY_PLUGIN_DIR = REPO_ROOT / "plugins" / "chatdata-query"
+DASHBOARD_PLUGIN_DIR = REPO_ROOT / "plugins" / "dashboard-builder"
+DASHBOARD_SKILL_DIR = DASHBOARD_PLUGIN_DIR / "skills" / "dashboard-builder"
 
 
 def test_data_analyzing_is_not_a_system_skill():
     system_skills = system_skills_source_root()
     assert not (system_skills / "data-analyzing").exists()
+    assert not (system_skills / "dashboard-builder").exists()
     assert (QUERY_PLUGIN_DIR / "skills" / "data-analyzing" / "SKILL.md").is_file()
-    assert (system_skills / "dashboard-builder" / "SKILL.md").is_file()
+    assert (DASHBOARD_SKILL_DIR / "SKILL.md").is_file()
     assert not (QUERY_PLUGIN_DIR / "skills" / "dashboard-builder").exists()
     assert not (QUERY_PLUGIN_DIR / "skills" / "data-analyzing" / "references" / "dashboard").exists()
     assert not (QUERY_PLUGIN_DIR / "skills" / "data-analyzing" / "assets" / "dashboard").exists()
 
 
-def test_query_plugin_manifest_declares_required_mcp_and_four_tools(monkeypatch):
+def test_query_plugin_manifest_declares_required_mcp_and_three_tools(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
     monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", "test-token")
 
@@ -34,8 +37,41 @@ def test_query_plugin_manifest_declares_required_mcp_and_four_tools(monkeypatch)
         "query_list_targets",
         "query_compile",
         "query_execute",
-        "dashboard_validate",
     }
-    assert server["tools"]["dashboard_validate"]["required_skills"] == ["dashboard-builder"]
     query_tool_names = {"query_list_targets", "query_compile", "query_execute"}
     assert all(server["tools"][name]["required_skills"] == ["data-analyzing"] for name in query_tool_names)
+
+
+def test_dashboard_plugin_manifest_declares_required_mcp_and_tool(monkeypatch):
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL", "http://127.0.0.1:3006/mcp")
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN", "test-token")
+
+    manifest = load_plugin_manifest(DASHBOARD_PLUGIN_DIR)
+
+    assert manifest.name == "dashboard-builder"
+    assert manifest.skills == ("dashboard-builder",)
+    assert len(manifest.mcp_servers) == 1
+    server = manifest.mcp_servers[0]
+    assert server["required"] is True
+    assert set(server["tools"]) == {"validate"}
+    assert server["tools"]["validate"]["required_skills"] == ["dashboard-builder"]
+
+
+def test_dashboard_skill_commands_use_runtime_paths_and_mcp_tool_names():
+    skill_docs = [
+        DASHBOARD_SKILL_DIR / "SKILL.md",
+        DASHBOARD_SKILL_DIR / "references" / "workflow.md",
+        DASHBOARD_SKILL_DIR / "references" / "guide.md",
+    ]
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in skill_docs)
+
+    assert 'file_write(file_path="workspace/' not in combined
+    assert 'file_move(source_path="workspace/' not in combined
+    assert "`validate_dashboard`" not in combined
+    assert "`validate_dsl`" not in combined
+    assert "mcp_dashboard_validate" in combined
+    for example_path in (DASHBOARD_SKILL_DIR / "assets" / "examples").glob("*.json"):
+        example = example_path.read_text(encoding="utf-8")
+        assert '"semantic_config_id"' not in example
+        assert '"dsl"' not in example
+        assert '"sql"' in example

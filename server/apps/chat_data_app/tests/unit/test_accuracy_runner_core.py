@@ -311,19 +311,19 @@ async def test_compile_and_execute_local_branches(monkeypatch):
         def generate_sql(self, **kwargs):
             return {"success": True, "sql": "select sum(amount) from orders", "error": ""}
 
-    async def fake_get_config(datasource_id, semantic_config_id):
+    async def fake_load_semantic_model(datasource_id, semantic_config_id, *, mode=None, **_kwargs):
         assert datasource_id == "ds_a"
         assert semantic_config_id == "sc_a"
+        assert mode == "full"
         return {"id": "sc_a"}
 
     def fake_clean_dsl(dsl, semantic_config):
         return dsl, ["warning"]
 
-    import apps.chat_data_app.services.dashboard.spec_service as dashboard_spec_service
     import apps.chat_data_app.services.semantic.run.semantic_query_service as semantic_query_service
 
-    monkeypatch.setattr(dashboard_spec_service, "get_dashboard_spec_semantic_config", fake_get_config)
-    monkeypatch.setattr(dashboard_spec_service, "remove_mixed_raw_metrics_for_aggregate_dsl", fake_clean_dsl)
+    monkeypatch.setattr(semantic_query_service, "load_semantic_model", fake_load_semantic_model)
+    monkeypatch.setattr(semantic_query_service, "remove_mixed_raw_metrics_for_aggregate_dsl", fake_clean_dsl)
     monkeypatch.setattr(semantic_query_service, "SemanticAIQueryAdapter", FakeGenerator)
 
     compiled = await runner.compile_dsl_locally(

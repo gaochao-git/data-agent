@@ -193,30 +193,6 @@ def test_atomic_metric_rejects_formula():
     assert "formula" in str(exc_info.value)
 
 
-def test_validate_dashboard_dsl_none_hits_normalizer_then_type_check():
-    """dsl=None 进入归一化器 None 分支后，被必填类型校验拒绝（dsl 为必填 dict/list）。"""
-    from apps.chat_data_app.schema import _ValidateDashboardActionPayload
-
-    with pytest.raises(ValidationError):
-        _ValidateDashboardActionPayload(dsl=None, semantic_config_id="m1")
-
-
-def test_validate_dashboard_dsl_rejects_non_string_non_mapping():
-    """dsl 传数字等非法类型 → 归一化报错。"""
-    from apps.chat_data_app.schema import _ValidateDashboardActionPayload
-
-    with pytest.raises(ValidationError, match="dsl 必须是对象或数组"):
-        _ValidateDashboardActionPayload(dsl=123)
-
-
-def test_validate_dashboard_dsl_rejects_invalid_json():
-    """dsl 传非法 JSON 字符串 → 归一化报错。"""
-    from apps.chat_data_app.schema import _ValidateDashboardActionPayload
-
-    with pytest.raises(ValidationError, match="有效的 JSON"):
-        _ValidateDashboardActionPayload(dsl="not-json{")
-
-
 def test_validate_query_action_payload_rejects_unknown_action():
     """未知 action → 明确报错（分发表 miss 分支）。"""
     from apps.chat_data_app.schema import validate_query_action_payload
@@ -242,16 +218,6 @@ def test_query_input_dsl_mapping_breaks_loop_immediately():
         dsl={"metrics": [{"name": "销售额"}]}, semantic_config_id="m1", member_datasource_ids=["ORG1"]
     )
     assert payload.dsl == {"metrics": [{"name": "销售额"}]}
-
-
-def test_validate_dashboard_dsl_double_encoded_json():
-    """双层编码 JSON → 两轮解析后归一为 dict。"""
-    import json as _json
-
-    from apps.chat_data_app.schema import _ValidateDashboardActionPayload
-
-    double = _json.dumps(_json.dumps({"dashboard_name": "d", "cards": []}))
-    assert _ValidateDashboardActionPayload(dsl=double).dsl == {"dashboard_name": "d", "cards": []}
 
 
 def test_validate_dsl_payload_dsl_none_hits_normalizer():

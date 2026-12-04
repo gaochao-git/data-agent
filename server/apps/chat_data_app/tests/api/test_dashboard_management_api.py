@@ -185,16 +185,26 @@ def test_create_dashboard_from_spec_validates_required_payload(client, auth_head
         json={"datasource_id": "ds_a", "dashboard_spec": {"cards": []}},
         headers=auth_headers,
     )
-    missing_semantic = client.post(
+    missing_sql = client.post(
         "/api/chatdata/dashboards/from-spec",
         json={"datasource_id": "ds_a", "dashboard_spec": {"cards": [{"title": "a"}]}},
+        headers=auth_headers,
+    )
+    semantic_field = client.post(
+        "/api/chatdata/dashboards/from-spec",
+        json={
+            "datasource_id": "ds_a",
+            "semantic_config_id": "cfg_1",
+            "dashboard_spec": {"cards": [{"title": "a", "sql": "select 1"}]},
+        },
         headers=auth_headers,
     )
 
     assert missing_ds.json()["code"] == ErrorCode.CHATDATA_VALIDATION_FAILED
     assert clarify.json()["code"] == ErrorCode.CHATDATA_OPERATION_NOT_ALLOWED
     assert no_cards.json()["code"] == ErrorCode.CHATDATA_DASHBOARD_CARD_REQUIRED
-    assert missing_semantic.json()["code"] == ErrorCode.CHATDATA_SEMANTIC_CONFIG_REQUIRED
+    assert missing_sql.json()["code"] == ErrorCode.CHATDATA_DASHBOARD_NO_VALID_CARD
+    assert semantic_field.status_code == 422
 
 
 def _payload(response):
@@ -882,9 +892,7 @@ def test_panel_name_and_create_from_spec_error_branches(monkeypatch):
     no_panels = _payload(
         asyncio.run(
             dashboard_routes.create_dashboard_from_spec(
-                DashboardFromSpecRequest(
-                    datasource_id="ds_a", semantic_config_id="sem_1", dashboard_spec={"cards": [{"title": "卡片"}]}
-                ),
+                DashboardFromSpecRequest(datasource_id="ds_a", dashboard_spec={"cards": [{"title": "卡片"}]}),
                 SimpleNamespace(),
             )
         )
@@ -898,9 +906,7 @@ def test_panel_name_and_create_from_spec_error_branches(monkeypatch):
     create_error = _payload(
         asyncio.run(
             dashboard_routes.create_dashboard_from_spec(
-                DashboardFromSpecRequest(
-                    datasource_id="ds_a", dashboard_spec={"semantic_config_id": "sem_1", "cards": [{"title": "卡片"}]}
-                ),
+                DashboardFromSpecRequest(datasource_id="ds_a", dashboard_spec={"cards": [{"title": "卡片"}]}),
                 SimpleNamespace(),
             )
         )

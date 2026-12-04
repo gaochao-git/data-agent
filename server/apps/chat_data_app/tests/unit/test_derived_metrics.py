@@ -569,7 +569,7 @@ def test_bi_rejects_mixed_derived_periods():
 
 
 def test_spec_service_treats_derived_metric_as_aggregate():
-    from apps.chat_data_app.services.dashboard.spec_service import (
+    from apps.chat_data_app.services.semantic.run.semantic_query_service import (
         _is_aggregate_metric,
         remove_mixed_raw_metrics_for_aggregate_dsl,
     )

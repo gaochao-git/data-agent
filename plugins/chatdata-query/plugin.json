@@ -36,13 +36,6 @@
           "required_skills": [
             "data-analyzing"
           ]
-        },
-        "dashboard_validate": {
-          "label": "校验看板",
-          "approval": "allow",
-          "required_skills": [
-            "dashboard-builder"
-          ]
         }
       }
     }

@@ -12,8 +12,9 @@
 | --- | --- | --- | --- |
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
-| `query_server` | `QUERY_MCP_PORT`（3004） | 4 个查询工具 | `plugins/chatdata-query` 的查询边界 |
+| `query_server` | `QUERY_MCP_PORT`（3004） | 3 个查询工具 | `plugins/chatdata-query` 的查询边界 |
 | `ontology_query_server` | `ONTOLOGY_MCP_PORT`（3005） | 4 个本体工具 | `plugins/ontology-query` 的独立本体只读查询边界 |
+| `dashboard_server` | `DASHBOARD_MCP_PORT`（3006） | `validate` | `plugins/dashboard-builder` 的独立 SQL 看板校验边界 |
 
 单工具命令模型：
 
@@ -77,6 +78,7 @@ ${CHAT_DATA_HOME}/logs/mcp_servers/<server_name>/YYYY-MM-DD.log
 mcp_servers/db_query_server/start.sh
 mcp_servers/ssh_exec_server/start.sh
 mcp_servers/query_server/start.sh
+mcp_servers/dashboard_server/start.sh
 mcp_servers/data_profiling_server/start.sh
 mcp_servers/ontology_query_server/start.sh
 ```
@@ -111,6 +113,9 @@ mcp_servers/ontology_query_server/start.sh
 - `query_server/.env`：`QUERY_MCP_PORT`、`MCP_AUTH_TOKEN`、`QUERY_DATASOURCE_ID`、
   `MOCK_MEMBER_PERMISSIONS_JSON`、
   `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
+- `dashboard_server/.env`：`DASHBOARD_MCP_PORT`、`MCP_AUTH_TOKEN`、
+  `DASHBOARD_DATASOURCE_ID`、`CHAT_DATA_INTERNAL_BASE_URL`、
+  `CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
 - `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、`MCP_AUTH_TOKEN`、
   `ONTOLOGY_DB_*`、查询超时与行数上限。数据库只在本 server 内绑定。
 
@@ -121,6 +126,7 @@ mcp_servers/
 ├── db_query_server/      # 独立代码、配置、依赖、日志与 MySQL 诊断工具
 ├── ssh_exec_server/      # 独立代码、配置、依赖、日志与 Linux 巡检工具
 ├── query_server/         # 独立代码、配置、依赖与 ChatData 查询边界
+├── dashboard_server/     # 独立代码、配置、依赖与 SQL 看板校验边界
 ├── data_profiling_server/# 独立数据剖析 server
 └── ontology_query_server/# 独立 MySQL/Hive 本体元数据与只读查询 server
 ```
@@ -132,6 +138,10 @@ mcp_servers/
 - Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；主应用配置
   `CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 和
   `CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN` 后生效。连接失败、鉴权失败或
-  四个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
+  三个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
+- Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；主应用配置
+  `CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL` 和
+  `CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN` 后生效。看板卡片使用直接 SQL，
+  不接受语义模型 ID。
 - 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
   对 2.x server 与旧协议 server 均兼容。

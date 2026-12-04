@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from typing import Any, ForwardRef, Literal, cast
 
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from utils.chart_types import ChartType
 
@@ -1047,37 +1047,6 @@ class _ValidateDslActionPayload(BaseModel):
         return _normalize_json_object(value, "dsl")
 
 
-class _ValidateDashboardActionPayload(BaseModel):
-    """``validate_dashboard`` 的入参结构：批量校验完整 dashboard_spec 的所有卡片。"""
-
-    dsl: dict[str, Any] | list[dict[str, Any]] = Field(
-        ...,
-        description="包含 dashboard_name 与完整 cards 数组的 dashboard_spec；兼容旧规格的卡片数组形态",
-    )
-    semantic_config_id: str | None = Field(
-        default=None,
-        description="语义模型 ID；单张卡片未携带 semantic_config_id 时的缺省值",
-    )
-
-    @field_validator("dsl", mode="before")
-    @classmethod
-    def normalize_dsl(cls, value: Any) -> Any:
-        """兼容 JSON 字符串与二次转义；兼容 dashboard 批量卡片数组形态。"""
-        if value is None:
-            return None
-        current = value
-        for _ in range(2):
-            if not isinstance(current, str):
-                break
-            try:
-                current = json.loads(current.strip())
-            except json.JSONDecodeError as exc:
-                raise ValueError("dsl 必须是对象/数组或有效的 JSON 字符串") from exc
-        if not isinstance(current, (dict, list)):
-            raise ValueError("dsl 必须是对象或数组")
-        return current
-
-
 class _ListExecutionTargetsActionPayload(BaseModel):
     """``list_execution_targets`` 的入参结构：实时获取当前用户可用执行对象。
 
@@ -1090,7 +1059,6 @@ class _ListExecutionTargetsActionPayload(BaseModel):
 # 入参校验与 handler 内的解析共用同一张表，保证两处口径一致。
 QUERY_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "validate_dsl": _ValidateDslActionPayload,
-    "validate_dashboard": _ValidateDashboardActionPayload,
     "execute_query": SemanticQueryInput,
     "list_execution_targets": _ListExecutionTargetsActionPayload,
 }
@@ -1167,9 +1135,10 @@ class PanelCreateRequest(BaseModel):
 class DashboardFromSpecRequest(BaseModel):
     """根据 AI 看板规格创建大屏请求"""
 
+    model_config = ConfigDict(extra="forbid")
+
     dashboard_spec: dict[str, Any] = Field(..., description="AI 生成并经服务端校验的看板规格")
     datasource_id: str | None = Field(default=None, description="数据源ID")
-    semantic_config_id: str | None = Field(default=None, description="语义配置ID")
     conversation_id: str | None = Field(default=None, description="来源会话ID")
 
 

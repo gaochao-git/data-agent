@@ -24,6 +24,7 @@ merge_no_proxy()
 
 from apps.agent_app.context.context_budget import validate_context_budget_startup_config  # noqa: E402
 from apps.chat_data_app.bootstrap import initialize_chat_data_app  # noqa: E402
+from apps.chat_data_app.routers.dashboard_internal import router as chat_data_dashboard_internal_router  # noqa: E402
 from apps.chat_data_app.routers.query_internal import router as chat_data_internal_router  # noqa: E402
 from apps.chat_data_app.services.agent_run.agent_run_runtime import agent_run_runtime  # noqa: E402
 from apps.chat_data_app.services.agent_run.agent_schedule_runtime import agent_schedule_runtime  # noqa: E402
@@ -127,6 +128,7 @@ app.add_middleware(
     expose_headers=["X-ChatData-Run-Id"],
 )
 app.include_router(chat_data_router)
+app.include_router(chat_data_dashboard_internal_router)
 app.include_router(chat_data_internal_router)
 
 

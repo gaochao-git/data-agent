@@ -136,14 +136,15 @@ index.vue
 ```
 
 查询能力整体由 `plugins/chatdata-query` 提供：插件声明 `data-analyzing` 技能和必需的 Query MCP，
-工具为 `query_list_targets`、`query_compile`、`query_execute`、`dashboard_validate`。
+工具为 `query_list_targets`、`query_compile`、`query_execute`。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
 `services/query/actions.py`。插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
 不存在内建查询工具或静默降级。
 
-`dashboard_validate` 只要求先加载系统技能 `dashboard-builder`；查询工具仍要求先加载插件技能
-`data-analyzing`。看板技能负责规格、布局和预览，查询技能负责指标口径与 DSL，不在看板技能内
-读取项目语义文件。
+看板能力由 `plugins/dashboard-builder` 提供：插件声明 `dashboard-builder` 技能和独立的
+Dashboard MCP，工具为 `mcp_dashboard_validate`。看板卡片全部使用直接只读 SQL，不接受
+`semantic_config_id`、DSL 或查询结果数据；需要生成 SQL 时由项目同时绑定查询或本体查询插件。
+`dashboard_server` 只转发到 `/internal/dashboard/validate`，不借用 Query MCP。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。
@@ -534,7 +535,8 @@ model → tools → model，直到模型不再发起工具调用后结束。
 | 工具 | 说明 |
 |-----|------|
 | `file_read` | 读取受控会话文件，或读取运行时技能快照中的 `SKILL.md` 与其声明资源 |
-| Query MCP `mcp_chatdata_*` | 查询首选工具组：执行对象清单、DSL 编译、DSL/SQL 执行、看板校验、语义模型 YAML 校验 |
+| Query MCP `mcp_chatdata_*` | 查询工具组：执行对象清单、DSL 编译、DSL/SQL 执行 |
+| Dashboard MCP `mcp_dashboard_*` | 独立 SQL 看板校验；由 `dashboard-builder` 插件声明，不依赖 Query MCP |
 
 ### 智能问数上下文边界
 

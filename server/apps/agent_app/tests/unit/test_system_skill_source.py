@@ -23,7 +23,6 @@ def test_system_skill_root_points_to_code_package():
     assert loader.system_skills_root() == root
     assert physical_skill_category_root(SYSTEM_SKILL_CATEGORY) == root
     assert (root / "officecli" / "SKILL.md").is_file()
-    assert (root / "dashboard-builder" / "SKILL.md").is_file()
     assert not (root / "data-analyzing").exists()
 
 
@@ -36,7 +35,6 @@ def test_load_metadata_reads_code_package_without_data_home_copy():
         loader.clear_metadata_cache()
     assert "officecli" in metadata
     assert "skill-creator" in metadata
-    assert "dashboard-builder" in metadata
     assert "data-analyzing" not in metadata
     assert Path(metadata["officecli"]["path"]).is_relative_to(system_skills_source_root())
 

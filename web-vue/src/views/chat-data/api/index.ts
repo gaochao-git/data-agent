@@ -716,7 +716,6 @@ export function getSkill(skillName: string): Promise<ApiResponse<SkillInfo & { c
 export function createDashboardFromSpec(data: {
   dashboard_spec: DashboardSpecPayload['dashboard_spec']
   datasource_id?: string | null
-  semantic_config_id?: string | null
   conversation_id?: string | null
 }): Promise<ApiResponse<{ dashboard: Dashboard; panels: unknown[]; warnings: string[] }>> {
   return request({

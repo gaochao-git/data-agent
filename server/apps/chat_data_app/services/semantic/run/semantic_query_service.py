@@ -15,6 +15,7 @@ from utils.query_result import query_result_status
 
 from ...datasource.manager import get_datasource_manager
 from ...setting_service import get_runtime_setting
+from ..core.query_plan import is_composite_metric, is_derived_metric
 from .semantic_ai_query_adapter import SemanticAIQueryAdapter  # noqa: F401
 from .semantic_bi_query_adapter import (  # noqa: F401  历史兼容 re-export，存量调用方与测试从本模块导入
     FORBIDDEN_SEMANTIC_BUILDER_KEYS,
@@ -27,6 +28,158 @@ from .semantic_bi_query_adapter import (  # noqa: F401  历史兼容 re-export�
 from .semantic_config_service import get_semantic_config_service
 from .semantic_model_repository import load_semantic_model
 from .semantic_query_plan_builder import normalize_text
+
+
+def _normalize_dimension_dict(item: dict[str, Any]) -> dict[str, Any] | None:
+    """规整单个 dict 形态维度；无有效名称返回 None。"""
+    name = str(item.get("name") or item.get("dimension") or "").strip()
+    if not name:
+        return None
+    next_item: dict[str, Any] = {"name": name}
+    time_grain = str(item.get("time_grain") or item.get("grain") or "").strip()
+    if time_grain:
+        next_item["time_grain"] = time_grain
+    return next_item
+
+
+def normalize_semantic_dsl_dimensions(dimensions: Any) -> list[Any]:
+    """规整 AI 语义 DSL 中的维度参数。"""
+    result: list[Any] = []
+    for item in dimensions or []:
+        if isinstance(item, dict):
+            normalized = _normalize_dimension_dict(item)
+            if normalized is not None:
+                result.append(normalized)
+        else:
+            text = str(item or "").strip()
+            if text:
+                result.append(text)
+    return result
+
+
+def normalize_semantic_dsl_metrics(metrics: Any) -> list[str]:
+    """规整 AI 语义 DSL 中的指标参数，兼容 name/metric/field 对象写法。"""
+    result: list[str] = []
+    for item in metrics or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or item.get("metric") or item.get("field") or "").strip()
+        else:
+            name = str(item or "").strip()
+        if name:
+            result.append(name)
+    return result
+
+
+def _normalize_filter_node(node: Any) -> Any:
+    """兼容模型常见的 field/op 写法，统一为语义层过滤格式。"""
+    if not isinstance(node, dict):
+        return node
+    if "and" in node:
+        return {"and": [_normalize_filter_node(item) for item in node.get("and") or [] if isinstance(item, dict)]}
+    if "or" in node:
+        return {"or": [_normalize_filter_node(item) for item in node.get("or") or [] if isinstance(item, dict)]}
+    normalized = dict(node)
+    if "dimension" not in normalized and normalized.get("field"):
+        normalized["dimension"] = normalized.get("field")
+    if "operator" not in normalized and normalized.get("op"):
+        normalized["operator"] = normalized.get("op")
+    normalized.pop("field", None)
+    normalized.pop("op", None)
+    return normalized
+
+
+def normalize_semantic_dsl_filters(filters: Any) -> list[dict[str, Any]]:
+    """规整 AI 语义 DSL 中的 filters 参数。"""
+    if not isinstance(filters, list):
+        return []
+    return [_normalize_filter_node(item) for item in filters if isinstance(item, dict)]
+
+
+def normalize_semantic_dsl_having(having: Any) -> list[dict[str, Any]]:
+    """规整 AI 语义 DSL 中的 having 参数。"""
+    if not isinstance(having, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in having:
+        if not isinstance(item, dict):
+            continue
+        normalized = dict(item)
+        if "metric" not in normalized and normalized.get("field"):
+            normalized["metric"] = normalized.get("field")
+        if "operator" not in normalized and normalized.get("op"):
+            normalized["operator"] = normalized.get("op")
+        normalized.pop("field", None)
+        normalized.pop("op", None)
+        result.append(normalized)
+    return result
+
+
+def normalize_semantic_dsl_order_by(order_by: Any) -> list[dict[str, Any]]:
+    """规整 AI 语义 DSL 中的 order_by 参数。"""
+    if not isinstance(order_by, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in order_by:
+        if not isinstance(item, dict):
+            continue
+        field = str(item.get("field") or item.get("metric") or item.get("dimension") or "").strip()
+        if not field:
+            continue
+        direction = str(item.get("direction") or item.get("order") or "DESC").strip().upper()
+        result.append({"field": field, "direction": direction})
+    return result
+
+
+def normalize_semantic_dsl_payload(dsl: dict[str, Any]) -> dict[str, Any]:
+    """规整模型生成的语义 DSL 字段。"""
+    payload = dict(dsl or {})
+    payload["metrics"] = normalize_semantic_dsl_metrics(payload.get("metrics") or [])
+    payload["dimensions"] = normalize_semantic_dsl_dimensions(payload.get("dimensions") or [])
+    payload["filters"] = normalize_semantic_dsl_filters(payload.get("filters") or [])
+    payload["having"] = normalize_semantic_dsl_having(payload.get("having") or [])
+    payload["order_by"] = normalize_semantic_dsl_order_by(payload.get("order_by") or [])
+    payload["limit"] = payload.get("limit")
+    payload["offset"] = payload.get("offset")
+    return payload
+
+
+def _is_aggregate_metric(metric: dict[str, Any]) -> bool:
+    """判断指标是否在查询计划中按聚合指标处理。"""
+    if is_derived_metric(metric) or is_composite_metric(metric):
+        return True
+    expression = str(metric.get("expression") or "").strip().upper()
+    return expression.startswith(("COUNT(", "SUM(", "AVG(", "MAX(", "MIN("))
+
+
+def _selected_semantic_metrics(
+    metrics: list[Any], semantic_config: dict[str, Any]
+) -> tuple[dict[Any, dict[str, Any]], list[Any]]:
+    """按名字索引语义指标定义，并筛出 DSL 选中的那些。"""
+    metrics_map = {item.get("name"): item for item in semantic_config.get("metrics") or [] if item.get("name")}
+    selected = [metrics_map.get(name) for name in metrics if name in metrics_map]
+    return metrics_map, selected
+
+
+def _aggregate_metric_names(metrics: list[Any], metrics_map: dict[Any, dict[str, Any]]) -> list[Any]:
+    """metrics 中聚合指标的名字列表（保持原顺序）。"""
+    return [name for name in metrics if metrics_map.get(name) and _is_aggregate_metric(metrics_map[name])]
+
+
+def remove_mixed_raw_metrics_for_aggregate_dsl(
+    dsl: dict[str, Any], semantic_config: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """聚合 DSL 中出现原始值和聚合指标混用时，优先保留聚合指标。"""
+    payload = normalize_semantic_dsl_payload(dsl)
+    metrics = payload.get("metrics") or []
+    metrics_map, selected = _selected_semantic_metrics(metrics, semantic_config)
+    has_agg = any(item and _is_aggregate_metric(item) for item in selected)
+    has_raw = any(item and not _is_aggregate_metric(item) for item in selected)
+    if not (has_agg and has_raw):
+        return payload, []
+    aggregate_metric_names = _aggregate_metric_names(metrics, metrics_map)
+    removed = [name for name in metrics if name not in aggregate_metric_names]
+    payload["metrics"] = aggregate_metric_names
+    return payload, [f"已移除聚合卡片中不能混用的原始值指标：{', '.join(removed)}"]
 
 
 async def load_runtime_semantic_config_strict(

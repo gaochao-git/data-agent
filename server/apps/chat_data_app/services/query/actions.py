@@ -6,10 +6,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from apps.chat_data_app.schema import validate_query_action_payload
-from apps.chat_data_app.services.dashboard.spec_service import (
-    remove_mixed_raw_metrics_for_aggregate_dsl,
-    validate_dashboard_spec_payload,
-)
 from apps.chat_data_app.services.datasource.manager import get_datasource_manager
 from apps.chat_data_app.services.datasource.target_context import (
     get_execution_target_member_id,
@@ -27,6 +23,7 @@ from apps.chat_data_app.services.semantic.run.semantic_query_service import (
     compile_semantic_ai_dsl,
     execute_semantic_query_sql,
     normalize_member_datasource_ids,
+    remove_mixed_raw_metrics_for_aggregate_dsl,
 )
 from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.json_payload import normalize_json_like_payload
@@ -265,59 +262,6 @@ async def validate_dsl(
     return QueryActionResult(action="validate_dsl", payload=result)
 
 
-def _batch_validation_payload(
-    *,
-    result: dict[str, Any],
-    datasource_id: str,
-    semantic_config_id: str | None,
-) -> dict[str, Any]:
-    return {
-        "success": bool(result.get("valid")),
-        "mode": "batch",
-        "datasource_id": datasource_id,
-        "semantic_config_id": semantic_config_id,
-        "semantic_config_ids": result.get("semantic_config_ids") or [],
-        "valid_count": result.get("valid_count") or 0,
-        "warnings": result.get("warnings") or [],
-        "panels": result.get("panels") or [],
-    }
-
-
-async def validate_dashboard(
-    *,
-    dsl: Any,
-    semantic_config_id: str | None,
-    context: QueryActionContext,
-) -> QueryActionResult:
-    """Validate a complete dashboard spec, or a list interpreted as its cards."""
-    datasource_id = context.normalized_datasource_id
-    effective_semantic_config_id = str(semantic_config_id or "").strip() or None
-    normalized = normalize_json_like_payload(dsl)
-    if isinstance(normalized, dict) and isinstance(normalized.get("cards"), list):
-        dashboard_spec = normalized
-    elif isinstance(normalized, list):
-        if not effective_semantic_config_id and not any(
-            isinstance(card, dict) and str(card.get("semantic_config_id") or "").strip() for card in normalized
-        ):
-            raise ValueError(f"批量看板卡片缺少 semantic_config_id，请先{SEMANTIC_MODEL_DISCOVERY_HINT}")
-        dashboard_spec = {"cards": normalized}
-    else:
-        raise ValueError("dsl 必须是对象或数组")
-    result = await validate_dashboard_spec_payload(
-        dashboard_spec=dashboard_spec,
-        datasource_id=datasource_id,
-        semantic_config_id=effective_semantic_config_id,
-        user_id=context.normalized_user_id,
-        username=context.operator_name,
-    )
-    payload = _batch_validation_payload(
-        result=result,
-        datasource_id=datasource_id,
-        semantic_config_id=effective_semantic_config_id,
-    )
-    return QueryActionResult(action="validate_dashboard", payload=payload)
-
-
 def _execution_target_entry(target: dict[str, Any], index: int) -> dict[str, Any]:
     return {
         "member_name": get_execution_target_name(target, index),
@@ -363,12 +307,6 @@ async def dispatch_query_action(
             semantic_config_id=payload.semantic_config_id,
             context=context,
         )
-    if action == "validate_dashboard":
-        return await validate_dashboard(
-            dsl=payload.dsl,
-            semantic_config_id=payload.semantic_config_id,
-            context=context,
-        )
     if action == "execute_query":
         return await execute_query(
             dsl=payload.dsl,
@@ -388,6 +326,5 @@ __all__ = [
     "dispatch_query_action",
     "execute_query",
     "list_execution_targets",
-    "validate_dashboard",
     "validate_dsl",
 ]

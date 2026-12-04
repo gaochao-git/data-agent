@@ -898,9 +898,6 @@ const selectedContextLabel = computed(() => selectedProjectId.value ? '项目' :
 // 产物内容缓存与会话上下文在这里绑定，模板保持单参调用（纯函数在 utils/messageArtifacts.ts）。
 const dashboardSpecContext = computed(() => ({
   datasourceId: selectedDatasource.value,
-  // 会话级单选已下线（@ 引用是唯一显式指定通道），看板语义模型以工具
-  // 结果 payload 自带的 semantic_config_id 为准，这里恒为 null。
-  semanticConfigId: null,
   conversationId: props.conversationId || localConversationId.value || null,
 }))
 const getDashboardSpecFromTool = (tool?: ToolCallInfo | null) =>
@@ -1230,12 +1227,6 @@ const isDashboardPreviewWritable = (tool: ToolCallInfo, payload: DashboardSpecPa
   return tool.status === 'completed' && getDashboardPreviewWritableCount(payload) > 0 && !createdDashboardByToolId.value[tool.tool_call_id]
 }
 
-const resolveDashboardPreviewSemanticConfigId = (payload: DashboardSpecPayload): string | null => {
-  const specId = String(payload.dashboard_spec?.semantic_config_id || '').trim()
-  if (specId) return specId
-  return String(payload.semantic_config_id || '').trim() || null
-}
-
 const handleCreateDashboardFromPreview = async (message: Message, tool: ToolCallInfo) => {
   const payload = getDashboardSpecFromTool(tool)
   if (!payload?.dashboard_spec) return
@@ -1245,7 +1236,6 @@ const handleCreateDashboardFromPreview = async (message: Message, tool: ToolCall
     const res = await createDashboardFromSpec({
       dashboard_spec: payload.dashboard_spec,
       datasource_id: payload.datasource_id || selectedDatasource.value,
-      semantic_config_id: resolveDashboardPreviewSemanticConfigId(payload),
       conversation_id: payload.conversation_id || props.conversationId || localConversationId.value || null,
     })
     if (res.status !== 'success') {

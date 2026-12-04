@@ -482,8 +482,6 @@ export interface DashboardSpecPayload {
   validation_warnings?: string[]
   writable_card_count?: number
   datasource_id?: string | null
-  semantic_config_id?: string | null
-  semantic_config_ids?: string[]
   conversation_id?: string | null
 }
 

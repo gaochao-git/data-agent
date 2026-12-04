@@ -1,0 +1,29 @@
+{
+  "name": "dashboard-builder",
+  "version": "1.0.0",
+  "display_name": "看板构建",
+  "description": "提供看板构建技能，并声明独立的 Dashboard MCP。插件只负责看板规格、图表布局和校验说明，不包含查询执行实现。",
+  "skills": [
+    "dashboard-builder"
+  ],
+  "mcp_servers": [
+    {
+      "id": "dashboard",
+      "transport": "streamable_http",
+      "url": "${CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL}",
+      "required": true,
+      "headers": {
+        "Authorization": "Bearer ${CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN}"
+      },
+      "tools": {
+        "validate": {
+          "label": "校验看板规格",
+          "approval": "allow",
+          "required_skills": [
+            "dashboard-builder"
+          ]
+        }
+      }
+    }
+  ]
+}

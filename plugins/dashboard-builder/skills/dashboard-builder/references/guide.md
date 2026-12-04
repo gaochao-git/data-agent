@@ -1,15 +1,15 @@
 # 看板生成指南
 
-本指南是看板生成路径的唯一参考文档，覆盖看板规格、布局、图表选择、语义 DSL 规则和失败处理。生成看板时读取本文件即可，不要再读取其他看板相关 reference 文档。
+本指南是看板生成路径的唯一参考文档，覆盖看板规格、布局、图表选择、SQL 规则和失败处理。生成看板时读取本文件即可，不要再读取其他看板相关 reference 文档。
 
 ## 交付契约
 
-看板生成的交付物是 `dashboard_spec`，不是 SQL 查询结果报表。它描述“看什么、怎么查、怎么布局”，只保存卡片定义、图表类型、布局和语义 DSL，不保存 SQL 执行后的结果数据。
+看板生成的交付物是 `dashboard_spec`，不是 SQL 查询结果报表。它描述“看什么、怎么查、怎么布局”，只保存卡片定义、图表类型、布局和只读 SQL，不保存 SQL 执行后的结果数据。
 
-看板预览文件写入 outputs 后，必须调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>.dashboard.json"])` 显式展示给用户；`file_write` 或 `file_edit` 只代表文件已写入或更新，不代表聊天框已展示预览。
+看板预览文件写入 `/mnt/user-data/outputs` 后，必须调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>.dashboard.json"])` 显式展示给用户；`file_write` 或 `file_edit` 只代表文件已写入或更新，不代表聊天框已展示预览。
 
 ```text
-outputs/<业务主题>-<短时间戳或短随机后缀>.dashboard.json
+/mnt/user-data/outputs/<业务主题>-<短时间戳或短随机后缀>.dashboard.json
 ```
 
 每次新建看板必须使用独立文件名，不要复用或覆盖已有 outputs 看板预览文件；同一会话中多次生成看板，应保留多个独立的 `.dashboard.json` 产物。只有用户明确要求修改某个已有看板预览文件时，才读取并更新该文件。
@@ -17,13 +17,13 @@ outputs/<业务主题>-<短时间戳或短随机后缀>.dashboard.json
 看板生成时先维护草稿，最终再移动为预览文件：
 
 ```text
-workspace/dashboard_draft.json
-  -> outputs/<业务主题>-<唯一后缀>.dashboard.json
+/mnt/user-data/workspace/dashboard_draft.json
+  -> /mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json
 ```
 
 新建看板时先用 `file_write(file_path="/mnt/user-data/workspace/dashboard_draft.json", content=dashboard_spec)` 写入草稿，校验通过后用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 移入最终预览文件。不要再次用 `file_write` 重写相同内容。修改已有看板预览时，直接先 `file_read` 指定 outputs 文件；局部修改使用 `file_edit(file_path, old_content, new_content)`，其中 `old_content` 必须是最新文件中完整、非空且唯一的一段原文。需要整体替换时在该 outputs 文件使用 `file_write`。
 
-草稿阶段可以整体覆盖同一个 `workspace/dashboard_draft.json`；不要用 append 拼接 JSON。写入或整体覆盖 `dashboard_spec` 时必须使用多行缩进 JSON 和 `file_write`。局部修改前必须先用 `file_read` 读取当前内容；`file_edit` 找不到原文或匹配多处时，重新读取并提供更长且唯一的 `old_content`，不能凭记忆重试。
+草稿阶段可以整体覆盖同一个 `/mnt/user-data/workspace/dashboard_draft.json`；不要用 append 拼接 JSON。写入或整体覆盖 `dashboard_spec` 时必须使用多行缩进 JSON 和 `file_write`。局部修改前必须先用 `file_read` 读取当前内容；`file_edit` 找不到原文或匹配多处时，重新读取并提供更长且唯一的 `old_content`，不能凭记忆重试。
 
 ## 规格结构
 
@@ -32,7 +32,7 @@ workspace/dashboard_draft.json
 - `dashboard_name`：看板名称，必填，体现主题和对象。
 - `analysis_target`：分析对象，用户未指定时写当前数据源或当前业务整体。
 - `topic`：可选，看板主题。
-- `need_clarify`：通常不要设置。只有完全无法推断目标、指标和维度时才设置为 `true`。
+- `need_clarify`：通常不要设置。只有完全无法推断目标、查询字段和布局时才设置为 `true`。
 - `cards`：卡片列表，必填，建议 `4-8` 张，最多 `12` 张。
 
 最小结构：
@@ -53,12 +53,12 @@ workspace/dashboard_draft.json
 - `purpose`：卡片用途，说明解决的问题。
 - `diagnosis`：诊断口径，说明如何判断表现、异常或改进方向。
 - `layout`：12 列网格布局，字段为 `x`、`y`、`w`、`h`。
-- `dsl`：语义查询 DSL，只使用当前指标体系中可用的指标和维度。
+- `sql`：单条只读 `SELECT` / `WITH ... SELECT`。
 - `chart_config`：可选，图标、颜色和样式配置。只有能提升看板辨识度时才设置，不确定时省略。
 
 禁止事项：
 
-- 不要在卡片中设置 `sql` 字段。
+- 不要在卡片中设置 `semantic_config_id`、`dsl` 或 `datasource_id` 字段。
 - 不要在卡片中设置 `data`、`rows`、`result`、`x_field`、`y_field` 字段。
 - 不要用 `type` 代替 `chart_type`。
 - 不要把已查询出的指标数值、排行数据或明细列表写入规格文件。
@@ -73,17 +73,11 @@ workspace/dashboard_draft.json
   "diagnosis": "结合趋势或对比判断变化方向",
   "layout": {"x": 0, "y": 0, "w": 3, "h": 2},
   "chart_config": {"kpiIcon": "fa-chart-line", "kpiColor": "#00e5ff"},
-  "dsl": {
-    "metrics": ["指标名称"],
-    "dimensions": [],
-    "filters": [],
-    "order_by": [],
-    "limit": 100
-  }
+  "sql": "SELECT status, COUNT(*) AS total FROM example_table GROUP BY status ORDER BY total DESC LIMIT 10"
 }
 ```
 
-不要把示例中的 `指标名称`、`时间维度`、`对象维度` 原样用于真实看板。必须替换成当前指标体系真实存在的名称。
+不要把示例中的表名、字段名原样用于真实看板。必须替换成当前数据源真实存在的表和字段。
 
 ## 样式配置
 
@@ -229,97 +223,53 @@ KPI 行之后再放趋势、结构、排行和明细。不要让柱状图、折�
 - 顶部 KPI 展示风险规模、风险占比、重点对象数量、最新变化。
 - 中间用趋势和结构定位风险变化和来源。
 - 下方用排行和明细承接治理动作。
-- 如果指标体系没有风险分、风险等级、预警阈值，不要编造这些概念；使用趋势、排名、波动、占比、集中度替代。
+- 如果数据源没有风险分、风险等级、预警阈值，不要编造这些概念；使用趋势、排名、波动、占比、集中度替代。
 
 对象画像布局：
 
 - 顶部放指定对象核心表现。
 - 中间放对象自身趋势和同类对象对比。
 - 底部放对象下钻明细。
-- 对象过滤必须使用当前指标体系中存在的对象维度。用户没有明确对象时，可以生成“对象画像模板看板”，不要强行填具体对象值。
+- 对象过滤必须使用当前数据源中存在的字段。用户没有明确对象时，可以生成“对象画像模板看板”，不要强行填具体对象值。
 
-## 语义 DSL 规则
+## SQL 规则
 
-看板卡片的 `dsl` 使用与智能问数一致的语义层规则，由平台工具转换为 SQL。不要手写 SQL，除非用户明确要求并且工具支持。
+看板卡片的 `sql` 是唯一查询定义。SQL 必须来自当前项目查询工具或用户确认，不允许依赖 `semantic_config_id`、DSL 或平台二次编译。
 
-本技能不直接读取项目语义资产。卡片使用的 `semantic_config_id`、指标、维度和口径必须由当前数据查询技能确认；不能凭模型名称、文件名或字段相似性猜测。查询技能无法唯一判断时应先澄清，不得自行补字段。
+- SQL 只允许单条 `SELECT` / `WITH ... SELECT`。
+- 禁止 DML、DDL、多语句、结果写出和锁表语句。
+- 所有卡片使用当前会话绑定的同一个数据源组，卡片中不写 `datasource_id`。
+- 表名、字段名、过滤条件必须能从当前项目或已确认 SQL 中得到；无法确认时先澄清。
 
-一个看板可以包含多个语义模型，但每张卡片只能使用一个 `semantic_config_id`。多个返回项都可能符合、但无法判断某张卡片要哪个业务口径时，必须先向用户澄清；不得在同一张卡片混用多个 `semantic_configs` 的指标或维度。AI 创建看板仍使用当前会话绑定的一个 `datasource_id`，不在卡片中重复填写数据源。
+SQL 应输出图表所需字段。常用约定：
 
-看板生成场景禁止在卡片中直接写 `sql` 字段。即使模型能够推断物理表和字段，也必须使用当前指标体系中的 `metrics`、`dimensions`、`filters` 生成 DSL，再交给平台工具转换 SQL。
+- 趋势图：时间字段 + 数值指标。
+- 结构图：分类字段 + 数值指标。
+- 排行图：对象字段 + 数值指标，并带 `ORDER BY` 和 `LIMIT`。
+- KPI：一个或少量数值指标。
+- 明细表：需要展示的维度字段和指标字段。
 
-看板生成场景也禁止把 `execute_query` 返回的数据写入卡片。抽样验证必须向 `execute_query` 传 DSL，由工具内部生成 SQL 并执行，不能替代看板规格。
-
-DSL 字段：
-
-```json
-{
-  "metrics": ["指标名称"],
-  "dimensions": ["维度名称"],
-  "filters": [],
-  "having": [],
-  "order_by": [{"field": "指标名称", "direction": "DESC"}],
-  "limit": 100
-}
-```
-
-指标规则：
-
-- `metrics` 必须来自数据查询技能确认的实际语义指标。
-- `metrics` 必须是字符串数组，例如 `["订单金额"]`；不要写成对象数组，例如 `[{"name":"订单金额","aggregate":"SUM"}]`。
-- 聚合卡片优先使用聚合指标，例如数量、金额、均值、占比。
-- 不要在同一聚合卡片中混用原始值指标和聚合指标。
-- KPI 卡片通常只放 `1` 个核心指标。
-- 表格卡片可以放多个指标，但要保持可读。
-
-维度规则：
-
-- `dimensions` 必须来自数据查询技能确认的实际语义维度。
-- 趋势卡片使用时间维度，建议写成 `{"name": "时间维度", "time_grain": "month"}` 这类对象。
-- 排行卡片使用对象维度、机构维度、区域维度、产品维度等。
-- 没有维度时返回总体聚合结果。
-
-过滤规则必须使用当前存在的维度：
-
-```json
-{"dimension": "维度名称", "operator": "=", "value": "过滤值"}
-```
-
-可使用 `and` / `or` 组合：
-
-```json
-{"and": [{"dimension": "区域", "operator": "=", "value": "华东"}]}
-```
-
-不要使用不存在的字段名、表字段名或自由文本字段作为过滤维度。
-
-排序和限制：
-
-- 排行卡片必须设置 `order_by` 和 `limit`。
-- `order_by.field` 只能使用当前卡片 DSL 输出字段，也就是 `metrics` 中的指标或 `dimensions` 中的维度。
-- 聚合排行优先按指标名排序，例如 `{"field":"订单数量","direction":"DESC"}`；不要写物理字段、订单号、用户ID、明细时间或 `COUNT(...)`。
-- 趋势卡片按时间维度 `ASC` 排序。
-- 明细表格通常 `limit=50`。
+禁止把 `execute_query` 返回的数据写入卡片。SQL 抽样结果只用于确认字段形态和口径，不能替代看板规格。
 
 ## 校验流程
 
-1. 为每张卡片取得数据查询技能确认的查询定义，再生成完整 `dashboard_spec`；每张卡片必须包含 `semantic_config_id`，旧规格可以使用顶层默认字段。
-2. 每张卡片的 `semantic_config_id` 必须来自数据查询技能确认的实际语义模型。
-3. **看板必须批量校验**：调用一次 `mcp_chatdata_dashboard_validate(dsl=dashboard_spec)`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会按卡片语义模型生成校验结果并返回 `mode=batch`、`valid_count`、`semantic_config_ids`、逐卡 `panels` 和 `warnings`。
-4. 根据批量返回的逐卡模型、`panels` 和 `warnings` 修正完整 `dashboard_spec`，再整体调用 `validate_dashboard`；禁止将每张卡片的 DSL 拆开单独校验。
-5. 有效卡片数量满足用户目标后，写入 `workspace/dashboard_draft.json` 草稿。
-6. 新建预览时用 `file_move` 将校验完成的 `workspace/dashboard_draft.json` 移入新的 `outputs/<业务主题>-<唯一后缀>.dashboard.json`；只有用户明确要求修改已有预览时，才先 `file_read` 再用 `file_edit` 精确替换唯一内容，或直接在该 outputs 文件用 `file_write` 整体覆盖。
+1. 为每张卡片取得已经确认的只读 SQL，再生成完整 `dashboard_spec`；每张卡片必须包含 `sql`。
+2. SQL 必须是当前会话绑定数据源可执行的单条只读查询。
+3. **看板必须批量校验**：调用一次 `mcp_dashboard_validate(dashboard_spec=dashboard_spec)`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会返回 `valid_count`、逐卡 `panels` 和 `warnings`。
+4. 根据批量返回的 `panels`、`warnings` 和执行错误修正完整 `dashboard_spec`，再整体调用 `mcp_dashboard_validate`；禁止将每张卡片的 SQL 拆开单独校验。
+5. 有效卡片数量满足用户目标后，写入 `/mnt/user-data/workspace/dashboard_draft.json` 草稿。
+6. 新建预览时用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将校验完成的草稿移入新的预览文件；只有用户明确要求修改已有预览时，才先 `file_read` 再用 `file_edit` 精确替换唯一内容，或直接在该 outputs 文件用 `file_write` 整体覆盖。
 7. 调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>.dashboard.json"])` 显式展示最终看板预览。
 
-写入或更新 `workspace/dashboard_draft.json` 后必须继续校验，并用 `file_move` 将校验通过的草稿移入 outputs；不能把草稿写入当成看板生成完成。更新已有 outputs 看板文件后必要时重新校验，确认看板规格仍可执行。
+写入或更新 `/mnt/user-data/workspace/dashboard_draft.json` 后必须继续校验，并用 `file_move` 将校验通过的草稿移入 `/mnt/user-data/outputs`；不能把草稿写入当成看板生成完成。更新已有 outputs 看板文件后必要时重新校验，确认看板规格仍可执行。
 
 ## 失败处理
 
-- 校验（validate_dsl / validate_dashboard）返回指标不存在：回到数据查询技能确认该卡片的真实指标定义，替换后重新校验，不要编造指标。
-- 校验返回维度不可用：检查工具返回的该指标可用维度，移除或替换不可用维度。
-- 趋势卡片校验失败：优先改用工具返回指标体系中真实存在的时间维度，并设置合适的 `time_grain`。
-- 排行卡片校验失败：确认 `order_by.field` 使用指标名，`dimensions` 使用对象、商品、机构、区域等真实维度。
-- 过滤条件失败：只使用当前存在的维度作为 `filters.dimension`，不要使用物理字段名或自由文本字段。
-- 有卡片长期无法通过校验：删除该卡片或改成可通过校验的替代视角，不要反复使用同一错误 DSL。
+- 校验返回 SQL 语法错误：检查表名、字段名、函数和方言，修正后重新校验。
+- 校验返回权限或只读门禁错误：不要尝试绕过，改用允许的单条 `SELECT` / `WITH ... SELECT`。
+- 校验返回无数据或字段错误：回到当前项目查询工具确认真实表和字段，再修正 SQL。
+- 趋势卡片校验失败：确认 SQL 返回时间字段和数值指标，并按时间升序排列。
+- 排行卡片校验失败：确认 SQL 返回对象字段和数值指标，并包含合法排序和限制。
+- 有卡片长期无法通过校验：删除该卡片或改成可通过校验的替代视角，不要反复使用同一错误 SQL。
 - `file_edit` 失败：重新读取当前目标文件内容，提供更长且唯一的 `old_content`；不要使用 append 拼接 JSON。
 - outputs 目标已存在：如果用户是在新建看板，改用新的唯一 `.dashboard.json` 文件名；如果用户明确要求修改该文件，先 `file_read` 再精确替换或整体覆盖。

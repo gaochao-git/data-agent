@@ -39,20 +39,6 @@ def test_resolve_context_requires_semantic_config_and_datasource():
 
 
 @pytest.mark.asyncio
-async def test_validate_dashboard_accepts_list_with_card_config(monkeypatch):
-    async def _validate(**_kwargs):
-        return {"valid": True, "valid_count": 1, "panels": [{"card": 1}]}
-
-    monkeypatch.setattr(query_actions, "validate_dashboard_spec_payload", _validate)
-    result = await query_actions.validate_dashboard(
-        dsl=[{"semantic_config_id": "sc-card"}],
-        semantic_config_id=None,
-        context=_context(),
-    )
-    assert result.payload["valid_count"] == 1
-
-
-@pytest.mark.asyncio
 async def test_validate_dsl_rejects_non_object_and_blank_config():
     with pytest.raises(ValueError, match="dsl 必须是对象"):
         await query_actions.validate_dsl(
@@ -64,21 +50,5 @@ async def test_validate_dsl_rejects_non_object_and_blank_config():
         await query_actions.validate_dsl(
             dsl={},
             semantic_config_id="",
-            context=_context(),
-        )
-
-
-@pytest.mark.asyncio
-async def test_validate_dashboard_requires_ids_or_dict_payload():
-    with pytest.raises(ValueError, match="批量看板卡片缺少 semantic_config_id"):
-        await query_actions.validate_dashboard(
-            dsl=[{"card": 1}],
-            semantic_config_id=None,
-            context=_context(),
-        )
-    with pytest.raises(ValueError, match="dsl 必须是对象或数组"):
-        await query_actions.validate_dashboard(
-            dsl=42,
-            semantic_config_id="sc-1",
             context=_context(),
         )
