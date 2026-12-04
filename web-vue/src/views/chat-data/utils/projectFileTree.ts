@@ -1,6 +1,7 @@
 export interface ProjectFileSource {
   key: string | number
   path: string
+  size?: number
 }
 
 export interface ProjectDirectorySource {
@@ -13,6 +14,7 @@ export interface ProjectFileTreeNode {
   type: 'dir' | 'file'
   path: string
   rowKey?: string | number
+  size?: number
   children?: ProjectFileTreeNode[]
 }
 
@@ -54,7 +56,8 @@ export const buildProjectFileTree = (
       label: fileName,
       type: 'file',
       path: normalizePath(row.path),
-      rowKey: row.key
+      rowKey: row.key,
+      size: row.size
     })
   })
 

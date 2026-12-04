@@ -3,8 +3,8 @@
  * 后台管理 · 通用智能体项目。
  * 左侧展示全部项目与快捷操作，右侧维护项目文件、插件和成员。
  */
-import { computed, reactive, ref, watch } from 'vue'
-import { Delete, EditPen, FolderAdd, MoreFilled, Plus, Refresh, Upload } from '@element-plus/icons-vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { Delete, EditPen, MoreFilled, Plus, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectEditorDialog from './ProjectEditorDialog.vue'
 import CodeFilePreview from './conversation/CodeFilePreview.vue'
@@ -54,9 +54,16 @@ import {
 import { PROJECT_FILE_MAX_SIZE, PROJECT_FILE_TYPES, PROJECT_FILES_MAX_SIZE } from '../utils/uploadLimits'
 import { buildProjectFileTree } from '../utils/projectFileTree'
 import type { ProjectFileTreeNode } from '../utils/projectFileTree'
+import { formatFileSize } from '../utils/consoleFileTree'
 import { getPreviewFileKind } from '../utils'
 
 type DetailTab = 'overview' | 'members'
+
+const PROJECT_FILE_TREE_DEFAULT_WIDTH = 300
+const PROJECT_FILE_TREE_MIN_WIDTH = 220
+const PROJECT_FILE_TREE_MAX_WIDTH = 640
+const PROJECT_FILE_PREVIEW_MIN_WIDTH = 320
+const PROJECT_FILE_SPLITTER_WIDTH = 6
 
 const loading = ref(false)
 const detailLoading = ref(false)
@@ -90,11 +97,67 @@ const projectOfficePreviewReason = ref('')
 const loadingProjectOfficePreviewKey = ref('')
 const projectFileInputRef = ref<HTMLInputElement | null>(null)
 const projectDirectoryInputRef = ref<HTMLInputElement | null>(null)
+const projectFileSplitRef = ref<HTMLElement | null>(null)
+const projectFileTreeWidth = ref(PROJECT_FILE_TREE_DEFAULT_WIDTH)
+const resizingProjectFileTree = ref(false)
 const uploadingProjectFiles = ref(false)
 const movingProjectNodePath = ref('')
 const draggingProjectNodePath = ref('')
 const externalDropTargetPath = ref('')
 let officePreviewRequestId = 0
+let projectFileTreeResizeStartX = 0
+let projectFileTreeResizeStartWidth = 0
+
+const projectFileTreeMaxWidth = () => {
+  const containerWidth = projectFileSplitRef.value?.clientWidth || 0
+  if (containerWidth <= 0) return PROJECT_FILE_TREE_MAX_WIDTH
+  return Math.max(
+    PROJECT_FILE_TREE_MIN_WIDTH,
+    Math.min(
+      PROJECT_FILE_TREE_MAX_WIDTH,
+      containerWidth - PROJECT_FILE_PREVIEW_MIN_WIDTH - PROJECT_FILE_SPLITTER_WIDTH
+    )
+  )
+}
+
+const clampProjectFileTreeWidth = (width: number) =>
+  Math.min(projectFileTreeMaxWidth(), Math.max(PROJECT_FILE_TREE_MIN_WIDTH, width))
+
+const stopProjectFileTreeResize = () => {
+  if (!resizingProjectFileTree.value) return
+  resizingProjectFileTree.value = false
+  window.removeEventListener('pointermove', handleProjectFileTreeResize)
+  window.removeEventListener('pointerup', stopProjectFileTreeResize)
+  window.removeEventListener('pointercancel', stopProjectFileTreeResize)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+}
+
+const handleProjectFileTreeResize = (event: PointerEvent) => {
+  if (!resizingProjectFileTree.value) return
+  projectFileTreeWidth.value = clampProjectFileTreeWidth(
+    projectFileTreeResizeStartWidth + event.clientX - projectFileTreeResizeStartX
+  )
+}
+
+const startProjectFileTreeResize = (event: PointerEvent) => {
+  event.preventDefault()
+  projectFileTreeResizeStartX = event.clientX
+  projectFileTreeResizeStartWidth = clampProjectFileTreeWidth(projectFileTreeWidth.value)
+  projectFileTreeWidth.value = projectFileTreeResizeStartWidth
+  resizingProjectFileTree.value = true
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', handleProjectFileTreeResize)
+  window.addEventListener('pointerup', stopProjectFileTreeResize)
+  window.addEventListener('pointercancel', stopProjectFileTreeResize)
+}
+
+const resetProjectFileTreeWidth = () => {
+  projectFileTreeWidth.value = clampProjectFileTreeWidth(PROJECT_FILE_TREE_DEFAULT_WIDTH)
+}
+
+onBeforeUnmount(stopProjectFileTreeResize)
 
 const filteredProjects = computed(() => {
   const query = keyword.value.trim().toLowerCase()
@@ -125,13 +188,17 @@ const currentFileMap = computed(
 )
 const projectFileTree = computed(() =>
   buildProjectFileTree(
-    currentFiles.value.map(item => ({ key: item.path, path: item.path })),
+    currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
     currentDirectories.value
   )
 )
 // 详情接口只返回清单，正文按选中文件单独拉取，避免一次传输整个项目
 const projectFileContent = ref('')
 const projectFileContentLoading = ref(false)
+const projectFileContentLoaded = ref(false)
+const editingProjectFile = ref(false)
+const projectFileDraft = ref('')
+const savingProjectFile = ref(false)
 let projectFileContentRequestId = 0
 const selectedProjectFileContent = computed(() => projectFileContent.value)
 const selectedProjectFileEntry = computed(
@@ -159,6 +226,17 @@ const selectedProjectFileIsImage = computed(() =>
 )
 const selectedProjectFileIsPdf = computed(() =>
   selectedProjectFileKind.value === 'pdf'
+)
+const selectedProjectFileCanEdit = computed(
+  () =>
+    canManageProjectFiles.value &&
+    projectFileContentLoaded.value &&
+    !projectFileContentLoading.value &&
+    selectedProjectFileKind.value === 'text' &&
+    !isProjectBinaryContent(selectedProjectFileContent.value)
+)
+const projectFileDirty = computed(
+  () => editingProjectFile.value && projectFileDraft.value !== projectFileContent.value
 )
 const selectedProjectFileDataUrl = computed(() =>
   projectFilePreviewDataUrl(
@@ -231,6 +309,8 @@ watch(
     projectFileContentRequestId += 1
     const requestId = projectFileContentRequestId
     projectFileContent.value = ''
+    projectFileContentLoaded.value = false
+    resetProjectFileEditing()
     if (!projectId || !filePath || getPreviewFileKind(filePath) === 'office') {
       // Office 走服务端 HTML 预览，不需要把二进制正文拉到前端
       projectFileContentLoading.value = false
@@ -245,6 +325,7 @@ watch(
         return
       }
       projectFileContent.value = res.data.content
+      projectFileContentLoaded.value = true
     } catch (err) {
       if (requestId !== projectFileContentRequestId) return
       console.error('读取项目文件失败:', err)
@@ -359,15 +440,15 @@ const confirmDiscardMembers = async (): Promise<boolean> => {
 
 const selectProject = async (item: ChatDataProject) => {
   if (item.project_id === selectedProjectId.value) return
-  const confirmed = await confirmDiscardMembers()
-  if (!confirmed) return
+  if (!(await confirmDiscardMembers())) return
+  if (!(await confirmDiscardProjectFileEdit())) return
   activeTab.value = 'overview'
   await loadProjectData(item.project_id)
 }
 
 const refreshCurrent = async () => {
-  const confirmed = await confirmDiscardMembers()
-  if (!confirmed) return
+  if (!(await confirmDiscardMembers())) return
+  if (!(await confirmDiscardProjectFileEdit())) return
   if (selectedProjectId.value) {
     await loadProjectData(selectedProjectId.value)
   } else {
@@ -430,9 +511,78 @@ interface ProjectTreeDragNode {
 const clearSelectedProjectFile = () => {
   selectedProjectFilePath.value = ''
   projectFileContent.value = ''
+  projectFileContentLoaded.value = false
+  resetProjectFileEditing()
 }
 
-const selectProjectRoot = () => {
+const confirmDiscardProjectFileEdit = async (): Promise<boolean> => {
+  if (!projectFileDirty.value) return true
+  try {
+    await ElMessageBox.confirm(
+      '文件修改尚未保存，继续操作将丢失这些修改。确定继续？',
+      '未保存的文件修改',
+      { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' }
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+const resetProjectFileEditing = () => {
+  editingProjectFile.value = false
+  projectFileDraft.value = ''
+}
+
+const startProjectFileEdit = () => {
+  if (!selectedProjectFileCanEdit.value) return
+  projectFileDraft.value = projectFileContent.value
+  editingProjectFile.value = true
+}
+
+const cancelProjectFileEdit = async () => {
+  if (!editingProjectFile.value) return
+  if (!(await confirmDiscardProjectFileEdit())) return
+  resetProjectFileEditing()
+}
+
+const saveProjectFile = async () => {
+  if (
+    !project.value ||
+    !selectedProjectFilePath.value ||
+    !selectedProjectFileCanEdit.value ||
+    savingProjectFile.value
+  ) {
+    return
+  }
+  const projectId = project.value.project_id
+  const filePath = selectedProjectFilePath.value
+  const content = projectFileDraft.value
+  savingProjectFile.value = true
+  try {
+    const res = await putProjectFileContent(projectId, filePath, content)
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '保存项目文件失败')
+      return
+    }
+    projectFileContent.value = content
+    project.value = {
+      ...project.value,
+      project_files: currentFiles.value.map(item =>
+        item.path === filePath ? { ...item, ...res.data } : item
+      )
+    }
+    resetProjectFileEditing()
+    ElMessage.success('项目文件已保存')
+  } catch (err) {
+    console.error('保存项目文件失败:', err)
+  } finally {
+    savingProjectFile.value = false
+  }
+}
+
+const selectProjectRoot = async () => {
+  if (!(await confirmDiscardProjectFileEdit())) return
   activeDirectoryPath.value = ''
   selectedProjectNodeKey.value = ''
   clearSelectedProjectFile()
@@ -444,12 +594,19 @@ const selectProjectDirectory = (directoryPath: string) => {
   clearSelectedProjectFile()
 }
 
-const handleProjectNodeClick = (node: ProjectFileTreeNode) => {
+const handleProjectNodeClick = async (node: ProjectFileTreeNode) => {
   if (node.type === 'dir') {
+    if (!(await confirmDiscardProjectFileEdit())) return
     selectProjectDirectory(node.path)
     return
   }
-  if (typeof node.rowKey !== 'string') return
+  if (
+    typeof node.rowKey !== 'string' ||
+    node.rowKey === selectedProjectFilePath.value
+  ) {
+    return
+  }
+  if (!(await confirmDiscardProjectFileEdit())) return
   activeDirectoryPath.value = projectPathParent(node.rowKey)
   selectedProjectNodeKey.value = node.key
   selectedProjectFilePath.value = node.rowKey
@@ -626,6 +783,13 @@ const handleProjectDirectoryInputChange = (event: Event) => {
 
 const performProjectNodeMove = async (sourcePath: string, targetPath: string) => {
   if (!project.value || !canManageProjectFiles.value || sourcePath === targetPath) return
+  if (
+    selectedProjectFilePath.value &&
+    isProjectPathInside(selectedProjectFilePath.value, sourcePath) &&
+    !(await confirmDiscardProjectFileEdit())
+  ) {
+    return
+  }
   movingProjectNodePath.value = sourcePath
   try {
     const res = await moveProjectNode(project.value.project_id, sourcePath, targetPath)
@@ -703,6 +867,13 @@ const renameProjectNode = async (node: ProjectFileTreeNode) => {
 
 const deleteProjectNode = async (node: ProjectFileTreeNode) => {
   if (!project.value || !canManageProjectFiles.value) return
+  if (
+    selectedProjectFilePath.value &&
+    isProjectPathInside(selectedProjectFilePath.value, node.path) &&
+    !(await confirmDiscardProjectFileEdit())
+  ) {
+    return
+  }
   const message =
     node.type === 'dir'
       ? `确定删除目录“${node.path}”及其中全部文件？`
@@ -751,14 +922,6 @@ const handleProjectNodeCommand = (command: string, node: ProjectFileTreeNode) =>
     void renameProjectNode(node)
   } else if (command === 'delete') {
     void deleteProjectNode(node)
-  }
-}
-
-const handleProjectUploadCommand = (command: string) => {
-  if (command === 'directory') {
-    openProjectDirectoryPicker()
-  } else {
-    openProjectFilePicker()
   }
 }
 
@@ -1089,31 +1252,7 @@ defineExpose({ ensureLoaded })
                       {{ currentFiles.length }} 个文件 · {{ currentDirectories.length }} 个目录
                     </div>
                   </div>
-                  <div v-if="canManageProjectFiles" class="flex shrink-0 items-center gap-1">
-                    <el-tooltip content="新建目录" placement="top">
-                      <el-button
-                        size="small"
-                        circle
-                        :icon="FolderAdd"
-                        title="新建目录"
-                        @click="createDirectoryAt(activeDirectoryPath)"
-                      />
-                    </el-tooltip>
-                    <el-dropdown trigger="click" @command="handleProjectUploadCommand">
-                      <el-button
-                        size="small"
-                        circle
-                        :icon="Upload"
-                        :loading="uploadingProjectFiles"
-                        title="上传"
-                      />
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item command="files">上传文件</el-dropdown-item>
-                          <el-dropdown-item command="directory">上传目录</el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
+                  <div class="flex shrink-0 items-center gap-1">
                     <el-tooltip content="刷新文件" placement="top">
                       <el-button
                         size="small"
@@ -1144,9 +1283,16 @@ defineExpose({ ensureLoaded })
                   data-project-directory-input="true"
                   @change="handleProjectDirectoryInputChange"
                 />
-                <div class="grid h-[420px] min-h-0 grid-cols-[300px_minmax(0,1fr)] overflow-hidden rounded-md border border-slate-200">
+                <div
+                  ref="projectFileSplitRef"
+                  class="grid h-[420px] min-h-0 overflow-hidden rounded-md border border-slate-200"
+                  :style="{
+                    gridTemplateColumns: `${projectFileTreeWidth}px ${PROJECT_FILE_SPLITTER_WIDTH}px minmax(0, 1fr)`
+                  }"
+                >
                   <aside
-                    class="flex min-h-0 flex-col border-r border-slate-200 bg-slate-50/50"
+                    class="flex min-h-0 flex-col bg-slate-50/50"
+                    data-qa="admin-project-tree"
                     @dragover="handleProjectTreeDragOver"
                     @dragleave="handleProjectTreeDragLeave"
                     @drop="handleProjectTreeDrop"
@@ -1190,11 +1336,19 @@ defineExpose({ ensureLoaded })
                               "
                               class="w-3 shrink-0 text-[11px]"
                             ></i>
-                            <span class="truncate">{{ data.label }}</span>
+                            <span class="min-w-0 flex-1 truncate" :title="data.path">
+                              {{ data.label }}
+                            </span>
+                            <span
+                              v-if="data.type === 'file'"
+                              class="w-[48px] shrink-0 text-right text-[10px] tabular-nums text-slate-400"
+                            >
+                              {{ formatFileSize(data.size) }}
+                            </span>
                             <el-dropdown
                               v-if="canManageProjectFiles"
                               trigger="click"
-                              class="ml-auto shrink-0"
+                              class="shrink-0"
                               @click.stop
                               @command="handleProjectNodeCommand($event, data)"
                             >
@@ -1233,6 +1387,21 @@ defineExpose({ ensureLoaded })
                       </div>
                     </div>
                   </aside>
+                  <div
+                    class="group flex cursor-col-resize select-none items-center justify-center bg-slate-100 transition-colors hover:bg-blue-100"
+                    :class="{ 'bg-blue-200': resizingProjectFileTree }"
+                    role="separator"
+                    aria-orientation="vertical"
+                    :aria-valuemin="PROJECT_FILE_TREE_MIN_WIDTH"
+                    :aria-valuemax="PROJECT_FILE_TREE_MAX_WIDTH"
+                    :aria-valuenow="projectFileTreeWidth"
+                    title="拖动调整左右宽度，双击恢复默认"
+                    data-qa="admin-project-splitter"
+                    @pointerdown="startProjectFileTreeResize"
+                    @dblclick="resetProjectFileTreeWidth"
+                  >
+                    <span class="h-8 w-0.5 rounded-full bg-slate-300 transition-colors group-hover:bg-blue-400"></span>
+                  </div>
                   <div v-if="selectedProjectFilePath" class="flex min-h-0 min-w-0 flex-col">
                     <div class="flex shrink-0 items-center gap-3 border-b border-slate-100 px-3 py-2">
                       <span class="min-w-0 flex-1 truncate font-mono text-xs text-slate-600">
@@ -1242,7 +1411,7 @@ defineExpose({ ensureLoaded })
                         {{ selectedProjectFileSizeLabel }}
                       </span>
                       <div
-                        v-if="selectedProjectFileIsMarkdown"
+                        v-if="selectedProjectFileIsMarkdown && !editingProjectFile"
                         class="flex shrink-0 overflow-hidden rounded border border-slate-200 leading-none"
                       >
                         <button
@@ -1262,6 +1431,34 @@ defineExpose({ ensureLoaded })
                           源码
                         </button>
                       </div>
+                      <template v-if="editingProjectFile">
+                        <el-tag v-if="projectFileDirty" size="small" type="warning" effect="plain">
+                          未保存
+                        </el-tag>
+                        <el-button
+                          size="small"
+                          :disabled="savingProjectFile"
+                          @click="cancelProjectFileEdit"
+                        >
+                          取消
+                        </el-button>
+                        <el-button
+                          size="small"
+                          type="primary"
+                          :loading="savingProjectFile"
+                          :disabled="!projectFileDirty"
+                          @click="saveProjectFile"
+                        >
+                          保存
+                        </el-button>
+                      </template>
+                      <el-button
+                        v-else-if="selectedProjectFileCanEdit"
+                        size="small"
+                        @click="startProjectFileEdit"
+                      >
+                        编辑
+                      </el-button>
                     </div>
                     <div
                       v-if="projectFileContentLoading"
@@ -1269,6 +1466,13 @@ defineExpose({ ensureLoaded })
                     >
                       文件加载中...
                     </div>
+                    <textarea
+                      v-else-if="editingProjectFile"
+                      v-model="projectFileDraft"
+                      class="min-h-0 flex-1 resize-none border-0 bg-white p-4 font-mono text-xs leading-6 text-slate-700 outline-none"
+                      spellcheck="false"
+                      data-qa="admin-project-file-editor"
+                    ></textarea>
                     <OfficePreviewFrame
                       v-else-if="selectedProjectFileIsOffice && projectOfficePreviewHtml"
                       :html="projectOfficePreviewHtml"

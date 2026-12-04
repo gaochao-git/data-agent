@@ -38,7 +38,7 @@ describe('projectAdmin', () => {
   it('builds a stable project file directory tree', () => {
     const tree = buildProjectFileTree(
       [
-        { key: 'a', path: 'context/rules.md' },
+        { key: 'a', path: 'context/rules.md', size: 2048 },
         { key: 'b', path: 'AGENTS.md' }
       ],
       [{ path: 'context/empty' }, { path: 'context/empty/templates' }]
@@ -47,6 +47,7 @@ describe('projectAdmin', () => {
     expect(tree[0]?.children?.[0]?.label).toBe('empty')
     expect(tree[0]?.children?.[0]?.children?.[0]?.label).toBe('templates')
     expect(tree[0]?.children?.[1]?.label).toBe('rules.md')
+    expect(tree[0]?.children?.[1]?.size).toBe(2048)
     expect(tree[0]?.path).toBe('context')
     expect(tree[1]?.label).toBe('AGENTS.md')
     expect(tree[1]?.type).toBe('file')
