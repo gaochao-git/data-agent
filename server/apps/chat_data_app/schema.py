@@ -251,6 +251,19 @@ class ProjectFileWriteRequest(BaseModel):
     )
 
 
+class ProjectDirectoryCreateRequest(BaseModel):
+    """单个项目目录创建请求。"""
+
+    path: str = Field(..., min_length=1, max_length=512, description="项目内目录相对路径")
+
+
+class ProjectNodeMoveRequest(BaseModel):
+    """项目文件或目录移动、重命名请求。"""
+
+    source_path: str = Field(..., min_length=1, max_length=512, description="源文件或目录相对路径")
+    target_path: str = Field(..., min_length=1, max_length=512, description="目标文件或目录相对路径")
+
+
 class ProjectFileChangeRequest(BaseModel):
     """项目配置保存时附带的一次性文件变更。"""
 

@@ -12,8 +12,10 @@ from utils.response import business_response
 
 from ..schema import (
     ProjectCreateRequest,
+    ProjectDirectoryCreateRequest,
     ProjectFileWriteRequest,
     ProjectMembersReplaceRequest,
+    ProjectNodeMoveRequest,
     ProjectUpdateRequest,
 )
 from ..services import project_service
@@ -113,11 +115,12 @@ async def get_project(project_id: str, request: Request) -> JSONResponse:
 
 @router.get("/{project_id}/files")
 async def list_project_files(project_id: str, request: Request) -> JSONResponse:
-    """项目文件清单：只给路径、大小与更新时间，正文按文件单独拉取。"""
+    """项目文件与目录清单：文件只给元信息，正文按文件单独拉取。"""
     try:
         user_id, _ = _operator(request)
         files = await project_service.list_project_files(project_id, user_id=user_id)
-        return business_response(data={"files": files}, msg="获取成功")
+        directories = await project_service.list_project_directories(project_id, user_id=user_id)
+        return business_response(data={"files": files, "directories": directories}, msg="获取成功")
     except project_service.ProjectError as exc:
         return _error_response(exc)
     except Exception as exc:
@@ -210,6 +213,104 @@ async def delete_project_file(project_id: str, file_path: str, request: Request)
         )
         return business_response(
             msg="删除项目文件失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
+            status="error",
+        )
+
+
+@router.post("/{project_id}/files/directories")
+async def create_project_directory(
+    project_id: str,
+    payload: ProjectDirectoryCreateRequest,
+    request: Request,
+) -> JSONResponse:
+    """创建项目目录。"""
+    try:
+        user_id, _ = _operator(request)
+        data = await project_service.create_project_directory(
+            project_id,
+            directory_path=payload.path,
+            user_id=user_id,
+        )
+        return business_response(data=data, msg="目录已创建")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error(
+            "创建项目目录失败: project_id=%s directory_path=%s error=%s",
+            project_id,
+            payload.path,
+            exc,
+            exc_info=True,
+        )
+        return business_response(
+            msg="创建项目目录失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
+            status="error",
+        )
+
+
+@router.put("/{project_id}/files/node")
+async def move_project_node(
+    project_id: str,
+    payload: ProjectNodeMoveRequest,
+    request: Request,
+) -> JSONResponse:
+    """移动或重命名项目文件、目录。"""
+    try:
+        user_id, _ = _operator(request)
+        data = await project_service.move_project_node(
+            project_id,
+            source_path=payload.source_path,
+            target_path=payload.target_path,
+            user_id=user_id,
+        )
+        return business_response(data=data, msg="项目文件或目录已移动")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error(
+            "移动项目文件或目录失败: project_id=%s source_path=%s target_path=%s error=%s",
+            project_id,
+            payload.source_path,
+            payload.target_path,
+            exc,
+            exc_info=True,
+        )
+        return business_response(
+            msg="移动项目文件或目录失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
+            status="error",
+        )
+
+
+@router.delete("/{project_id}/files/directories")
+async def delete_project_directory(
+    project_id: str,
+    directory_path: str,
+    request: Request,
+) -> JSONResponse:
+    """递归删除项目目录。"""
+    try:
+        user_id, _ = _operator(request)
+        await project_service.delete_project_directory(
+            project_id,
+            directory_path=directory_path,
+            user_id=user_id,
+        )
+        return business_response(msg="目录已删除")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error(
+            "删除项目目录失败: project_id=%s directory_path=%s error=%s",
+            project_id,
+            directory_path,
+            exc,
+            exc_info=True,
+        )
+        return business_response(
+            msg="删除项目目录失败，请稍后重试",
             code=ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
             status="error",
         )

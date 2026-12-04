@@ -4,23 +4,30 @@
  * 左侧展示全部项目与快捷操作，右侧维护项目文件、插件和成员。
  */
 import { computed, reactive, ref, watch } from 'vue'
-import { Delete, EditPen, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, EditPen, FolderAdd, MoreFilled, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectEditorDialog from './ProjectEditorDialog.vue'
 import CodeFilePreview from './conversation/CodeFilePreview.vue'
 import MarkdownFilePreview from './conversation/MarkdownFilePreview.vue'
 import OfficePreviewFrame from './conversation/OfficePreviewFrame.vue'
 import {
+  createProjectDirectory,
   deleteProject,
+  deleteProjectDirectory,
+  deleteProjectFileContent,
   getProject,
   getProjectFileContent,
+  getProjectFiles,
   getProjectOfficeHtmlPreview,
   getProjectMembers,
   getProjects,
+  moveProjectNode,
+  putProjectFileContent,
   replaceProjectMembers
 } from '../api'
 import type {
   ChatDataProject,
+  ChatDataProjectDirectoryEntry,
   ChatDataProjectFileEntry,
   ChatDataProjectMember,
   ChatDataProjectMemberPayload,
@@ -31,10 +38,20 @@ import {
   projectRoleLabel
 } from '../utils/projectAdmin'
 import {
+  isProjectPathInside,
+  joinProjectPath,
   isProjectBinaryContent,
+  projectDirectoryImportPath,
+  projectPathBaseName,
+  projectPathParent,
+  projectFileExtension,
   projectFileContentBytes,
-  projectFilePreviewDataUrl
+  projectFilePreviewDataUrl,
+  readProjectFileContent,
+  rewriteProjectPathAfterMove,
+  validateProjectNodeName
 } from '../utils/projectFiles'
+import { PROJECT_FILE_MAX_SIZE, PROJECT_FILE_TYPES, PROJECT_FILES_MAX_SIZE } from '../utils/uploadLimits'
 import { buildProjectFileTree } from '../utils/projectFileTree'
 import type { ProjectFileTreeNode } from '../utils/projectFileTree'
 import { getPreviewFileKind } from '../utils'
@@ -65,10 +82,18 @@ const memberForm = reactive<ChatDataProjectMemberPayload>({
 })
 
 const selectedProjectFilePath = ref('')
+const selectedProjectNodeKey = ref('')
+const activeDirectoryPath = ref('')
 const projectFileViewMode = ref<'preview' | 'source'>('preview')
 const projectOfficePreviewHtml = ref('')
 const projectOfficePreviewReason = ref('')
 const loadingProjectOfficePreviewKey = ref('')
+const projectFileInputRef = ref<HTMLInputElement | null>(null)
+const projectDirectoryInputRef = ref<HTMLInputElement | null>(null)
+const uploadingProjectFiles = ref(false)
+const movingProjectNodePath = ref('')
+const draggingProjectNodePath = ref('')
+const externalDropTargetPath = ref('')
 let officePreviewRequestId = 0
 
 const filteredProjects = computed(() => {
@@ -90,11 +115,19 @@ const currentFiles = computed<ChatDataProjectFileEntry[]>(() =>
     left.path.localeCompare(right.path)
   )
 )
+const currentDirectories = computed<ChatDataProjectDirectoryEntry[]>(() =>
+  [...(project.value?.project_directories || [])].sort((left, right) =>
+    left.path.localeCompare(right.path)
+  )
+)
 const currentFileMap = computed(
   () => new Map(currentFiles.value.map(item => [item.path, item] as const))
 )
 const projectFileTree = computed(() =>
-  buildProjectFileTree(currentFiles.value.map(item => ({ key: item.path, path: item.path })))
+  buildProjectFileTree(
+    currentFiles.value.map(item => ({ key: item.path, path: item.path })),
+    currentDirectories.value
+  )
 )
 // 详情接口只返回清单，正文按选中文件单独拉取，避免一次传输整个项目
 const projectFileContent = ref('')
@@ -144,6 +177,9 @@ const selectedProjectOfficePreviewKey = computed(() =>
     : ''
 )
 const canManageProject = computed(() => Boolean(project.value))
+const canManageProjectFiles = computed(
+  () => project.value?.role === 'owner' || project.value?.role === 'admin'
+)
 const ownerMember = computed(() =>
   memberRows.value.find(item => item.role === 'owner') || null
 )
@@ -230,6 +266,8 @@ const roleTagType = (role: ChatDataProjectRole | '') => {
 const clearProject = () => {
   project.value = null
   selectedProjectFilePath.value = ''
+  selectedProjectNodeKey.value = ''
+  activeDirectoryPath.value = ''
   members.value = []
   memberRows.value = []
   membersDirty.value = false
@@ -248,6 +286,8 @@ const loadProjectData = async (projectId: string) => {
     }
     project.value = detailRes.data
     selectedProjectFilePath.value = ''
+    selectedProjectNodeKey.value = ''
+    activeDirectoryPath.value = ''
     projectFileViewMode.value = 'preview'
     members.value =
       membersRes.status === 'success' ? membersRes.data.members || [] : []
@@ -382,10 +422,392 @@ const handleEditorSaved = async (projectId: string) => {
   await loadProjects(projectId)
 }
 
-const selectProjectFile = (node: ProjectFileTreeNode) => {
-  if (node.type !== 'file' || typeof node.rowKey !== 'string') return
+type ProjectNodeDropType = 'before' | 'after' | 'inner' | 'none'
+interface ProjectTreeDragNode {
+  data: ProjectFileTreeNode
+}
+
+const clearSelectedProjectFile = () => {
+  selectedProjectFilePath.value = ''
+  projectFileContent.value = ''
+}
+
+const selectProjectRoot = () => {
+  activeDirectoryPath.value = ''
+  selectedProjectNodeKey.value = ''
+  clearSelectedProjectFile()
+}
+
+const selectProjectDirectory = (directoryPath: string) => {
+  activeDirectoryPath.value = directoryPath
+  selectedProjectNodeKey.value = directoryPath ? `dir:${directoryPath}` : ''
+  clearSelectedProjectFile()
+}
+
+const handleProjectNodeClick = (node: ProjectFileTreeNode) => {
+  if (node.type === 'dir') {
+    selectProjectDirectory(node.path)
+    return
+  }
+  if (typeof node.rowKey !== 'string') return
+  activeDirectoryPath.value = projectPathParent(node.rowKey)
+  selectedProjectNodeKey.value = node.key
   selectedProjectFilePath.value = node.rowKey
   projectFileViewMode.value = 'preview'
+}
+
+const refreshProjectFiles = async (): Promise<boolean> => {
+  if (!project.value) return false
+  try {
+    const res = await getProjectFiles(project.value.project_id)
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '刷新项目文件失败')
+      return false
+    }
+    const files = res.data.files || []
+    const directories = res.data.directories || []
+    project.value = {
+      ...project.value,
+      project_files: files,
+      project_directories: directories,
+      project_file_count: files.length,
+      project_directory_count: directories.length
+    }
+    if (selectedProjectFilePath.value && !files.some(item => item.path === selectedProjectFilePath.value)) {
+      clearSelectedProjectFile()
+      selectedProjectNodeKey.value = ''
+    }
+    if (
+      activeDirectoryPath.value &&
+      !directories.some(item => item.path === activeDirectoryPath.value)
+    ) {
+      activeDirectoryPath.value = ''
+    }
+    return true
+  } catch (err) {
+    console.error('刷新项目文件失败:', err)
+    return false
+  }
+}
+
+const promptProjectNodeName = async (
+  title: string,
+  defaultName = ''
+): Promise<string> => {
+  try {
+    const result = await ElMessageBox.prompt('请输入名称', title, {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputValue: defaultName,
+      inputPattern: /\S/,
+      inputErrorMessage: '名称不能为空'
+    })
+    const value = String(result.value || '').trim()
+    const error = validateProjectNodeName(value)
+    if (error) {
+      ElMessage.warning(error)
+      return ''
+    }
+    return value
+  } catch {
+    return ''
+  }
+}
+
+const createDirectoryAt = async (parentPath: string) => {
+  if (!project.value || !canManageProjectFiles.value) return
+  const name = await promptProjectNodeName('新建目录')
+  if (!name) return
+  const directoryPath = joinProjectPath(parentPath, name)
+  try {
+    const res = await createProjectDirectory(project.value.project_id, directoryPath)
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '创建目录失败')
+      return
+    }
+    activeDirectoryPath.value = directoryPath
+    await refreshProjectFiles()
+    selectedProjectNodeKey.value = `dir:${directoryPath}`
+    ElMessage.success('目录已创建')
+  } catch (err) {
+    console.error('创建项目目录失败:', err)
+  }
+}
+
+const currentProjectFileBytes = computed(() =>
+  currentFiles.value.reduce((total, item) => total + item.size, 0)
+)
+
+const uploadProjectFiles = async (
+  rawFiles: File[],
+  targetDirectory: string,
+  preserveRelativePath: boolean
+) => {
+  if (!project.value || !canManageProjectFiles.value || rawFiles.length === 0) return
+  const projectId = project.value.project_id
+  const accepted: Array<{ file: File; relativePath: string }> = []
+  let skipped = 0
+  for (const file of rawFiles) {
+    const extension = projectFileExtension(file.name)
+    if (!PROJECT_FILE_TYPES.includes(extension) || file.size > PROJECT_FILE_MAX_SIZE) {
+      skipped += 1
+      continue
+    }
+    accepted.push({
+      file,
+      relativePath: preserveRelativePath
+        ? projectDirectoryImportPath(file)
+        : file.name
+    })
+  }
+  const acceptedBytes = accepted.reduce((total, item) => total + item.file.size, 0)
+  if (currentProjectFileBytes.value + acceptedBytes > PROJECT_FILES_MAX_SIZE) {
+    ElMessage.warning('上传后项目文件总大小会超过 50MB')
+    return
+  }
+
+  uploadingProjectFiles.value = true
+  let uploaded = 0
+  let failed = skipped
+  try {
+    for (const item of accepted) {
+      try {
+        const content = await readProjectFileContent(item.file)
+        const targetPath = joinProjectPath(targetDirectory, item.relativePath)
+        const res = await putProjectFileContent(projectId, targetPath, content)
+        if (res.status === 'success') {
+          uploaded += 1
+        } else {
+          failed += 1
+        }
+      } catch (err) {
+        failed += 1
+        console.error('上传项目文件失败:', item.relativePath, err)
+      }
+    }
+  } finally {
+    uploadingProjectFiles.value = false
+  }
+  await refreshProjectFiles()
+  if (uploaded > 0 && failed === 0) {
+    ElMessage.success(`已上传 ${uploaded} 个文件`)
+  } else if (uploaded > 0) {
+    ElMessage.warning(`已上传 ${uploaded} 个文件，${failed} 个失败或被跳过`)
+  } else {
+    ElMessage.error('没有文件上传成功')
+  }
+}
+
+const openProjectFilePicker = (directoryPath = activeDirectoryPath.value) => {
+  if (!canManageProjectFiles.value || uploadingProjectFiles.value) return
+  activeDirectoryPath.value = directoryPath
+  projectFileInputRef.value?.click()
+}
+
+const openProjectDirectoryPicker = (directoryPath = activeDirectoryPath.value) => {
+  if (!canManageProjectFiles.value || uploadingProjectFiles.value) return
+  activeDirectoryPath.value = directoryPath
+  projectDirectoryInputRef.value?.click()
+}
+
+const handleProjectFileInputChange = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  void uploadProjectFiles(files, activeDirectoryPath.value, false)
+}
+
+const handleProjectDirectoryInputChange = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  void uploadProjectFiles(files, activeDirectoryPath.value, true)
+}
+
+const performProjectNodeMove = async (sourcePath: string, targetPath: string) => {
+  if (!project.value || !canManageProjectFiles.value || sourcePath === targetPath) return
+  movingProjectNodePath.value = sourcePath
+  try {
+    const res = await moveProjectNode(project.value.project_id, sourcePath, targetPath)
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '移动失败')
+      return
+    }
+    if (selectedProjectFilePath.value && isProjectPathInside(selectedProjectFilePath.value, sourcePath)) {
+      selectedProjectFilePath.value = rewriteProjectPathAfterMove(
+        selectedProjectFilePath.value,
+        sourcePath,
+        targetPath
+      )
+      selectedProjectNodeKey.value = `file:${selectedProjectFilePath.value}`
+    }
+    if (activeDirectoryPath.value && isProjectPathInside(activeDirectoryPath.value, sourcePath)) {
+      activeDirectoryPath.value = rewriteProjectPathAfterMove(
+        activeDirectoryPath.value,
+        sourcePath,
+        targetPath
+      )
+      if (!selectedProjectFilePath.value) {
+        selectedProjectNodeKey.value = `dir:${activeDirectoryPath.value}`
+      }
+    }
+    await refreshProjectFiles()
+    ElMessage.success('已移动')
+  } catch (err) {
+    console.error('移动项目文件或目录失败:', err)
+    await refreshProjectFiles()
+  } finally {
+    movingProjectNodePath.value = ''
+  }
+}
+
+const allowProjectFileDrop = (
+  draggingNode: ProjectTreeDragNode,
+  dropNode: ProjectTreeDragNode,
+  dropType: ProjectNodeDropType
+) => {
+  if (!canManageProjectFiles.value || dropType !== 'inner' || dropNode.data.type !== 'dir') {
+    return false
+  }
+  const sourcePath = draggingNode.data.path
+  const targetPath = dropNode.data.path
+  if (!sourcePath || !targetPath || sourcePath === targetPath) return false
+  return draggingNode.data.type !== 'dir' || !isProjectPathInside(targetPath, sourcePath)
+}
+
+const handleProjectNodeDrop = async (
+  draggingNode: ProjectTreeDragNode,
+  dropNode: ProjectTreeDragNode,
+  dropType: ProjectNodeDropType
+) => {
+  if (dropType !== 'inner') return
+  const targetPath = joinProjectPath(dropNode.data.path, projectPathBaseName(draggingNode.data.path))
+  await performProjectNodeMove(draggingNode.data.path, targetPath)
+}
+
+const handleProjectNodeDragStart = (node: ProjectTreeDragNode) => {
+  draggingProjectNodePath.value = node.data.path
+}
+
+const handleProjectNodeDragEnd = () => {
+  draggingProjectNodePath.value = ''
+  externalDropTargetPath.value = ''
+}
+
+const renameProjectNode = async (node: ProjectFileTreeNode) => {
+  const name = await promptProjectNodeName('重命名', node.label)
+  if (!name || name === node.label) return
+  const targetPath = joinProjectPath(projectPathParent(node.path), name)
+  await performProjectNodeMove(node.path, targetPath)
+}
+
+const deleteProjectNode = async (node: ProjectFileTreeNode) => {
+  if (!project.value || !canManageProjectFiles.value) return
+  const message =
+    node.type === 'dir'
+      ? `确定删除目录“${node.path}”及其中全部文件？`
+      : `确定删除文件“${node.path}”？`
+  try {
+    await ElMessageBox.confirm(message, '删除', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger'
+    })
+  } catch {
+    return
+  }
+  try {
+    const res =
+      node.type === 'dir'
+        ? await deleteProjectDirectory(project.value.project_id, node.path)
+        : await deleteProjectFileContent(project.value.project_id, node.path)
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '删除失败')
+      return
+    }
+    if (selectedProjectFilePath.value && isProjectPathInside(selectedProjectFilePath.value, node.path)) {
+      clearSelectedProjectFile()
+      selectedProjectNodeKey.value = ''
+    }
+    if (activeDirectoryPath.value && isProjectPathInside(activeDirectoryPath.value, node.path)) {
+      activeDirectoryPath.value = projectPathParent(node.path)
+    }
+    await refreshProjectFiles()
+    ElMessage.success(node.type === 'dir' ? '目录已删除' : '文件已删除')
+  } catch (err) {
+    console.error('删除项目文件或目录失败:', err)
+  }
+}
+
+const handleProjectNodeCommand = (command: string, node: ProjectFileTreeNode) => {
+  if (command === 'new-directory') {
+    void createDirectoryAt(node.type === 'dir' ? node.path : projectPathParent(node.path))
+  } else if (command === 'upload-file') {
+    openProjectFilePicker(node.type === 'dir' ? node.path : projectPathParent(node.path))
+  } else if (command === 'upload-directory') {
+    openProjectDirectoryPicker(node.type === 'dir' ? node.path : projectPathParent(node.path))
+  } else if (command === 'rename') {
+    void renameProjectNode(node)
+  } else if (command === 'delete') {
+    void deleteProjectNode(node)
+  }
+}
+
+const handleProjectUploadCommand = (command: string) => {
+  if (command === 'directory') {
+    openProjectDirectoryPicker()
+  } else {
+    openProjectFilePicker()
+  }
+}
+
+const externalDragTargetDirectory = (event: DragEvent): string => {
+  const element = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+    '[data-project-node-path]'
+  )
+  if (!element) return ''
+  const path = element.dataset.projectNodePath || ''
+  return element.dataset.projectNodeType === 'dir' ? path : projectPathParent(path)
+}
+
+const handleProjectTreeDragOver = (event: DragEvent) => {
+  if (!canManageProjectFiles.value || !event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  externalDropTargetPath.value = externalDragTargetDirectory(event)
+}
+
+const handleProjectTreeDragLeave = (event: DragEvent) => {
+  const related = event.relatedTarget as Node | null
+  if (!related || !(event.currentTarget as HTMLElement).contains(related)) {
+    externalDropTargetPath.value = ''
+  }
+}
+
+const handleProjectTreeDrop = (event: DragEvent) => {
+  if (!event.dataTransfer?.files?.length) return
+  event.preventDefault()
+  event.stopPropagation()
+  const targetDirectory = externalDragTargetDirectory(event)
+  externalDropTargetPath.value = ''
+  void uploadProjectFiles(Array.from(event.dataTransfer.files), targetDirectory, false)
+}
+
+const handleProjectRootDrop = (event: DragEvent) => {
+  if (!canManageProjectFiles.value) return
+  event.preventDefault()
+  const files = Array.from(event.dataTransfer?.files || [])
+  if (files.length > 0) {
+    event.stopPropagation()
+    externalDropTargetPath.value = ''
+    void uploadProjectFiles(files, '', false)
+    return
+  }
+  const sourcePath = draggingProjectNodePath.value
+  if (!sourcePath) return
+  const targetPath = projectPathBaseName(sourcePath)
+  void performProjectNodeMove(sourcePath, targetPath)
 }
 
 const resetMemberForm = () => {
@@ -665,37 +1087,166 @@ defineExpose({ ensureLoaded })
               </section>
 
               <section class="mt-4 border-t border-slate-100 pt-4">
-                <div class="mb-2 flex items-center justify-between">
-                  <div class="text-xs font-medium text-slate-500">项目文件</div>
-                  <span class="text-[11px] text-slate-400">{{ currentFiles.length }} 个</span>
-                </div>
-                <div class="grid h-[420px] min-h-0 grid-cols-[240px_minmax(0,1fr)] overflow-hidden rounded-md border border-slate-200">
-                  <aside class="min-h-0 overflow-y-auto border-r border-slate-200 bg-slate-50/50 p-2">
-                    <el-tree
-                      :data="projectFileTree"
-                      node-key="key"
-                      default-expand-all
-                      highlight-current
-                      :current-node-key="selectedProjectFilePath ? `file:${selectedProjectFilePath}` : ''"
-                      :expand-on-click-node="false"
-                      @node-click="selectProjectFile"
-                    >
-                      <template #default="{ data }">
-                        <div class="flex min-w-0 items-center gap-1.5 py-0.5 text-xs">
-                          <i
-                            :class="
-                              data.type === 'dir'
-                                ? 'fa-regular fa-folder text-amber-500'
-                                : 'fa-regular fa-file-lines text-slate-400'
-                            "
-                            class="w-3 shrink-0 text-[11px]"
-                          ></i>
-                          <span class="truncate">{{ data.label }}</span>
-                        </div>
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-medium text-slate-500">项目文件</div>
+                    <div class="mt-0.5 truncate text-[11px] text-slate-400">
+                      {{ currentFiles.length }} 个文件 · {{ currentDirectories.length }} 个目录
+                    </div>
+                  </div>
+                  <div v-if="canManageProjectFiles" class="flex shrink-0 items-center gap-1">
+                    <el-tooltip content="新建目录" placement="top">
+                      <el-button
+                        size="small"
+                        circle
+                        :icon="FolderAdd"
+                        title="新建目录"
+                        @click="createDirectoryAt(activeDirectoryPath)"
+                      />
+                    </el-tooltip>
+                    <el-dropdown trigger="click" @command="handleProjectUploadCommand">
+                      <el-button
+                        size="small"
+                        circle
+                        :icon="Upload"
+                        :loading="uploadingProjectFiles"
+                        title="上传"
+                      />
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item command="files">上传文件</el-dropdown-item>
+                          <el-dropdown-item command="directory">上传目录</el-dropdown-item>
+                        </el-dropdown-menu>
                       </template>
-                    </el-tree>
-                    <div v-if="currentFiles.length === 0" class="px-2 py-8 text-center text-xs text-slate-400">
-                      暂无文件
+                    </el-dropdown>
+                    <el-tooltip content="刷新文件" placement="top">
+                      <el-button
+                        size="small"
+                        circle
+                        :icon="Refresh"
+                        title="刷新文件"
+                        @click="refreshProjectFiles"
+                      />
+                    </el-tooltip>
+                  </div>
+                </div>
+                <input
+                  ref="projectFileInputRef"
+                  type="file"
+                  multiple
+                  class="hidden"
+                  data-project-file-input="true"
+                  :accept="PROJECT_FILE_TYPES.join(',')"
+                  @change="handleProjectFileInputChange"
+                />
+                <input
+                  ref="projectDirectoryInputRef"
+                  type="file"
+                  multiple
+                  webkitdirectory
+                  directory
+                  class="hidden"
+                  data-project-directory-input="true"
+                  @change="handleProjectDirectoryInputChange"
+                />
+                <div class="grid h-[420px] min-h-0 grid-cols-[300px_minmax(0,1fr)] overflow-hidden rounded-md border border-slate-200">
+                  <aside
+                    class="flex min-h-0 flex-col border-r border-slate-200 bg-slate-50/50"
+                    @dragover="handleProjectTreeDragOver"
+                    @dragleave="handleProjectTreeDragLeave"
+                    @drop="handleProjectTreeDrop"
+                  >
+                    <div
+                      :class="[
+                        'mx-2 mt-2 flex shrink-0 items-center gap-1.5 rounded border border-dashed px-2 py-1.5 text-xs transition-colors',
+                        externalDropTargetPath === '' && draggingProjectNodePath
+                          ? 'border-blue-300 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-white text-slate-500'
+                      ]"
+                      @click="selectProjectRoot"
+                      @dragover.prevent
+                      @drop="handleProjectRootDrop"
+                    >
+                      <i class="fa-regular fa-folder-open w-3 text-center text-amber-500"></i>
+                      <span class="truncate">项目根目录</span>
+                    </div>
+                    <div class="mt-1 min-h-0 flex-1 overflow-y-auto p-2">
+                      <el-tree
+                        :data="projectFileTree"
+                        node-key="key"
+                        default-expand-all
+                        highlight-current
+                        empty-text=""
+                        :current-node-key="selectedProjectNodeKey"
+                        :expand-on-click-node="false"
+                        :draggable="canManageProjectFiles"
+                        :allow-drop="allowProjectFileDrop"
+                        @node-click="handleProjectNodeClick"
+                        @node-drop="handleProjectNodeDrop"
+                        @node-drag-start="handleProjectNodeDragStart"
+                        @node-drag-end="handleProjectNodeDragEnd"
+                      >
+                        <template #default="{ data }">
+                          <div
+                            :data-project-node-path="data.path"
+                            :data-project-node-type="data.type"
+                            :class="[
+                              'flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-xs',
+                              externalDropTargetPath ===
+                              (data.type === 'dir' ? data.path : projectPathParent(data.path))
+                                ? 'bg-blue-50 text-blue-700'
+                                : ''
+                            ]"
+                          >
+                            <i
+                              :class="
+                                data.type === 'dir'
+                                  ? 'fa-regular fa-folder text-amber-500'
+                                  : 'fa-regular fa-file-lines text-slate-400'
+                              "
+                              class="w-3 shrink-0 text-[11px]"
+                            ></i>
+                            <span class="truncate">{{ data.label }}</span>
+                            <el-dropdown
+                              v-if="canManageProjectFiles"
+                              trigger="click"
+                              class="ml-auto shrink-0"
+                              @click.stop
+                              @command="handleProjectNodeCommand($event, data)"
+                            >
+                              <el-button
+                                link
+                                size="small"
+                                class="!h-5 !w-5 !p-0"
+                                :icon="MoreFilled"
+                                title="文件操作"
+                                @click.stop
+                              />
+                              <template #dropdown>
+                                <el-dropdown-menu>
+                                  <template v-if="data.type === 'dir'">
+                                    <el-dropdown-item command="new-directory">新建子目录</el-dropdown-item>
+                                    <el-dropdown-item command="upload-file">上传文件到此处</el-dropdown-item>
+                                    <el-dropdown-item command="upload-directory">上传目录到此处</el-dropdown-item>
+                                    <el-dropdown-item divided command="rename">重命名</el-dropdown-item>
+                                    <el-dropdown-item command="delete">删除目录</el-dropdown-item>
+                                  </template>
+                                  <template v-else>
+                                    <el-dropdown-item command="rename">重命名</el-dropdown-item>
+                                    <el-dropdown-item command="delete">删除文件</el-dropdown-item>
+                                  </template>
+                                </el-dropdown-menu>
+                              </template>
+                            </el-dropdown>
+                          </div>
+                        </template>
+                      </el-tree>
+                      <div
+                        v-if="currentFiles.length === 0 && currentDirectories.length === 0"
+                        class="px-2 py-8 text-center text-xs text-slate-400"
+                      >
+                        暂无文件
+                      </div>
                     </div>
                   </aside>
                   <div v-if="selectedProjectFilePath" class="flex min-h-0 min-w-0 flex-col">

@@ -18,6 +18,54 @@ export const projectDirectoryImportPath = (file: File): string => {
 export const normalizeProjectFilePath = (path: string): string =>
   path.trim().replace(/\\/g, '/')
 
+export const projectPathBaseName = (path: string): string => {
+  const normalized = normalizeProjectFilePath(path).replace(/\/+$/, '')
+  return normalized.split('/').pop() || ''
+}
+
+export const projectPathParent = (path: string): string => {
+  const parts = normalizeProjectFilePath(path).replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
+  parts.pop()
+  return parts.join('/')
+}
+
+export const joinProjectPath = (parentPath: string, childPath: string): string => {
+  const parent = normalizeProjectFilePath(parentPath).replace(/^\/+|\/+$/g, '')
+  const child = normalizeProjectFilePath(childPath).replace(/^\/+|\/+$/g, '')
+  if (!parent) return child
+  if (!child) return parent
+  return `${parent}/${child}`
+}
+
+export const isProjectPathInside = (path: string, directoryPath: string): boolean => {
+  const normalizedPath = normalizeProjectFilePath(path).replace(/^\/+|\/+$/g, '')
+  const normalizedDirectory = normalizeProjectFilePath(directoryPath).replace(/^\/+|\/+$/g, '')
+  return Boolean(
+    normalizedDirectory &&
+    (normalizedPath === normalizedDirectory || normalizedPath.startsWith(`${normalizedDirectory}/`))
+  )
+}
+
+export const rewriteProjectPathAfterMove = (
+  path: string,
+  sourcePath: string,
+  targetPath: string
+): string => {
+  if (!isProjectPathInside(path, sourcePath)) return path
+  const suffix = normalizeProjectFilePath(path).slice(normalizeProjectFilePath(sourcePath).length)
+  return `${normalizeProjectFilePath(targetPath)}${suffix}`
+}
+
+/** 目录/文件名称只允许单段，路径拼接由父目录负责。 */
+export const validateProjectNodeName = (name: string): string => {
+  const normalized = name.trim()
+  if (!normalized) return '名称不能为空'
+  if (normalized === '.' || normalized === '..' || normalized === '.system') return '名称不合法'
+  if (/[\\/]/.test(normalized)) return '名称不能包含斜杠'
+  if (/[\u0000-\u001f]/.test(normalized)) return '名称不能包含控制字符'
+  return ''
+}
+
 export const isProjectTextFilePath = (path: string): boolean =>
   PROJECT_TEXT_FILE_TYPES.includes(projectFileExtension(path))
 

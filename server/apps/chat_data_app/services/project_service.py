@@ -35,6 +35,7 @@ from .project_types import (
 logger = get_logger(__name__)
 
 PROJECT_FILE_MAX_COUNT = 200
+PROJECT_DIRECTORY_MAX_COUNT = 500
 PROJECT_FILE_MAX_BYTES = 20 * 1024 * 1024
 PROJECT_FILES_MAX_BYTES = 50 * 1024 * 1024
 PROJECT_FILE_BINARY_PREFIX = "data:application/octet-stream;base64,"
@@ -105,12 +106,24 @@ def _normalize_project_file_path(raw_path: str) -> str:
     if pure.is_absolute() or ".." in pure.parts or any(part in {"", "."} for part in pure.parts):
         raise ProjectValidationError(f"项目文件路径非法: {raw_path!r}")
     normalized = pure.as_posix()
-    if normalized.startswith(".system/") or normalized == ".system":
+    if ".system" in pure.parts:
         raise ProjectValidationError("项目文件不能写入 .system 系统目录")
     extension = _project_file_extension(normalized)
     if extension not in PROJECT_FILE_ALLOWED_EXTENSIONS:
         raise ProjectValidationError(f"不支持的项目文件类型: {extension or '(无后缀)'}")
     return normalized
+
+
+def _normalize_project_directory_path(raw_path: str) -> str:
+    path = str(raw_path or "").strip().replace("\\", "/")
+    if not path:
+        raise ProjectValidationError("项目目录路径不能为空")
+    pure = PurePosixPath(path)
+    if pure.is_absolute() or ".." in pure.parts or any(part in {"", "."} for part in pure.parts):
+        raise ProjectValidationError(f"项目目录路径非法: {raw_path!r}")
+    if ".system" in pure.parts:
+        raise ProjectValidationError("项目目录不能使用 .system 系统目录")
+    return pure.as_posix()
 
 
 def _normalize_project_files(files: dict[str, str] | None) -> dict[str, str] | None:
@@ -270,21 +283,25 @@ def _project_file_entry_sync(root: Path, relative_path: str) -> dict[str, Any]:
     return _project_file_entry(relative_path, stat.st_size, stat.st_mtime)
 
 
+def _project_directory_entries_sync(project_id: str) -> list[dict[str, str]]:
+    """返回项目内全部真实目录，包含空目录并排除符号链接。"""
+    root = project_files_dir(project_id)
+    if not root.is_dir():
+        return []
+    return [
+        {"path": path.relative_to(root).as_posix()}
+        for path in sorted(root.rglob("*"))
+        if not path.is_symlink() and path.is_dir()
+    ]
+
+
 async def _list_project_file_entries(project_id: str) -> list[dict[str, Any]]:
     entries = await asyncio.to_thread(_project_file_entries_sync, project_id)
     return [_project_file_entry(*entry) for entry in entries]
 
 
-def _prune_empty_dirs_sync(root: Path, directory: Path) -> None:
-    """删除文件后自底向上清理空目录，避免残留空壳目录。"""
-    root = root.resolve()
-    current = directory.resolve()
-    while current != root and root in current.parents:
-        try:
-            current.rmdir()
-        except OSError:
-            return
-        current = current.parent
+async def _list_project_directory_entries(project_id: str) -> list[dict[str, str]]:
+    return await asyncio.to_thread(_project_directory_entries_sync, project_id)
 
 
 def _remove_project_file_sync(root: Path, relative_path: str) -> None:
@@ -292,7 +309,6 @@ def _remove_project_file_sync(root: Path, relative_path: str) -> None:
     if not target.is_file():
         raise ProjectValidationError(f"项目文件不存在: {relative_path}")
     target.unlink()
-    _prune_empty_dirs_sync(root, target.parent)
 
 
 def _write_project_file_with_source_sync(
@@ -308,7 +324,50 @@ def _write_project_file_with_source_sync(
     _write_project_file(root, relative_path, content)
     if original_path != relative_path:
         source.unlink()
-        _prune_empty_dirs_sync(root, source.parent)
+
+
+def _create_project_directory_sync(root: Path, relative_path: str) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    target = _safe_project_file_target(root, relative_path)
+    if target.exists():
+        if target.is_dir():
+            raise ProjectValidationError(f"项目目录已存在: {relative_path}")
+        raise ProjectValidationError(f"同名项目文件已存在: {relative_path}")
+    try:
+        target.mkdir(parents=True, exist_ok=False)
+    except OSError as err:
+        raise ProjectValidationError(f"项目目录创建失败: {relative_path}") from err
+
+
+def _remove_project_directory_sync(root: Path, relative_path: str) -> None:
+    target = _safe_project_file_target(root, relative_path)
+    if target.is_symlink() or not target.is_dir():
+        raise ProjectValidationError(f"项目目录不存在: {relative_path}")
+    shutil.rmtree(target)
+
+
+def _move_project_node_sync(
+    root: Path,
+    source_path: str,
+    target_path: str,
+) -> str:
+    """在同一项目根内移动文件或目录，并返回节点类型。"""
+    source = _safe_project_file_target(root, source_path)
+    target = _safe_project_file_target(root, target_path)
+    if source.is_symlink() or not (source.is_file() or source.is_dir()):
+        raise ProjectValidationError(f"项目文件或目录不存在: {source_path}")
+    if target.exists() or target.is_symlink():
+        raise ProjectValidationError(f"目标路径已存在: {target_path}")
+    if not target.parent.is_dir():
+        raise ProjectValidationError(f"目标目录不存在: {target.parent.relative_to(root).as_posix()}")
+    if source.is_dir() and source in target.parents:
+        raise ProjectValidationError("项目目录不能移动到自身内部")
+    node_type = "dir" if source.is_dir() else "file"
+    try:
+        source.rename(target)
+    except OSError as err:
+        raise ProjectValidationError(f"项目文件或目录移动失败: {source_path} -> {target_path}") from err
+    return node_type
 
 
 def _read_project_file_content_sync(target: Path, relative_path: str) -> dict[str, Any]:
@@ -482,13 +541,18 @@ async def _project_to_dict(
     result: dict[str, Any] = {
         "plugin_names": _json_list(project.plugin_names_json),
         "project_file_count": 0,
+        "project_directory_count": 0,
     }
     if include_files:
         file_entries = await _list_project_file_entries(project.project_id)
+        directory_entries = await _list_project_directory_entries(project.project_id)
         result["project_file_count"] = len(file_entries)
+        result["project_directory_count"] = len(directory_entries)
         result["project_files"] = file_entries
+        result["project_directories"] = directory_entries
     else:
         result["project_file_count"] = await _count_project_files(project.project_id)
+        result["project_directory_count"] = len(await _list_project_directory_entries(project.project_id))
     return {
         "project_id": project.project_id,
         "project_name": project.project_name,
@@ -746,6 +810,20 @@ async def list_project_files(project_id: str, *, user_id: str) -> list[dict[str,
     return await _list_project_file_entries(project_id)
 
 
+async def list_project_directories(project_id: str, *, user_id: str) -> list[dict[str, str]]:
+    """项目目录清单，包含空目录。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_READ_ROLES,
+        action="读取项目目录",
+    )
+    return await _list_project_directory_entries(project_id)
+
+
 async def read_project_file_content(project_id: str, *, file_path: str, user_id: str) -> dict[str, Any]:
     """读取单个项目文件正文：文本返回原文，二进制返回 base64 数据封装。"""
     project = await project_dao.get_project(project_id)
@@ -793,7 +871,7 @@ async def write_project_file(
 
 
 async def delete_project_file(project_id: str, *, file_path: str, user_id: str) -> None:
-    """删除单个项目文件并清理空目录。"""
+    """删除单个项目文件；目录作为显式资源保留，由目录删除接口单独管理。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
@@ -805,6 +883,104 @@ async def delete_project_file(project_id: str, *, file_path: str, user_id: str) 
     )
     async with _project_write_lock(project_id):
         await _delete_project_file_locked(project_id, file_path)
+
+
+async def create_project_directory(
+    project_id: str,
+    *,
+    directory_path: str,
+    user_id: str,
+) -> dict[str, str]:
+    """创建项目目录；多级路径缺失的父目录一并创建。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_WRITE_ROLES,
+        action="创建项目目录",
+    )
+    normalized = _normalize_project_directory_path(directory_path)
+    async with _project_write_lock(project_id):
+        directories = {item["path"] for item in await _list_project_directory_entries(project_id)}
+        parts = PurePosixPath(normalized).parts
+        missing_count = sum(
+            1 for index in range(1, len(parts) + 1) if PurePosixPath(*parts[:index]).as_posix() not in directories
+        )
+        if len(directories) + missing_count > PROJECT_DIRECTORY_MAX_COUNT:
+            raise ProjectValidationError(f"项目目录最多 {PROJECT_DIRECTORY_MAX_COUNT} 个")
+        await asyncio.to_thread(
+            _create_project_directory_sync,
+            project_files_dir(project_id),
+            normalized,
+        )
+    return {"path": normalized}
+
+
+async def move_project_node(
+    project_id: str,
+    *,
+    source_path: str,
+    target_path: str,
+    user_id: str,
+) -> dict[str, str]:
+    """移动或重命名项目文件、目录；目录移动会连同子节点一起处理。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_WRITE_ROLES,
+        action="移动项目文件或目录",
+    )
+    normalized_source = _normalize_project_directory_path(source_path)
+    normalized_target = _normalize_project_directory_path(target_path)
+    if normalized_source == normalized_target:
+        raise ProjectValidationError("源路径和目标路径不能相同")
+
+    async with _project_write_lock(project_id):
+        root = project_files_dir(project_id)
+        source = _safe_project_file_target(root, normalized_source)
+        if not source.is_symlink() and source.is_file():
+            normalized_target = _normalize_project_file_path(target_path)
+        node_type = await asyncio.to_thread(
+            _move_project_node_sync,
+            root,
+            normalized_source,
+            normalized_target,
+        )
+    return {
+        "source_path": normalized_source,
+        "target_path": normalized_target,
+        "node_type": node_type,
+    }
+
+
+async def delete_project_directory(
+    project_id: str,
+    *,
+    directory_path: str,
+    user_id: str,
+) -> None:
+    """递归删除项目目录及其中的全部文件。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_WRITE_ROLES,
+        action="删除项目目录",
+    )
+    normalized = _normalize_project_directory_path(directory_path)
+    async with _project_write_lock(project_id):
+        await asyncio.to_thread(
+            _remove_project_directory_sync,
+            project_files_dir(project_id),
+            normalized,
+        )
 
 
 async def list_project_members(project_id: str) -> list[dict[str, Any]]:
@@ -931,18 +1107,22 @@ __all__ = [
     "ProjectValidationError",
     "authorize_tool_call",
     "build_project_runtime_context",
+    "create_project_directory",
     "create_project",
+    "delete_project_directory",
     "delete_project",
     "delete_project_file",
     "get_project_detail",
     "get_runtime_context",
     "list_project_files",
+    "list_project_directories",
     "list_project_members",
     "list_projects",
     "read_project_file_content",
     "replace_project_members",
     "resolve_project_office_preview_file",
     "resolve_project_for_conversation",
+    "move_project_node",
     "update_project",
     "write_project_file",
 ]

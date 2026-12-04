@@ -3,18 +3,43 @@ import {
   PROJECT_FILE_BINARY_PREFIX,
   isProjectBinaryContent,
   isProjectBinaryFilePath,
+  isProjectPathInside,
   isProjectTextFilePath,
+  joinProjectPath,
   normalizeProjectFilePath,
+  projectPathBaseName,
   projectFileContentBytes,
   projectDirectoryImportPath,
   projectFilePreviewDataUrl,
-  readProjectFileContent
+  projectPathParent,
+  readProjectFileContent,
+  rewriteProjectPathAfterMove,
+  validateProjectNodeName
 } from '../projectFiles'
 
 describe('projectFiles', () => {
   it('normalizes project relative paths before comparing with the server side', () => {
     expect(normalizeProjectFilePath('  context\\rules.md ')).toBe('context/rules.md')
     expect(normalizeProjectFilePath('AGENTS.md')).toBe('AGENTS.md')
+  })
+
+  it('builds and rewrites project paths for directory moves', () => {
+    expect(projectPathBaseName('docs/rules.md')).toBe('rules.md')
+    expect(projectPathParent('docs/regulations/rules.md')).toBe('docs/regulations')
+    expect(joinProjectPath('docs', 'rules.md')).toBe('docs/rules.md')
+    expect(joinProjectPath('', 'docs')).toBe('docs')
+    expect(isProjectPathInside('docs/rules.md', 'docs')).toBe(true)
+    expect(isProjectPathInside('docs2/rules.md', 'docs')).toBe(false)
+    expect(rewriteProjectPathAfterMove('docs/rules.md', 'docs', 'archive/docs')).toBe(
+      'archive/docs/rules.md'
+    )
+  })
+
+  it('validates single-segment project node names', () => {
+    expect(validateProjectNodeName('')).toBe('名称不能为空')
+    expect(validateProjectNodeName('a/b')).toBe('名称不能包含斜杠')
+    expect(validateProjectNodeName('.system')).toBe('名称不合法')
+    expect(validateProjectNodeName('业务规则')).toBe('')
   })
 
   it('treats non-text allowed extensions as binary before content is loaded', () => {

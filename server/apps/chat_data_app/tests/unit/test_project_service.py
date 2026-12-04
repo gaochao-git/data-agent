@@ -289,10 +289,144 @@ async def test_single_file_write_and_delete_only_touch_that_file(project_db):
     files_after_delete = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
     assert files_after_delete == {"AGENTS.md", "notes/b.md"}
 
-    # 删掉目录内最后一个文件后，空目录一并清理
+    # 目录是显式资源：删掉最后一个文件后仍保留，由目录接口单独删除
     await project_service.delete_project_file(project_id, file_path="notes/b.md", user_id="u1")
-    assert not (project_files_dir(project_id) / "notes").exists()
+    assert (project_files_dir(project_id) / "notes").is_dir()
+    assert await project_service.list_project_directories(project_id, user_id="u1") == [{"path": "notes"}]
     assert (project_files_dir(project_id) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
+
+
+@pytest.mark.asyncio
+async def test_project_directory_crud_and_node_move(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="目录管理",
+            project_files={"docs/a.md": "A", "root.md": "root"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    empty_directory = await project_service.create_project_directory(
+        project_id,
+        directory_path="docs/empty/templates",
+        user_id="u1",
+    )
+    assert empty_directory == {"path": "docs/empty/templates"}
+    assert [item["path"] for item in await project_service.list_project_directories(project_id, user_id="u1")] == [
+        "docs",
+        "docs/empty",
+        "docs/empty/templates",
+    ]
+
+    moved_file = await project_service.move_project_node(
+        project_id,
+        source_path="root.md",
+        target_path="docs/root.md",
+        user_id="u1",
+    )
+    assert moved_file["node_type"] == "file"
+
+    renamed_directory = await project_service.move_project_node(
+        project_id,
+        source_path="docs",
+        target_path="knowledge",
+        user_id="u1",
+    )
+    assert renamed_directory["node_type"] == "dir"
+    assert {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")} == {
+        "knowledge/a.md",
+        "knowledge/root.md",
+    }
+    assert [item["path"] for item in await project_service.list_project_directories(project_id, user_id="u1")] == [
+        "knowledge",
+        "knowledge/empty",
+        "knowledge/empty/templates",
+    ]
+
+    await project_service.create_project_directory(
+        project_id,
+        directory_path="archive",
+        user_id="u1",
+    )
+    await project_service.move_project_node(
+        project_id,
+        source_path="knowledge",
+        target_path="archive/knowledge",
+        user_id="u1",
+    )
+    await project_service.delete_project_directory(
+        project_id,
+        directory_path="archive",
+        user_id="u1",
+    )
+    assert await project_service.list_project_files(project_id, user_id="u1") == []
+    assert await project_service.list_project_directories(project_id, user_id="u1") == []
+
+
+@pytest.mark.asyncio
+async def test_project_directory_move_rejects_invalid_targets(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="目录校验"),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+    await project_service.create_project_directory(project_id, directory_path="docs/sub", user_id="u1")
+
+    with pytest.raises(project_service.ProjectValidationError, match="自身内部"):
+        await project_service.move_project_node(
+            project_id,
+            source_path="docs",
+            target_path="docs/sub/docs",
+            user_id="u1",
+        )
+
+    await project_service.write_project_file(project_id, file_path="a.md", content="A", user_id="u1")
+    await project_service.write_project_file(project_id, file_path="docs/a.md", content="existing", user_id="u1")
+    with pytest.raises(project_service.ProjectValidationError, match="目标路径已存在"):
+        await project_service.move_project_node(
+            project_id,
+            source_path="a.md",
+            target_path="docs/a.md",
+            user_id="u1",
+        )
+    with pytest.raises(project_service.ProjectValidationError, match="不支持的项目文件类型"):
+        await project_service.move_project_node(
+            project_id,
+            source_path="a.md",
+            target_path="docs/a.exe",
+            user_id="u1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_project_directory_mutations_require_write_role(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="目录权限"),
+        user_id="owner",
+        user_name="项目所有者",
+    )
+    project_id = created["project_id"]
+    await project_service.replace_project_members(
+        project_id,
+        [ProjectMemberItem(user_id="viewer", user_name="只读成员", role="viewer")],
+        user_id="owner",
+        user_name="项目所有者",
+    )
+
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.create_project_directory(project_id, directory_path="blocked", user_id="viewer")
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.move_project_node(
+            project_id,
+            source_path="blocked",
+            target_path="moved",
+            user_id="viewer",
+        )
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.delete_project_directory(project_id, directory_path="blocked", user_id="viewer")
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,7 @@ import type {
   ChatDataProjectUpdatePayload,
   ChatDataProjectFileContent,
   ChatDataProjectFileEntry,
+  ChatDataProjectDirectoryEntry,
   ChatDataProjectMember,
   ChatDataProjectMemberPayload,
 } from '../types/project'
@@ -202,7 +203,10 @@ export function getProjectOfficeHtmlPreview(
 /** 项目文件清单：只含路径、大小与更新时间。 */
 export function getProjectFiles(
   projectId: string
-): Promise<ApiResponse<{ files: ChatDataProjectFileEntry[] }>> {
+): Promise<ApiResponse<{
+  files: ChatDataProjectFileEntry[]
+  directories: ChatDataProjectDirectoryEntry[]
+}>> {
   return request({
     url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files`,
     method: 'get'
@@ -248,6 +252,50 @@ export function deleteProjectFileContent(
     url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
     method: 'delete',
     params: { file_path: filePath }
+  })
+}
+
+/** 创建项目目录，可一次创建多级路径。 */
+export function createProjectDirectory(
+  projectId: string,
+  path: string
+): Promise<ApiResponse<ChatDataProjectDirectoryEntry>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/directories`,
+    method: 'post',
+    data: { path }
+  })
+}
+
+/** 移动或重命名项目文件、目录。 */
+export function moveProjectNode(
+  projectId: string,
+  sourcePath: string,
+  targetPath: string
+): Promise<ApiResponse<{
+  source_path: string
+  target_path: string
+  node_type: 'file' | 'dir'
+}>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/node`,
+    method: 'put',
+    data: {
+      source_path: sourcePath,
+      target_path: targetPath
+    }
+  })
+}
+
+/** 递归删除项目目录。 */
+export function deleteProjectDirectory(
+  projectId: string,
+  directoryPath: string
+): Promise<ApiResponse<null>> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/directories`,
+    method: 'delete',
+    params: { directory_path: directoryPath }
   })
 }
 

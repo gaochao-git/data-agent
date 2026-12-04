@@ -88,6 +88,10 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
         assert (project_id, user_id) == ("p1", "user_a")
         return [{"path": "AGENTS.md", "size": 6, "update_time": "2026-12-03 10:00:00"}]
 
+    async def list_project_directories(project_id, *, user_id):
+        assert (project_id, user_id) == ("p1", "user_a")
+        return [{"path": "references"}]
+
     async def read_project_file_content(project_id, *, file_path, user_id):
         assert (project_id, file_path, user_id) == ("p1", "AGENTS.md", "user_a")
         return {"path": "AGENTS.md", "content": "规则", "size": 6}
@@ -105,13 +109,38 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
     async def delete_project_file(project_id, *, file_path, user_id):
         assert (project_id, file_path, user_id) == ("p1", "AGENTS.md", "user_a")
 
+    async def create_project_directory(project_id, *, directory_path, user_id):
+        assert (project_id, directory_path, user_id) == ("p1", "references/空目录", "user_a")
+        return {"path": "references/空目录"}
+
+    async def move_project_node(project_id, *, source_path, target_path, user_id):
+        assert (project_id, source_path, target_path, user_id) == (
+            "p1",
+            "references",
+            "archive/references",
+            "user_a",
+        )
+        return {
+            "source_path": source_path,
+            "target_path": target_path,
+            "node_type": "dir",
+        }
+
+    async def delete_project_directory(project_id, *, directory_path, user_id):
+        assert (project_id, directory_path, user_id) == ("p1", "archive", "user_a")
+
     monkeypatch.setattr(project_service, "list_project_files", list_project_files)
+    monkeypatch.setattr(project_service, "list_project_directories", list_project_directories)
     monkeypatch.setattr(project_service, "read_project_file_content", read_project_file_content)
     monkeypatch.setattr(project_service, "write_project_file", write_project_file)
     monkeypatch.setattr(project_service, "delete_project_file", delete_project_file)
+    monkeypatch.setattr(project_service, "create_project_directory", create_project_directory)
+    monkeypatch.setattr(project_service, "move_project_node", move_project_node)
+    monkeypatch.setattr(project_service, "delete_project_directory", delete_project_directory)
 
     listed = client.get("/api/chatdata/projects/p1/files", headers=auth_headers)
     assert listed.json()["data"]["files"] == [{"path": "AGENTS.md", "size": 6, "update_time": "2026-12-03 10:00:00"}]
+    assert listed.json()["data"]["directories"] == [{"path": "references"}]
 
     read = client.get(
         "/api/chatdata/projects/p1/files/content",
@@ -133,6 +162,27 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
         headers=auth_headers,
     )
     assert deleted.json()["msg"] == "文件已删除"
+
+    created_directory = client.post(
+        "/api/chatdata/projects/p1/files/directories",
+        json={"path": "references/空目录"},
+        headers=auth_headers,
+    )
+    assert created_directory.json()["data"]["path"] == "references/空目录"
+
+    moved = client.put(
+        "/api/chatdata/projects/p1/files/node",
+        json={"source_path": "references", "target_path": "archive/references"},
+        headers=auth_headers,
+    )
+    assert moved.json()["data"]["node_type"] == "dir"
+
+    deleted_directory = client.delete(
+        "/api/chatdata/projects/p1/files/directories",
+        params={"directory_path": "archive"},
+        headers=auth_headers,
+    )
+    assert deleted_directory.json()["msg"] == "目录已删除"
 
 
 def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatch):

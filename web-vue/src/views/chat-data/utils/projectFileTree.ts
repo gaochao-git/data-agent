@@ -3,10 +3,15 @@ export interface ProjectFileSource {
   path: string
 }
 
+export interface ProjectDirectorySource {
+  path: string
+}
+
 export interface ProjectFileTreeNode {
   key: string
   label: string
   type: 'dir' | 'file'
+  path: string
   rowKey?: string | number
   children?: ProjectFileTreeNode[]
 }
@@ -14,7 +19,10 @@ export interface ProjectFileTreeNode {
 const normalizePath = (path: string): string =>
   path.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
 
-export const buildProjectFileTree = (rows: ProjectFileSource[]): ProjectFileTreeNode[] => {
+export const buildProjectFileTree = (
+  rows: ProjectFileSource[],
+  directories: ProjectDirectorySource[] = []
+): ProjectFileTreeNode[] => {
   const root: ProjectFileTreeNode[] = []
   const dirs = new Map<string, ProjectFileTreeNode>()
 
@@ -25,7 +33,7 @@ export const buildProjectFileTree = (rows: ProjectFileSource[]): ProjectFileTree
       path = path ? `${path}/${part}` : part
       let node = dirs.get(path)
       if (!node) {
-        node = { key: `dir:${path}`, label: part, type: 'dir', children: [] }
+        node = { key: `dir:${path}`, label: part, type: 'dir', path, children: [] }
         dirs.set(path, node)
         children.push(node)
       }
@@ -34,6 +42,10 @@ export const buildProjectFileTree = (rows: ProjectFileSource[]): ProjectFileTree
     return children
   }
 
+  directories.forEach(directory => {
+    ensureDir(normalizePath(directory.path).split('/').filter(Boolean))
+  })
+
   rows.forEach(row => {
     const parts = normalizePath(row.path).split('/').filter(Boolean)
     const fileName = parts.pop() || '未命名文件'
@@ -41,6 +53,7 @@ export const buildProjectFileTree = (rows: ProjectFileSource[]): ProjectFileTree
       key: `file:${row.key}`,
       label: fileName,
       type: 'file',
+      path: normalizePath(row.path),
       rowKey: row.key
     })
   })

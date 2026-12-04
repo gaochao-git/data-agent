@@ -7,6 +7,11 @@ export interface ChatDataProjectFileEntry {
   update_time: string
 }
 
+/** 项目目录清单项，包含用户显式创建的空目录。 */
+export interface ChatDataProjectDirectoryEntry {
+  path: string
+}
+
 /** 单个项目文件正文：文本为原文，二进制为 base64 数据封装。 */
 export interface ChatDataProjectFileContent {
   path: string
@@ -18,7 +23,9 @@ export interface ChatDataProjectConfig {
   plugin_names: string[]
   /** 列表接口不下发文件清单，只有详情接口返回。 */
   project_files?: ChatDataProjectFileEntry[]
+  project_directories?: ChatDataProjectDirectoryEntry[]
   project_file_count: number
+  project_directory_count?: number
 }
 
 export interface ChatDataProject extends ChatDataProjectConfig {
