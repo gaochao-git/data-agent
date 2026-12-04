@@ -10,6 +10,7 @@ export type SkillPick = Pick<SkillInfo, 'name' | 'title' | 'description'>
 interface UseSkillCommandMenuOptions {
   input: Ref<string>
   enabled: ReactiveValue<boolean>
+  projectId?: ReactiveValue<string | null | undefined>
   loadErrorText?: string
 }
 
@@ -24,6 +25,7 @@ export const useSkillCommandMenu = (options: UseSkillCommandMenuOptions) => {
   const selectedSkills = ref<SkillPick[]>([])
   const commandSkills = ref<SkillInfo[]>([])
   const isCommandSkillLoading = ref(false)
+  let commandSkillsRequestSeq = 0
   const isSkillCommandOpen = ref(false)
   const highlightedSkillIndex = ref(0)
 
@@ -44,23 +46,46 @@ export const useSkillCommandMenu = (options: UseSkillCommandMenuOptions) => {
 
   const showSkillCommand = computed(() => isSkillCommandOpen.value && skillCommandKeyword.value !== null)
   const selectedSkillTitles = computed(() => selectedSkills.value.map(skill => skill.title || skill.name))
+  const projectId = computed(() => String(unref(options.projectId) || '').trim())
+
+  const resetCommandSkills = () => {
+    commandSkills.value = []
+    commandSkillsRequestSeq += 1
+    isCommandSkillLoading.value = false
+    highlightedSkillIndex.value = 0
+  }
 
   const loadCommandSkills = async () => {
     if (commandSkills.value.length > 0 || isCommandSkillLoading.value) return
+    const requestSeq = ++commandSkillsRequestSeq
     isCommandSkillLoading.value = true
     try {
-      const response = await getSkills({ scope: 'runtime' })
-      commandSkills.value = response.data?.skills || []
+      const response = await getSkills({
+        scope: 'runtime',
+        project_id: projectId.value || undefined,
+      })
+      if (requestSeq === commandSkillsRequestSeq) {
+        commandSkills.value = response.data?.skills || []
+      }
     } catch (err) {
-      commandSkills.value = []
+      if (requestSeq === commandSkillsRequestSeq) {
+        commandSkills.value = []
+      }
       console.error(options.loadErrorText || '加载技能列表失败:', err)
     } finally {
-      isCommandSkillLoading.value = false
+      if (requestSeq === commandSkillsRequestSeq) {
+        isCommandSkillLoading.value = false
+      }
     }
   }
 
+  watch(projectId, () => {
+    resetCommandSkills()
+    if (showSkillCommand.value) void loadCommandSkills()
+  })
+
   const refreshCommandSkills = async () => {
-    commandSkills.value = []
+    resetCommandSkills()
     await loadCommandSkills()
   }
 

@@ -538,7 +538,7 @@ export function getAccuracyEvaluationRunDetail(runId: string, options?: AdminMod
 }
 
 /** 获取专家技能列表 */
-export function getSkills(params?: { search?: string; category?: string; scope?: 'all' | 'favorites' | 'mine' | 'system' | 'runtime' }): Promise<ApiResponse<{ skills: SkillInfo[]; total: number }>> {
+export function getSkills(params?: { search?: string; category?: string; scope?: 'all' | 'favorites' | 'mine' | 'system' | 'runtime'; project_id?: string }): Promise<ApiResponse<{ skills: SkillInfo[]; total: number }>> {
   return request({
     url: `/agents/api/chatdata/skills`,
     method: 'get',

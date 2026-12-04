@@ -353,6 +353,33 @@ def test_skill_list_scopes_require_user(monkeypatch):
     assert captured[0]["user_id"] == "u1"
     assert captured[1]["search"] == "s"
     assert captured[1]["category"] == "c"
+    assert captured[2]["plugin_names"] == ()
+
+
+def test_runtime_skill_list_uses_project_plugin_scope(monkeypatch):
+    fake_service = FakeSkillService()
+    captured = []
+
+    async def fake_list_skills_async(**kwargs):
+        captured.append(kwargs)
+        return [{"name": "dashboard-builder", "source": "plugin"}]
+
+    async def fake_get_runtime_context(project_id, *, user_id):
+        assert project_id == "project-a"
+        assert user_id == "u1"
+        return SimpleNamespace(plugin_names=("dashboard-builder",))
+
+    fake_service.list_skills_async = fake_list_skills_async
+    monkeypatch.setattr(skills_routes, "skill_service", fake_service)
+    monkeypatch.setattr(skills_routes.project_service, "get_runtime_context", fake_get_runtime_context)
+    monkeypatch.setattr(
+        skills_routes, "_get_current_user", lambda _request: SimpleNamespace(user_id="u1", username="张三")
+    )
+
+    response = _response_payload(asyncio.run(skills_routes.list_skills(None, scope="runtime", project_id="project-a")))
+
+    assert response["data"]["skills"][0]["name"] == "dashboard-builder"
+    assert captured[0]["plugin_names"] == ("dashboard-builder",)
 
 
 @pytest.mark.parametrize(

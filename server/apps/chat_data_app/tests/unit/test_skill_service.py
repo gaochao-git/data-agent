@@ -49,6 +49,26 @@ def test_plugin_skill_rows_convert_and_skip_name_conflicts(tmp_path, monkeypatch
     assert row["publish_status"] == "published"
 
 
+def test_plugin_skill_rows_honors_project_plugin_names(tmp_path, monkeypatch):
+    skill_dir = _make_plugin_skill(tmp_path, "dashboard-builder")
+    captured = []
+
+    def fake_plugin_sources(username="", plugin_names=None):
+        captured.append((username, plugin_names))
+        return [("dashboard-builder", skill_dir)]
+
+    monkeypatch.setattr(plugins_loader_module, "enabled_plugin_skill_sources", fake_plugin_sources)
+
+    rows = skill_service_module._plugin_skill_rows(
+        existing_names=set(),
+        username="张三",
+        plugin_names=("dashboard-builder",),
+    )
+
+    assert [row["name"] for row in rows] == ["dashboard-builder"]
+    assert captured == [("张三", ("dashboard-builder",))]
+
+
 def test_list_skills_async_includes_plugin_skills(tmp_path, monkeypatch):
     skill_dir = _make_plugin_skill(tmp_path, "fault-analysis")
     monkeypatch.setattr(

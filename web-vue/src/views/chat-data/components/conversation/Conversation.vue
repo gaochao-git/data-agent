@@ -976,6 +976,7 @@ const {
 } = useSkillCommandMenu({
   input,
   enabled: computed(() => true),
+  projectId: computed(() => props.projectId || ''),
 })
 // ---- 输入框 @ 引用工作区文件（多选）----
 // @ 菜单数据源是当前会话工作区（uploads/outputs/workspace）可见文件，平铺展示（文件名 + 目录路径）；

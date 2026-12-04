@@ -348,6 +348,7 @@ def _plugin_skill_rows(
     existing_names: set[str],
     *,
     username: str = "",
+    plugin_names: tuple[str, ...] | None = None,
     include_all_plugins: bool = False,
 ) -> list[dict[str, Any]]:
     """将已启用插件声明的技能转为前端展示行（source=plugin）。
@@ -359,13 +360,14 @@ def _plugin_skill_rows(
 
     rows: list[dict[str, Any]] = []
     source = get_skill_source()
-    plugin_sources = (
-        source.enabled_plugin_skill_sources_for_admin()
-        if source is not None and include_all_plugins
-        else source.enabled_plugin_skill_sources(username)
-        if source is not None
-        else []
-    )
+    if source is None:
+        plugin_sources = []
+    elif include_all_plugins:
+        plugin_sources = source.enabled_plugin_skill_sources_for_admin()
+    elif plugin_names is None:
+        plugin_sources = source.enabled_plugin_skill_sources(username)
+    else:
+        plugin_sources = source.enabled_plugin_skill_sources(username, plugin_names)
     for name, skill_dir in plugin_sources:
         if name in existing_names:
             continue
@@ -515,6 +517,7 @@ class SkillService:
         user_id: str,
         user_names: dict[str, str] | None,
         username: str,
+        plugin_names: tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """合并 DB 用户技能行、文件系统系统技能与插件技能为统一的展示行。"""
         source_rows = (
@@ -532,6 +535,7 @@ class SkillService:
             _plugin_skill_rows(
                 existing_names={str(item.get("name") or "") for item in source_rows},
                 username=username,
+                plugin_names=plugin_names,
             )
         )
         return source_rows
@@ -571,6 +575,7 @@ class SkillService:
         scope: str = "all",
         user_names: dict[str, str] | None = None,
         username: str = "",
+        plugin_names: tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         source = get_skill_source()
         if source is not None:
@@ -586,6 +591,7 @@ class SkillService:
             user_id,
             user_names,
             username,
+            plugin_names,
         )
         for item in source_rows:
             if not self._skill_matches_scope(item, scope, user_id):

@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
+from apps.chat_data_app.services import project_service
 from apps.chat_data_app.services.skill_service import skill_service
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
@@ -21,7 +22,11 @@ router = APIRouter(tags=["ChatData 技能"], responses=JSON_API_RESPONSES)
 
 @router.get("/skills")
 async def list_skills(
-    request: Request, search: str | None = None, category: str | None = None, scope: str | None = None
+    request: Request,
+    search: str | None = None,
+    category: str | None = None,
+    scope: str | None = None,
+    project_id: str | None = None,
 ) -> JSONResponse:
     """获取可用专家技能列表。"""
     try:
@@ -30,6 +35,16 @@ async def list_skills(
         normalized_scope = str(scope or "all").strip().lower()
         if normalized_scope not in {"all", "favorites", "mine", "system", "runtime"}:
             normalized_scope = "all"
+        plugin_names: tuple[str, ...] | None = None
+        if normalized_scope == "runtime":
+            runtime_project_id = str(project_id or "").strip()
+            project_context = (
+                await project_service.get_runtime_context(runtime_project_id, user_id=user_id)
+                if runtime_project_id
+                else None
+            )
+            # 运行期菜单必须与 Agent 技能快照使用同一项目插件边界。
+            plugin_names = project_context.plugin_names if project_context is not None else ()
         skills = await skill_service.list_skills_async(
             search=search,
             category=category,
@@ -37,10 +52,14 @@ async def list_skills(
             scope=normalized_scope,
             user_names=_current_user_names(user),
             username=str(user.username or "").strip(),
+            plugin_names=plugin_names,
         )
         return business_response(data={"skills": skills, "total": len(skills)}, msg="获取成功")
     except HTTPException:
         raise
+    except project_service.ProjectError as e:
+        logger.warning("解析技能列表项目上下文失败: %s", e)
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_SKILL_LIST_FAILED, status="error")
     except Exception as e:
         logger.error("获取技能列表失败: %s", e, exc_info=True)
         return business_response(
