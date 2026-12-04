@@ -5,7 +5,10 @@
 项目文件负责：
 
 - 本体名称和业务域；
-- 对象、属性、标识和物理来源；
+- `_catalog.yaml` 中的对象索引与 `objects/<object_type>.yaml` 文件导航；
+- `_catalog.yaml` 中的 table 索引与 `tables/<physical_table>.yaml` 文件导航；
+- 每个对象单独文件中的属性、标识和 `source_tables[].file`；
+- 每个 table 文件中的物理字段、类型、可空性、主键和查询落点；
 - 关系名称、方向、基数和连接属性；
 - 业务口径、时间范围和常见查询模板。
 
@@ -20,6 +23,8 @@ MCP 负责：
 
 ```text
 项目本体定义
+  -> 对象 source_tables[].file
+  -> tables/<physical_table>.yaml
   -> ontology_list_tables
   -> ontology_describe_table
   -> ontology_query

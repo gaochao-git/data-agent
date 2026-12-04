@@ -19,17 +19,24 @@ metadata:
 ## 开始前
 
 1. 读取当前项目根目录的 `AGENTS.md`。
-2. 读取 `ontology/object-types.yaml`、`ontology/relations.yaml` 和
-   `ontology/query-guide.md`。
-3. 调用 `ontology_help` 确认当前 MCP 的数据库类型和只读策略。
+2. 读取 `ontology/_catalog.yaml`，按用户问题从 `object_types[]` 定位对象。
+3. 只读取命中对象的 `file`（固定为 `ontology/objects/<object_type>.yaml`）。
+4. 按对象文件 `source_tables[].file` 读取涉及的全部 `ontology/tables/<physical_table>.yaml`。
+5. 读取 `ontology/relations.yaml` 和 `ontology/query-guide.md`。
+6. 调用 `ontology_help` 确认当前 MCP 的数据库类型和只读策略。
 
 项目没有定义的对象、关系或口径时先说明缺失，不要自行补造业务语义。
+
+一个对象文件只能定义一个业务对象。不得创建或读取聚合的 `object-types.yaml`。
+一个 table 文件只能定义一张物理表或 View；SQL 字段名、物理类型、主键和查询落点只以
+`tables/<physical_table>.yaml` 为准。
 
 ## 工作流程
 
 1. 从问题中识别对象、属性、过滤条件、时间范围和期望粒度。
-2. 在本体文件中找到对象对应的物理表、标识属性和关系连接条件。
-3. 用 `ontology_list_tables` 和 `ontology_describe_table` 校验真实表与字段。
+2. 在对象文件中确认属性映射，在 table 文件中确认物理字段、类型和查询落点，
+   在关系中查找连接条件。
+3. 用 `ontology_list_tables` 和 `ontology_describe_table` 校验项目 table 文件与真实元数据一致。
 4. 构造一条只读 `SELECT` 或 `WITH ... SELECT`，调用 `ontology_query`。
 5. 结合返回数据、对象定义和业务口径给出结论。
 

@@ -5,10 +5,16 @@
 
 ## 开始查询
 
-1. 读取 `ontology/object-types.yaml` 和 `ontology/relations.yaml`。
-2. 读取 `ontology/query-guide.md`。
-3. 调用 `ontology_help`。
-4. 用元数据工具校验表字段后执行只读查询。
+1. 读取 `ontology/_catalog.yaml` 定位对象，并按 `object_types[].file` 读取命中的对象文件。
+2. 按对象文件 `source_tables[].file` 读取涉及的全部 `ontology/tables/*.yaml`。
+3. 读取 `ontology/relations.yaml`。
+4. 读取 `ontology/query-guide.md`。
+5. 调用 `ontology_help`。
+6. 用元数据工具校验表字段后执行只读查询。
+
+每个业务对象必须单独保存为 `ontology/objects/<object_type>.yaml`，不得把多个对象合并到一个 YAML。
+每张物理表或 View 必须单独保存为 `ontology/tables/<physical_table>.yaml`，字段名、物理类型、主键和
+查询落点只以 table 文件为准。
 
 ## 边界
 
