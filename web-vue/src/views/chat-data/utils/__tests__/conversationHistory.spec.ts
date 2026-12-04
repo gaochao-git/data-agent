@@ -20,23 +20,23 @@ describe('conversationHistory', () => {
     const groups = buildConversationGroups([
       conversation('favorite', 'ds_normal', { is_favorited: true }),
       conversation('named-pinned', 'ds_pinned'),
-      conversation('named-unclassified', 'ds_unclassified'),
-      conversation('unclassified', ''),
+      conversation('named-ordinary', 'ds_ordinary'),
+      conversation('ordinary', ''),
     ], [
       { id: 'ds_normal', group_name: '业务数据' },
       { id: 'ds_pinned', group_name: '置顶' },
-      { id: 'ds_unclassified', group_name: '未分类' },
+      { id: 'ds_ordinary', group_name: '普通对话' },
     ], 'grouped')
 
     expect(groups.map(group => [group.key, group.label, group.items.map(item => item.id)])).toEqual([
       ['system:pinned', '置顶', ['favorite']],
       ['datasource:ds_pinned', '置顶（数据源）', ['named-pinned']],
-      ['datasource:ds_unclassified', '未分类（数据源）', ['named-unclassified']],
-      ['system:unclassified', '未分类', ['unclassified']],
+      ['datasource:ds_ordinary', '普通对话（数据源）', ['named-ordinary']],
+      ['system:unclassified', '普通对话', ['ordinary']],
     ])
   })
 
-  it('resolves names from the complete authorized datasource list and keeps unavailable ids in a fallback group', () => {
+  it('groups unavailable project or datasource ids into ordinary conversation', () => {
     const groups = buildConversationGroups([
       conversation('other-module', 'ds_other'),
       conversation('unavailable-a', 'deleted_a'),
@@ -47,8 +47,7 @@ describe('conversationHistory', () => {
 
     expect(groups.map(group => [group.key, group.label, group.items.map(item => item.id)])).toEqual([
       ['datasource:ds_other', '其他模块数据源', ['other-module']],
-      ['datasource:deleted_a', '未知数据源（deleted_a）', ['unavailable-a']],
-      ['datasource:deleted_b', '未知数据源（deleted_b）', ['unavailable-b']],
+      ['system:unclassified', '普通对话', ['unavailable-a', 'unavailable-b']],
     ])
   })
 
@@ -96,7 +95,21 @@ describe('conversationHistory', () => {
     expect(groups.map(group => [group.key, group.label, group.has_more])).toEqual([
       ['system:pinned', '置顶', false],
       ['datasource:ds_a', '业务数据', true],
-      ['system:unclassified', '未分类', false],
+      ['system:unclassified', '普通对话', false],
+    ])
+  })
+
+  it('merges unavailable backend groups into the ordinary conversation group', () => {
+    const groups = buildConversationGroupViews([
+      { key: 'datasource:known', datasource_id: 'known', conversations: [conversation('known', 'known')], page: 1, page_size: 20, has_more: false },
+      { key: 'datasource:deleted_a', datasource_id: 'deleted_a', conversations: [conversation('a', 'deleted_a')], page: 1, page_size: 20, has_more: true },
+      { key: 'datasource:deleted_b', datasource_id: 'deleted_b', conversations: [conversation('b', 'deleted_b')], page: 1, page_size: 20, has_more: false },
+      { key: 'system:unclassified', datasource_id: null, conversations: [conversation('ordinary', '')], page: 1, page_size: 20, has_more: false },
+    ], [{ id: 'known', group_name: '有效项目' }])
+
+    expect(groups.map(group => [group.key, group.label, group.items.map(item => item.id)])).toEqual([
+      ['datasource:known', '有效项目', ['known']],
+      ['system:unclassified', '普通对话', ['a', 'b', 'ordinary']],
     ])
   })
 

@@ -8,7 +8,7 @@ export type ConversationSortBy = 'updated' | 'created'
 export const PINNED_GROUP_KEY = 'system:pinned'
 export const FLAT_GROUP_KEY = 'system:flat'
 export const UNCLASSIFIED_GROUP_KEY = 'system:unclassified'
-const RESERVED_GROUP_LABELS = new Set(['置顶', '未分类', '未知数据源'])
+const RESERVED_GROUP_LABELS = new Set(['置顶', '普通对话', '未知数据源'])
 
 const getDatasourceGroupLabel = (datasourceName: string): string => (
   RESERVED_GROUP_LABELS.has(datasourceName) ? `${datasourceName}（数据源）` : datasourceName
@@ -53,10 +53,9 @@ export const buildConversationGroups = (
 
     const datasourceId = String(conversation.datasource_id || conversation.project_id || '').trim()
     const datasourceName = datasourceId ? datasourceNameMap.get(datasourceId) : undefined
-    const key = datasourceId ? `datasource:${datasourceId}` : UNCLASSIFIED_GROUP_KEY
-    const label = datasourceId
-      ? (datasourceName ? getDatasourceGroupLabel(datasourceName) : `未知数据源（${datasourceId}）`)
-      : '未分类'
+    const resolvedDatasourceId = datasourceName ? datasourceId : ''
+    const key = resolvedDatasourceId ? `datasource:${resolvedDatasourceId}` : UNCLASSIFIED_GROUP_KEY
+    const label = resolvedDatasourceId && datasourceName ? getDatasourceGroupLabel(datasourceName) : '普通对话'
     const group = regularGroups.get(key) || { key, label, items: [] }
     group.items.push(conversation)
     regularGroups.set(key, group)
@@ -88,7 +87,7 @@ export const buildConversationGroupViews = (
   const views = groups.map((group): ConversationGroupView => {
     const datasourceId = String(group.datasource_id || '').trim()
     const datasourceName = datasourceId ? datasourceNameMap.get(datasourceId) : undefined
-    let label = '未分类'
+    let label = '普通对话'
     if (group.key === PINNED_GROUP_KEY) {
       label = '置顶'
     } else if (datasourceId) {
@@ -112,10 +111,28 @@ export const buildConversationGroupViews = (
     && group.key !== UNCLASSIFIED_GROUP_KEY
     && !group.label.startsWith('未知数据源（')
   ))
-  const fallback = views.filter(group => (
-    group.key === UNCLASSIFIED_GROUP_KEY || group.label.startsWith('未知数据源（')
-  ))
-  return [...pinned, ...regular, ...fallback]
+  const ordinarySourceGroups = groups.filter((group) => {
+    if (group.key === PINNED_GROUP_KEY || group.key === UNCLASSIFIED_GROUP_KEY) return group.key === UNCLASSIFIED_GROUP_KEY
+    const datasourceId = String(group.datasource_id || '').trim()
+    return !datasourceId || !datasourceNameMap.has(datasourceId)
+  })
+  const ordinaryItems = sortConversations(
+    ordinarySourceGroups.flatMap(group => group.conversations),
+    sortBy,
+  )
+  const ordinarySource = groups.find(group => group.key === UNCLASSIFIED_GROUP_KEY)
+  const ordinary = ordinaryItems.length > 0 || ordinarySource
+    ? [{
+        key: UNCLASSIFIED_GROUP_KEY,
+        label: '普通对话',
+        items: ordinaryItems,
+        page: ordinarySource?.page,
+        has_more: ordinarySource?.has_more || false,
+        next_cursor: ordinarySource?.next_cursor,
+        is_loading_more: loadingGroupKeys.has(UNCLASSIFIED_GROUP_KEY),
+      }]
+    : []
+  return [...pinned, ...regular, ...ordinary]
 }
 
 export const shouldLoadMoreConversations = (options: {

@@ -48,6 +48,11 @@ import {
 } from '../utils'
 import { buildExecutionTargets, isSameStringArray } from '../utils/executionTargets'
 import type { ConversationSortBy, ConversationViewMode } from '../utils/conversationHistory'
+import {
+  isConversationContextSwitch,
+  resolveConversationContextMode,
+  shouldAutoSelectFirstProject,
+} from '../utils/conversationContext'
 import { useConversationHistoryBrowser } from '../composables/useConversationHistoryBrowser'
 import { useModelOptions } from '../composables/useModelOptions'
 import { resolveVisibleModes } from './viewModes'
@@ -115,6 +120,24 @@ const loadingDatasources = ref(true)
 const allProjects = ref<ChatDataProject[]>([])
 const selectedProjectId = ref('')
 const loadingProjects = ref(true)
+const PROJECTLESS_CONTEXT_SESSION_KEY = 'chatdata.preserve-projectless-context'
+const readPreserveProjectlessContext = (): boolean => {
+  try {
+    return sessionStorage.getItem(PROJECTLESS_CONTEXT_SESSION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const preserveProjectlessContext = ref(readPreserveProjectlessContext())
+const setPreserveProjectlessContext = (value: boolean) => {
+  preserveProjectlessContext.value = value
+  try {
+    if (value) sessionStorage.setItem(PROJECTLESS_CONTEXT_SESSION_KEY, '1')
+    else sessionStorage.removeItem(PROJECTLESS_CONTEXT_SESSION_KEY)
+  } catch {
+    // storage 被宿主禁用时只丢失本次页面偏好，不影响普通对话。
+  }
+}
 const noMatchedDatasource = ref(false)
 const selectableProjects = computed(() => allProjects.value.filter(project => Boolean(project.role)))
 const currentProject = computed(() => (
@@ -486,6 +509,10 @@ const currentConversationId = ref<string | null>(null)
 const currentConversationTitle = ref<string>('新会话')
 const currentConversationDatasourceId = ref<string | null>(null)
 const currentConversationProjectId = ref<string | null>(null)
+const conversationContextMode = computed(() => resolveConversationContextMode({
+  selectedProjectId: selectedProjectId.value,
+  conversationDatasourceId: currentConversationDatasourceId.value,
+}))
 const conversationPageSize = 20
 const conversationKey = ref(0)
 // 新会话优先沿用用户在当前标签页最后一次手选的模型；没有缓存才由对话组件
@@ -536,7 +563,11 @@ const loadProjects = async () => {
     if (selectedProjectId.value && !available.some(project => project.project_id === selectedProjectId.value)) {
       selectedProjectId.value = ''
     }
-    if (!selectedProjectId.value && available.length > 0) {
+    if (shouldAutoSelectFirstProject({
+      selectedProjectId: selectedProjectId.value,
+      preserveProjectlessContext: preserveProjectlessContext.value,
+      availableProjectCount: available.length,
+    })) {
       selectedProjectId.value = available[0]!.project_id
     }
   } catch (err) {
@@ -777,22 +808,28 @@ const selectConversation = async (id: string): Promise<boolean> => {
   }
   const conversationDatasourceId = context.datasourceId
   const conversationProjectId = context.projectId
-  if (conversationProjectId) {
-    if (!selectableProjects.value.some(project => project.project_id === conversationProjectId)) {
-      ElMessage.warning('该历史会话关联的项目已不可用，仅可查看历史内容')
-    }
-    selectedProjectId.value = conversationProjectId
-  } else if (conversationDatasourceId) {
-    if (!datasources.value.some(datasource => datasource.id === conversationDatasourceId)) {
-      ElMessage.warning('该历史会话关联的数据源组已不可用，仅可查看历史内容')
-    } else {
-      selectedDatasourceId.value = conversationDatasourceId
+  const knownProjectId = conversationProjectId
+    && selectableProjects.value.some(project => project.project_id === conversationProjectId)
+    ? conversationProjectId
+    : null
+  const knownDatasourceId = !knownProjectId && conversationDatasourceId
+    && datasources.value.some(datasource => datasource.id === conversationDatasourceId)
+    ? conversationDatasourceId
+    : null
+  if (knownProjectId) {
+    setPreserveProjectlessContext(false)
+    selectedProjectId.value = knownProjectId
+  } else {
+    setPreserveProjectlessContext(true)
+    selectedProjectId.value = ''
+    if (knownDatasourceId) {
+      selectedDatasourceId.value = knownDatasourceId
     }
   }
   currentConversationId.value = id
   currentConversationTitle.value = conv?.title || '会话'
-  currentConversationDatasourceId.value = conversationProjectId ? null : (conversationDatasourceId || null)
-  currentConversationProjectId.value = conversationProjectId
+  currentConversationDatasourceId.value = knownDatasourceId
+  currentConversationProjectId.value = knownProjectId
   // 历史会话显示最近一次实际使用的模型；新会话走手选缓存/默认模型。
   // 运行中由后端 context 优先返回当前 Run 的模型，避免显示成上一次的模型。
   selectedConversationModelId.value = context.modelId || ''
@@ -849,16 +886,28 @@ const ensureConversationContext = async (): Promise<boolean> => {
       return false
     }
     selectedProjectId.value = currentConversationProjectId.value
+    setPreserveProjectlessContext(false)
     return true
   }
   if (currentConversationId.value) {
-    return ensureBoundDatasource()
+    if (currentConversationDatasourceId.value) return ensureBoundDatasource()
+    selectedProjectId.value = ''
+    currentConversationDatasourceId.value = null
+    setPreserveProjectlessContext(true)
+    return true
   }
-  if (!selectedProjectId.value || !currentProject.value) {
-    ElMessage.warning('请先选择项目')
-    return false
+  if (selectedProjectId.value) {
+    if (!currentProject.value) {
+      ElMessage.warning('当前项目不可用，请重新选择')
+      return false
+    }
+    currentConversationProjectId.value = selectedProjectId.value
+    setPreserveProjectlessContext(false)
+    return true
   }
-  currentConversationProjectId.value = selectedProjectId.value
+  currentConversationProjectId.value = null
+  currentConversationDatasourceId.value = null
+  setPreserveProjectlessContext(true)
   return true
 }
 
@@ -963,8 +1012,14 @@ const handleFirstMessageStarted = (convId: string) => {
   })
   invalidateInactiveView()
   void loadConversationContext(convId).then(context => {
-    const boundDatasourceId = context?.datasourceId
     const boundProjectId = context?.projectId
+      && selectableProjects.value.some(project => project.project_id === context.projectId)
+      ? context.projectId
+      : null
+    const boundDatasourceId = !boundProjectId && context?.datasourceId
+      && datasources.value.some(datasource => datasource.id === context.datasourceId)
+      ? context.datasourceId
+      : null
     if (currentConversationId.value === convId && boundProjectId) {
       currentConversationProjectId.value = boundProjectId
       currentConversationDatasourceId.value = null
@@ -1245,17 +1300,15 @@ const draftExecutionTargets = computed<ExecutionTargetOption[]>(() => (
 ))
 
 const canChangeDraftDatasource = computed(() => datasources.value.length > 1)
-const projectSelectLockReason = computed(() => {
-  if (!showContextSelectorDialog.value || !isConversationContextMode.value) return ''
-  if (selectableProjects.value.length <= 1) return '当前仅有一个可参与项目，无可切换项'
-  return ''
-})
 
 const isProjectSwitchNewTask = computed(() => (
   isConversationContextMode.value
-  && Boolean(currentConversationId.value)
-  && Boolean(draftSelectedProjectId.value)
-  && draftSelectedProjectId.value !== (currentConversationProjectId.value || '')
+  && isConversationContextSwitch({
+    hasConversation: Boolean(currentConversationId.value),
+    draftProjectId: draftSelectedProjectId.value,
+    currentProjectId: currentConversationProjectId.value,
+    currentDatasourceId: currentConversationDatasourceId.value,
+  })
 ))
 
 // 辅助查询的数据源组下拉只在一项时禁用；智能问数上下文使用独立项目选择器。
@@ -1283,16 +1336,11 @@ const handleProjectPopoverShow = () => {
     ElMessage.info('项目加载中，请稍后')
     return
   }
-  if (selectableProjects.value.length === 0) {
-    showContextSelectorDialog.value = false
-    ElMessage.warning('暂无已参与项目，请先在后台创建项目或添加项目成员')
-    return
-  }
-  draftSelectedProjectId.value = selectedProjectId.value || selectableProjects.value[0]!.project_id
+  draftSelectedProjectId.value = selectedProjectId.value
 }
 
 const handleProjectPopoverSelect = (projectId: string) => {
-  draftSelectedProjectId.value = projectId
+  draftSelectedProjectId.value = String(projectId || '').trim()
   handleConfirmProjectContext()
 }
 
@@ -1320,17 +1368,19 @@ watch(
 )
 
 const handleConfirmProjectContext = () => {
-  const project = draftProject.value
-  if (!project) {
-    ElMessage.warning('请选择项目')
+  const projectId = String(draftSelectedProjectId.value || '').trim()
+  const project = projectId ? draftProject.value : null
+  if (projectId && !project) {
+    ElMessage.warning('当前项目不可用，请重新选择')
     return
   }
   if (isProjectSwitchNewTask.value) {
     resetConversationDraft()
   }
-  selectedProjectId.value = project.project_id
-  currentConversationProjectId.value = project.project_id
+  selectedProjectId.value = project?.project_id || ''
+  currentConversationProjectId.value = project?.project_id || null
   currentConversationDatasourceId.value = null
+  setPreserveProjectlessContext(!project)
   showContextSelectorDialog.value = false
 }
 
@@ -1360,9 +1410,15 @@ const handleConfirmContextSelector = () => {
 
 const currentContextSummary = computed(() => {
   if (isConversationContextMode.value) {
-    if (loadingProjects.value) return '项目加载中'
-    if (!selectedProjectId.value) return selectableProjects.value.length > 0 ? '请选择项目' : '请先创建项目'
-    return currentProject.value?.project_name || `未知项目（${selectedProjectId.value}）`
+    if (selectedProjectId.value) {
+      return currentProject.value?.project_name || `未知项目（${selectedProjectId.value}）`
+    }
+    if (currentConversationDatasourceId.value) {
+      const datasource = datasources.value.find(item => item.id === currentConversationDatasourceId.value)
+      return datasource?.group_name || `未知数据源（${currentConversationDatasourceId.value}）`
+    }
+    if (loadingProjects.value && !preserveProjectlessContext.value) return '项目加载中'
+    return '普通对话'
   }
   // 无数据源：数据源组位置直接提示待配置（页面常显方案下这是主要提示位）
   if (noMatchedDatasource.value) return '请先配置数据源组'
@@ -1842,8 +1898,26 @@ onMounted(async () => {
                 </template>
 
                 <div class="p-1">
-                  <div class="px-2 pb-2 text-[11px] text-slate-500">选择本次对话使用的项目</div>
+                  <div class="px-2 pb-2 text-[11px] text-slate-500">选择本次对话的上下文</div>
                   <div class="max-h-72 space-y-1 overflow-y-auto">
+                    <button
+                      type="button"
+                      class="project-context-option"
+                      :class="{ 'is-selected': !draftSelectedProjectId }"
+                      :aria-pressed="!draftSelectedProjectId"
+                      @click="handleProjectPopoverSelect('')"
+                    >
+                      <i class="fa-regular fa-comment-dots shrink-0 text-[12px]"></i>
+                      <span class="min-w-0 flex-1 truncate text-[13px] font-medium">普通对话</span>
+                      <i
+                        v-if="!draftSelectedProjectId"
+                        class="fa-solid fa-check shrink-0 text-[11px] text-blue-600"
+                      ></i>
+                    </button>
+                    <div
+                      v-if="selectableProjects.length > 0"
+                      class="mt-2 border-t border-slate-100 pt-2"
+                    ></div>
                     <el-tooltip
                       v-for="project in selectableProjects"
                       :key="project.project_id"
@@ -1867,13 +1941,6 @@ onMounted(async () => {
                         ></i>
                       </button>
                     </el-tooltip>
-                  </div>
-                  <div
-                    v-if="projectSelectLockReason"
-                    class="project-context-hint mx-2 mt-2"
-                  >
-                    <i class="fa-solid fa-circle-info mt-0.5 shrink-0 text-[10px]"></i>
-                    <span>{{ projectSelectLockReason }}</span>
                   </div>
                 </div>
               </el-popover>
@@ -1966,6 +2033,7 @@ onMounted(async () => {
                   :key="conversationKey"
                   :datasource="currentDatasource"
                   :project-id="selectedProjectId"
+                  :context-mode="conversationContextMode"
                   :conversation-id="currentConversationId"
                   :selected-datasource-id="selectedDatasourceId"
                   :ensure-conversation-id="ensureConversationId"
@@ -2175,17 +2243,6 @@ onMounted(async () => {
 .project-context-option.is-selected {
   background: #eff6ff;
   color: #1d4ed8;
-}
-
-.project-context-hint {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  border-radius: 6px;
-  background: #f8fafc;
-  padding: 6px 8px;
-  color: #64748b;
-  font-size: 11px;
 }
 
 /* 竖排文字 */

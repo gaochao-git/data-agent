@@ -177,6 +177,21 @@ async def test_grouped_conversations_return_every_group_first_page_without_count
     assert next_page["groups"][0]["conversations"][0]["id"] != "ds-a-latest"
     assert next_page["groups"][0]["conversations"][0]["id"] != groups["datasource:ds_a"]["conversations"][0]["id"]
 
+
+@pytest.mark.asyncio
+async def test_grouped_conversations_always_return_ordinary_group(conversation_db):
+    await seed_conversation("project-chat", title="项目会话")
+    await conversation_module.resolve_datasource_binding("project-chat", "u1", "project_a")
+
+    result = await conversation_module.list_grouped("agent_a", "u1", page_size=20)
+    groups = {group["key"]: group for group in result["groups"]}
+
+    assert groups[conversation_module.UNCLASSIFIED_GROUP_KEY]["conversations"] == []
+    assert groups[conversation_module.UNCLASSIFIED_GROUP_KEY]["has_more"] is False
+
+
+@pytest.mark.asyncio
+async def test_grouped_conversation_invalid_cursor_branches(conversation_db):
     with pytest.raises(ValueError, match="无效的会话分组"):
         await conversation_module.list_grouped("agent_a", "u1", 1, group_key="datasource:")
     with pytest.raises(ValueError, match="缺少游标"):

@@ -565,7 +565,7 @@ async def _prepare_agent_workspace_runtime(
         username=str(username or "").strip(),
         project_id=project_context.project_id if project_context is not None else "",
         project_name=project_context.project_name if project_context is not None else "",
-        project_plugin_names=project_context.plugin_names if project_context is not None else None,
+        project_plugin_names=project_context.plugin_names if project_context is not None else (),
         project_root=Path(project_context.project_root) if project_context is not None else None,
     )
     await _mount_project_files(workspace_paths["root"], project_context)

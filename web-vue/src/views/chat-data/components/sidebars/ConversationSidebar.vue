@@ -172,7 +172,7 @@ const closeViewSettings = () => {
   viewSettingsVisible.value = false
 }
 const groupingOptions: Array<{ value: ConversationViewMode; label: string }> = [
-  { value: 'grouped', label: '按数据源分组' },
+  { value: 'grouped', label: '按上下文分组' },
   { value: 'flat', label: '单列表' },
 ]
 const sortOptions: Array<{ value: ConversationSortBy; label: string }> = [

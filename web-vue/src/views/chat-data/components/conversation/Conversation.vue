@@ -73,6 +73,7 @@ import { ACCEPTED_FILE_TYPES, MAX_FILE_SIZE } from '../../utils/uploadLimits'
 interface Props {
   datasource?: DataSource | null
   projectId?: string
+  contextMode?: 'project' | 'ordinary' | 'datasource'
   conversationId?: string | null
   selectedDatasourceId?: string
   ensureConversationId?: () => Promise<string | null>
@@ -86,6 +87,7 @@ interface Props {
 }
 const props = withDefaults(defineProps<Props>(), {
   datasource: null,
+  contextMode: 'datasource',
   executionTargets: () => [],
   executionTargetMultiple: true,
   selectedMemberDatasourceIds: () => [],
@@ -893,8 +895,15 @@ const creatingDashboardToolCallId = ref<string | null>(null)
 const createdDashboardByToolId = ref<Record<string, Dashboard>>({})
 const selectedDatasource = computed(() => props.selectedDatasourceId || props.datasource?.id || '')
 const selectedProjectId = computed(() => String(props.projectId || '').trim())
-const selectedContextId = computed(() => selectedProjectId.value || selectedDatasource.value)
-const selectedContextLabel = computed(() => selectedProjectId.value ? '项目' : '数据源')
+const selectedContextId = computed(() => {
+  if (props.contextMode === 'ordinary') return '__ordinary_conversation__'
+  if (props.contextMode === 'project') return selectedProjectId.value
+  return selectedDatasource.value
+})
+const selectedContextLabel = computed(() => {
+  if (props.contextMode === 'ordinary') return '对话上下文'
+  return props.contextMode === 'project' ? '项目' : '数据源'
+})
 // 产物内容缓存与会话上下文在这里绑定，模板保持单参调用（纯函数在 utils/messageArtifacts.ts）。
 const dashboardSpecContext = computed(() => ({
   datasourceId: selectedDatasource.value,
@@ -2219,7 +2228,7 @@ const submitAnalysisQuery = async (
     await generateSqlStream(
       requestText,
       true,
-      selectedProjectId.value ? null : selectedDatasource.value,
+      props.contextMode === 'datasource' ? selectedDatasource.value : null,
       resolvedConversationId,
       {
         mode: 'query',

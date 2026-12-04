@@ -343,7 +343,7 @@ async def _initialize_chat_data_conversation(
             user_id,
             conversation_id,
             project_id=project_id,
-            plugin_names=project_context.plugin_names if project_context is not None else None,
+            plugin_names=project_context.plugin_names if project_context is not None else (),
         )
     except Exception as err:
         logger.warning("创建会话时技能快照构建失败，首次运行将重试: %s", err)

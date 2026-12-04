@@ -491,7 +491,8 @@ def _project_mcp_server_ids(
 ) -> frozenset[str] | None:
     """按项目插件绑定收敛 MCP server 白名单；空绑定表示项目不开放 MCP。"""
     if project is None:
-        return spec_server_ids
+        # 普通对话没有项目插件边界：未显式声明系统 MCP 时不枚举用户全部插件。
+        return frozenset() if spec_server_ids is None else spec_server_ids
     from .contracts.mcp_server_source import get_mcp_server_source
 
     source = get_mcp_server_source()

@@ -378,12 +378,14 @@ async def list_grouped(
     conversation_ids = [thread.thread_id for thread in rows]
     statuses = await conversation_dao.list_active_run_statuses(conversation_ids, user_id)
     finished_times = await conversation_dao.list_latest_finished_run_times(conversation_ids, user_id)
-    return {
-        "groups": [
-            _format_conversation_group(key, group_rows, 1, page_size, statuses, finished_times)
-            for key, group_rows in grouped_rows.items()
-        ]
-    }
+    groups = [
+        _format_conversation_group(key, group_rows, 1, page_size, statuses, finished_times)
+        for key, group_rows in grouped_rows.items()
+    ]
+    if UNCLASSIFIED_GROUP_KEY not in grouped_rows:
+        # 普通对话是固定入口，即使还没有历史也要返回空分组，避免入口在历史列表中消失。
+        groups.append(_format_conversation_group(UNCLASSIFIED_GROUP_KEY, [], 1, page_size))
+    return {"groups": groups}
 
 
 async def list_all(
