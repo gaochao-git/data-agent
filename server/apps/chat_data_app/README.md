@@ -154,24 +154,31 @@ DSL 模式为默认主链路：`NL -> DSL -> query_compile -> query_execute`；�
 
 ```json
 {
-  "type": "query_result",
-  "version": 1,
   "status": "succeeded",
-  "data": {
-    "sql": "SELECT ...",
-    "results": []
-  },
-  "error": null,
-  "meta": {
-    "query_mode": "dsl",
-    "result_id": null
+  "err": null,
+  "render_format": "result_set",
+  "render_data": {
+    "result_id": "53349f99-...",
+    "result_path": "/mnt/user-data/workspace/.system/query_result/53349f99-....json",
+    "total_count": 100,
+    "execution_time_ms": 1980,
+    "result_size_chars": 1028,
+    "content_in_context": false,
+    "context": {
+      "query_mode": "dsl",
+      "sql": "SELECT ..."
+    }
   }
 }
 ```
 
-前端解析 SSE `tool` 事件中的 `content.type=query_result` 判断内容类型；工具来源由 `tool_name`
-保留，查询执行入口为 `mcp_chatdata_query_execute`。后续扩展图表、大结果卸载、分页和审计字段时，
-只扩展 `data` 或 `meta`，不要再增加字符串标签协议。
+前端按 SSE `tool` 事件结果中的 `render_format` 选择渲染器；查询执行入口为
+`mcp_chatdata_query_execute`，第一个标准格式为 `result_set`，按 `render_data.result_id`
+加载完整查询结果。识别格式之外的未知格式不得隐藏结果，必须回退为原始 JSON/文本展示。
+历史会话仍可读取迁移前的 `type=query_result` 信封，但新工具不得再产生该旧结构。
+公共状态为 `pending/running/succeeded/partial/failed/cancelled`；`partial` 表示部分执行对象
+成功且仍返回可展示结果，`err` 可携带失败成员摘要；`failed/cancelled` 才按执行失败处理。
+`render_format=none` 表示没有专用渲染器，此时 `render_data` 应为空。
 
 ### 2. 可视化查询
 

@@ -182,9 +182,9 @@ async def test_query_failure_returns_structured_error_with_sql(monkeypatch, tmp_
     payload = json.loads(result.content)
 
     assert payload["status"] == "failed"
-    assert payload["error"] == "列不存在"
-    assert payload["meta"]["sql"] == "select bad from t"
-    assert payload["meta"]["query_mode"] == "dsl2sql"
+    assert payload["err"] == "列不存在"
+    assert payload["render_format"] == "none"
+    assert payload["render_data"] is None
     assert result.artifact is None
 
 
@@ -204,8 +204,9 @@ async def test_query_success_without_sql_omits_sql_from_meta(monkeypatch, tmp_pa
     payload = json.loads(result.content)
 
     assert payload["status"] == "succeeded"
-    assert "sql" not in payload["meta"]
-    assert payload["meta"]["result_id"]
+    assert payload["render_format"] == "result_set"
+    assert "sql" not in payload["render_data"]["context"]
+    assert payload["render_data"]["result_id"]
 
 
 # ---------------------------------------------------------------------------

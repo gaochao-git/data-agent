@@ -38,6 +38,7 @@ import { normalizeToolCallForDisplay, shouldInlineRenderQueryResult } from '../.
 import { admitInboxMessages, reconcileInboxSnapshot, type InboxQueueItem, type InboxQueueType } from '../../utils/inboxQueue'
 import UserQuestionCard from './UserQuestionCard.vue'
 import AnalysisProgress from './AnalysisProgress.vue'
+import SteerQueueProgress from './SteerQueueProgress.vue'
 import ConversationReconnectBanner from './ConversationReconnectBanner.vue'
 import { deriveAnalysisTodos, shouldShowAnalysisProgress } from '../../utils/analysisTodos'
 import { createTopReachTracker } from '../../utils/scrollReach'
@@ -795,6 +796,12 @@ const taskPopoverOpen = computed({
     activeRunPopover.value = nextRunStatusPopover(activeRunPopover.value, 'tasks', value)
   },
 })
+const queuePopoverOpen = computed({
+  get: () => activeRunPopover.value === 'queue',
+  set: (value: boolean) => {
+    activeRunPopover.value = nextRunStatusPopover(activeRunPopover.value, 'queue', value)
+  },
+})
 const subagentPopoverOpen = computed({
   get: () => activeRunPopover.value === 'subagents',
   set: (value: boolean) => {
@@ -819,13 +826,23 @@ const openSubagentSession = (session: SubagentTaskSession) => {
 watch(() => runningSubagentSessions.value.length, (count) => {
   if (!count) subagentPopoverOpen.value = false
 })
+watch(() => pendingSteerMessages.value.length, (count) => {
+  if (!count) {
+    queuePopoverOpen.value = false
+    cancelEditSteer()
+  }
+})
 // 任务胶囊被隐藏时同步收起弹层，避免状态残留在下一个任务里。
 watch(showAnalysisProgress, (show) => {
   if (!show) taskPopoverOpen.value = false
 })
 
-// composer 顶部状态栏：任务未完成或仍有子智能体运行时展示，两者共用同一行分区。
-const showRunStatusBar = computed(() => showAnalysisProgress.value || runningSubagentSessions.value.length > 0)
+// composer 顶部状态栏：队列、任务计划或子智能体运行时共用同一行胶囊分区。
+const showRunStatusBar = computed(() => (
+  pendingSteerMessages.value.length > 0 ||
+  showAnalysisProgress.value ||
+  runningSubagentSessions.value.length > 0
+))
 
 const cancelSubagentTask = async (task: SubagentTaskRecord) => {
   if (cancellingTaskIds.value.includes(task.task_id)) return
@@ -3089,107 +3106,6 @@ const handleKeyDown = (event: KeyboardEvent) => {
             class="mb-3"
             :state="reconnectState"
           />
-          <div
-            v-if="pendingSteerMessages.length"
-            class="mb-2 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
-          >
-            <div class="flex items-center gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              <i class="fa-solid fa-chevron-down text-[9px]"></i>
-              <span>{{ pendingSteerMessages.length }} 个队列任务</span>
-              <span class="ml-auto text-[10px] text-slate-400">
-                {{ activeRunStatus === 'waiting_user' ? '请先回答智能体问题，恢复后继续处理队列' : '发送默认下一轮处理，可手动立即插入' }}
-              </span>
-            </div>
-            <div class="max-h-[120px] overflow-y-auto">
-              <div
-                v-for="item in pendingSteerMessages"
-                :key="item.clientId"
-                class="group flex items-center gap-3 border-b border-slate-100 px-3 py-2.5 text-sm text-slate-700 last:border-b-0"
-              >
-                <span
-                  class="shrink-0 rounded px-1.5 py-0.5 text-[10px]"
-                  :class="item.queueType === 'next-step' ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-500'"
-                >{{ item.queueType === 'next-step' ? '立即' : '下轮' }}</span>
-                <input
-                  v-if="editingSteerId === item.messageId"
-                  v-model="editingSteerDraft"
-                  type="text"
-                  autofocus
-                  class="min-w-0 flex-1 rounded border border-[#1677FF]/50 bg-white px-2 py-1 text-sm text-slate-700 outline-none focus:border-[#1677FF]"
-                  placeholder="修改消息内容"
-                  @keydown.enter.prevent="saveEditSteerMessage(item)"
-                  @keydown.esc.prevent="cancelEditSteer()"
-                />
-                <span v-else class="min-w-0 flex-1 truncate">{{ item.content }}</span>
-                <span v-if="editingSteerId !== item.messageId" class="flex shrink-0 items-center gap-1.5 text-[10px] text-slate-400">
-                  <i v-if="!item.messageId" class="fa-solid fa-circle-notch fa-spin text-[9px]"></i>
-                  <span v-if="item.status === 'submitting'">入队中</span>
-                  <span v-else-if="item.status === 'claimed' || item.status === 'consumed'">处理中</span>
-                  <span v-else>等待处理</span>
-                  <button
-                    v-if="item.messageId && item.status === 'pending' && !hasActiveRun && !isGenerating"
-                    type="button"
-                    class="flex shrink-0 items-center gap-1 rounded bg-[#1677FF] px-1.5 py-0.5 text-[10px] text-white transition-colors hover:bg-[#1677FF]/85 disabled:cursor-not-allowed disabled:opacity-50"
-                    :disabled="Boolean(executingQueueMessageId) || steerActionBusy"
-                    title="执行这条消息"
-                    @click="handleSubmit({ queuedMessageId: item.messageId })"
-                  >
-                    <i
-                      :class="executingQueueMessageId === item.messageId ? 'fa-solid fa-spinner fa-spin text-[9px]' : 'fa-solid fa-play text-[9px]'"
-                    ></i>
-                    执行
-                  </button>
-                  <button
-                    v-if="item.messageId && hasActiveRun && activeRunStatus !== 'waiting_user'"
-                    type="button"
-                    class="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition-colors"
-                    :class="item.queueType === 'next-step' ? 'bg-slate-100 text-slate-500 hover:bg-slate-200' : 'bg-blue-50 text-[#1677FF] hover:bg-blue-100'"
-                    :title="item.queueType === 'next-step' ? '改为下一轮处理' : '立即插入当前对话'"
-                    @click="toggleSteerMessageQueueType(item)"
-                  >
-                    <i :class="item.queueType === 'next-step' ? 'fa-solid fa-arrow-right-arrow-left text-[9px]' : 'fa-solid fa-bolt text-[9px]'"></i>
-                    {{ item.queueType === 'next-step' ? '转下轮' : '立即插入' }}
-                  </button>
-                  <button
-                    v-if="item.messageId"
-                    type="button"
-                    class="flex h-5 w-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-blue-50 hover:text-[#1677FF]"
-                    title="编辑"
-                    @click="startEditSteerMessage(item)"
-                  >
-                    <i class="fa-solid fa-pen text-[9px]"></i>
-                  </button>
-                  <button
-                    type="button"
-                    class="flex h-5 w-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
-                    title="移除"
-                    @click="removePendingSteerMessage(item)"
-                  >
-                    <i class="fa-solid fa-xmark text-[10px]"></i>
-                  </button>
-                </span>
-                <span v-else class="flex shrink-0 items-center gap-1.5 text-[10px]">
-                  <button
-                    type="button"
-                    class="rounded bg-[#1677FF] px-1.5 py-0.5 text-white transition-colors hover:bg-[#1677FF]/85"
-                    title="保存修改"
-                    @click="saveEditSteerMessage(item)"
-                  >
-                    <i class="fa-solid fa-check text-[9px]"></i>
-                    保存
-                  </button>
-                  <button
-                    type="button"
-                    class="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500 transition-colors hover:bg-slate-200"
-                    title="取消编辑"
-                    @click="cancelEditSteer()"
-                  >
-                    取消
-                  </button>
-                </span>
-              </div>
-            </div>
-          </div>
           <UserQuestionCard
             v-if="pendingUserQuestion"
             :question="pendingUserQuestion"
@@ -3197,8 +3113,26 @@ const handleKeyDown = (event: KeyboardEvent) => {
             @submit="resumePendingQuestion($event)"
             @cancel="resumePendingQuestion(undefined, true)"
           />
-          <!-- 运行态胶囊行：任务与子智能体各自成胶囊，不再独占一整行 -->
+          <!-- 运行态胶囊行：队列、任务与子智能体共用同一套入口样式 -->
           <div v-if="showRunStatusBar" class="mb-2 flex flex-wrap items-center justify-center gap-2">
+            <SteerQueueProgress
+              v-if="pendingSteerMessages.length"
+              v-model:visible="queuePopoverOpen"
+              v-model:editing-draft="editingSteerDraft"
+              :items="pendingSteerMessages"
+              :active-run-status="activeRunStatus || ''"
+              :has-active-run="hasActiveRun"
+              :is-generating="isGenerating"
+              :editing-id="editingSteerId || ''"
+              :executing-queue-message-id="executingQueueMessageId || ''"
+              :action-busy="steerActionBusy"
+              @start-edit="startEditSteerMessage"
+              @cancel-edit="cancelEditSteer"
+              @save-edit="saveEditSteerMessage"
+              @toggle-type="toggleSteerMessageQueueType"
+              @remove="removePendingSteerMessage"
+              @execute="handleSubmit({ queuedMessageId: $event.messageId })"
+            />
             <AnalysisProgress
               v-if="showAnalysisProgress"
               v-model:visible="taskPopoverOpen"

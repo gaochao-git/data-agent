@@ -14,12 +14,12 @@ from langgraph.types import Command
 from apps.agent_app.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
 from apps.agent_app.workspace.runtime import workspace_runtime_from_state
 from utils.logger import get_logger
-from utils.query_result import query_result_status, query_result_succeeded
+from utils.query_result import query_result_status
 from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME, ToolResultRecord
 
 from ..tool_results import (
-    build_query_result_response,
     build_tool_result_recovery,
+    build_tool_result_response,
     merge_tool_result_recovery_artifact,
     parse_internal_tool_result,
 )
@@ -30,6 +30,39 @@ logger = get_logger(__name__)
 _READ_PAGINATED_TOOLS = frozenset({"file_read"})
 # load_skill 的正文就是模型要读的指令，且技能门禁不依赖内容解析；不能被外置成 result_path。
 _SKILL_CONTENT_TOOL = SKILL_TOOL_NAME
+_TERMINAL_SUCCESS_STATUSES = frozenset({"succeeded", "partial"})
+
+
+def _join_member_errors(results: list[dict[str, Any]]) -> str:
+    return "；".join(text for text in (str(item.get("error") or "").strip() for item in results) if text)
+
+
+def _query_tool_status(query_result: dict[str, Any]) -> tuple[str, str | None]:
+    """Map the query contract to the generic tool-result status."""
+    status = query_result_status(query_result)
+    results = [dict(item) for item in (query_result.get("results") or []) if isinstance(item, dict)]
+    if status == "succeeded":
+        failed_members = [item for item in results if query_result_status(item) in {"failed", "cancelled"}]
+        if failed_members:
+            return "partial", _join_member_errors(failed_members) or "部分执行对象失败"
+        return "succeeded", None
+    if status in {"pending", "running"}:
+        return status, None
+    return status, str(query_result.get("error") or "").strip() or None
+
+
+def _query_render_context(
+    query_result: dict[str, Any],
+    meta: dict[str, Any],
+) -> dict[str, Any]:
+    context: dict[str, Any] = {}
+    query_mode = str(meta.get("query_mode") or "").strip()
+    sql = str(query_result.get("sql") or "").strip()
+    if query_mode:
+        context["query_mode"] = query_mode
+    if sql:
+        context["sql"] = sql
+    return context
 
 
 def create_tool_result_middleware() -> AgentMiddleware:
@@ -84,17 +117,13 @@ async def _finalize_query_result(
 ) -> tuple[str, dict[str, Any] | None]:
     query_result = dict(internal["payload"])
     meta = dict(internal["meta"])
-    status = query_result_status(query_result)
-    public_meta: dict[str, Any] = {
-        "query_mode": str(meta.get("query_mode") or ""),
-    }
-    public_meta = {key: value for key, value in public_meta.items() if value is not None and value != ""}
-    if not query_result_succeeded(query_result):
-        public_meta["sql"] = query_result.get("sql") or ""
-        return build_query_result_response(
+    status, err = _query_tool_status(query_result)
+    if status not in _TERMINAL_SUCCESS_STATUSES:
+        return build_tool_result_response(
             status=status,
-            error=str(query_result.get("error") or "未知错误"),
-            meta=public_meta,
+            err=err,
+            render_format="none",
+            render_data=None,
         ), None
 
     serialized_result = json.dumps(query_result, ensure_ascii=False, indent=2)
@@ -109,11 +138,11 @@ async def _finalize_query_result(
         )
     except Exception as exc:
         logger.error("保存查询工具结果恢复副本失败: %s", exc, exc_info=True)
-        public_meta["result_persisted"] = False
-        return build_query_result_response(
+        return build_tool_result_response(
             status="failed",
-            error="查询已执行，但结果保存失败，当前无法展示或继续分析",
-            meta=public_meta,
+            err="查询已执行，但结果保存失败，当前无法展示或继续分析",
+            render_format="none",
+            render_data=None,
         ), None
 
     recovery = build_tool_result_recovery(
@@ -123,19 +152,15 @@ async def _finalize_query_result(
         result_id=record.result_id,
     )
 
-    public_meta.update(
-        {
-            "result_id": record.result_id,
-            "result_path": record.virtual_path,
-            "total_count": query_result.get("total_count", 0),
-            "execution_time_ms": query_result.get("execution_time_ms"),
-            "result_size_chars": result_size_chars,
-            "content_in_context": False,
-            "message": "查询已完成，完整结果已保存；前端会自动加载结果。",
-        }
-    )
-    if query_result.get("sql"):
-        public_meta["sql"] = query_result["sql"]
+    render_data = {
+        "result_id": record.result_id,
+        "result_path": record.virtual_path,
+        "total_count": query_result.get("total_count", 0),
+        "execution_time_ms": query_result.get("execution_time_ms"),
+        "result_size_chars": result_size_chars,
+        "content_in_context": False,
+        "context": _query_render_context(query_result, meta),
+    }
 
     logger.info(
         "查询工具结果已保存: result_id=%s size_chars=%s rows=%s",
@@ -143,7 +168,12 @@ async def _finalize_query_result(
         result_size_chars,
         query_result.get("total_count", 0),
     )
-    return build_query_result_response(status=status, data=None, meta=public_meta), recovery
+    return build_tool_result_response(
+        status=status,
+        err=err,
+        render_format="result_set",
+        render_data=render_data,
+    ), recovery
 
 
 async def _externalize_generic_text(

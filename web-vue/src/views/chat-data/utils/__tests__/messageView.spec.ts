@@ -582,7 +582,12 @@ describe('子智能体过程投影', () => {
   })
 
   it('内层查询工具派生可渲染结果面板（renderId/语义参数），普通工具不派生', () => {
-    const envelope = JSON.stringify({ type: 'query_result', status: 'succeeded', data: null, meta: { result_id: 'q1' } })
+    const envelope = JSON.stringify({
+      status: 'succeeded',
+      err: null,
+      render_format: 'result_set',
+      render_data: { result_id: 'q1', total_count: 10 },
+    })
     const blocks = buildSubagentTrailBlocks(taskCall({
       subagentTrail: [
         {

@@ -731,7 +731,7 @@ defineExpose({ openCreate, openEdit })
               >
                 <button
                   type="button"
-                  class="px-2 py-1 text-[11px] transition-colors"
+                  class="cursor-pointer appearance-none border-0 px-2 py-1 font-[inherit] text-[11px] leading-none transition-colors"
                   :class="fileViewMode === 'edit' ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-slate-50'"
                   @click="fileViewMode = 'edit'"
                 >
@@ -739,7 +739,7 @@ defineExpose({ openCreate, openEdit })
                 </button>
                 <button
                   type="button"
-                  class="px-2 py-1 text-[11px] transition-colors disabled:cursor-not-allowed disabled:text-slate-300"
+                  class="cursor-pointer appearance-none border-0 px-2 py-1 font-[inherit] text-[11px] leading-none transition-colors disabled:cursor-not-allowed disabled:text-slate-300"
                   :class="fileViewMode === 'preview' ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:bg-slate-50'"
                   :disabled="!selectedFileIsMarkdown"
                   @click="fileViewMode = 'preview'"

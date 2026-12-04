@@ -202,6 +202,29 @@ describe('ToolCallCard', () => {
     expect(wrapper.text()).not.toContain('执行中...')
   })
 
+  it('keeps unknown render formats visible as raw JSON', () => {
+    const wrapper = mount(ToolCallCard, {
+      props: {
+        isExpanded: true,
+        toolCall: {
+          tool_call_id: 'call-future-render',
+          tool_name: 'future_tool',
+          args: {},
+          status: 'completed',
+          result: JSON.stringify({
+            status: 'succeeded',
+            err: null,
+            render_format: 'future_widget',
+            render_data: { payload: 'keep raw' },
+          }),
+        },
+      },
+    })
+
+    expect(wrapper.text()).toContain('future_widget')
+    expect(wrapper.text()).toContain('keep raw')
+  })
+
   it('marks a stopped tool in compact chat rows', () => {
     const wrapper = mount(ToolCallCard, {
       props: {

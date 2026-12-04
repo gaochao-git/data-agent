@@ -67,7 +67,13 @@ describe('ToolCallList', () => {
 
   it('查询分析入口只在有结果的查询 MCP 工具时透传 onViewAnalysis', () => {
     const wrapper = mountList([
-      toolCall({ tool_call_id: 'q-1', tool_name: 'mcp_chatdata_query_execute', args: { semantic_config_id: 'sc_a' }, renderId: 'r1' }),
+      toolCall({
+        tool_call_id: 'q-1',
+        tool_name: 'mcp_chatdata_query_execute',
+        args: { semantic_config_id: 'sc_a' },
+        renderId: 'r1',
+        renderType: 'queryResult',
+      }),
       toolCall({ tool_call_id: 'q-2', tool_name: 'mcp_chatdata_query_execute', args: { semantic_config_id: 'sc_a' } }),
     ], { onViewAnalysis: () => {}, isAnalysisActive: true })
 

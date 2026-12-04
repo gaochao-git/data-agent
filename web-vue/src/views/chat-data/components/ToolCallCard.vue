@@ -421,7 +421,8 @@ function getDslTagItems(key: string, value: unknown[]): string[] {
 // 清理结果内容
 function cleanResult(result: string): string {
   const text = String(result || '').trim()
-  if (parseQueryResultEnvelope(text)) return ''
+  const renderFormat = parseQueryResultEnvelope(text)?.render_format
+  if (renderFormat === 'table' || renderFormat === 'result_set' || renderFormat === 'none') return ''
   return text
     .replace(/<chart_config>[\s\S]*?<\/chart_config>/g, '')
     .trim()

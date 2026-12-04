@@ -370,7 +370,7 @@ def _is_tool_result_error(content: Any, native_status: Any = None) -> bool:
     成败只看两个显式协议信号，不做任何文本猜测：
     1. ``ToolMessage.status == "error"``——工具 raise 后由 ToolErrorMiddleware
        等失败路径显式标记；
-    2. query_result envelope 的 ``failed``/``cancelled``——SQL 执行的业务失败。
+    2. 工具结果信封的 ``failed``/``cancelled``——业务执行的显式失败状态。
     """
     if str(native_status or "").strip().lower() == "error":
         return True
@@ -381,11 +381,16 @@ def _is_tool_result_error(content: Any, native_status: Any = None) -> bool:
         payload = json.loads(text)
     except json.JSONDecodeError:
         return False
-    return (
-        isinstance(payload, dict)
-        and payload.get("type") == "query_result"
-        and str(payload.get("status") or "").strip().lower() in {"failed", "cancelled"}
-    )
+    if not isinstance(payload, dict):
+        return False
+    status = str(payload.get("status") or "").strip().lower()
+    if payload.get("render_format"):
+        return status in {"failed", "cancelled"}
+    # 读取历史会话时兼容迁移前的 query_result 信封。
+    return payload.get("type") == "query_result" and str(payload.get("status") or "").strip().lower() in {
+        "failed",
+        "cancelled",
+    }
 
 
 def _register_running_tool(running_tool_ids: list[str], tool_call_id: str) -> None:

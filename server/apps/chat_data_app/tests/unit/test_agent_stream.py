@@ -341,6 +341,8 @@ def test_is_tool_result_error_ignores_plain_text_errors():
     assert _is_tool_result_error('{"type":"query_result","status":"failed"}') is True
     assert _is_tool_result_error('{"type":"query_result","status":"cancelled"}') is True
     assert _is_tool_result_error('{"type":"query_result","status":"succeeded"}') is False
+    assert _is_tool_result_error('{"status":"failed","err":"bad","render_format":"none","render_data":null}') is True
+    assert _is_tool_result_error('{"status":"failed","err":"bad"}') is False
     assert _is_tool_result_error('[dashboard_write] {"success": false}') is False
     assert _is_tool_result_error("执行完成") is False
 

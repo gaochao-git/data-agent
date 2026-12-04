@@ -73,11 +73,11 @@ async def test_query_result_is_saved_as_reference_only(monkeypatch, tmp_path):
     result = await tool_result._finalize_tool_message(message, request)
     payload = json.loads(result.content)
 
-    assert payload["type"] == "query_result"
     assert payload["status"] == "succeeded"
-    assert payload["data"] is None
-    result_id = payload["meta"]["result_id"]
-    assert payload["meta"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
+    assert payload["err"] is None
+    assert payload["render_format"] == "result_set"
+    result_id = payload["render_data"]["result_id"]
+    assert payload["render_data"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
     assert result.artifact["chatdata_tool_result_recovery"]["source_tool"] == "mcp_chatdata_query_execute"
     assert json.loads(
         (Path(paths["workspace"]) / ".system" / "query_result" / f"{result_id}.json").read_text(encoding="utf-8")
@@ -103,6 +103,31 @@ async def test_query_result_recovery_uses_legacy_tool_name_during_fallback(monke
 
 
 @pytest.mark.asyncio
+async def test_query_result_partial_success_keeps_result_set(monkeypatch, tmp_path):
+    request, _paths = _workspace_request(monkeypatch, tmp_path)
+    message = _query_tool_message(
+        {
+            "status": "succeeded",
+            "sql": "select 1",
+            "results": [
+                {"status": "succeeded", "member_datasource_id": "m1", "data": [{"value": 1}]},
+                {"status": "failed", "member_datasource_id": "m2", "error": "机构2超时"},
+            ],
+            "total_count": 1,
+        }
+    )
+
+    result = await tool_result._finalize_tool_message(message, request)
+    payload = json.loads(result.content)
+
+    assert payload["status"] == "partial"
+    assert payload["err"] == "机构2超时"
+    assert payload["render_format"] == "result_set"
+    assert payload["render_data"]["result_id"]
+    assert result.artifact is not None
+
+
+@pytest.mark.asyncio
 async def test_query_result_is_offloaded_to_hidden_outputs_store(monkeypatch, tmp_path):
     request, paths = _workspace_request(monkeypatch, tmp_path)
     monkeypatch.setattr(tool_result, "TOOL_RESULT_OFFLOAD_SIZE", 100)
@@ -118,12 +143,12 @@ async def test_query_result_is_offloaded_to_hidden_outputs_store(monkeypatch, tm
 
     result = await tool_result._finalize_tool_message(message, request)
     payload = json.loads(result.content)
-    result_id = payload["meta"]["result_id"]
+    result_id = payload["render_data"]["result_id"]
 
-    assert payload["data"] is None
-    assert payload["meta"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
-    assert payload["meta"]["content_in_context"] is False
-    assert "完整结果已保存" in payload["meta"]["message"]
+    assert payload["err"] is None
+    assert payload["render_format"] == "result_set"
+    assert payload["render_data"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
+    assert payload["render_data"]["content_in_context"] is False
     saved_path = Path(paths["workspace"]) / ".system" / "query_result" / f"{result_id}.json"
     assert json.loads(saved_path.read_text(encoding="utf-8"))["results"][0]["data"][0]["content"] == "x" * 200
 
@@ -253,15 +278,10 @@ async def test_query_result_storage_failure_returns_structured_delivery_error(mo
     payload = json.loads(result.content)
 
     assert payload == {
-        "type": "query_result",
-        "version": 1,
         "status": "failed",
-        "data": None,
-        "error": "查询已执行，但结果保存失败，当前无法展示或继续分析",
-        "meta": {
-            "query_mode": "dsl2sql",
-            "result_persisted": False,
-        },
+        "err": "查询已执行，但结果保存失败，当前无法展示或继续分析",
+        "render_format": "none",
+        "render_data": None,
     }
     assert result.artifact is None
 

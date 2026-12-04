@@ -50,22 +50,20 @@ def parse_internal_tool_result(content: Any) -> dict[str, Any] | None:
     return payload
 
 
-def build_query_result_response(
+def build_tool_result_response(
     *,
     status: str,
-    data: dict[str, Any] | None = None,
-    error: str | None = None,
-    meta: dict[str, Any] | None = None,
+    err: str | None = None,
+    render_format: str = "none",
+    render_data: Any = None,
 ) -> str:
-    """Build the stable public query-result response envelope."""
+    """Build the stable public tool-result response envelope."""
     return json.dumps(
         {
-            "type": QUERY_RESULT_TYPE,
-            "version": 1,
             "status": status,
-            "data": data,
-            "error": error,
-            "meta": meta or {},
+            "err": err,
+            "render_format": render_format,
+            "render_data": render_data,
         },
         ensure_ascii=False,
     )
