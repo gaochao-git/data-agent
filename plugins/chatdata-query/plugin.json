@@ -12,9 +12,6 @@
       "transport": "streamable_http",
       "url": "http://127.0.0.1:3004/mcp",
       "required": true,
-      "identity": {
-        "audience": "chatdata-query"
-      },
       "tools": {
         "query_list_targets": {
           "label": "查询执行对象",

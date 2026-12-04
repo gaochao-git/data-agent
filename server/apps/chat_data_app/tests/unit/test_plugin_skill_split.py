@@ -33,7 +33,7 @@ def test_query_plugin_manifest_declares_required_mcp_and_three_tools():
     server = manifest.mcp_servers[0]
     assert server["url"] == "http://127.0.0.1:3004/mcp"
     assert server["required"] is True
-    assert server["identity"] == {"audience": "chatdata-query"}
+    assert server["id"] == "chatdata"
     assert set(server["tools"]) == {
         "query_list_targets",
         "query_compile",
@@ -52,7 +52,7 @@ def test_dashboard_plugin_manifest_declares_required_mcp_and_tool():
     server = manifest.mcp_servers[0]
     assert server["url"] == "http://127.0.0.1:3006/mcp"
     assert server["required"] is True
-    assert server["identity"] == {"audience": "chatdata-dashboard"}
+    assert server["id"] == "dashboard"
     assert set(server["tools"]) == {"validate"}
     assert server["tools"]["validate"]["required_skills"] == ["dashboard-builder"]
 
@@ -66,7 +66,7 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_four_tools():
     server = manifest.mcp_servers[0]
     assert server["url"] == "http://127.0.0.1:3005/mcp"
     assert server["required"] is True
-    assert server["identity"] == {"audience": "chatdata-ontology"}
+    assert server["id"] == "ontology"
     assert set(server["tools"]) == {
         "ontology_help",
         "ontology_list_tables",
@@ -79,8 +79,6 @@ def test_fault_analysis_plugin_declares_authenticated_servers():
     manifest = load_plugin_manifest(FAULT_ANALYSIS_PLUGIN_DIR)
 
     assert [server["id"] for server in manifest.mcp_servers] == ["fault-db", "fault-ssh"]
-    assert manifest.mcp_servers[0]["identity"] == {"audience": "chatdata-db-query"}
-    assert manifest.mcp_servers[1]["identity"] == {"audience": "chatdata-ssh"}
 
 
 def test_dashboard_skill_commands_use_runtime_paths_and_mcp_tool_names():

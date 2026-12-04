@@ -21,7 +21,7 @@ chmod 600 .env
 MCP_HOST=0.0.0.0
 MCP_PORT=3003
 MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem
-MCP_IDENTITY_AUDIENCE=chatdata-data-profiling
+MCP_IDENTITY_AUDIENCE=ontology-profiling
 
 # 当前实例唯一物理库
 MCP_DATA_PROFILING_DATASOURCE_GROUP=
@@ -40,7 +40,7 @@ JWT 必须满足：
 
 - `alg=RS256`
 - `iss=chatdata`
-- `aud=chatdata-data-profiling`
+- `aud=ontology-profiling`（等于插件 manifest 中该 server 的 id）
 - 包含 `sub`、`iat`、`exp`、`jti`
 
 身份只读取验签后的 claims；工具参数和 MCP `_meta` 都不能覆盖用户身份。
@@ -87,7 +87,7 @@ SQL 结构校验是第二层保护。
 
 ## 插件注册
 
-插件 `plugin.json` 只声明 MCP 地址和 audience，不配置静态 Token：
+插件 `plugin.json` 只声明 MCP 地址，JWT audience 固定取该 server 的 `id`，不配置静态 Token：
 
 ```json
 {
@@ -95,9 +95,6 @@ SQL 结构校验是第二层保护。
   "transport": "streamable_http",
   "url": "http://127.0.0.1:3003/mcp",
   "enabled": true,
-  "identity": {
-    "audience": "chatdata-data-profiling"
-  },
   "tools": {
     "data_profiling": {
       "label": "物理库只读分析",

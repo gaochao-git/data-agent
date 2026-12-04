@@ -44,7 +44,6 @@ VALID_MANIFEST = {
     "description": "提供故障分析技能",
     "skills": ["fault-analysis"],
 }
-MCP_IDENTITY = {"audience": "chatdata-test"}
 
 
 @pytest.fixture(autouse=True)
@@ -147,7 +146,6 @@ def test_parse_manifest_preserves_tools_config():
                     "id": "fs-ro",
                     "transport": "streamable_http",
                     "url": "https://mcp.example.com/mcp",
-                    "identity": MCP_IDENTITY,
                     "tools": {"read": {"label": "读取", "approval": "allow", "timeout_ms": 12000}},
                 }
             ],
@@ -166,7 +164,6 @@ def test_parse_manifest_allows_mcp_only_and_ignores_unknown_fields():
                     "id": "fs-ro",
                     "transport": "streamable_http",
                     "url": "https://mcp.example.com/mcp",
-                    "identity": MCP_IDENTITY,
                 }
             ],
             "future_field": {"anything": True},
@@ -187,6 +184,59 @@ def test_install_plugin_from_zip_bytes_happy_path():
     assert not list(root.glob("*.installing"))
     assert not list(root.glob(".installing-*"))
     assert manifest.name == "ops-readonly"
+
+
+def _manifest_with_mcp(
+    name: str,
+    *,
+    server_id: str,
+    skills: list[str] | None = None,
+) -> dict:
+    """构造带 MCP server 声明的 manifest，用于跨插件冲突校验。"""
+    return {
+        "name": name,
+        "version": "1.0.0",
+        "skills": skills or [],
+        "mcp_servers": [
+            {
+                "id": server_id,
+                "transport": "streamable_http",
+                "url": "https://mcp.example.com/mcp",
+            }
+        ],
+    }
+
+
+def test_install_rejects_duplicate_mcp_server_id():
+    """跨插件 MCP server id 必须唯一，冲突时拒绝安装且不落盘。"""
+    install_plugin_from_zip_bytes(_build_zip(_manifest_with_mcp("plugin-a", server_id="demo")))
+    with pytest.raises(PluginInstallError, match="MCP server id"):
+        install_plugin_from_zip_bytes(_build_zip(_manifest_with_mcp("plugin-b", server_id="demo")))
+    assert not (plugin_loader.plugins_root() / "plugin-b").exists()
+
+
+def test_install_rejects_duplicate_server_id_within_manifest():
+    """同一插件内 server id 也必须唯一，冲突时拒绝安装。"""
+    manifest = _manifest_with_mcp("plugin-d", server_id="demo")
+    manifest["mcp_servers"].append(dict(manifest["mcp_servers"][0]))
+    with pytest.raises(PluginInstallError, match="插件内重复"):
+        install_plugin_from_zip_bytes(_build_zip(manifest))
+
+
+def test_install_rejects_duplicate_skill_name():
+    """跨插件技能名必须唯一，避免运行期被静默覆盖。"""
+    install_plugin_from_zip_bytes(_build_zip(_manifest_with_mcp("plugin-a", server_id="a", skills=["shared-skill"])))
+    with pytest.raises(PluginInstallError, match="技能"):
+        install_plugin_from_zip_bytes(_build_zip(_manifest_with_mcp("plugin-b", server_id="b", skills=["shared-skill"])))
+
+
+def test_install_rejects_skill_name_conflicting_with_builtin(monkeypatch):
+    """插件技能不得与内置技能重名，避免运行期静默覆盖。"""
+    monkeypatch.setattr(plugin_installer, "load_builtin_skill_metadata", lambda: {"data-analyzing": {}})
+    with pytest.raises(PluginInstallError, match="内置技能"):
+        install_plugin_from_zip_bytes(
+            _build_zip(_manifest_with_mcp("plugin-c", server_id="c", skills=["data-analyzing"]))
+        )
 
 
 def test_install_uses_unique_hidden_staging_dir(monkeypatch):
@@ -337,7 +387,6 @@ def _install_default_plugin():
                         "id": "fs-ro",
                         "transport": "streamable_http",
                         "url": "https://mcp.example.com/mcp",
-                        "identity": MCP_IDENTITY,
                     }
                 ],
             }
@@ -730,7 +779,6 @@ def test_install_plugin_rejects_mcp_server_failing_admission():
                 "id": "remote",
                 "transport": "streamable_http",
                 "url": "http://remote.example.com/mcp",
-                "identity": MCP_IDENTITY,
             }
         ],
     }
@@ -746,7 +794,6 @@ def test_mcp_server_admission_view_reports_ok_and_errors():
             "id": "fault-db",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
-            "identity": MCP_IDENTITY,
         }
     )
     assert ok == {"ok": True, "errors": [], "warnings": []}
@@ -756,7 +803,6 @@ def test_mcp_server_admission_view_reports_ok_and_errors():
             "id": "fault-db",
             "transport": "streamable_http",
             "url": "http://remote.example.com/mcp",
-            "identity": MCP_IDENTITY,
         }
     )
     assert bad["ok"] is False

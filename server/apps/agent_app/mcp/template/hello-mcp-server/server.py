@@ -5,7 +5,7 @@
 
 鉴权实现拆在 mcp_auth.py；本文件只负责组装 Server、注册工具、启动。
 nohup env MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
-  MCP_IDENTITY_AUDIENCE=chatdata-hello \
+  MCP_IDENTITY_AUDIENCE=hello-http \
   MCP_HOST=0.0.0.0 MCP_PORT=8099 python server.py > mcp-server.log 2>&1 &
 """
 
@@ -47,10 +47,12 @@ def caller_context(ctx: Context) -> dict[str, str | bool]:
     user_id = str(claims.get("sub") or getattr(token, "subject", None) or "").strip()
     if not user_id:
         raise ValueError("缺少可信调用者身份")
+    # user_name 仅用于展示/审计；调用内部接口时透传，不参与权限判断。
+    user_name = str(claims.get("user_name") or "").strip() or user_id
     return {
         "authenticated": True,
         "user_id_received": bool(user_id),
-        "user_name_received": bool(str(claims.get("name") or "").strip()),
+        "user_name_received": bool(user_name),
         "request_time_received": bool(str(meta.get("request_time") or "").strip()),
     }
 

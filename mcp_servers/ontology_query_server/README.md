@@ -43,11 +43,11 @@ chmod 600 .env
 支持 `ONTOLOGY_DB_TYPE=mysql` 和 `ONTOLOGY_DB_TYPE=hive`。所有连接信息只写在本目录
 `.env`，不会进入项目文件、插件 manifest、Agent 上下文或工具结果。
 
-配置 `MCP_IDENTITY_PUBLIC_KEY_FILE`、`MCP_IDENTITY_AUDIENCE=chatdata-ontology`。
+配置 `MCP_IDENTITY_PUBLIC_KEY_FILE`、`MCP_IDENTITY_AUDIENCE=ontology`（等于插件 manifest 中该 server 的 id）。
 JWT issuer 固定为 `chatdata`，不需要配置。
 
 所有 `tools/list`、工具调用和健康探测都使用 ChatData 动态签发的 RS256 JWT。
-包括 `ontology_help` 在内，所有工具都要求存在验签后的 `sub`；`name` 始终进入
+包括 `ontology_help` 在内，所有工具都要求存在验签后的 `sub`；`user_name` 始终进入
 审计上下文，但不参与权限判断。
 
 ## 启动

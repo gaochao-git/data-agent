@@ -83,7 +83,7 @@ class ChatDataMcpIdentity(McpIdentityPort):
         claims: dict[str, object] = {
             "iss": MCP_IDENTITY_ISSUER,
             "sub": user_id,
-            "name": str(request.user_name or "").strip() or user_id,
+            "user_name": str(request.user_name or "").strip() or user_id,
             "aud": audience,
             "iat": now,
             "exp": expires_at,

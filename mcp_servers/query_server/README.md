@@ -23,7 +23,7 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 
 - `QUERY_MCP_HOST` / `QUERY_MCP_PORT`
 - `MCP_IDENTITY_PUBLIC_KEY` 或 `MCP_IDENTITY_PUBLIC_KEY_FILE`：RS256 验签公钥
-- `MCP_IDENTITY_AUDIENCE`：JWT audience 校验值
+- `MCP_IDENTITY_AUDIENCE`：JWT audience 校验值，必须等于插件 manifest 中该 server 的 `id`
 - `QUERY_DATASOURCE_ID`：当前 Query MCP 实例绑定的数据源组 ID
 - `MOCK_MEMBER_PERMISSIONS_JSON`：临时成员权限映射
 - `CHAT_DATA_INTERNAL_BASE_URL`
@@ -57,7 +57,7 @@ JWT issuer 固定为 `chatdata`，不需要配置。
 ## 安全边界（部署约束）
 
 - 入口使用 RS256 公钥验签，`sub` 是唯一权限身份，
-  `name` 只用于展示和审计；`_meta.user_id` / `user_name` 即使伪造也不会进入权限链路。
+  `user_name` 只用于展示和审计；`_meta.user_id` / `user_name` 即使伪造也不会进入权限链路。
 - `tools/list`、`tools/call` 和健康探测都必须携带 ChatData 动态签发的短时 JWT；
   没有可信用户上下文时不发起匿名请求。
 - ChatData 内部接口 `POST /internal/query/actions` 只校验
@@ -96,9 +96,8 @@ Runtime PID and logs live in `.run/`.
 
 启动时只加载 `mcp_servers/query_server/.env`。
 
-主应用安装并启用 `plugins/chatdata-query` 后，插件 manifest 直接声明本 server 地址，
-插件同时声明
-`identity: {"audience":"chatdata-query"}`，
+主应用安装并启用 `plugins/chatdata-query` 后，插件 manifest 直接声明本 server 地址
+（server `id` 为 `chatdata`，JWT `audience` 固定取该 `id`），
 并配置 ChatData 侧 `MCP_IDENTITY_PRIVATE_KEY_FILE`。
 `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 必须是 ChatData `SERVICE_AUTH_TOKEN` 解密后的明文。
 

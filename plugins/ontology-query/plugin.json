@@ -12,33 +12,38 @@
       "transport": "streamable_http",
       "url": "http://127.0.0.1:3005/mcp",
       "required": true,
-      "identity": {
-        "audience": "chatdata-ontology"
-      },
       "tools": {
         "ontology_help": {
           "label": "本体查询说明",
           "approval": "allow",
           "timeout_ms": 10000,
-          "required_skills": ["ontology-query"]
+          "required_skills": [
+            "ontology-query"
+          ]
         },
         "ontology_list_tables": {
           "label": "列出本体库表",
           "approval": "allow",
           "timeout_ms": 30000,
-          "required_skills": ["ontology-query"]
+          "required_skills": [
+            "ontology-query"
+          ]
         },
         "ontology_describe_table": {
           "label": "读取本体表结构",
           "approval": "allow",
           "timeout_ms": 30000,
-          "required_skills": ["ontology-query"]
+          "required_skills": [
+            "ontology-query"
+          ]
         },
         "ontology_query": {
           "label": "执行本体只读查询",
           "approval": "allow",
           "timeout_ms": 120000,
-          "required_skills": ["ontology-query"]
+          "required_skills": [
+            "ontology-query"
+          ]
         }
       }
     }

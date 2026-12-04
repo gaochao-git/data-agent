@@ -59,7 +59,7 @@ def _access_token(user_id: str = "10001", user_name: str = "测试用户") -> Ac
         subject=user_id,
         claims={
             "sub": user_id,
-            "name": user_name,
+            "user_name": user_name,
             "jti": "jti-1",
             "ctx": {"project_id": "p_1", "conversation_id": "conv_a"},
         },
@@ -113,7 +113,7 @@ def test_read_caller_context_uses_claims_only(monkeypatch, request_context_modul
         subject="u_10001",
         claims={
             "sub": "u_10001",
-            "name": "测试用户",
+            "user_name": "测试用户",
             "jti": "jti-1",
             "ctx": {"project_id": "p_1", "conversation_id": "c_1"},
         },

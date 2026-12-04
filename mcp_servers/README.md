@@ -33,7 +33,7 @@ ssh_exec(action="file_grep", ip="10.0.0.12", action_payload={"file_path": "/var/
 
 所有 server 都必须建立 `CallerContext`，无论具体工具是否把身份用于权限判断。
 
-- `user_id` 取验签后的 `sub`，`user_name` 取 `name`，
+- `user_id` 取验签后的 `sub`，`user_name` 取验签后的同名 claim，
   `jti/project_id/conversation_id` 同样来自签名 claims。
 - ChatData 在每次 `tools/list`、`tools/call` 和健康探测前签发新的短时 JWT；
   MCP server 只接受 RS256 公钥验签，不存在静态 token 或 `_meta` 身份兜底。
@@ -170,13 +170,13 @@ mcp_servers/
 
 - 本机系统代理会劫持 localhost 请求（表现为 502）：Query MCP 联调时在自己的
   `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
-- Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；MCP 地址和插件
-  `identity` 都来自插件 manifest。运行期连接、鉴权或工具枚举失败只跳过 Query MCP，
+- Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；MCP 地址来自插件
+  manifest，JWT audience 固定取该 server 的 `id`。运行期连接、鉴权或工具枚举失败只跳过 Query MCP，
   智能体仍可完成基础问答和其它可用工具调用。
 - Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；MCP 地址由插件
   manifest 声明。看板卡片使用直接 SQL，
   不接受语义模型 ID。
-- fault-analysis 的 DB/SSH server 也必须配置 JWT 公钥验签；插件 manifest
-  分别声明 `identity.audience`。
+- fault-analysis 的 DB/SSH server 也必须配置 JWT 公钥验签；JWT audience 固定取
+  各自 server 的 `id`。
 - 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
   对 2.x server 与旧协议 server 均兼容。

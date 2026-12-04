@@ -108,23 +108,26 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 
 ## 调用者上下文
 
-每个 MCP server 必须显式声明 JWT 验签约束：
+每个 MCP server 的 JWT `audience` 固定取插件 manifest 中声明的 server `id`：
 
 ```json
 {
-  "identity": {
-      "audience": "chatdata-query"
-  }
+  "id": "chatdata",
+  "transport": "streamable_http",
+  "url": "http://127.0.0.1:3004/mcp"
 }
 ```
 
 - ChatData 在每次 `tools/list`、`tools/call` 和健康探测前用 RS256 私钥签发短时
-  JWT，`sub` 是唯一权限身份，`name` 只用于展示和审计。
-- 插件只能声明 `identity.audience`，不能配置静态
-  `Authorization` header。
+  JWT，`sub` 是唯一权限身份，`user_name` 只用于展示和审计，`aud` 为 server `id`。
+- 插件不能配置静态 `Authorization` header。
+- MCP server 侧的 `MCP_IDENTITY_AUDIENCE` 必须等于该 server 在插件中的 `id`。
 - MCP server 必须只从验签后的 claims 读取身份；`_meta` 不再承载
   `user_id/user_name`，只承载 `request_time`、`conversation_id`、`query_text`
   等非身份上下文。
+- 可信上下文统一放在 JWT `ctx` 扩展对象中（当前为 `project_id` / `conversation_id`）；
+  未来新增需要防篡改的字段加在 `ctx`，非安全请求上下文放 `_meta`。
+- server 调用下游内部接口时，`user_id` 用于权限判断，`user_name` 用于展示/审计，二者一并透传。
 - `datasource_id` 属于 Query/Dashboard MCP 自身的部署配置，不由 Agent 或项目传入。
 
 查询插件场景还会在 `_meta` 附加可信的 `conversation_id`、`query_text`。`request_time`

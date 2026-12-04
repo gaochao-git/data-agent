@@ -18,7 +18,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..
 from apps.agent_app.contracts.mcp_identity import McpAccessToken  # noqa: E402
 from apps.agent_app.mcp import manager as manager_module  # noqa: E402
 from apps.agent_app.mcp.config import (  # noqa: E402
-    MCPIdentityConfig,
     MCPServerConfig,
     MCPServerConfigError,
     MCPToolPolicy,
@@ -85,10 +84,6 @@ class _TestIdentityProvider:
         )
 
 
-def _identity(audience: str = "chatdata-test") -> MCPIdentityConfig:
-    return MCPIdentityConfig(audience=audience)
-
-
 def _fake_client(response_builder):
     class FakeClient:
         """门面契约假客户端：async with + list_tools/call_tool（无 initialize，门面内部协商）。"""
@@ -153,7 +148,6 @@ def _make_manager(*, config_loader=None, cache_ttl=60):
                     server_id="srv",
                     transport="streamable_http",
                     url="https://mcp.example.com/mcp",
-                    identity=_identity(),
                 )
             ]
         ),
@@ -341,7 +335,7 @@ def test_load_required_plugin_mcp_server_uses_manifest_url(monkeypatch):
     assert [config.server_id for config in configs] == ["chatdata"]
     query_config = configs[0]
     assert query_config.url == "http://127.0.0.1:3004/mcp"
-    assert query_config.identity == MCPIdentityConfig(audience="chatdata-query")
+    assert query_config.audience == "chatdata"
     assert query_config.required is True
     assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
 
@@ -356,22 +350,6 @@ def test_load_required_plugin_mcp_server_skips_env_placeholder(monkeypatch):
             "url": "${PLUGIN_URL}",
             "required": True,
             "identity": {"audience": "chatdata-query"},
-        }
-    ]
-    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
-
-    assert load_mcp_server_configs() == []
-
-
-def test_load_required_plugin_mcp_server_skips_missing_identity(monkeypatch):
-    from apps.chat_data_app.services import plugin_loader as plugin_loader
-
-    entries = [
-        {
-            "id": "chatdata",
-            "transport": "streamable_http",
-            "url": "http://127.0.0.1:3004/mcp",
-            "required": True,
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
@@ -443,13 +421,11 @@ async def test_list_tools_async_fail_soft_on_bad_server():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
             ),
             MCPServerConfig(
                 server_id="bad",
                 transport="streamable_http",
                 url="https://bad.example.com/mcp",
-                identity=_identity(),
             ),
         ]
 
@@ -476,7 +452,6 @@ async def test_list_tools_async_skips_failed_required_server():
                 transport="streamable_http",
                 url="https://query.example.com/mcp",
                 required=True,
-                identity=_identity(),
             )
         ],
     )
@@ -492,7 +467,6 @@ async def test_list_tools_async_dedupes_colliding_qualified_names():
                 server_id="s" * 80,
                 transport="streamable_http",
                 url="https://long.example.com/mcp",
-                identity=_identity(),
             )
         ]
 
@@ -512,7 +486,6 @@ async def test_list_tools_async_tools_config_and_fallback():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
                 tools={"echo": MCPToolPolicy(label="回显输入", approval="allow", timeout_ms=12000)},
             ),
         ]
@@ -540,7 +513,6 @@ async def test_list_tools_async_invalidates_on_config_change():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
                 tools={"echo": MCPToolPolicy(approval=state["approval"])},
             ),
         ]
@@ -565,7 +537,6 @@ def test_session_timeout_covers_longest_tool_timeout():
         server_id="srv",
         transport="streamable_http",
         url="https://mcp.example.com/mcp",
-        identity=_identity(),
         tools={"slow": MCPToolPolicy(timeout_ms=120_000)},
     )
     assert manager._session_timeout_seconds(config) == 120
@@ -638,7 +609,6 @@ async def test_call_tool_async_injects_only_request_meta():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity("chatdata-query"),
             )
         ],
     )
@@ -664,40 +634,19 @@ async def test_call_tool_async_injects_only_request_meta():
     }
 
 
-def test_parse_mcp_identity_config_is_explicit():
+def test_parse_mcp_audience_derives_from_server_id():
     config = parse_mcp_server_config(
         {
             "id": "srv",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
-            "identity": {"audience": "chatdata-query"},
+            # 旧 manifest 的 identity 字段已废弃并被忽略。
+            "identity": {"audience": "legacy-audience"},
         },
         source="test",
     )
 
-    assert config.identity.audience == "chatdata-query"
-
-
-@pytest.mark.parametrize(
-    "identity",
-    [
-        None,
-        {"scope": "query:read"},
-        {"audience": ""},
-        {"audience": "chatdata-query", "mode": "jwt"},
-    ],
-)
-def test_parse_mcp_identity_config_rejects_ambiguity(identity):
-    with pytest.raises(MCPServerConfigError):
-        parse_mcp_server_config(
-            {
-                "id": "srv",
-                "transport": "streamable_http",
-                "url": "https://mcp.example.com/mcp",
-                **({"identity": identity} if identity is not None else {}),
-            },
-            source="test",
-        )
+    assert config.audience == "srv"
 
 
 def test_parse_mcp_identity_rejects_static_authorization_header():
@@ -757,7 +706,6 @@ async def test_call_tool_mints_jwt_per_call_and_omits_identity_meta():
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
                 headers={"X-Client": "chatdata"},
-                identity=MCPIdentityConfig(audience="chatdata-query"),
             )
         ],
     )
@@ -813,7 +761,6 @@ async def test_call_tool_fails_closed_without_user_or_token(monkeypatch):
         server_id="srv",
         transport="streamable_http",
         url="https://mcp.example.com/mcp",
-        identity=MCPIdentityConfig(audience="chatdata-query"),
     )
     manager = MCPToolManager(
         session_factory=factory,
@@ -860,7 +807,6 @@ async def test_mcp_tools_and_calls_are_scoped_by_username():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
             )
         ]
 
@@ -917,7 +863,6 @@ async def test_call_tool_async_marks_input_required_result():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
             )
         ],
     )
@@ -948,7 +893,6 @@ async def test_list_tools_async_adopts_server_ttl_hint():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
             )
         ],
     )
@@ -1200,7 +1144,6 @@ async def test_list_tools_async_keeps_ask_allow_approval_policy():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
                 tools={"echo": MCPToolPolicy(approval="allow"), "greet": MCPToolPolicy(approval="ask")},
             ),
         ]
@@ -1246,7 +1189,6 @@ async def test_call_tool_async_translates_wait_for_timeout():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
             )
         ],
     )
@@ -1275,7 +1217,6 @@ async def test_call_tool_async_unwraps_taskgroup_timeout():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity(),
             )
         ],
     )

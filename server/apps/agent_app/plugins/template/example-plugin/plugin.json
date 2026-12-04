@@ -11,10 +11,7 @@
       "id": "demo-http",
       "transport": "streamable_http",
       "url": "https://mcp.example.com/mcp",
-      "enabled": false,
-      "identity": {
-        "audience": "chatdata-demo"
-      },
+      "enabled": true,
       "tools": {
         "read_data": {
           "label": "读取数据",

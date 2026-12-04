@@ -350,7 +350,7 @@ def test_plugin_template_download_returns_installable_zip(client, auth_headers):
     assert manifest.skills == ("example-skill",)
     assert len(manifest.mcp_servers) == 1
     assert manifest.mcp_servers[0]["transport"] == "streamable_http"
-    assert manifest.mcp_servers[0]["enabled"] is False
+    assert manifest.mcp_servers[0]["enabled"] is True
 
 
 def test_plugin_install_rejects_nonstandard_skill_directory(client, auth_headers, plugin_root):

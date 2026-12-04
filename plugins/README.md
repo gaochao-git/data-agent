@@ -15,18 +15,20 @@ plugins/<plugin-name>/
 （server id 为 `chatdata`，对应工具 `mcp_chatdata_*`）。插件 manifest 直接声明端点和工具策略，
 不依赖宿主环境变量。
 
-插件声明 JWT 验签约束，ChatData 每次调用前动态签发短时 JWT：
+插件 manifest 直接声明端点与工具策略，JWT `audience` 固定取该 server 的 `id`
+（`id` 全局唯一，无需另外配置），ChatData 每次调用前动态签发短时 JWT：
 
 ```json
 {
-  "identity": {
-      "audience": "chatdata-query"
-  }
+  "id": "chatdata",
+  "transport": "streamable_http",
+  "url": "http://127.0.0.1:3004/mcp"
 }
 ```
 
 ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE` 和 `MCP_IDENTITY_TTL_SECONDS`；
-Query MCP 侧配置对应公钥和 audience。JWT `iss` 固定为 `chatdata`，不需要配置。
+Query MCP 侧的 `MCP_IDENTITY_AUDIENCE` 必须等于插件声明的 server `id`。
+JWT `iss` 固定为 `chatdata`，不需要配置。
 
 当前每个 Query MCP 实例只绑定一个数据源组，数据源组 ID 配置在
 `mcp_servers/query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
@@ -61,8 +63,8 @@ Query MCP 侧配置对应公钥和 audience。JWT `iss` 固定为 `chatdata`，�
 | fault-db | mcp_servers/db_query_server | 3001 | MySQL 只读诊断（`db_query` 单工具，`action="help"` 查命令参数） |
 | fault-ssh | mcp_servers/ssh_exec_server | 3002 | Linux 只读巡检（`ssh_exec` 单工具，`action="help"` 查命令参数） |
 
-两个 server 均要求 ChatData 动态签发的 RS256 JWT；插件 manifest 分别声明
-`chatdata-db-query` / `db:read` 和 `chatdata-ssh` / `ssh:read`。
+两个 server 均要求 ChatData 动态签发的 RS256 JWT；JWT audience 固定取各自
+server `id`（`fault-db` / `fault-ssh`），server 侧 `MCP_IDENTITY_AUDIENCE` 与之一致。
 
 注意事项：
 

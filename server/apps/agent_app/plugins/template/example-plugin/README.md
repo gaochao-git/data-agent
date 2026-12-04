@@ -10,6 +10,8 @@
 - `skills`：声明 `skills/<技能名>/SKILL.md`；
 - `mcp_servers`：可选，声明 MCP server（见下方示例）。
 
+> `plugin.json` 是严格 JSON，不支持注释；各字段含义见本文档。
+
 ## 2. 技能
 
 技能目录必须与 `skills` 中的名字一致：
@@ -37,18 +39,17 @@ metadata:
 
 ## 3. MCP server（可选）
 
-模板的 `plugin.json` 已内置一个 `enabled: false` 的 streamable_http 示例；
-修改 `url` / `identity` 后把 `enabled` 改为 `true`。示例：
+模板的 `plugin.json` 已内置一个 `enabled: true` 的 streamable_http 示例；
+修改 `url` 后即可连接；若不使用 MCP，请把 `enabled` 改为 `false` 或删除该声明。
+
+> 安装前务必把 `url` 改成真实地址；示例域名不可达时每轮装配会告警并跳过该 server。示例：
 
 ```json
 {
   "id": "demo-http",
   "transport": "streamable_http",
   "url": "https://mcp.example.com/mcp",
-  "enabled": false,
-  "identity": {
-    "audience": "chatdata-demo"
-  },
+  "enabled": true,
   "tools": {
     "read_data": {
       "label": "读取数据",
@@ -63,12 +64,21 @@ metadata:
 }
 ```
 
-- `transport`：只支持 `streamable_http`；
-- `url`：必须填写具体地址；插件安装即注册完整连接信息，不支持宿主环境变量占位符；
-- `enabled`：`false` 表示该 server 只保留声明、不参与装配；模板默认 `false`，改成 `true` 才会连接；
-- `identity`：声明目标 MCP server 的 JWT `audience`；ChatData 在每次枚举/调用前动态签发短时 JWT，禁止配置静态 `Authorization` header；
-- `tools`：按 MCP 原始工具名配置，每项支持 `label`（展示名）、`approval`（`ask`/`allow`）、`timeout_ms`（毫秒）；
-- 未配置的工具走默认：`label`=工具名、`approval`=ask、`timeout_ms`=全局默认；
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | server 全局唯一标识；同时作为工具名前缀（`mcp_<id>_<tool>`）与 JWT `audience`。插件内、跨插件都不能重复。 |
+| `transport` | 是 | 固定 `streamable_http`，其他值安装时直接拒绝。 |
+| `url` | 是 | MCP 实际地址，必须 `http(s)`，远程必须 HTTPS；示例地址仅占位，安装前务必替换。 |
+| `enabled` | 否 | `true`（默认）参与装配并连接；`false` 只保留声明、不连接。不使用 MCP 时改为 `false` 或删除 `mcp_servers`。 |
+| `tools` | 否 | 按 MCP 原始工具名配置；未配置的工具走默认策略。 |
+| `tools.<name>.label` | 否 | 展示名，默认取工具名。 |
+| `tools.<name>.approval` | 否 | `ask`（默认，执行前人工确认）/ `allow`（免确认）。 |
+| `tools.<name>.timeout_ms` | 否 | 单次工具调用超时（毫秒），缺省用全局值。 |
+| `tools.<name>.required_skills` | 否 | 调用前必须已加载的技能名数组。 |
+
+补充说明：
+
+- ChatData 在每次枚举/调用前动态签发短时 JWT，插件禁止配置静态 `Authorization` header；
 - 安装时会做 MCP 准入检查，未通过会拒绝安装。
 
 ### MCP Server 必须按新版协议实现

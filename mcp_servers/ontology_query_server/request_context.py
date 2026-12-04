@@ -32,7 +32,7 @@ def read_caller_context(ctx: Context) -> CallerContext:
     token_context = token_context if isinstance(token_context, dict) else {}
     return CallerContext(
         user_id=user_id,
-        user_name=str(claims.get("name") or "").strip() or user_id,
+        user_name=str(claims.get("user_name") or "").strip() or user_id,
         request_time=str(meta.get("request_time") or "").strip(),
         jti=str(claims.get("jti") or "").strip(),
         project_id=str(token_context.get("project_id") or "").strip(),

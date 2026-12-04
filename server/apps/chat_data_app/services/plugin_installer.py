@@ -34,6 +34,7 @@ from apps.agent_app.plugins.manifest import (
     PluginManifestError,
     parse_plugin_manifest,
 )
+from apps.agent_app.skills.loader import load_metadata as load_builtin_skill_metadata
 from utils.logger import get_logger
 from utils.skill_paths import SKILL_MD_MAX_BYTES
 
@@ -278,6 +279,46 @@ def _validate_plugin_skill_layout(
         _validate_skill_metadata(archive, member_by_name[f"{prefix}SKILL.md"], skill_name)
 
 
+def _validate_cross_plugin_conflicts(manifest: PluginManifest) -> None:
+    """拒绝与已安装插件冲突的 MCP server id 与技能名。
+
+    server id 同时是 JWT audience 与工具名前缀，技能名用于运行时加载；
+    重复会在运行期被静默丢弃或覆盖，因此在安装期 fail-fast。
+    """
+    existing = load_plugins_metadata()
+    server_ids: dict[str, str] = {}
+    skill_names: dict[str, str] = {}
+    for name, metadata in existing.items():
+        if name == manifest.name:
+            continue
+        for entry in metadata.manifest.mcp_servers:
+            server_id = str(entry.get("id") or "").strip()
+            if server_id:
+                server_ids[server_id] = name
+        for skill_name in metadata.manifest.skills:
+            skill_names[skill_name] = name
+
+    conflicts: list[str] = []
+    builtin_skill_names = set(load_builtin_skill_metadata()) if manifest.skills else set()
+    seen_in_manifest: set[str] = set()
+    for entry in manifest.mcp_servers:
+        server_id = str(entry.get("id") or "").strip()
+        if not server_id:
+            continue
+        if server_id in seen_in_manifest:
+            conflicts.append(f"MCP server id「{server_id}」在插件内重复声明")
+        seen_in_manifest.add(server_id)
+        if server_id in server_ids:
+            conflicts.append(f"MCP server id「{server_id}」已被插件 {server_ids[server_id]} 使用")
+    for skill_name in manifest.skills:
+        if skill_name in builtin_skill_names:
+            conflicts.append(f"技能「{skill_name}」与内置技能重名")
+        elif skill_name in skill_names:
+            conflicts.append(f"技能「{skill_name}」已被插件 {skill_names[skill_name]} 使用")
+    if conflicts:
+        raise PluginInstallError("插件与已安装插件存在冲突：" + "；".join(conflicts))
+
+
 def install_plugin_from_zip_bytes(data: bytes) -> PluginManifest:
     """从 zip 字节流安装插件，成功返回解析后的 manifest。
 
@@ -314,6 +355,8 @@ def install_plugin_from_zip_bytes(data: bytes) -> PluginManifest:
         # MCP server 准入：配置非法/未通过准入的插件直接拒绝安装（不落盘），
         # 避免"装上了但 MCP 不可用"的半可用状态。
         _validate_manifest_mcp_servers(manifest)
+        # 跨插件冲突：server id（同时作为 JWT audience）与技能名必须全局唯一，冲突即拒绝安装。
+        _validate_cross_plugin_conflicts(manifest)
         # 声明的技能必须符合标准目录布局：SKILL.md + references/ + assets/。
         _validate_plugin_skill_layout(archive, members, zip_root, manifest)
         target = plugin_dir(manifest.name)

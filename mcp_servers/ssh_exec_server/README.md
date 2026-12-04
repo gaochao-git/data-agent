@@ -34,7 +34,7 @@ ${CHAT_DATA_HOME}/logs/mcp_servers/ssh_exec_server/YYYY-MM-DD.log
 ## Authentication
 
 入口使用 ChatData 动态签发的 RS256 JWT。配置公钥和
-`MCP_IDENTITY_AUDIENCE=chatdata-ssh`；JWT issuer 固定为 `chatdata`。
+`MCP_IDENTITY_AUDIENCE=fault-ssh`（等于插件 manifest 中该 server 的 id）；JWT issuer 固定为 `chatdata`。
 
 `ssh_exec` 的 `user_id/user_name` 只来自验签后的 claims。缺少 `sub` 时，
 包括 `action=help` 在内都会拒绝执行。

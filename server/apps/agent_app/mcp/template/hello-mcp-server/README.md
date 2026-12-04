@@ -8,8 +8,7 @@
 - `caller_context()`：在服务端读取验签后的调用者上下文，不把用户 ID/用户名回传给模型。
 
 `mcp_auth.py` 单独承载 JWT 验签，`server.py` 只负责组装与启动。
-公钥统一放在项目固定位置 `server/conf/public.pem`。私钥只由 ChatData 持有，
-开发环境可放 `server/conf/private.pem`，生产环境应放在仓库外的受控目录。
+公钥统一放在项目固定位置 `server/conf/public.pem`。私钥只由 ChatData 项目持有。
 模板不携带任何密钥文件。
 
 ## 环境
@@ -34,7 +33,7 @@ ChatData 持有 JWT 私钥，MCP server 只配置公钥。公钥可写在
 ```bash
 nohup env \
   MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
-  MCP_IDENTITY_AUDIENCE=chatdata-hello \
+  MCP_IDENTITY_AUDIENCE=hello-http \
   MCP_HOST=0.0.0.0 \
   MCP_PORT=8099 \
   python server.py > mcp-server.log 2>&1 &
@@ -46,7 +45,7 @@ nohup env \
 | --- | --- | --- |
 | `MCP_IDENTITY_PUBLIC_KEY` | 二选一 | 内联 PEM 公钥 |
 | `MCP_IDENTITY_PUBLIC_KEY_FILE` | 二选一 | PEM 公钥文件路径 |
-| `MCP_IDENTITY_AUDIENCE` | 是 | 必须与签发端 `aud` 一致 |
+| `MCP_IDENTITY_AUDIENCE` | 是 | 必须等于插件 manifest 中该 server 的 `id`（插件侧不再单独声明 audience） |
 | `MCP_HOST` / `MCP_PORT` | 否 | 监听地址和端口 |
 
 JWT issuer 固定为 `chatdata`。缺少公钥或 audience 时 server 启动失败，
@@ -54,7 +53,7 @@ JWT issuer 固定为 `chatdata`。缺少公钥或 audience 时 server 启动失�
 
 ## 接入插件
 
-插件 manifest 只声明验签约束，不配置 `Authorization`：
+插件 manifest 只声明端点与工具策略，不配置 `Authorization`；JWT `audience` 固定取该 server 的 `id`：
 
 ```json
 {
@@ -64,9 +63,6 @@ JWT issuer 固定为 `chatdata`。缺少公钥或 audience 时 server 启动失�
       "transport": "streamable_http",
       "url": "https://your-host/mcp",
       "required": true,
-      "identity": {
-        "audience": "chatdata-hello"
-      },
       "tools": {
         "hello": {
           "label": "问候",
@@ -92,12 +88,12 @@ ChatData 会在每次 `tools/list`、`tools/call` 和健康探测前签发新的
 
 ## 调用者上下文
 
-身份只来自验签后的 JWT claims：
+身份只来自验签后的 JWT claims（`get_access_token().claims`）：
 
-- `sub`：`user_id`，权限判断、数据过滤和审计的唯一依据；
-- `name`：`user_name`，只用于展示和审计；
+- `sub` → `user_id`：权限判断、数据过滤和审计的唯一依据，缺失时直接拒绝；
+- `user_name`：只用于展示和审计；调用下游内部接口时应一并透传（如审计日志、操作人字段），不能用于权限判断；
 - `jti`：调用审计标识；
-- `ctx.project_id` / `ctx.conversation_id`：可选业务上下文，不作为权限依据；
+- `ctx`：可信业务上下文的扩展位（当前为 `project_id` / `conversation_id`）；未来新增需要防篡改的字段放这里；
 - `request_time`：来自请求 `_meta`，由 ChatData 在调用时生成。
 
 工具实现示例：
@@ -112,14 +108,18 @@ def caller_context(ctx):
     user_id = str(claims.get("sub") or "").strip()
     if not user_id:
         raise ValueError("缺少可信调用者身份")
+    user_name = str(claims.get("user_name") or "").strip() or user_id
+    # 下游/审计需要展示或记录操作人时透传 user_name；权限判断只使用 user_id。
     return {
         "authenticated": True,
         "user_id_received": bool(user_id),
+        "user_name_received": bool(user_name),
         "request_time_received": bool((ctx.request_context.meta or {}).get("request_time")),
     }
 ```
 
 不要把 `user_id/user_name` 放进工具入参，也不要原样作为工具结果返回给模型。
+未来新增需要防篡改的可信字段放 JWT `ctx`；非安全请求上下文放 `_meta`，server 端忽略不认识的字段即可。
 
 ## 协议约束
 

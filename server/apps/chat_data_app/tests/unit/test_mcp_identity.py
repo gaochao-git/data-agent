@@ -72,7 +72,7 @@ def _claims(**overrides):
     claims = {
         "iss": _ISSUER,
         "sub": "u_10001",
-        "name": "测试用户",
+        "user_name": "测试用户",
         "aud": _AUDIENCE,
         "iat": now,
         "exp": now + 300,
@@ -116,7 +116,7 @@ def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_
     )
 
     assert claims["sub"] == "u_10001"
-    assert claims["name"] == "u_10001"
+    assert claims["user_name"] == "u_10001"
     assert "scope" not in claims
     assert claims["ctx"] == {"project_id": "p_1", "conversation_id": "c_1"}
     assert claims["jti"] == issued.jti
@@ -176,7 +176,7 @@ async def test_jwt_verifier_extracts_only_signed_claims(rsa_keys):
 
     assert access_token is not None
     assert access_token.subject == "u_10001"
-    assert access_token.claims["name"] == "测试用户"
+    assert access_token.claims["user_name"] == "测试用户"
     assert access_token.claims["jti"] == "jti-1"
     assert access_token.expires_at == access_token.claims["exp"]
     assert access_token.scopes == []
@@ -263,7 +263,7 @@ def test_read_caller_context_falls_back_to_user_id_and_fails_closed(monkeypatch)
         client_id="chatdata",
         scopes=[],
         subject="u_10001",
-        claims={**_claims(), "name": ""},
+        claims={**_claims(), "user_name": ""},
     )
     monkeypatch.setattr(query_request_context, "get_access_token", lambda: token)
     ctx = SimpleNamespace(request_context=SimpleNamespace(meta=None))

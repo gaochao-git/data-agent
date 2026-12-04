@@ -18,7 +18,7 @@ from apps.agent_app.mcp.admission import (
     validate_mcp_server_config,
     validate_mcp_server_tools,
 )
-from apps.agent_app.mcp.config import MCPIdentityConfig, MCPServerConfig
+from apps.agent_app.mcp.config import MCPServerConfig
 from apps.agent_app.mcp.manager import MCPToolManager
 
 
@@ -246,7 +246,6 @@ def _make_manager_with_tools(tools):
                 server_id="srv",
                 transport="streamable_http",
                 url="https://x/mcp",
-                identity=MCPIdentityConfig(audience="chatdata-test"),
             )
         ],
     )

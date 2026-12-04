@@ -34,7 +34,7 @@ JWT issuer 固定为 `chatdata`，不需要配置。
 不接收 `datasource_id`、`semantic_config_id`、DSL 或执行成员。
 
 所有 `tools/list` 和工具调用都必须携带 ChatData 动态签发的短时 JWT。`user_id`
-来自验签后的 `sub`，用于内部接口授权；`user_name` 来自 `name`，只用于展示和审计。
+来自验签后的 `sub`，用于内部接口授权；`user_name` 来自验签后的 `user_name` claim，只用于展示和审计。
 身份不接受 `_meta` 覆盖。
 
 ## Lifecycle
