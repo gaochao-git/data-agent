@@ -77,7 +77,13 @@ def test_parse_tools_rejects_blank_tool_name():
 def test_parse_config_rejects_non_bool_enabled():
     with pytest.raises(MCPServerConfigError, match="布尔"):
         parse_mcp_server_config(
-            {"id": "srv", "transport": "streamable_http", "url": "https://mcp", "enabled": "yes"},
+            {
+                "id": "srv",
+                "transport": "streamable_http",
+                "url": "https://mcp",
+                "identity": {"audience": "chatdata-test", "scope": "test:read"},
+                "enabled": "yes",
+            },
             source="src",
         )
 
@@ -120,7 +126,16 @@ class _FakeManager:
     def __init__(self, tools):
         self._tools = tools
 
-    async def list_tools_async(self, *, username=None, force_refresh: bool = False):
+    async def list_tools_async(
+        self,
+        *,
+        username=None,
+        user_id=None,
+        user_name=None,
+        project_id=None,
+        conversation_id=None,
+        force_refresh: bool = False,
+    ):
         return list(self._tools)
 
 
@@ -279,7 +294,16 @@ def test_load_mcp_tools_filters_by_server_ids(monkeypatch):
     info = _info("overview")
 
     class _Manager:
-        def list_tools(self, *, username=None, force_refresh: bool = False):
+        def list_tools(
+            self,
+            *,
+            username=None,
+            user_id=None,
+            user_name=None,
+            project_id=None,
+            conversation_id=None,
+            force_refresh: bool = False,
+        ):
             return [info]
 
         async def call_tool_async(
@@ -382,7 +406,17 @@ def test_safe_extract_rejects_traversal_member(tmp_path):
 
 def test_manifest_mcp_admission_logs_warning(monkeypatch):
     manifest = installer_module.parse_plugin_manifest(
-        {**_manifest(), "mcp_servers": [{"id": "srv", "transport": "streamable_http", "url": "https://mcp"}]}
+        {
+            **_manifest(),
+            "mcp_servers": [
+                {
+                    "id": "srv",
+                    "transport": "streamable_http",
+                    "url": "https://mcp",
+                    "identity": {"audience": "chatdata-test", "scope": "test:read"},
+                }
+            ],
+        }
     )
     monkeypatch.setattr(
         installer_module,

@@ -8,6 +8,7 @@ compilation and execution remain in ChatData.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 from urllib.parse import quote
@@ -16,11 +17,12 @@ import httpx
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .mcp_auth import build_bearer_auth
+from .mcp_auth import build_bearer_auth, validate_auth_configuration
 from .permissions import load_member_permission_provider
-from .request_context import read_caller_context
+from .request_context import CallerContext, read_caller_context
 
 auth_settings, token_verifier = build_bearer_auth()
+logger = logging.getLogger("chatdata.query_mcp")
 mcp = MCPServer(
     "ChatData Query Server",
     version="0.1.0",
@@ -57,13 +59,17 @@ def _http_header_text(value: str) -> str:
     return quote(value, safe="")
 
 
-def _request_context(ctx: Context) -> tuple[dict[str, str], dict[str, Any]]:
-    caller = read_caller_context(ctx)
+def _request_context(
+    ctx: Context,
+    *,
+    caller: CallerContext | None = None,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    caller = caller or read_caller_context(ctx)
     if not caller.user_id:
         raise ValueError("缺少可信调用者身份")
     request_body = {
         "datasource_id": _datasource_id(),
-        "conversation_id": _meta_value(ctx, "conversation_id") or None,
+        "conversation_id": caller.conversation_id or None,
         "query_text": _meta_value(ctx, "query_text"),
     }
     headers = {
@@ -80,7 +86,16 @@ async def _call_internal(
     action: str,
     action_payload: dict[str, Any],
 ) -> dict[str, Any]:
-    headers, base_body = _request_context(ctx)
+    caller = read_caller_context(ctx)
+    headers, base_body = _request_context(ctx, caller=caller)
+    logger.info(
+        "mcp_call user_id=%s user_name=%s tool=%s jti=%s project_id=%s",
+        caller.user_id or "-",
+        caller.user_name or "-",
+        action,
+        caller.jti or "-",
+        caller.project_id or "-",
+    )
     body = {
         **base_body,
         "action": action,
@@ -209,9 +224,7 @@ async def query_execute(
 
 
 def main() -> None:
-    token = os.getenv("MCP_AUTH_TOKEN", "").strip()
-    if not token:
-        raise RuntimeError("MCP_AUTH_TOKEN is required; clients must send Authorization: Bearer <token>")
+    validate_auth_configuration()
     _datasource_id()
     load_member_permission_provider()
     host = os.getenv("QUERY_MCP_HOST", "0.0.0.0")

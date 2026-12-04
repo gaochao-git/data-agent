@@ -156,8 +156,9 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         user_id=None,
         conversation_id=None,
         query_text=None,
+        project_id=None,
     ):
-        calls.append((server_ids, username, user_id, conversation_id, query_text))
+        calls.append((server_ids, username, user_id, conversation_id, query_text, project_id))
         infos = [
             SimpleNamespace(server_id="ssh", name="a", qualified_name="mcp_ssh_a", description="d", input_schema={}),
             SimpleNamespace(server_id="db", name="b", qualified_name="mcp_db_b", description="d", input_schema={}),
@@ -178,9 +179,10 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         user_id="10001",
         conversation_id="conv_a",
         query_text="查询订单",
+        project_id="project_a",
     )
     assert tools == ["mcp_ssh_a"]
-    assert calls[-1] == (frozenset({"ssh"}), "张三", "10001", "conv_a", "查询订单")
+    assert calls[-1] == (frozenset({"ssh"}), "张三", "10001", "conv_a", "查询订单", "project_a")
     # None 白名单 = 全部允许
     spec_all = AgentAssemblySpec(
         agent_id="x",
@@ -188,7 +190,7 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         build_system_prompt=lambda _o, _r: "p",
     )
     assert len(_load_spec_mcp_tools(spec_all, username="李四", user_id="10002")) == 2
-    assert calls[-1] == (None, "李四", "10002", None, None)
+    assert calls[-1] == (None, "李四", "10002", None, None, None)
 
 
 def test_query_mcp_load_failure_is_fatal(monkeypatch):
@@ -262,9 +264,15 @@ def test_resolve_search_service_forced_always_enabled():
         tool_tokens=1,
         model_id=None,
         username="张三",
+        user_id="10001",
+        project_id="project_a",
+        conversation_id="conv_a",
     )
     assert isinstance(service, MCPToolSearchService)
     assert service._username == "张三"
+    assert service._user_id == "10001"
+    assert service._project_id == "project_a"
+    assert service._conversation_id == "conv_a"
 
 
 def test_env_mcp_tool_search_mode(monkeypatch):

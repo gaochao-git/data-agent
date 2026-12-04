@@ -4,17 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver.exceptions import ToolError
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+os.environ.setdefault("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
+os.environ.setdefault("MCP_IDENTITY_ISSUER", "chatdata")
+os.environ.setdefault("MCP_IDENTITY_AUDIENCE", "chatdata-query")
+os.environ.setdefault("MCP_IDENTITY_SCOPE", "query:read")
+
+from mcp_servers.query_server import request_context as query_request_context  # noqa: E402
 from mcp_servers.query_server import server as query_server  # noqa: E402
 from mcp_servers.query_server.permissions import load_member_permission_provider  # noqa: E402
 
@@ -31,6 +39,17 @@ def _context(*, user_id: str = "10001", user_name: str = "测试用户"):
     )
 
 
+def _login(monkeypatch, *, user_id: str = "10001", user_name: str = "测试用户"):
+    token = AccessToken(
+        token="signed",
+        client_id="chatdata-query",
+        scopes=["query:read"],
+        subject=user_id,
+        claims={"sub": user_id, "name": user_name, "jti": "jti-1", "scope": "query:read"},
+    )
+    monkeypatch.setattr(query_request_context, "get_access_token", lambda: token)
+
+
 def _targets_payload():
     return {
         "success": True,
@@ -43,6 +62,7 @@ def _targets_payload():
 
 
 def test_query_list_targets_filters_members_by_user_id(monkeypatch):
+    _login(monkeypatch)
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_a")
     monkeypatch.setenv("MOCK_MEMBER_PERMISSIONS_JSON", json.dumps({"10001": ["m1"]}))
 
@@ -59,7 +79,8 @@ def test_query_list_targets_filters_members_by_user_id(monkeypatch):
     assert [item["member_datasource_id"] for item in payload["execution_targets"]] == ["m1"]
 
 
-def test_query_list_targets_falls_back_to_user_name(monkeypatch):
+def test_query_list_targets_does_not_grant_by_user_name(monkeypatch):
+    _login(monkeypatch, user_id="unknown")
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_a")
     monkeypatch.setenv("MOCK_MEMBER_PERMISSIONS_JSON", json.dumps({"测试用户": ["m2"]}))
 
@@ -70,10 +91,11 @@ def test_query_list_targets_falls_back_to_user_name(monkeypatch):
 
     payload = json.loads(asyncio.run(query_server.query_list_targets(_context(user_id="unknown"))))
 
-    assert [item["member_datasource_id"] for item in payload["execution_targets"]] == ["m2"]
+    assert payload["execution_targets"] == []
 
 
 def test_query_list_targets_passes_through_without_mock_permissions(monkeypatch):
+    _login(monkeypatch)
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_a")
     monkeypatch.delenv("MOCK_MEMBER_PERMISSIONS_JSON", raising=False)
 
@@ -96,6 +118,7 @@ def test_query_list_targets_passes_through_without_mock_permissions(monkeypatch)
     ],
 )
 def test_query_execute_uses_only_allowed_members(monkeypatch, requested, expected):
+    _login(monkeypatch)
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_a")
     monkeypatch.setenv("MOCK_MEMBER_PERMISSIONS_JSON", json.dumps({"10001": ["m1", "m2"]}))
     captured = {}
@@ -119,6 +142,7 @@ def test_query_execute_uses_only_allowed_members(monkeypatch, requested, expecte
 
 
 def test_query_execute_rejects_unauthorized_member(monkeypatch):
+    _login(monkeypatch)
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_a")
     monkeypatch.setenv("MOCK_MEMBER_PERMISSIONS_JSON", json.dumps({"10001": ["m1"]}))
 
@@ -133,6 +157,7 @@ def test_query_execute_rejects_unauthorized_member(monkeypatch):
 
 
 def test_query_execute_rejects_empty_visible_member_set(monkeypatch):
+    _login(monkeypatch)
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_a")
     monkeypatch.setenv("MOCK_MEMBER_PERMISSIONS_JSON", json.dumps({"10001": []}))
 

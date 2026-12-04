@@ -11,6 +11,10 @@
       "id": "fault-db",
       "transport": "streamable_http",
       "url": "http://127.0.0.1:3001/mcp",
+      "identity": {
+        "audience": "chatdata-db-query",
+        "scope": "db:read"
+      },
       "description": "MySQL 诊断（本仓库 mcp_servers/db_query_server）：单工具 db_query，通过 action 路由连接/状态/变量/锁/复制/事务/慢查询",
       "tools": {
         "db_query": {
@@ -23,6 +27,10 @@
       "id": "fault-ssh",
       "transport": "streamable_http",
       "url": "http://127.0.0.1:3002/mcp",
+      "identity": {
+        "audience": "chatdata-ssh",
+        "scope": "ssh:read"
+      },
       "description": "Linux 只读巡检（本仓库 mcp_servers/ssh_exec_server）：单工具 ssh_exec，通过 action 路由系统/磁盘/进程/网络/文件/日志/快照",
       "tools": {
         "ssh_exec": {

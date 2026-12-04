@@ -36,3 +36,12 @@ ${CHAT_DATA_HOME}/logs/mcp_servers/db_query_server/YYYY-MM-DD.log
 ```text
 ${CHAT_DATA_HOME}/tmp/mcp_servers/db_query_server/
 ```
+
+## Authentication
+
+入口使用 ChatData 动态签发的 RS256 JWT。配置公钥、
+`MCP_IDENTITY_ISSUER`、`MCP_IDENTITY_AUDIENCE=chatdata-db-query` 和
+`MCP_IDENTITY_SCOPE=db:read`。
+
+`db_query` 的 `user_id/user_name` 只来自验签后的 claims。缺少 `sub` 时，
+包括 `action=help` 在内都会拒绝执行。

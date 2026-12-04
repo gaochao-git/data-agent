@@ -44,6 +44,7 @@ VALID_MANIFEST = {
     "description": "提供故障分析技能",
     "skills": ["fault-analysis"],
 }
+MCP_IDENTITY = {"audience": "chatdata-test", "scope": "test:read"}
 
 
 @pytest.fixture(autouse=True)
@@ -146,6 +147,7 @@ def test_parse_manifest_preserves_tools_config():
                     "id": "fs-ro",
                     "transport": "streamable_http",
                     "url": "https://mcp.example.com/mcp",
+                    "identity": MCP_IDENTITY,
                     "tools": {"read": {"label": "读取", "approval": "allow", "timeout_ms": 12000}},
                 }
             ],
@@ -159,7 +161,14 @@ def test_parse_manifest_allows_mcp_only_and_ignores_unknown_fields():
         {
             **VALID_MANIFEST,
             "skills": [],
-            "mcp_servers": [{"id": "fs-ro", "transport": "streamable_http", "url": "https://mcp.example.com/mcp"}],
+            "mcp_servers": [
+                {
+                    "id": "fs-ro",
+                    "transport": "streamable_http",
+                    "url": "https://mcp.example.com/mcp",
+                    "identity": MCP_IDENTITY,
+                }
+            ],
             "future_field": {"anything": True},
         }
     )
@@ -323,7 +332,14 @@ def _install_default_plugin():
         _build_zip(
             {
                 **VALID_MANIFEST,
-                "mcp_servers": [{"id": "fs-ro", "transport": "streamable_http", "url": "https://mcp.example.com/mcp"}],
+                "mcp_servers": [
+                    {
+                        "id": "fs-ro",
+                        "transport": "streamable_http",
+                        "url": "https://mcp.example.com/mcp",
+                        "identity": MCP_IDENTITY,
+                    }
+                ],
             }
         )
     )
@@ -709,7 +725,14 @@ def test_install_plugin_rejects_mcp_server_failing_admission():
     """插件声明的 MCP server 未通过准入（远程非 https）→ 拒绝安装，不落盘。"""
     manifest = {
         **VALID_MANIFEST,
-        "mcp_servers": [{"id": "remote", "transport": "streamable_http", "url": "http://remote.example.com/mcp"}],
+        "mcp_servers": [
+            {
+                "id": "remote",
+                "transport": "streamable_http",
+                "url": "http://remote.example.com/mcp",
+                "identity": MCP_IDENTITY,
+            }
+        ],
     }
     with pytest.raises(PluginInstallError, match="未通过准入"):
         install_plugin_from_zip_bytes(_build_zip(manifest))
@@ -719,12 +742,22 @@ def test_install_plugin_rejects_mcp_server_failing_admission():
 def test_mcp_server_admission_view_reports_ok_and_errors():
     """管理页 MCP server 准入视图：通过/未通过 + 原因列表。"""
     ok = plugin_service._mcp_server_admission_view(
-        {"id": "fault-db", "transport": "streamable_http", "url": "https://mcp.example.com/mcp"}
+        {
+            "id": "fault-db",
+            "transport": "streamable_http",
+            "url": "https://mcp.example.com/mcp",
+            "identity": MCP_IDENTITY,
+        }
     )
     assert ok == {"ok": True, "errors": [], "warnings": []}
 
     bad = plugin_service._mcp_server_admission_view(
-        {"id": "fault-db", "transport": "streamable_http", "url": "http://remote.example.com/mcp"}
+        {
+            "id": "fault-db",
+            "transport": "streamable_http",
+            "url": "http://remote.example.com/mcp",
+            "identity": MCP_IDENTITY,
+        }
     )
     assert bad["ok"] is False
     assert any("https_required" in error for error in bad["errors"])

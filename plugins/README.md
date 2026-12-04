@@ -16,8 +16,21 @@ plugins/<plugin-name>/
 
 ```text
 CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL=http://127.0.0.1:3004/mcp
-CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一致>
 ```
+
+插件声明 JWT 验签约束，ChatData 每次调用前动态签发短时 JWT：
+
+```json
+{
+  "identity": {
+    "audience": "chatdata-query",
+    "scope": "query:read"
+  }
+}
+```
+
+ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE`、`MCP_IDENTITY_ISSUER` 和
+`MCP_IDENTITY_TTL_SECONDS`；Query MCP 侧配置对应公钥、issuer、audience 与 scope。
 
 当前每个 Query MCP 实例只绑定一个数据源组，数据源组 ID 配置在
 `mcp_servers/query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
@@ -40,7 +53,6 @@ CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一
 
 ```text
 CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL=http://127.0.0.1:3006/mcp
-CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN=<与 Dashboard MCP 的 MCP_AUTH_TOKEN 一致>
 ```
 
 看板卡片全部使用直接只读 SQL，不接收 `semantic_config_id`、DSL 或查询结果数据。
@@ -55,6 +67,9 @@ CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN=<与 Dashboard MCP 的 MCP_AUTH_TO
 |---|---|---|---|
 | fault-db | mcp_servers/db_query_server | 3001 | MySQL 只读诊断（`db_query` 单工具，`action="help"` 查命令参数） |
 | fault-ssh | mcp_servers/ssh_exec_server | 3002 | Linux 只读巡检（`ssh_exec` 单工具，`action="help"` 查命令参数） |
+
+两个 server 均要求 ChatData 动态签发的 RS256 JWT；插件 manifest 分别声明
+`chatdata-db-query` / `db:read` 和 `chatdata-ssh` / `ssh:read`。
 
 注意事项：
 
@@ -89,7 +104,6 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 
 ```text
 CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_MCP_URL=http://127.0.0.1:3005/mcp
-CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_AUTH_TOKEN=<与 Ontology Query MCP 的 MCP_AUTH_TOKEN 一致>
 ```
 
 项目只保存本体对象、关系和查询口径，并绑定该插件；主项目不维护本体数据库账号。

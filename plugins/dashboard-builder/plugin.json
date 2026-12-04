@@ -12,8 +12,9 @@
       "transport": "streamable_http",
       "url": "${CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL}",
       "required": true,
-      "headers": {
-        "Authorization": "Bearer ${CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN}"
+      "identity": {
+        "audience": "chatdata-dashboard",
+        "scope": "dashboard:validate"
       },
       "tools": {
         "validate": {

@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from mcp.server.auth.provider import AccessToken
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+os.environ.setdefault("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
+os.environ.setdefault("MCP_IDENTITY_ISSUER", "chatdata")
+os.environ.setdefault("MCP_IDENTITY_AUDIENCE", "chatdata-ontology")
+os.environ.setdefault("MCP_IDENTITY_SCOPE", "ontology:read")
+
+from mcp_servers.ontology_query_server import request_context as ontology_request_context  # noqa: E402
 from mcp_servers.ontology_query_server import server as ontology_server  # noqa: E402
 from mcp_servers.ontology_query_server.sql_guard import (  # noqa: E402
     SQLValidationError,
@@ -46,6 +54,22 @@ def _ontology_env(monkeypatch):
     monkeypatch.setenv("ONTOLOGY_DB_PASSWORD", "test")
     monkeypatch.setenv("ONTOLOGY_QUERY_MAX_ROWS", "100")
     monkeypatch.setenv("ONTOLOGY_QUERY_TIMEOUT_SECONDS", "10")
+    monkeypatch.setattr(
+        ontology_request_context,
+        "get_access_token",
+        lambda: AccessToken(
+            token="signed",
+            client_id="chatdata-ontology",
+            scopes=["ontology:read"],
+            subject="10001",
+            claims={
+                "sub": "10001",
+                "name": "测试用户",
+                "jti": "jti-ontology",
+                "scope": "ontology:read",
+            },
+        ),
+    )
 
 
 @pytest.mark.parametrize(
@@ -78,10 +102,7 @@ def test_validate_readonly_sql_rejects_unsafe_sql(sql):
         validate_readonly_sql(sql)
 
 
-def test_help_returns_policy_without_caller_identity(monkeypatch):
-    audit = []
-    monkeypatch.setattr(ontology_server, "_audit", lambda *args, **kwargs: audit.append((args, kwargs)))
-
+def test_help_requires_caller_identity_but_does_not_expose_it():
     payload = json.loads(asyncio.run(ontology_server.ontology_help(_context())))
 
     assert payload["status"] == "success"

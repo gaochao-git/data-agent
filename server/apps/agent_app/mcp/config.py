@@ -69,6 +69,14 @@ class MCPToolPolicy:
 
 
 @dataclass(frozen=True)
+class MCPIdentityConfig:
+    """单个 MCP server 的 JWT 验签约束。"""
+
+    audience: str = ""
+    scope: str = ""
+
+
+@dataclass(frozen=True)
 class MCPServerConfig:
     """单个 MCP server 的连接配置与工具策略。"""
 
@@ -78,6 +86,7 @@ class MCPServerConfig:
     headers: dict[str, str] = field(default_factory=dict)
     # MCP 原始工具名 → 工具策略（label/approval/timeout_ms）；未配置的工具走默认值。
     tools: dict[str, MCPToolPolicy] = field(default_factory=dict)
+    identity: MCPIdentityConfig = field(default_factory=MCPIdentityConfig)
     enabled: bool = True
     required: bool = False
 
@@ -139,6 +148,21 @@ def _string_mapping_field(raw: dict, key: str, source: str) -> dict:
     if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
         raise MCPServerConfigError(f"{source}: {key} 必须是字符串到字符串的映射")
     return {name: _resolve_plugin_env_placeholders(raw_value, source) for name, raw_value in value.items()}
+
+
+def _parse_identity_config(raw: object, source: str) -> MCPIdentityConfig:
+    if raw is None:
+        raise MCPServerConfigError(f"{source}: identity 必须配置 audience 和 scope")
+    if not isinstance(raw, dict):
+        raise MCPServerConfigError(f"{source}: identity 必须是对象")
+    unknown = sorted(set(raw) - {"audience", "scope"})
+    if unknown:
+        raise MCPServerConfigError(f"{source}: identity 包含未知字段 {unknown}")
+    audience = str(raw.get("audience") or "").strip()
+    scope = str(raw.get("scope") or "").strip()
+    if not audience or not scope:
+        raise MCPServerConfigError(f"{source}: JWT identity 必须配置 audience 和 scope")
+    return MCPIdentityConfig(audience=audience, scope=scope)
 
 
 def _parse_tool_label(raw_value: object, source: str, tool_name: str) -> str:
@@ -218,6 +242,9 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
         raise MCPServerConfigError(f"{source}: id 非法（需匹配 {_SERVER_ID_PATTERN.pattern}）: {server_id!r}")
     transport, url = _parse_transport_fields(raw, source)
     raw_headers = _string_mapping_field(raw, "headers", source)
+    identity = _parse_identity_config(raw.get("identity"), source)
+    if any(name.lower() == "authorization" for name in raw_headers):
+        raise MCPServerConfigError(f"{source}: Authorization 由系统按调用签发，插件不能配置静态值")
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise MCPServerConfigError(f"{source}: enabled 必须是布尔值")
@@ -230,6 +257,7 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
         url=url,
         headers=dict(raw_headers),
         tools=_parse_tools(raw.get("tools"), source),
+        identity=identity,
         enabled=bool(enabled),
         required=required,
     )
@@ -309,6 +337,7 @@ __all__ = [
     "MCP_TOOL_TIMEOUT_ENV",
     "MCP_TOOL_TIMEOUT_MAX_MS",
     "MCP_TOOL_TIMEOUT_MIN_MS",
+    "MCPIdentityConfig",
     "MCPToolPolicy",
     "MCPServerConfig",
     "MCPServerConfigError",

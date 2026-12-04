@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Hello World MCP Server（MCP 2026-07-28，streamable_http）+ Bearer Token。
+"""Hello World MCP Server（MCP 2026-07-28，streamable_http）+ JWT。
 
 运行环境：Python 3.10+（官方 mcp 2.x 要求；本仓库使用 Python 3.12）。
 
 鉴权实现拆在 mcp_auth.py；本文件只负责组装 Server、注册工具、启动。
-nohup env MCP_AUTH_TOKEN=change-me MCP_HOST=0.0.0.0 MCP_PORT=8099 python server.py > mcp-server.log 2>&1 &
+nohup env MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
+  MCP_IDENTITY_ISSUER=chatdata \
+  MCP_IDENTITY_AUDIENCE=chatdata-hello \
+  MCP_IDENTITY_SCOPE=hello:read \
+  MCP_HOST=0.0.0.0 MCP_PORT=8099 python server.py > mcp-server.log 2>&1 &
 """
 
 from __future__ import annotations
 
 import os
 
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context, MCPServer
-from mcp_auth import build_bearer_auth
+from mcp_auth import build_bearer_auth, validate_auth_configuration
 
 auth_settings, token_verifier = build_bearer_auth()
 mcp = MCPServer(
@@ -39,21 +44,21 @@ def add(a: int, b: int) -> int:
 def caller_context(ctx: Context) -> dict[str, str | bool]:
     """在服务端读取并校验调用者身份，不把用户 ID/用户名返回给模型。"""
     meta = ctx.request_context.meta or {}
-    user_id = str(meta.get("user_id") or "").strip()
+    token = get_access_token()
+    claims = dict(getattr(token, "claims", None) or {})
+    user_id = str(claims.get("sub") or getattr(token, "subject", None) or "").strip()
     if not user_id:
         raise ValueError("缺少可信调用者身份")
     return {
         "authenticated": True,
         "user_id_received": bool(user_id),
-        "user_name_received": bool(str(meta.get("user_name") or "").strip()),
+        "user_name_received": bool(str(claims.get("name") or "").strip()),
         "request_time_received": bool(str(meta.get("request_time") or "").strip()),
     }
 
 
 def main() -> None:
-    token = os.getenv("MCP_AUTH_TOKEN", "").strip()
-    if not token:
-        raise RuntimeError("MCP_AUTH_TOKEN is required; clients must send Authorization: Bearer <token>")
+    validate_auth_configuration()
     host = os.getenv("MCP_HOST", "0.0.0.0")
     port = int(os.getenv("MCP_PORT", "8091"))
     mcp.run(

@@ -76,11 +76,28 @@ class FakeManager:
     def __init__(self, tools):
         self._tools = tools
         self.list_calls = 0
-        self.list_usernames: list[str | None] = []
+        self.list_calls_detail: list[dict[str, str | None]] = []
 
-    async def list_tools_async(self, *, username=None, force_refresh: bool = False):
+    async def list_tools_async(
+        self,
+        *,
+        username=None,
+        user_id=None,
+        user_name=None,
+        project_id=None,
+        conversation_id=None,
+        force_refresh: bool = False,
+    ):
         self.list_calls += 1
-        self.list_usernames.append(username)
+        self.list_calls_detail.append(
+            {
+                "username": username,
+                "user_id": user_id,
+                "user_name": user_name,
+                "project_id": project_id,
+                "conversation_id": conversation_id,
+            }
+        )
         return list(self._tools)
 
 
@@ -211,11 +228,25 @@ async def test_service_search_text_hit_contract():
 @pytest.mark.asyncio
 async def test_service_enumeration_uses_bound_username():
     manager = FakeManager([SSH_OVERVIEW()])
-    service = MCPToolSearchService(manager, username="张三")
+    service = MCPToolSearchService(
+        manager,
+        username="张三",
+        user_id="10001",
+        project_id="project_a",
+        conversation_id="conv_a",
+    )
 
     await service.search_text("CPU")
 
-    assert manager.list_usernames == ["张三"]
+    assert manager.list_calls_detail == [
+        {
+            "username": "张三",
+            "user_id": "10001",
+            "user_name": "张三",
+            "project_id": "project_a",
+            "conversation_id": "conv_a",
+        }
+    ]
 
 
 @pytest.mark.asyncio

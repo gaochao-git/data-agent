@@ -14,7 +14,7 @@ from urllib.parse import quote
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
 
-from .mcp_auth import build_bearer_auth
+from .mcp_auth import build_bearer_auth, validate_auth_configuration
 from .request_context import read_caller_context
 
 auth_settings, token_verifier = build_bearer_auth()
@@ -101,9 +101,7 @@ async def validate(dashboard_spec: dict[str, Any], ctx: Context) -> str:
 
 
 def main() -> None:
-    token = os.getenv("MCP_AUTH_TOKEN", "").strip()
-    if not token:
-        raise RuntimeError("MCP_AUTH_TOKEN is required; clients must send Authorization: Bearer <token>")
+    validate_auth_configuration()
     _datasource_id()
     host = os.getenv("DASHBOARD_MCP_HOST", "0.0.0.0")
     port = int(os.getenv("DASHBOARD_MCP_PORT", "3006"))

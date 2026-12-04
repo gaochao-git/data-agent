@@ -98,21 +98,33 @@ async def test_mcp_template_failure_returns_error(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_probe_mcp_tools_value_error_and_generic_error(monkeypatch):
-    async def _invalid(_plugin, _server):
+async def test_probe_mcp_tools_value_error_and_generic_error(monkeypatch, requester):
+    async def _invalid(_plugin, _server, *, user_id, user_name):
+        assert (user_id, user_name) == ("u1", "张三")
         raise ValueError("server 不存在")
 
     monkeypatch.setattr(plugins_router.plugin_service, "probe_mcp_server_tools", _invalid)
-    invalid = _payload(await plugins_router.probe_plugin_mcp_server_tools("p", "s", object()))
+    invalid = _payload(await plugins_router.probe_plugin_mcp_server_tools("p", "s", requester))
     assert invalid["msg"] == "server 不存在"
     assert invalid["code"] == ErrorCode.CHATDATA_PLUGIN_INSTALL_FAILED
 
-    async def _boom(_plugin, _server):
+    async def _boom(_plugin, _server, *, user_id, user_name):
         raise RuntimeError("connect timeout")
 
     monkeypatch.setattr(plugins_router.plugin_service, "probe_mcp_server_tools", _boom)
-    failed = _payload(await plugins_router.probe_plugin_mcp_server_tools("p", "s", object()))
+    failed = _payload(await plugins_router.probe_plugin_mcp_server_tools("p", "s", requester))
     assert failed["msg"] == "连接 MCP server 失败，请检查地址、认证和网络后重试"
+
+
+@pytest.mark.asyncio
+async def test_probe_mcp_tools_requires_trusted_user(monkeypatch):
+    monkeypatch.setattr(plugins_router, "_resolve_operator", lambda _request: ("", ""))
+
+    body = _payload(await plugins_router.probe_plugin_mcp_server_tools("p", "s", object()))
+
+    assert body["status"] == "error"
+    assert body["code"] == ErrorCode.CHATDATA_PLUGIN_INSTALL_FAILED
+    assert "缺少可信用户身份" in body["msg"]
 
 
 @pytest.mark.asyncio

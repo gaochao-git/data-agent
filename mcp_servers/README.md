@@ -30,13 +30,22 @@ ssh_exec(action="file_grep", ip="10.0.0.12", action_payload={"file_path": "/var/
 
 ## 调用者上下文
 
-ChatData 调用 MCP 工具时，会在 `tools/call` 请求的 `_meta` 中注入：
+所有 server 都必须建立 `CallerContext`，无论具体工具是否把身份用于权限判断。
+
+- `user_id` 取验签后的 `sub`，`user_name` 取 `name`，
+  `jti/project_id/conversation_id` 同样来自签名 claims。
+- ChatData 在每次 `tools/list`、`tools/call` 和健康探测前签发新的短时 JWT；
+  MCP server 只接受 RS256 公钥验签，不存在静态 token 或 `_meta` 身份兜底。
+- `user_name` 为空时统一回退为 `user_id`，但禁止用于权限判断。
+- 缺少可信 `user_id` 时所有工具 fail-closed，包括 `help` 和元数据查询。
+
+请求 `_meta` 只承载非身份上下文：
 
 ```json
 {
-  "user_id": "10001",
-  "user_name": "测试用户",
-  "request_time": "2026-12-03 18:00:00"
+  "request_time": "2026-12-03 18:00:00",
+  "conversation_id": "conv_a",
+  "query_text": "查询交易"
 }
 ```
 
@@ -54,8 +63,9 @@ async def tool(action: str, ctx: Context) -> str:
     ...
 ```
 
-`read_caller_context()` 返回 `CallerContext(user_id, user_name, request_time)`。
-没有 ChatData 注入时字段为空，便于本地调试和第三方 MCP 客户端兼容。
+`read_caller_context()` 返回 `CallerContext`，包含 `user_id`、`user_name`、
+`request_time`、`jti`、`project_id`、`conversation_id`。每个 server 自己维护
+`mcp_auth.py` 和 `request_context.py`，不引用根目录公共代码。
 
 调用者信息会同时写入标准日志和本 server 的诊断日志文件：
 
@@ -108,16 +118,36 @@ mcp_servers/ontology_query_server/start.sh
 
 - 每个 `__main__` 只加载自己目录内的 `.env`，不读取根目录或其他 server 的配置。
 - `db_query_server/.env`：`CHAT_DATA_HOME`、`MCP_DB_QUERY_PORT`、
-  `MCP_DIAG_DB_USER`、`MCP_DIAG_DB_PASSWORD`、`MCP_DIAG_SSH_*`。
-- `ssh_exec_server/.env`：`CHAT_DATA_HOME`、`MCP_SSH_EXEC_PORT`、`MCP_DIAG_SSH_*`。
-- `query_server/.env`：`QUERY_MCP_PORT`、`MCP_AUTH_TOKEN`、`QUERY_DATASOURCE_ID`、
+  JWT 公钥/issuer/audience/scope、`MCP_DIAG_DB_USER`、`MCP_DIAG_DB_PASSWORD`、
+  `MCP_DIAG_SSH_*`。
+- `ssh_exec_server/.env`：`CHAT_DATA_HOME`、`MCP_SSH_EXEC_PORT`、
+  JWT 公钥/issuer/audience/scope、`MCP_DIAG_SSH_*`。
+- `query_server/.env`：`QUERY_MCP_PORT`、JWT 公钥/issuer/audience/scope、
+  `QUERY_DATASOURCE_ID`、
   `MOCK_MEMBER_PERMISSIONS_JSON`、
   `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
-- `dashboard_server/.env`：`DASHBOARD_MCP_PORT`、`MCP_AUTH_TOKEN`、
+- `dashboard_server/.env`：`DASHBOARD_MCP_PORT`、JWT 公钥/issuer/audience/scope、
   `DASHBOARD_DATASOURCE_ID`、`CHAT_DATA_INTERNAL_BASE_URL`、
   `CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
-- `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、`MCP_AUTH_TOKEN`、
-  `ONTOLOGY_DB_*`、查询超时与行数上限。数据库只在本 server 内绑定。
+- `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、JWT 公钥/issuer/audience/scope、
+  `ONTOLOGY_DB_*`、查询超时与行数上限。
+- `db_query_server/.env` 与 `ssh_exec_server/.env`：端口、JWT 公钥约束，以及各自的目标系统只读凭据。
+
+### 生产 JWT 密钥部署
+
+每个部署环境只生成一套 RSA 密钥对，不能在每台 ChatData 副本或每个 MCP Server
+上分别生成。ChatData 读取私钥签发 JWT，所有 MCP Server 只读取同一把公钥验签。
+私钥不得提交到 Git；公钥不是秘密，可以进入模板或部署配置。
+
+密钥生成、校验和公钥分发统一使用
+[`server/scripts/mcp_jwt_key.sh`](../server/scripts/mcp_jwt_key.sh)，具体步骤见
+[`server/scripts/README.md`](../server/scripts/README.md)。
+
+然后分别配置：
+
+- 开发 ChatData：`MCP_IDENTITY_PRIVATE_KEY_FILE=<repo>/server/conf/private.pem`
+- 生产 ChatData：私钥放在仓库外，由 `MCP_IDENTITY_PRIVATE_KEY_FILE` 指向完整路径
+- 每个 MCP Server：`MCP_IDENTITY_PUBLIC_KEY_FILE=<repo>/server/conf/public.pem`
 
 ## 目录
 
@@ -137,11 +167,12 @@ mcp_servers/
   `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
 - Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；主应用配置
   `CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 和
-  `CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN` 后生效。连接失败、鉴权失败或
+  插件 `identity` 后生效。连接失败、鉴权失败或
   三个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
 - Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；主应用配置
-  `CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL` 和
-  `CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_AUTH_TOKEN` 后生效。看板卡片使用直接 SQL，
+  `CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL` 后生效。看板卡片使用直接 SQL，
   不接受语义模型 ID。
+- fault-analysis 的 DB/SSH server 也必须配置 JWT 公钥验签；插件 manifest
+  分别声明 `identity.audience` 和 `identity.scope`。
 - 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
   对 2.x server 与旧协议 server 均兼容。

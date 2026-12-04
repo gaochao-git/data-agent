@@ -8,7 +8,8 @@ from typing import Any
 
 from utils.logger import get_logger
 
-from .manager import open_mcp_session
+from ..contracts.mcp_identity import McpIdentityPort
+from .manager import authorize_mcp_server_config, open_mcp_session
 
 logger = get_logger(__name__)
 
@@ -46,10 +47,23 @@ def _format_tool_parameters(input_schema: Any) -> list[dict[str, Any]]:
 async def probe_mcp_server_tools(
     config: Any,
     *,
+    user_id: str,
+    user_name: str = "",
+    project_id: str = "",
+    conversation_id: str = "",
     timeout_seconds: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
+    identity_provider: McpIdentityPort | None = None,
 ) -> list[dict[str, Any]]:
-    """按配置连接 MCP server，返回 ``tools/list`` 的格式化摘要（不执行工具）。"""
-    async with open_mcp_session(config) as client:
+    """签发本次探测 JWT 后连接 MCP server，返回格式化的工具摘要。"""
+    effective_config, _issued = authorize_mcp_server_config(
+        config,
+        user_id=user_id,
+        user_name=user_name,
+        project_id=project_id,
+        conversation_id=conversation_id,
+        identity_provider=identity_provider,
+    )
+    async with open_mcp_session(effective_config) as client:
         result = await asyncio.wait_for(client.list_tools(), timeout=timeout_seconds)
     tools: list[dict[str, Any]] = []
     for tool in list(getattr(result, "tools", None) or []):

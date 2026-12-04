@@ -16,12 +16,13 @@ from decimal import Decimal
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from .config import get_settings
 from .db_client import DatabaseClient
 from .logging_utils import diagnostic_log
-from .mcp_auth import build_bearer_auth
-from .request_context import read_caller_context
+from .mcp_auth import build_bearer_auth, validate_auth_configuration
+from .request_context import CallerContext, read_caller_context
 from .sql_guard import SQLValidationError, validate_readonly_sql
 
 logging.basicConfig(level=logging.INFO)
@@ -57,14 +58,17 @@ def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, default=_json_default)
 
 
-def _audit(tool: str, ctx: Context, **details: Any) -> None:
+def _audit(tool: str, ctx: Context, **details: Any) -> CallerContext:
     caller = read_caller_context(ctx)
+    if not caller.user_id:
+        raise ToolError("缺少可信调用者身份")
     suffix = " ".join(f"{key}={value}" for key, value in details.items())
     message = (
         f"tool={tool} user_id={caller.user_id} user_name={caller.user_name} request_time={caller.request_time} {suffix}"
     ).strip()
     logger.info(message)
     diagnostic_log(message)
+    return caller
 
 
 async def _run_db(method_name: str, **kwargs: Any) -> Any:
@@ -285,8 +289,7 @@ async def ontology_query(
 
 def main() -> None:
     settings = get_settings()
-    if not settings.mcp_auth_token:
-        raise RuntimeError("MCP_AUTH_TOKEN is required; clients must send Authorization: Bearer <token>")
+    validate_auth_configuration()
     logger.info("Starting Ontology Query Server on %s:%s", settings.mcp_host, settings.mcp_port)
     logger.info("Ontology database target: %s", settings.target_label)
     mcp.run(

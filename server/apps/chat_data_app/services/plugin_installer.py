@@ -181,8 +181,14 @@ def inspect_mcp_server_admission(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def probe_mcp_server_tools(plugin_name: str, server_id: str) -> dict[str, Any]:
-    """临时探测插件声明的 MCP server，返回工具摘要；不执行工具、不落库。"""
+async def probe_mcp_server_tools(
+    plugin_name: str,
+    server_id: str,
+    *,
+    user_id: str,
+    user_name: str = "",
+) -> dict[str, Any]:
+    """以当前管理员身份签发 JWT，临时探测 MCP 工具；不执行工具、不落库。"""
     metadata = load_plugins_metadata().get(plugin_name)
     if metadata is None:
         raise ValueError(f"插件不存在: {plugin_name}")
@@ -196,7 +202,7 @@ async def probe_mcp_server_tools(plugin_name: str, server_id: str) -> dict[str, 
         config = parse_mcp_server_config(entry, source=f"plugin {plugin_name} mcp_servers[{server_id}]")
     except MCPServerConfigError as err:
         raise ValueError(str(err)) from err
-    tools = await _probe_mcp_server_tools(config)
+    tools = await _probe_mcp_server_tools(config, user_id=user_id, user_name=user_name)
     global_timeout_ms = default_mcp_tool_timeout_ms()
     for tool in tools:
         policy = config.resolve_tool(tool["name"], global_timeout_ms)

@@ -22,7 +22,8 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 见本目录 `.env.example`：
 
 - `QUERY_MCP_HOST` / `QUERY_MCP_PORT`
-- `MCP_AUTH_TOKEN`
+- `MCP_IDENTITY_PUBLIC_KEY` 或 `MCP_IDENTITY_PUBLIC_KEY_FILE`：RS256 验签公钥
+- `MCP_IDENTITY_ISSUER` / `MCP_IDENTITY_AUDIENCE` / `MCP_IDENTITY_SCOPE`：JWT 校验约束
 - `QUERY_DATASOURCE_ID`：当前 Query MCP 实例绑定的数据源组 ID
 - `MOCK_MEMBER_PERMISSIONS_JSON`：临时成员权限映射
 - `CHAT_DATA_INTERNAL_BASE_URL`
@@ -40,12 +41,12 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 ```json
 {
   "10001": ["ORG_CODE1", "ORG_CODE2"],
-  "测试用户": ["ORG_CODE1"],
+  "10002": ["ORG_CODE1"],
   "*": []
 }
 ```
 
-- 优先按可信 `user_id` 匹配，其次按 `user_name`，最后使用 `*`。
+- 只按可信 `user_id` 匹配，最后使用 `*`；`user_name` 不参与任何权限判断。
 - `MOCK_MEMBER_PERMISSIONS_JSON` 未配置时，沿用 ChatData 后端返回的成员权限。
 - 配置后，`query_list_targets` 只返回允许成员；`query_execute` 同时拒绝越权成员。
 - `query_execute` 未指定成员时，自动使用当前用户允许的全部成员。
@@ -53,19 +54,20 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 
 ## 安全边界（部署约束）
 
-- `tools/call` 的 `_meta.user_id` / `user_name` 是**可信通道**：本 server 不校验身份来源，
-  直接把它作为调用者身份转发给 ChatData；第三方客户端不注入时字段为空，调用会因
-  「缺少可信调用者身份」被拒绝。
+- 入口使用 RS256 公钥验签，`sub` 是唯一权限身份，
+  `name` 只用于展示和审计；`_meta.user_id` / `user_name` 即使伪造也不会进入权限链路。
+- `tools/list`、`tools/call` 和健康探测都必须携带 ChatData 动态签发的短时 JWT；
+  没有可信用户上下文时不发起匿名请求。
 - ChatData 内部接口 `POST /internal/query/actions` 只校验
   `CHAT_DATA_INTERNAL_SERVICE_TOKEN`，并**以传入的 `user_id` 作为已认证用户**做后续
   授权（`list_authorized_execution_targets_async`、语义模型校验、结果归属等都使用该值）。
   因此伪造 `user_id` 等价于冒用他人身份获得其数据源组与执行成员权限。
-- 入口鉴权是静态 `MCP_AUTH_TOKEN`（Bearer），成员可见性过滤是 `permissions.py` 的
-  mock provider（未配置时沿用后端授权结果），两者都不构成对调用者身份的二次校验。
+- JWT 模式下入口验签签名、issuer、audience、有效期、`jti` 与 scope；成员可见性过滤是
+  `permissions.py` 的 mock provider（未配置时沿用后端授权结果）。
 - 所以本 server **必须只在可信网络内可达**：同机部署把 `QUERY_MCP_HOST` 设为
   `127.0.0.1`；跨机部署用防火墙/安全组限制来源，禁止公网暴露。
-  `MCP_AUTH_TOKEN` 与 `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 按 `SERVICE_AUTH_TOKEN`
-  同等级保密，不得下发到浏览器或终端用户。
+  `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 按 `SERVICE_AUTH_TOKEN` 同等级保密，
+  不得下发到浏览器或终端用户。
 - `.env.example` 中 `QUERY_MCP_HOST=0.0.0.0` 是便于容器/跨机联调的默认值，
   生产部署需按上述口径显式收紧监听范围。
 
@@ -93,8 +95,9 @@ Runtime PID and logs live in `.run/`.
 启动时只加载 `mcp_servers/query_server/.env`。
 
 主应用安装并启用 `plugins/chatdata-query` 后，插件环境变量
-`CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 指向本 server，
-`CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN` 必须与这里的 `MCP_AUTH_TOKEN` 一致；
+`CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 指向本 server，插件声明
+`identity: {"audience":"chatdata-query","scope":"query:read"}`，
+并配置 ChatData 侧 `MCP_IDENTITY_PRIVATE_KEY_FILE`。
 `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 必须是 ChatData `SERVICE_AUTH_TOKEN` 解密后的明文。
 
 插件将本 MCP 声明为必需依赖，不做故障静默降级：连接失败、鉴权失败或工具不完整会

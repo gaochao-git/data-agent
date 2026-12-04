@@ -410,7 +410,9 @@ def test_probe_plugin_mcp_tools(client, auth_headers, plugin_root: Path, monkeyp
     )
     assert installed.json()["status"] == "success"
 
-    async def fake_probe(_plugin_name, _server_id):
+    async def fake_probe(_plugin_name, _server_id, *, user_id, user_name):
+        assert user_id == "user_a"
+        assert user_name == "测试用户"
         return {
             "server_id": "demo-http",
             "count": 2,
@@ -445,23 +447,31 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
     assert "hello-mcp-server/requirements.txt" in names
     assert "hello-mcp-server/README.md" in names
     assert "hello-mcp-server/mcp_auth.py" in names
+    assert "hello-mcp-server/.env.example" in names
     assert not any("__pycache__" in name or name.endswith(".pyc") for name in names)
 
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         server_source = archive.read("hello-mcp-server/server.py").decode()
         auth_source = archive.read("hello-mcp-server/mcp_auth.py").decode()
+        env_example = archive.read("hello-mcp-server/.env.example").decode()
         requirements = archive.read("hello-mcp-server/requirements.txt").decode()
     assert "MCPServer" in server_source
     assert 'transport="streamable-http"' in server_source
     assert 'streamable_http_path="/mcp"' in server_source
     assert "build_bearer_auth" in server_source
     assert "request_context.meta" in server_source
-    assert "user_id" in server_source
+    assert "get_access_token" in server_source
+    assert "claims" in server_source
     assert "request_time" in server_source
     assert "TokenVerifier" in auth_source
     assert "AuthSettings" in auth_source
-    assert "MCP_AUTH_TOKEN" in server_source
+    assert "MCP_IDENTITY_PUBLIC_KEY" in auth_source
+    assert "RS256" in auth_source
+    assert "MCP_AUTH_TOKEN" not in server_source
+    assert "MCP_AUTH_TOKEN" not in auth_source
+    assert "MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem" in env_example
     assert "def hello" in server_source
     assert "def add" in server_source
     assert "mcp>=2.2.0" in requirements
+    assert "PyJWT" in requirements
     assert "uvicorn" not in requirements

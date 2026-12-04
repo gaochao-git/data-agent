@@ -37,12 +37,12 @@ class MockMemberPermissionProvider:
         datasource_id: str,
     ) -> frozenset[str] | None:
         del datasource_id
+        del user_name
         if self.permissions is None:
             return None
-        for identity in (user_id, user_name):
-            normalized = str(identity or "").strip()
-            if normalized and normalized in self.permissions:
-                return self.permissions[normalized]
+        normalized_user_id = str(user_id or "").strip()
+        if normalized_user_id and normalized_user_id in self.permissions:
+            return self.permissions[normalized_user_id]
         return self.permissions.get("*", frozenset())
 
 

@@ -6,6 +6,7 @@ from apps.agent_app import get_data_agent_graph
 from apps.agent_app.contracts.mcp_server_source import register_mcp_server_source
 from apps.agent_app.contracts.skill_source import register_skill_snapshot_source, register_skill_source
 from apps.agent_app.contracts.subagent_task import register_subagent_task_service
+from apps.agent_app.mcp_identity import register_mcp_identity
 from apps.agent_app.memory_runtime import register_memory_runtime
 from apps.agent_app.model_runtime import register_model_runtime
 from apps.agent_app.project_access import register_project_access
@@ -16,6 +17,7 @@ from . import AGENT_ID
 from .agent_stream import sql_completion_handler
 from .routers.conversations import register_agent, register_completion_handler
 from .routes import router
+from .services.mcp_identity_adapter import ChatDataMcpIdentity
 from .services.memory_runtime_adapter import ChatDataMemoryRuntime
 from .services.model_runtime_adapter import ChatDataModelRuntime
 from .services.plugin_loader import PluginMcpServerSource, PluginSkillSource
@@ -27,6 +29,7 @@ from .services.skill_service import SkillSnapshotSource
 def initialize_chat_data_app() -> APIRouter:
     """注册 Chat Data Agent、完成处理器并返回聚合路由。"""
     register_memory_runtime(ChatDataMemoryRuntime())
+    register_mcp_identity(ChatDataMcpIdentity())
     register_model_runtime(ChatDataModelRuntime())
     register_project_access(ChatDataProjectAccess())
     register_runtime_settings(ChatDataRuntimeSettings())

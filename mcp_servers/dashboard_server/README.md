@@ -21,7 +21,8 @@ Agent -> Dashboard MCP -> POST /internal/dashboard/validate -> ChatData dashboar
 见本目录 `.env.example`：
 
 - `DASHBOARD_MCP_HOST` / `DASHBOARD_MCP_PORT`
-- `MCP_AUTH_TOKEN`
+- `MCP_IDENTITY_PUBLIC_KEY` 或 `MCP_IDENTITY_PUBLIC_KEY_FILE`
+- `MCP_IDENTITY_ISSUER` / `MCP_IDENTITY_AUDIENCE` / `MCP_IDENTITY_SCOPE`
 - `DASHBOARD_DATASOURCE_ID`：当前 Dashboard MCP 实例绑定的数据源组 ID
 - `CHAT_DATA_INTERNAL_BASE_URL`
 - `CHAT_DATA_INTERNAL_SERVICE_TOKEN`
@@ -29,6 +30,10 @@ Agent -> Dashboard MCP -> POST /internal/dashboard/validate -> ChatData dashboar
 
 一个 Dashboard MCP 进程只服务一个数据源组。卡片查询定义全部使用直接 SQL，
 不接收 `datasource_id`、`semantic_config_id`、DSL 或执行成员。
+
+所有 `tools/list` 和工具调用都必须携带 ChatData 动态签发的短时 JWT。`user_id`
+来自验签后的 `sub`，用于内部接口授权；`user_name` 来自 `name`，只用于展示和审计。
+身份不接受 `_meta` 覆盖。
 
 ## Lifecycle
 

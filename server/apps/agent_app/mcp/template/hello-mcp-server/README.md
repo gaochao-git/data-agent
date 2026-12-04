@@ -1,19 +1,20 @@
 # Hello MCP Server 模板
 
 最小可运行的 MCP Server 示例，基于官方 `mcp>=2.2.0` 的 `MCPServer`，
-使用 **MCP 2026-07-28 + streamable_http**，包含三个工具示例：
+使用 **MCP 2026-07-28 + streamable_http + RS256 JWT** 鉴权。包含三个工具：
 
 - `hello(name)`：返回一句问候；
 - `add(a, b)`：返回两个整数之和；
-- `caller_context()`：在服务端读取并校验 ChatData 注入的可信调用者上下文，不回传用户 ID/用户名。
+- `caller_context()`：在服务端读取验签后的调用者上下文，不把用户 ID/用户名回传给模型。
 
-`mcp_auth.py` 单独承载 Bearer Token 鉴权，`server.py` 只负责组装与启动。
-
-> 运行环境：**Python 3.10+**（官方 `mcp 2.x` 的硬性要求；本仓库使用 Python 3.12）。
+`mcp_auth.py` 单独承载 JWT 验签，`server.py` 只负责组装与启动。
+公钥统一放在项目固定位置 `server/conf/public.pem`。私钥只由 ChatData 持有，
+开发环境可放 `server/conf/private.pem`，生产环境应放在仓库外的受控目录。
+模板不携带任何密钥文件。
 
 ## 环境
 
-- Python **>= 3.10**（`mcp==2.2.x` 的官方要求）
+- Python **>= 3.10**（本仓库使用 Python 3.12）
 - 安装依赖：
 
 ```bash
@@ -23,46 +24,40 @@ python -m pip install -r requirements.txt
 
 ## 启动
 
-后台运行（推荐）：
+ChatData 持有 JWT 私钥，MCP server 只配置公钥。公钥可写在
+`MCP_IDENTITY_PUBLIC_KEY`，也可通过 `MCP_IDENTITY_PUBLIC_KEY_FILE` 指向 PEM 文件；
+两者只能配置一个。
+
+先用 `server/scripts/mcp_jwt_key.sh generate` 生成固定密钥，再用 `.env.example`
+创建本机 `.env` 后即可启动。
 
 ```bash
-nohup env MCP_AUTH_TOKEN=change-me MCP_HOST=0.0.0.0 MCP_PORT=8099 python server.py > mcp-server.log 2>&1 &
+nohup env \
+  MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
+  MCP_IDENTITY_ISSUER=chatdata \
+  MCP_IDENTITY_AUDIENCE=chatdata-hello \
+  MCP_IDENTITY_SCOPE=hello:read \
+  MCP_HOST=0.0.0.0 \
+  MCP_PORT=8099 \
+  python server.py > mcp-server.log 2>&1 &
 ```
 
-前台调试：
+默认地址：`http://127.0.0.1:8099/mcp`。
 
-```bash
-MCP_AUTH_TOKEN=change-me MCP_HOST=0.0.0.0 MCP_PORT=8099 python server.py
-```
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `MCP_IDENTITY_PUBLIC_KEY` | 二选一 | 内联 PEM 公钥 |
+| `MCP_IDENTITY_PUBLIC_KEY_FILE` | 二选一 | PEM 公钥文件路径 |
+| `MCP_IDENTITY_ISSUER` | 是 | 必须与签发端 `iss` 一致 |
+| `MCP_IDENTITY_AUDIENCE` | 是 | 必须与签发端 `aud` 一致 |
+| `MCP_IDENTITY_SCOPE` | 是 | `scope` 必须包含该值 |
+| `MCP_HOST` / `MCP_PORT` | 否 | 监听地址和端口 |
 
-默认地址：
-
-```text
-http://127.0.0.1:8099/mcp
-```
-
-参数：
-
-```bash
-MCP_AUTH_TOKEN=change-me   # 必填
-MCP_HOST=0.0.0.0          # 监听所有网卡
-MCP_PORT=8099             # 端口
-```
-
-查看日志、端口和停止：
-
-```bash
-tail -f mcp-server.log
-lsof -nP -iTCP:8099 -sTCP:LISTEN
-kill $(lsof -t -iTCP:8099 -sTCP:LISTEN)
-```
-
-> `nohup` 只保证终端关闭后进程继续运行，不会崩溃自动重启。
-> 生产建议用 systemd、supervisor 或容器平台托管。
+缺少公钥、issuer、audience 或 scope 时 server 启动失败，不会退回匿名或静态 token。
 
 ## 接入插件
 
-在插件的 `plugin.json` 中声明：
+插件 manifest 只声明验签约束，不配置 `Authorization`：
 
 ```json
 {
@@ -71,10 +66,11 @@ kill $(lsof -t -iTCP:8099 -sTCP:LISTEN)
       "id": "hello-http",
       "transport": "streamable_http",
       "url": "https://your-host/mcp",
-      "headers": {
-        "Authorization": "Bearer <YOUR_TOKEN>"
+      "required": true,
+      "identity": {
+        "audience": "chatdata-hello",
+        "scope": "hello:read"
       },
-      "enabled": true,
       "tools": {
         "hello": {
           "label": "问候",
@@ -95,72 +91,42 @@ kill $(lsof -t -iTCP:8099 -sTCP:LISTEN)
 }
 ```
 
-`tools.<工具名>` 支持 `label`（展示名）、`approval`（`ask`/`allow`）、`timeout_ms`（毫秒，1000～1800000）；
-未配置的工具使用默认值（工具名 / `ask` / 全局 `CHAT_DATA_MCP_TOOL_TIMEOUT_SECONDS`）。
+ChatData 会在每次 `tools/list`、`tools/call` 和健康探测前签发新的短时 JWT，
+并通过 `Authorization: Bearer <jwt>` 发送。插件和模型都不能覆盖该 header。
 
-本地联调可使用 `http://127.0.0.1:8099/mcp`；生产要求 HTTPS（本地回环例外）。
+## 调用者上下文
 
-## 新版协议说明
+身份只来自验签后的 JWT claims：
 
-- 只使用 `streamable_http`；
-- 客户端由 MCP SDK 处理 2026-07-28 的 `_meta`、`Mcp-Method`、`Mcp-Name` 等协议细节；
-- 不要改成 stdio / sse。
+- `sub`：`user_id`，权限判断、数据过滤和审计的唯一依据；
+- `name`：`user_name`，只用于展示和审计；
+- `jti`：调用审计标识；
+- `ctx.project_id` / `ctx.conversation_id`：可选业务上下文，不作为权限依据；
+- `request_time`：来自请求 `_meta`，由 ChatData 在调用时生成。
 
-## 获取调用者上下文
-
-ChatData 在每次 `tools/call` 的请求 `_meta` 中注入以下三个字段：
-
-```json
-{
-  "user_id": "10001",
-  "user_name": "测试用户",
-  "request_time": "2026-12-03 18:00:00"
-}
-```
-
-服务端工具通过 `Context.request_context.meta` 获取。模板中的实现如下：
+工具实现示例：
 
 ```python
-@mcp.tool()
-def caller_context(ctx: Context) -> dict[str, str | bool]:
-    """在服务端读取并校验调用者身份，不把用户 ID/用户名返回给模型。"""
-    meta = ctx.request_context.meta or {}
-    user_id = str(meta.get("user_id") or "").strip()
+from mcp.server.auth.middleware.auth_context import get_access_token
+
+
+def caller_context(ctx):
+    token = get_access_token()
+    claims = dict(getattr(token, "claims", None) or {})
+    user_id = str(claims.get("sub") or "").strip()
     if not user_id:
         raise ValueError("缺少可信调用者身份")
     return {
         "authenticated": True,
         "user_id_received": bool(user_id),
-        "user_name_received": bool(str(meta.get("user_name") or "").strip()),
-        "request_time_received": bool(str(meta.get("request_time") or "").strip()),
+        "request_time_received": bool((ctx.request_context.meta or {}).get("request_time")),
     }
 ```
 
-注意：
+不要把 `user_id/user_name` 放进工具入参，也不要原样作为工具结果返回给模型。
 
-- `_meta` 是 MCP 请求级元数据，只在工具调用期间可用，不会出现在 `tools/list`。
-- `_meta` 不会自动进入模型上下文；工具结果若返回 `user_id/user_name`，模型才会看到。
-- 调用者身份不要添加到工具的 `input_schema`，也不要让模型通过业务参数传入。
-- `request_time` 由 ChatData 在每次实际调用时生成，不是插件配置项。
-- 服务端如将用户身份用于权限判断，仍应校验 `user_id` 与自身数据归属，不能只信任展示用用户名。
+## 协议约束
 
-## Bearer Token
-
-鉴权实现位于 `mcp_auth.py`，使用 MCP SDK 原生鉴权（`TokenVerifier` + `AuthSettings`），
-不需要额外起 uvicorn，也不需要手写 ASGI 中间件：
-
-```bash
-MCP_AUTH_TOKEN=change-me python server.py
-```
-
-客户端在插件 `mcp_servers[].headers` 中带同一个 token：
-
-```json
-{
-  "Authorization": "Bearer change-me"
-}
-```
-
-- 未带 token 或 token 不匹配时返回 `401 Unauthorized`；
-- 生产请使用随机长 token，并通过 HTTPS 传输；
-- 模板只演示静态 token。
+- 只使用 `streamable_http`，不要改成 stdio / sse；
+- 远程部署必须使用 HTTPS，并限制网络来源；
+- JWT 算法固定为 RS256，验签必须校验 issuer、audience、有效期、`jti` 和 scope。

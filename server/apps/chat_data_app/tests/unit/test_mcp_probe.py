@@ -32,8 +32,12 @@ def test_probe_mcp_server_tools_returns_summary(monkeypatch):
     async def fake_session(_config):
         yield FakeClient()
 
+    def authorize(config, **_kwargs):
+        return config, SimpleNamespace(token="test", expires_at=1, jti="test")
+
+    monkeypatch.setattr(probe, "authorize_mcp_server_config", authorize)
     monkeypatch.setattr(probe, "open_mcp_session", fake_session)
-    result = asyncio.run(probe.probe_mcp_server_tools(SimpleNamespace()))
+    result = asyncio.run(probe.probe_mcp_server_tools(SimpleNamespace(), user_id="10001"))
     assert result[0]["description"] == "回显"
     assert result[0]["parameters"] == [{"name": "text", "type": "string", "description": "输入文本", "required": True}]
     assert result[1] == {"name": "add", "description": "", "parameters": []}
@@ -44,16 +48,26 @@ def test_installer_probe_tools_adds_approval(monkeypatch):
         "id": "demo",
         "transport": "streamable_http",
         "url": "https://mcp.example.com/mcp",
+        "identity": {"audience": "chatdata-demo", "scope": "demo:read"},
         "tools": {"echo": {"label": "回显", "approval": "allow", "timeout_ms": 12000}},
     }
     metadata = SimpleNamespace(manifest=SimpleNamespace(mcp_servers=(entry,)))
     monkeypatch.setattr(installer, "load_plugins_metadata", lambda: {"p": metadata})
 
-    async def fake_probe(_config):
+    async def fake_probe(_config, *, user_id, user_name):
+        assert user_id == "10001"
+        assert user_name == "测试用户"
         return [{"name": "echo", "description": "回显"}, {"name": "add", "description": "加法"}]
 
     monkeypatch.setattr(installer, "_probe_mcp_server_tools", fake_probe)
-    result = asyncio.run(installer.probe_mcp_server_tools("p", "demo"))
+    result = asyncio.run(
+        installer.probe_mcp_server_tools(
+            "p",
+            "demo",
+            user_id="10001",
+            user_name="测试用户",
+        )
+    )
     assert result["tools"][0]["label"] == "回显"
     assert result["tools"][0]["approval"] == "allow"
     assert result["tools"][0]["timeout_ms"] == 12000
@@ -66,10 +80,10 @@ def test_installer_probe_tools_adds_approval(monkeypatch):
 def test_installer_probe_rejects_unknown_plugin_and_server(monkeypatch):
     monkeypatch.setattr(installer, "load_plugins_metadata", lambda: {})
     with pytest.raises(ValueError, match="插件不存在"):
-        asyncio.run(installer.probe_mcp_server_tools("missing", "demo"))
+        asyncio.run(installer.probe_mcp_server_tools("missing", "demo", user_id="10001"))
 
     entry = {"id": "demo", "transport": "streamable_http", "url": "https://mcp.example.com/mcp"}
     metadata = SimpleNamespace(manifest=SimpleNamespace(mcp_servers=(entry,)))
     monkeypatch.setattr(installer, "load_plugins_metadata", lambda: {"p": metadata})
     with pytest.raises(ValueError, match="未声明"):
-        asyncio.run(installer.probe_mcp_server_tools("p", "missing"))
+        asyncio.run(installer.probe_mcp_server_tools("p", "missing", user_id="10001"))

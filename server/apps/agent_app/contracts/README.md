@@ -9,6 +9,7 @@ Harness 内部跨层契约（Port）层。
 - `ProjectAccessPort` / `MemoryRuntimePort`：项目权限与会话记忆由业务实现注入；
 - `SkillSourcePort` / `SkillSnapshotPort`：技能来源和快照不再直接依赖业务技能服务；
 - `McpServerSourcePort`：MCP 配置加载不再直接依赖业务插件加载器；
+- `McpIdentityPort`：MCP 调用者 JWT 由业务层签发，Agent 内核不持有签名私钥；
 - `WorkspacePreviewPort`：技能 Office 预览不再直接依赖 workspace 实现；
 - `mcp_display` / `mcp_tools`：run 的事件序列化不再直接依赖 mcp.manager/catalog。
 - `BusinessContext`：业务域上下文的纯类型载体，内核只按 key 原样传递，

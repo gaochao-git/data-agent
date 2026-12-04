@@ -12,7 +12,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `config.py` | server 配置解析与校验：当前来源为**当前用户可见的已启用插件 `mcp_servers` 声明**（独立挂载后续提供）；可选 server 非法/未通过准入时告警跳过，`required=true` 的 server 配置失败直接阻断装配 |
-| `manager.py` | 按可信 username 枚举与调用、会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
+| `manager.py` | 按可信用户与项目上下文枚举和调用、会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹与调用者身份提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
 | `catalog.py` | 工具检索目录（手写 BM25，零新增依赖）+ `mcp_tool_search` 按需检索工具；两级加载的第二级，见下文 |
 
 ## 两级加载（目录 + 按需检索）
@@ -101,27 +101,35 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 服务端无用户角色模型，`/admin/plugins` 与其他 admin 接口同口径：靠 service token +
 可信代理入口控制；service token 不得下发到普通用户侧。
 
-普通 Agent 运行必须从认证层透传可信 `username`。插件 `scope_type=selected` 时，
+普通 Agent 运行必须从认证层透传可信 `user_id` 和 `user_name`。插件 `scope_type=selected` 时，
 未授权用户不会读取到该插件的 MCP server，因此工具装配、`mcp_tool_search` 和
 `mcp_tool_call` 都不可见且不可调用；实际调用前还会用同一 username 重新解析可见配置，
 防止历史工具对象或直接调用绕过装配阶段过滤。`username=None` 只保留给系统/管理端全量探测。
 
 ## 调用者上下文
 
-普通工具调用会把认证层提供的可信身份写入 MCP `tools/call` 的请求 `_meta`：
+每个 MCP server 必须显式声明 JWT 验签约束：
 
 ```json
 {
-  "user_id": "10001",
-  "user_name": "测试用户",
-  "request_time": "2026-12-03 18:00:00"
+  "identity": {
+    "audience": "chatdata-query",
+    "scope": "query:read"
+  }
 }
 ```
 
-查询插件场景还会附加可信的 `conversation_id`、`query_text`。`datasource_id` 属于
-Query MCP 自身的部署配置，不由 Agent 或项目传入。`request_time` 在每次实际调用时
-由系统生成。模型只能生成工具业务入参，不能覆盖这些上下文字段；MCP server 应从
-请求上下文的 `_meta` 读取调用者身份，不要从工具参数推断调用者。
+- ChatData 在每次 `tools/list`、`tools/call` 和健康探测前用 RS256 私钥签发短时
+  JWT，`sub` 是唯一权限身份，`name` 只用于展示和审计。
+- 插件只能声明 `identity.audience` 和 `identity.scope`，不能配置静态
+  `Authorization` header。
+- MCP server 必须只从验签后的 claims 读取身份；`_meta` 不再承载
+  `user_id/user_name`，只承载 `request_time`、`conversation_id`、`query_text`
+  等非身份上下文。
+- `datasource_id` 属于 Query/Dashboard MCP 自身的部署配置，不由 Agent 或项目传入。
+
+查询插件场景还会在 `_meta` 附加可信的 `conversation_id`、`query_text`。`request_time`
+在每次实际调用时由系统生成。模型只能生成工具业务入参，不能覆盖这些上下文字段。
 这些字段不会自动进入模型上下文；server 不应把 `user_id/user_name` 原样作为工具结果返回。
 
 插件可在 `tools.<工具名>.required_skills` 声明技能前置。该声明进入 LangChain 工具

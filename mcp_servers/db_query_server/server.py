@@ -15,8 +15,10 @@ import logging
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from .config import MCP_DB_QUERY_PORT
+from .mcp_auth import build_bearer_auth, validate_auth_configuration
 from .output import debug_log, truncate_output
 from .request_context import read_caller_context
 from .tools import (
@@ -33,7 +35,12 @@ from .tools import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-mcp = MCPServer("Database Tools Server")
+auth_settings, token_verifier = build_bearer_auth()
+mcp = MCPServer(
+    "Database Tools Server",
+    auth=auth_settings,
+    token_verifier=token_verifier,
+)
 
 EMERGENCY_OUTPUT_LIMIT_KB = 2048
 
@@ -242,6 +249,8 @@ async def db_query(
     """
     action = str(action or "").strip()
     caller = read_caller_context(ctx)
+    if not caller.user_id:
+        raise ToolError("缺少可信调用者身份")
     logger.info(
         "db_query caller: user_id=%s user_name=%s request_time=%s action=%s",
         caller.user_id,
@@ -267,6 +276,7 @@ async def db_query(
 
 
 def main():
+    validate_auth_configuration()
     logger.info("Starting Database Tools Server on port %s", MCP_DB_QUERY_PORT)
     logger.info("Database User: %s", "见 MCP_DIAG_DB_USER 环境变量")
     mcp.run("streamable-http", host="0.0.0.0", port=MCP_DB_QUERY_PORT)

@@ -1,4 +1,6 @@
 mcp==2.2.0
+PyJWT==2.10.1
+cryptography==46.0.3
 pymysql==1.1.2
 pyhive==0.7.0
 thrift==0.22.0

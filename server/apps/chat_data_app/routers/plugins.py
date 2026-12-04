@@ -125,9 +125,20 @@ async def download_mcp_server_template(request: Request) -> Response:
 )
 async def probe_plugin_mcp_server_tools(plugin_id: str, server_id: str, request: Request) -> JSONResponse:
     """临时连接 MCP server 并返回 tools/list；不执行工具、不落库。"""
-    _ = request
+    user_id, user_name = _resolve_operator(request)
+    if not user_id:
+        return business_response(
+            msg="缺少可信用户身份，无法探测 MCP server",
+            code=ErrorCode.CHATDATA_PLUGIN_INSTALL_FAILED,
+            status="error",
+        )
     try:
-        data = await plugin_service.probe_mcp_server_tools(plugin_id, server_id)
+        data = await plugin_service.probe_mcp_server_tools(
+            plugin_id,
+            server_id,
+            user_id=user_id,
+            user_name=user_name,
+        )
         return business_response(data=data, msg="探测成功")
     except ValueError as e:
         return business_response(msg=str(e), code=ErrorCode.CHATDATA_PLUGIN_INSTALL_FAILED, status="error")

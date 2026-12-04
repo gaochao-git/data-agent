@@ -12,8 +12,9 @@
       "transport": "streamable_http",
       "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
       "required": true,
-      "headers": {
-        "Authorization": "Bearer ${CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN}"
+      "identity": {
+        "audience": "chatdata-query",
+        "scope": "query:read"
       },
       "tools": {
         "query_list_targets": {

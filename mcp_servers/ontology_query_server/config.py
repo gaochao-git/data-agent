@@ -33,7 +33,6 @@ def _server_path(raw: str, default: str) -> Path:
 class Settings:
     mcp_host: str
     mcp_port: int
-    mcp_auth_token: str
     db_type: str
     db_host: str
     db_port: int
@@ -81,7 +80,6 @@ def get_settings() -> Settings:
     settings = Settings(
         mcp_host=_env_str("ONTOLOGY_MCP_HOST", "127.0.0.1"),
         mcp_port=_env_int("ONTOLOGY_MCP_PORT", 3005),
-        mcp_auth_token=_env_str("MCP_AUTH_TOKEN"),
         db_type=_env_str("ONTOLOGY_DB_TYPE", "mysql").lower(),
         db_host=_env_str("ONTOLOGY_DB_HOST"),
         db_port=_env_int("ONTOLOGY_DB_PORT", 3306),

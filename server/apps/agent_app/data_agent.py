@@ -517,6 +517,7 @@ def _load_spec_mcp_tools(
     server_ids: frozenset[str] | None = None,
     conversation_id: str | None = None,
     query_text: str | None = None,
+    project_id: str | None = None,
 ) -> list:
     """装配规格允许时枚举 MCP/插件工具；必需 MCP 失败必须中断装配。"""
     if not spec.enable_mcp_tools:
@@ -536,6 +537,7 @@ def _load_spec_mcp_tools(
                 user_id=user_id,
                 conversation_id=conversation_id,
                 query_text=query_text,
+                project_id=project_id,
             )
         )
         warn_long_mcp_descriptions(tools)
@@ -554,6 +556,9 @@ def _resolve_mcp_tool_search_service(
     model_id: str | None,
     *,
     username: str = "",
+    user_id: str = "",
+    project_id: str = "",
+    conversation_id: str = "",
     server_ids: frozenset[str] | None = None,
     excluded_names: frozenset[str] = frozenset(),
 ) -> "MCPToolSearchService | None":
@@ -579,6 +584,9 @@ def _resolve_mcp_tool_search_service(
     return MCPToolSearchService(
         get_mcp_tool_manager(),
         username=username,
+        user_id=user_id,
+        project_id=project_id,
+        conversation_id=conversation_id,
         server_ids=server_ids,
         excluded_names=excluded_names,
     )
@@ -762,6 +770,7 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
         server_ids=mcp_server_ids,
         conversation_id=inputs.conversation_id,
         query_text=str(inputs.business.get("query_text") or "").strip() or None,
+        project_id=project.project_id if project is not None else None,
     )
     approval_policies = resolve_approval_policies([*builtin_tools, *mcp_tools])
     excluded_mcp_names: frozenset[str] = frozenset()
@@ -778,6 +787,9 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
             tool_tokens,
             inputs.model_id,
             username=username,
+            user_id=str(inputs.identity.user_id or "").strip(),
+            project_id=project.project_id if project is not None else "",
+            conversation_id=inputs.conversation_id or "",
             server_ids=mcp_server_ids,
             excluded_names=excluded_mcp_names,
         )

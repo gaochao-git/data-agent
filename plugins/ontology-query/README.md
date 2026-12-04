@@ -7,8 +7,10 @@
 
 ```text
 CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_MCP_URL=http://127.0.0.1:3005/mcp
-CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_AUTH_TOKEN=<与 MCP_AUTH_TOKEN 一致>
 ```
+
+插件声明 `identity.audience=chatdata-ontology`、`identity.scope=ontology:read`；
+ChatData 每次枚举和调用前动态签发短时 JWT，插件不保存静态 token。
 
 生产环境使用 HTTPS；本地回环地址允许 HTTP。插件为 `required=true`，项目绑定后
 MCP 不可用会直接阻断装配，不会静默退回主项目内建查询能力。

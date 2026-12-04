@@ -36,6 +36,8 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import RequestParamsMeta
 from pydantic import BaseModel, Field, create_model
 
+from apps.agent_app.contracts.mcp_identity import McpAccessToken, McpIdentityPort, McpIdentityRequest
+from apps.agent_app.mcp_identity import issue_mcp_access_token
 from apps.agent_app.runtime_config import read_positive_int_env
 from utils.logger import get_logger
 
@@ -81,22 +83,12 @@ def _contains_timeout_error(error: BaseException) -> bool:
 
 def build_mcp_caller_meta(
     *,
-    user_id: str | None,
-    user_name: str | None,
     request_time: str | None = None,
     conversation_id: str | None = None,
     query_text: str | None = None,
 ) -> RequestParamsMeta | None:
-    """构造 tools/call 的可信调用者元数据；没有身份时不发送空壳。"""
-    normalized_user_id = str(user_id or "").strip()
-    normalized_user_name = str(user_name or "").strip()
-    if not normalized_user_id and not normalized_user_name:
-        return None
-    meta = {
-        "user_id": normalized_user_id,
-        "user_name": normalized_user_name,
-        "request_time": request_time or datetime.now().strftime(MCP_REQUEST_TIME_FORMAT),
-    }
+    """构造 tools/call 的非身份请求元数据；身份只进入 JWT claims。"""
+    meta: dict[str, str] = {}
     for key, value in {
         "conversation_id": conversation_id,
         "query_text": query_text,
@@ -104,6 +96,9 @@ def build_mcp_caller_meta(
         normalized = str(value or "").strip()
         if normalized:
             meta[key] = normalized
+    if not meta:
+        return None
+    meta["request_time"] = request_time or datetime.now().strftime(MCP_REQUEST_TIME_FORMAT)
     return cast(RequestParamsMeta, meta)
 
 
@@ -250,6 +245,65 @@ def _configs_signature(configs: list[MCPServerConfig]) -> str:
     return hashlib.blake2s(payload.encode("utf-8"), digest_size=16).hexdigest()
 
 
+def _tools_cache_signature(
+    configs: list[MCPServerConfig],
+    *,
+    user_id: str,
+    user_name: str,
+    project_id: str,
+    conversation_id: str,
+) -> str:
+    """配置与调用者上下文共同决定工具清单缓存，避免跨用户复用。"""
+    identity_payload = json.dumps(
+        {
+            "user_id": user_id,
+            "user_name": user_name,
+            "project_id": project_id,
+            "conversation_id": conversation_id,
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.blake2s(
+        f"{_configs_signature(configs)}:{identity_payload}".encode(),
+        digest_size=16,
+    ).hexdigest()
+
+
+def authorize_mcp_server_config(
+    config: MCPServerConfig,
+    *,
+    user_id: str | None,
+    user_name: str | None = None,
+    project_id: str | None = None,
+    conversation_id: str | None = None,
+    identity_provider: McpIdentityPort | None = None,
+) -> tuple[MCPServerConfig, McpAccessToken]:
+    """为一次 MCP 连接签发 JWT，并覆盖 Authorization header。"""
+    normalized_user_id = str(user_id or "").strip()
+    if not normalized_user_id:
+        raise RuntimeError("JWT identity mode requires user_id")
+    request = McpIdentityRequest(
+        user_id=normalized_user_id,
+        user_name=str(user_name or "").strip(),
+        audience=config.identity.audience,
+        scope=config.identity.scope,
+        project_id=str(project_id or "").strip(),
+        conversation_id=str(conversation_id or "").strip(),
+    )
+    issued = (
+        identity_provider.issue_access_token(request)
+        if identity_provider is not None
+        else issue_mcp_access_token(request)
+    )
+    if not issued.token or issued.expires_at <= int(time.time()):
+        raise RuntimeError("MCP identity returned an invalid or expired access token")
+    headers = {name: value for name, value in config.headers.items() if name.lower() != "authorization"}
+    headers["Authorization"] = f"Bearer {issued.token}"
+    return replace(config, headers=headers), issued
+
+
 class MCPToolManager:
     """MCP 工具枚举/调用/健康检查的统一入口。"""
 
@@ -261,6 +315,7 @@ class MCPToolManager:
         cache_ttl_seconds: int | None = None,
         session_factory: Callable | None = None,
         config_loader: Callable[[str | None], list[MCPServerConfig]] | None = None,
+        identity_provider: McpIdentityPort | None = None,
     ) -> None:
         self._tool_timeout = (
             tool_timeout_seconds if tool_timeout_seconds is not None else default_mcp_tool_timeout_ms() // 1_000
@@ -279,6 +334,7 @@ class MCPToolManager:
             )
         )
         self._config_loader = config_loader or load_mcp_server_configs
+        self._identity_provider = identity_provider
         self._tools_cache: list[MCPToolInfo] | None = None
         self._cache_time = 0.0
         self._cache_signature: str | None = None
@@ -298,16 +354,29 @@ class MCPToolManager:
         self,
         *,
         username: str | None = None,
+        user_id: str | None = None,
+        user_name: str | None = None,
+        project_id: str | None = None,
+        conversation_id: str | None = None,
         force_refresh: bool = False,
     ) -> list[MCPToolInfo]:
         """枚举当前授权范围可见的 MCP server 工具（TTL + 配置指纹缓存）。
 
-        ``username=None`` 仅供系统/管理端读取全量；普通运行必须传入可信
-        username。缓存命中要求配置指纹一致，因此不同用户的可见 server 集合
-        不会复用同一份工具清单。
+        每个 server 的 ``tools/list`` 都使用当前调用者 JWT。缓存键同时包含
+        调用者与项目上下文，禁止把某个用户枚举出的工具清单复用于其他用户。
         """
         configs = self._config_loader(username)
-        signature = _configs_signature(configs)
+        normalized_user_id = str(user_id or "").strip()
+        normalized_user_name = str(user_name or username or "").strip() or normalized_user_id
+        normalized_project_id = str(project_id or "").strip()
+        normalized_conversation_id = str(conversation_id or "").strip()
+        signature = _tools_cache_signature(
+            configs,
+            user_id=normalized_user_id,
+            user_name=normalized_user_name,
+            project_id=normalized_project_id,
+            conversation_id=normalized_conversation_id,
+        )
         # 配置指纹先于 TTL 判断：manifest 改了即使 TTL 未到也要重新枚举，
         # 否则跨 worker 场景会继续用旧 label/approval 最多一个 TTL 周期。
         if not force_refresh and self._cache_fresh() and self._cache_signature == signature:
@@ -317,11 +386,20 @@ class MCPToolManager:
             self._cache_time = time.monotonic()
             self._cache_signature = signature
             return []
+        if not normalized_user_id:
+            raise RuntimeError("JWT identity mode requires user_id")
         tools: list[MCPToolInfo] = []
         server_ttls: list[int] = []
         for config in configs:
             try:
-                server_tools, ttl_ms = await self._list_server_tools(config)
+                effective_config, _issued = self._config_for_identity(
+                    config,
+                    user_id=normalized_user_id,
+                    user_name=normalized_user_name,
+                    project_id=normalized_project_id,
+                    conversation_id=normalized_conversation_id,
+                )
+                server_tools, ttl_ms = await self._list_server_tools(effective_config)
                 tools.extend(server_tools)
                 if ttl_ms is not None:
                     server_ttls.append(ttl_ms)
@@ -405,10 +483,23 @@ class MCPToolManager:
         self,
         *,
         username: str | None = None,
+        user_id: str | None = None,
+        user_name: str | None = None,
+        project_id: str | None = None,
+        conversation_id: str | None = None,
         force_refresh: bool = False,
     ) -> list[MCPToolInfo]:
         """同步入口：供 agent 装配（同步函数）读取 MCP 工具清单。"""
-        return _run_coro_sync(self.list_tools_async(username=username, force_refresh=force_refresh))
+        return _run_coro_sync(
+            self.list_tools_async(
+                username=username,
+                user_id=user_id,
+                user_name=user_name,
+                project_id=project_id,
+                conversation_id=conversation_id,
+                force_refresh=force_refresh,
+            )
+        )
 
     def get_display_name(self, qualified_name: str) -> str:
         """按限定名查展示名（只读 TTL 缓存，不触发网络枚举）；未命中返回空串。"""
@@ -422,6 +513,25 @@ class MCPToolManager:
 
     # ---- 调用 ----
 
+    def _config_for_identity(
+        self,
+        config: MCPServerConfig,
+        *,
+        user_id: str | None,
+        user_name: str | None,
+        project_id: str | None,
+        conversation_id: str | None,
+    ) -> tuple[MCPServerConfig, McpAccessToken]:
+        """为本次连接签发 JWT，并覆盖 Authorization。"""
+        return authorize_mcp_server_config(
+            config,
+            user_id=user_id,
+            user_name=user_name,
+            project_id=project_id,
+            conversation_id=conversation_id,
+            identity_provider=self._identity_provider,
+        )
+
     async def call_tool_async(
         self,
         server_id: str,
@@ -434,6 +544,7 @@ class MCPToolManager:
         request_time: str | None = None,
         conversation_id: str | None = None,
         query_text: str | None = None,
+        project_id: str | None = None,
     ) -> str:
         """调用指定 server 的工具并返回文本结果。
 
@@ -443,24 +554,38 @@ class MCPToolManager:
 
         普通运行必须传入可信 username；server 必须以该用户的可见配置重新解析，
         避免只靠装配阶段过滤而被历史工具对象或直接调用绕过。
-        可信用户身份通过请求 ``_meta`` 注入，不进入模型可编辑的业务参数。
+        每次调用前签发短时 JWT；``_meta`` 只承载非身份请求上下文。
         """
         config = next((c for c in self._config_loader(username) if c.server_id == server_id), None)
         if config is None:
             raise ValueError(f"MCP server 未配置: {server_id}")
+        normalized_user_id = str(user_id or "").strip()
+        normalized_user_name = str(user_name or username or "").strip() or normalized_user_id
+        effective_config, issued = self._config_for_identity(
+            config,
+            user_id=normalized_user_id,
+            user_name=normalized_user_name,
+            project_id=project_id,
+            conversation_id=conversation_id,
+        )
         timeout_ms = config.resolve_tool(tool_name, self._tool_timeout * 1_000).timeout_ms or 0
         timeout_seconds = max(timeout_ms / 1_000, 1.0)
         timeout_message = f"MCP tool {server_id}/{tool_name} timed out after {timeout_seconds:g}s"
         caller_meta = build_mcp_caller_meta(
-            user_id=user_id,
-            user_name=user_name or username,
             request_time=request_time,
             conversation_id=conversation_id,
             query_text=query_text,
         )
         call_kwargs: dict[str, Any] = {"meta": caller_meta} if caller_meta is not None else {}
+        logger.info(
+            "mcp_call user_id=%s user_name=%s tool=%s jti=%s",
+            normalized_user_id or "-",
+            normalized_user_name or "-",
+            f"{server_id}/{tool_name}",
+            issued.jti,
+        )
         try:
-            async with self._session_factory(config) as client:
+            async with self._session_factory(effective_config) as client:
                 result = await asyncio.wait_for(
                     client.call_tool(tool_name, arguments or {}, **call_kwargs),
                     timeout=timeout_seconds,
@@ -475,17 +600,38 @@ class MCPToolManager:
 
     # ---- 健康检查 ----
 
-    async def check_health_async(self, server_id: str) -> bool:
+    async def check_health_async(
+        self,
+        server_id: str,
+        *,
+        username: str | None = None,
+        user_id: str | None = None,
+        user_name: str | None = None,
+        project_id: str | None = None,
+        conversation_id: str | None = None,
+    ) -> bool:
         """对单个 server 做健康检查（discover/initialize + 一次 ``tools/list`` 探针）。
 
         ``ping`` 已随 MCP 2026-07-28 移除，``tools/list`` 是新旧两代 server
-        都支持的轻量探针；进入 ``Client`` 上下文本身即完成协议协商。
+        都支持的轻量探针；进入 ``Client`` 上下文本身即完成协议协商。JWT-only
+        模式下没有可信调用者上下文时返回失败，不发起匿名探针。
         """
-        config = next((c for c in self._config_loader(None) if c.server_id == server_id), None)
+        config = next((c for c in self._config_loader(username) if c.server_id == server_id), None)
         if config is None:
             return False
+        normalized_user_id = str(user_id or "").strip()
+        if not normalized_user_id:
+            logger.warning("MCP server 健康检查缺少用户身份: id=%s", server_id)
+            return False
         try:
-            async with self._session_factory(config) as client:
+            effective_config, _issued = self._config_for_identity(
+                config,
+                user_id=normalized_user_id,
+                user_name=str(user_name or username or "").strip() or normalized_user_id,
+                project_id=project_id,
+                conversation_id=conversation_id,
+            )
+            async with self._session_factory(effective_config) as client:
                 await asyncio.wait_for(client.list_tools(), timeout=self._tool_timeout)
             return True
         except Exception as err:
@@ -584,6 +730,7 @@ def load_mcp_tools(
     user_id: str | None = None,
     conversation_id: str | None = None,
     query_text: str | None = None,
+    project_id: str | None = None,
 ) -> list[StructuredTool]:
     """agent 装配入口：枚举 MCP 工具并包装为 LangChain 工具；未配置时零开销返回空。
 
@@ -593,7 +740,13 @@ def load_mcp_tools(
     if not load_mcp_server_configs(username):
         return []
     manager = get_mcp_tool_manager()
-    tools_info = manager.list_tools(username=username)
+    tools_info = manager.list_tools(
+        username=username,
+        user_id=user_id,
+        user_name=username,
+        project_id=project_id,
+        conversation_id=conversation_id,
+    )
     if server_ids is not None:
         allowed = set(server_ids)
         tools_info = [info for info in tools_info if info.server_id in allowed]
@@ -608,6 +761,7 @@ def load_mcp_tools(
             user_name=username,
             conversation_id=conversation_id,
             query_text=query_text,
+            project_id=project_id,
         )
 
     return build_langchain_tools(tools_info, call_tool_async=_call_as_user)
@@ -617,6 +771,7 @@ __all__ = [
     "MCPRequiredServerError",
     "MCPToolInfo",
     "MCPToolManager",
+    "authorize_mcp_server_config",
     "build_mcp_caller_meta",
     "build_langchain_tools",
     "get_mcp_tool_display_name",

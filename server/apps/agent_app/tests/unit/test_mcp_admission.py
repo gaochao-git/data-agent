@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from apps.agent_app.contracts.mcp_identity import McpAccessToken
 from apps.agent_app.mcp.admission import (
     MCP_ALLOWED_HOSTS_ENV,
     MCP_MAX_TOOLS_ENV,
@@ -16,7 +18,7 @@ from apps.agent_app.mcp.admission import (
     validate_mcp_server_config,
     validate_mcp_server_tools,
 )
-from apps.agent_app.mcp.config import MCPServerConfig
+from apps.agent_app.mcp.config import MCPIdentityConfig, MCPServerConfig
 from apps.agent_app.mcp.manager import MCPToolManager
 
 
@@ -216,6 +218,10 @@ def test_valid_tools_pass():
 
 
 def _make_manager_with_tools(tools):
+    class IdentityProvider:
+        def issue_access_token(self, _request):
+            return McpAccessToken(token="test-token", expires_at=int(time.time()) + 60, jti="test-jti")
+
     @asynccontextmanager
     async def factory(_config):
         class FakeClient:
@@ -234,8 +240,14 @@ def _make_manager_with_tools(tools):
         tool_timeout_seconds=5,
         cache_ttl_seconds=60,
         session_factory=factory,
+        identity_provider=IdentityProvider(),
         config_loader=lambda _username: [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://x/mcp")
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://x/mcp",
+                identity=MCPIdentityConfig(audience="chatdata-test", scope="test:read"),
+            )
         ],
     )
 
@@ -243,13 +255,13 @@ def _make_manager_with_tools(tools):
 @pytest.mark.asyncio
 async def test_manager_skips_server_with_empty_tools():
     manager = _make_manager_with_tools([])
-    assert await manager.list_tools_async() == []
+    assert await manager.list_tools_async(user_id="10001") == []
 
 
 @pytest.mark.asyncio
 async def test_manager_keeps_server_with_valid_tools():
     manager = _make_manager_with_tools([SimpleNamespace(name="echo", description="回显", input_schema={})])
-    infos = await manager.list_tools_async()
+    infos = await manager.list_tools_async(user_id="10001")
     assert [info.qualified_name for info in infos] == ["mcp_srv_echo"]
 
 

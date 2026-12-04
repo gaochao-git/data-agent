@@ -38,7 +38,7 @@ metadata:
 ## 3. MCP server（可选）
 
 模板的 `plugin.json` 已内置一个 `enabled: false` 的 streamable_http 示例；
-修改 `url` / `headers` 后把 `enabled` 改为 `true`。示例：
+修改 `url` / `identity` 后把 `enabled` 改为 `true`。示例：
 
 ```json
 {
@@ -46,8 +46,9 @@ metadata:
   "transport": "streamable_http",
   "url": "https://mcp.example.com/mcp",
   "enabled": false,
-  "headers": {
-    "Authorization": "Bearer <token>"
+  "identity": {
+    "audience": "chatdata-demo",
+    "scope": "demo:read"
   },
   "tools": {
     "read_data": {
@@ -65,6 +66,7 @@ metadata:
 
 - `transport`：只支持 `streamable_http`；
 - `enabled`：`false` 表示该 server 只保留声明、不参与装配；模板默认 `false`，改成 `true` 才会连接；
+- `identity`：声明目标 MCP server 的 JWT `audience` 和必须包含的 `scope`；ChatData 在每次枚举/调用前动态签发短时 JWT，禁止配置静态 `Authorization` header；
 - `tools`：按 MCP 原始工具名配置，每项支持 `label`（展示名）、`approval`（`ask`/`allow`）、`timeout_ms`（毫秒）；
 - 未配置的工具走默认：`label`=工具名、`approval`=ask、`timeout_ms`=全局默认；
 - 安装时会做 MCP 准入检查，未通过会拒绝安装。
@@ -104,7 +106,7 @@ Mcp-Method: server/discover | tools/list | tools/call
 - Java：官方 Java SDK `2.2.0-M1` 已有 modern server（server-only，modern client 尚未支持），生产接入需评估里程碑版本风险；
 - 其他语言/框架需确认已实现 2026-07-28 协议，不能只实现旧版 Streamable HTTP。
 
-生产要求 HTTPS；本地回环地址例外。MCP Server 侧必须自行实现 Bearer Token 鉴权
+生产要求 HTTPS；本地回环地址例外。MCP Server 侧必须自行实现 RS256 JWT 验签
 和网络访问限制。
 
 ## 4. 打包安装

@@ -7,6 +7,7 @@ MCP server 响应，不需要真实进程/网络；真实传输（stdio/http/sse
 
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -14,8 +15,10 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
+from apps.agent_app.contracts.mcp_identity import McpAccessToken  # noqa: E402
 from apps.agent_app.mcp import manager as manager_module  # noqa: E402
 from apps.agent_app.mcp.config import (  # noqa: E402
+    MCPIdentityConfig,
     MCPServerConfig,
     MCPServerConfigError,
     MCPToolPolicy,
@@ -32,6 +35,14 @@ from apps.agent_app.mcp.manager import (  # noqa: E402
     reset_mcp_tool_manager,
     sanitize_mcp_tool_name,
 )
+
+
+@pytest.fixture(autouse=True)
+def _bind_plugin_mcp_source(monkeypatch):
+    from apps.agent_app.contracts import mcp_server_source
+    from apps.chat_data_app.services.plugin_loader import PluginMcpServerSource
+
+    monkeypatch.setattr(mcp_server_source, "_source", PluginMcpServerSource())
 
 
 def _tool_obj(name: str, description: str, schema: dict):
@@ -60,6 +71,23 @@ def _call_result(text: str, *, is_error: bool = False, result_type: str | None =
         isError=is_error,
         resultType=result_type,
     )
+
+
+class _TestIdentityProvider:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def issue_access_token(self, _request):
+        self.count += 1
+        return McpAccessToken(
+            token=f"signed-{self.count}",
+            expires_at=int(time.time()) + 60,
+            jti=f"jti-{self.count}",
+        )
+
+
+def _identity(audience: str = "chatdata-test", scope: str = "test:read") -> MCPIdentityConfig:
+    return MCPIdentityConfig(audience=audience, scope=scope)
 
 
 def _fake_client(response_builder):
@@ -118,10 +146,16 @@ def _make_manager(*, config_loader=None, cache_ttl=60):
         tool_timeout_seconds=10,
         cache_ttl_seconds=cache_ttl,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=config_loader
         or (
             lambda _username: [
-                MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+                MCPServerConfig(
+                    server_id="srv",
+                    transport="streamable_http",
+                    url="https://mcp.example.com/mcp",
+                    identity=_identity(),
+                )
             ]
         ),
     )
@@ -133,7 +167,12 @@ def _make_manager(*, config_loader=None, cache_ttl=60):
 
 def test_parse_mcp_server_config_streamable_http_ok():
     config = parse_mcp_server_config(
-        {"id": "fs", "transport": "streamable_http", "url": "https://mcp.example.com/mcp"},
+        {
+            "id": "fs",
+            "transport": "streamable_http",
+            "url": "https://mcp.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+        },
         source="env",
     )
     assert config.server_id == "fs"
@@ -144,7 +183,13 @@ def test_parse_mcp_server_config_streamable_http_ok():
 
 def test_parse_mcp_server_config_http_ok():
     config = parse_mcp_server_config(
-        {"id": "remote", "transport": "streamable_http", "url": "https://mcp.example.com/mcp", "headers": {"k": "v"}},
+        {
+            "id": "remote",
+            "transport": "streamable_http",
+            "url": "https://mcp.example.com/mcp",
+            "headers": {"k": "v"},
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+        },
         source="env",
     )
     assert config.url == "https://mcp.example.com/mcp"
@@ -157,6 +202,7 @@ def test_parse_mcp_server_config_tools_ok():
             "id": "srv",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
             "tools": {
                 "echo": {"label": " 回显 ", "approval": "allow", "timeout_ms": 10000},
                 "greet": {"label": "问候"},
@@ -192,6 +238,7 @@ def test_parse_mcp_server_config_rejects_invalid_tools(tools):
                 "id": "ok",
                 "transport": "streamable_http",
                 "url": "https://mcp.example.com/mcp",
+                "identity": {"audience": "chatdata-test", "scope": "test:read"},
                 "tools": tools,
             },
             source="env",
@@ -204,6 +251,7 @@ def test_parse_mcp_server_config_caps_tool_timeout():
             "id": "ok",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
             "tools": {"slow": {"timeout_ms": 99_999_999}},
         },
         source="env",
@@ -219,6 +267,7 @@ def test_parse_mcp_server_config_rejects_legacy_tool_maps(legacy_key):
                 "id": "ok",
                 "transport": "streamable_http",
                 "url": "https://mcp.example.com/mcp",
+                "identity": {"audience": "chatdata-test", "scope": "test:read"},
                 legacy_key: {"echo": "allow"},
             },
             source="env",
@@ -250,8 +299,19 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
     from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
-        {"id": "off", "transport": "streamable_http", "url": "https://off.example.com/mcp", "enabled": False},
-        {"id": "on", "transport": "streamable_http", "url": "https://on.example.com/mcp"},
+        {
+            "id": "off",
+            "transport": "streamable_http",
+            "url": "https://off.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "enabled": False,
+        },
+        {
+            "id": "on",
+            "transport": "streamable_http",
+            "url": "https://on.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+        },
         # stdio 默认被准入拒绝
         {"id": "stdio", "transport": "stdio", "command": "npx"},
     ]
@@ -271,25 +331,24 @@ def test_load_required_plugin_mcp_server_resolves_env_placeholders(monkeypatch):
             "transport": "streamable_http",
             "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
             "required": True,
-            "headers": {"Authorization": "Bearer ${CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN}"},
+            "identity": {"audience": "chatdata-query", "scope": "query:read"},
             "tools": {"query_execute": {"approval": "allow"}},
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
     monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", "mcp-token")
 
     configs = load_mcp_server_configs()
 
     assert [config.server_id for config in configs] == ["chatdata"]
     query_config = configs[0]
     assert query_config.url == "http://127.0.0.1:3004/mcp"
-    assert query_config.headers == {"Authorization": "Bearer mcp-token"}
+    assert query_config.identity == MCPIdentityConfig(audience="chatdata-query", scope="query:read")
     assert query_config.required is True
     assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
 
 
-def test_load_required_plugin_mcp_server_requires_token(monkeypatch):
+def test_load_required_plugin_mcp_server_requires_identity(monkeypatch):
     from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
@@ -298,14 +357,12 @@ def test_load_required_plugin_mcp_server_requires_token(monkeypatch):
             "transport": "streamable_http",
             "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
             "required": True,
-            "headers": {"Authorization": "Bearer ${CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN}"},
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
     monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
-    monkeypatch.delenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", raising=False)
 
-    with pytest.raises(MCPServerConfigError, match="CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN"):
+    with pytest.raises(MCPServerConfigError, match="identity"):
         load_mcp_server_configs()
 
 
@@ -318,6 +375,7 @@ def test_load_required_plugin_mcp_server_rejects_invalid_config(monkeypatch):
             "transport": "streamable_http",
             "url": "not-a-url",
             "required": True,
+            "identity": {"audience": "chatdata-query", "scope": "query:read"},
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
@@ -344,7 +402,7 @@ def test_sanitize_mcp_tool_name():
 @pytest.mark.asyncio
 async def test_list_tools_async_enumerates_and_caches():
     manager, opens = _make_manager()
-    tools = await manager.list_tools_async()
+    tools = await manager.list_tools_async(user_id="10001")
     assert opens["count"] == 1
     names = {tool.qualified_name for tool in tools}
     assert "mcp_srv_echo" in names
@@ -357,11 +415,11 @@ async def test_list_tools_async_enumerates_and_caches():
     assert echo_info.input_schema["properties"] == {"text": {"type": "string"}}
     assert echo_info.input_schema["required"] == ["text"]
     # 命中缓存不再打开会话
-    again = await manager.list_tools_async()
+    again = await manager.list_tools_async(user_id="10001")
     assert opens["count"] == 1
     assert {t.qualified_name for t in again} == names
     # 强刷重新枚举
-    await manager.list_tools_async(force_refresh=True)
+    await manager.list_tools_async(user_id="10001", force_refresh=True)
     assert opens["count"] == 2
 
 
@@ -369,12 +427,22 @@ async def test_list_tools_async_enumerates_and_caches():
 async def test_list_tools_async_fail_soft_on_bad_server():
     def config_loader(_username):
         return [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp"),
-            MCPServerConfig(server_id="bad", transport="streamable_http", url="https://bad.example.com/mcp"),
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity(),
+            ),
+            MCPServerConfig(
+                server_id="bad",
+                transport="streamable_http",
+                url="https://bad.example.com/mcp",
+                identity=_identity(),
+            ),
         ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
-    tools = await manager.list_tools_async()
+    tools = await manager.list_tools_async(user_id="10001")
     assert {t.server_id for t in tools} == {"srv"}
 
 
@@ -389,27 +457,36 @@ async def test_list_tools_async_fails_closed_for_required_server():
         tool_timeout_seconds=10,
         cache_ttl_seconds=60,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
             MCPServerConfig(
                 server_id="required",
                 transport="streamable_http",
                 url="https://query.example.com/mcp",
                 required=True,
+                identity=_identity(),
             )
         ],
     )
 
     with pytest.raises(MCPRequiredServerError, match="query mcp unavailable"):
-        await manager.list_tools_async()
+        await manager.list_tools_async(user_id="10001")
 
 
 @pytest.mark.asyncio
 async def test_list_tools_async_dedupes_colliding_qualified_names():
     def config_loader(_username):
-        return [MCPServerConfig(server_id="s" * 80, transport="streamable_http", url="https://long.example.com/mcp")]
+        return [
+            MCPServerConfig(
+                server_id="s" * 80,
+                transport="streamable_http",
+                url="https://long.example.com/mcp",
+                identity=_identity(),
+            )
+        ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
-    tools = await manager.list_tools_async()
+    tools = await manager.list_tools_async(user_id="10001")
     qualified = [t.qualified_name for t in tools]
     assert len(qualified) == len(set(qualified))
 
@@ -424,12 +501,13 @@ async def test_list_tools_async_tools_config_and_fallback():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
+                identity=_identity(),
                 tools={"echo": MCPToolPolicy(label="回显输入", approval="allow", timeout_ms=12000)},
             ),
         ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
-    tools = await manager.list_tools_async()
+    tools = await manager.list_tools_async(user_id="10001")
     by_qualified = {t.qualified_name: t for t in tools}
     assert by_qualified["mcp_srv_echo"].label == "回显输入"
     assert by_qualified["mcp_srv_echo"].approval == "allow"
@@ -451,16 +529,17 @@ async def test_list_tools_async_invalidates_on_config_change():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
+                identity=_identity(),
                 tools={"echo": MCPToolPolicy(approval=state["approval"])},
             ),
         ]
 
     manager, opens = _make_manager(config_loader=config_loader)
-    first = {t.qualified_name: t for t in await manager.list_tools_async()}
+    first = {t.qualified_name: t for t in await manager.list_tools_async(user_id="10001")}
     assert first["mcp_srv_echo"].approval == "allow"
 
     state["approval"] = "ask"
-    second = {t.qualified_name: t for t in await manager.list_tools_async()}
+    second = {t.qualified_name: t for t in await manager.list_tools_async(user_id="10001")}
     assert second["mcp_srv_echo"].approval == "ask"
     assert opens["count"] == 2
 
@@ -475,6 +554,7 @@ def test_session_timeout_covers_longest_tool_timeout():
         server_id="srv",
         transport="streamable_http",
         url="https://mcp.example.com/mcp",
+        identity=_identity(),
         tools={"slow": MCPToolPolicy(timeout_ms=120_000)},
     )
     assert manager._session_timeout_seconds(config) == 120
@@ -515,12 +595,12 @@ def test_dedupe_qualified_names_preserves_timeout_and_configured():
 @pytest.mark.asyncio
 async def test_call_tool_async_returns_text():
     manager, _opens = _make_manager()
-    result = await manager.call_tool_async("srv", "echo", {"text": "hi"})
+    result = await manager.call_tool_async("srv", "echo", {"text": "hi"}, user_id="10001")
     assert result == "echo: hi"
 
 
 @pytest.mark.asyncio
-async def test_call_tool_async_injects_trusted_caller_meta():
+async def test_call_tool_async_injects_only_request_meta():
     captured = {}
 
     @asynccontextmanager
@@ -541,8 +621,14 @@ async def test_call_tool_async_injects_trusted_caller_meta():
     manager = MCPToolManager(
         tool_timeout_seconds=10,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity("chatdata-query", "query:read"),
+            )
         ],
     )
 
@@ -561,12 +647,197 @@ async def test_call_tool_async_injects_trusted_caller_meta():
     assert result == "ok"
     assert captured["arguments"] == {"text": "hi"}
     assert captured["meta"] == {
-        "user_id": "10001",
-        "user_name": "测试用户",
         "request_time": "2026-12-03 18:00:00",
         "conversation_id": "conv_a",
         "query_text": "查交易",
     }
+
+
+def test_parse_mcp_identity_config_is_explicit():
+    config = parse_mcp_server_config(
+        {
+            "id": "srv",
+            "transport": "streamable_http",
+            "url": "https://mcp.example.com/mcp",
+            "identity": {"audience": "chatdata-query", "scope": "query:read"},
+        },
+        source="test",
+    )
+
+    assert config.identity.audience == "chatdata-query"
+    assert config.identity.scope == "query:read"
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        None,
+        {"audience": "chatdata-query"},
+        {"scope": "query:read"},
+        {"audience": "chatdata-query", "scope": "query:read", "mode": "jwt"},
+    ],
+)
+def test_parse_mcp_identity_config_rejects_ambiguity(identity):
+    with pytest.raises(MCPServerConfigError):
+        parse_mcp_server_config(
+            {
+                "id": "srv",
+                "transport": "streamable_http",
+                "url": "https://mcp.example.com/mcp",
+                **({"identity": identity} if identity is not None else {}),
+            },
+            source="test",
+        )
+
+
+def test_parse_mcp_identity_rejects_static_authorization_header():
+    with pytest.raises(MCPServerConfigError, match="Authorization"):
+        parse_mcp_server_config(
+            {
+                "id": "srv",
+                "transport": "streamable_http",
+                "url": "https://mcp.example.com/mcp",
+                "headers": {"Authorization": "Bearer static"},
+                "identity": {"audience": "chatdata-query", "scope": "query:read"},
+            },
+            source="test",
+        )
+
+
+@pytest.mark.asyncio
+async def test_call_tool_mints_jwt_per_call_and_omits_identity_meta():
+    captured: dict[str, object] = {}
+    calls: list[dict[str, object]] = []
+
+    class _IdentityProvider:
+        def __init__(self):
+            self.requests = []
+            self.count = 0
+
+        def issue_access_token(self, request):
+            self.count += 1
+            self.requests.append(request)
+            return McpAccessToken(
+                token=f"signed-{self.count}",
+                expires_at=int(time.time()) + 60,
+                jti=f"jti-{self.count}",
+            )
+
+    identity_provider = _IdentityProvider()
+
+    @asynccontextmanager
+    async def factory(config):
+        captured["config"] = config
+
+        class Client:
+            async def call_tool(self, name, arguments, *, meta=None):
+                captured.update(name=name, arguments=arguments, meta=meta)
+                calls.append({"meta": meta, "arguments": arguments})
+                return _call_result("ok")
+
+        yield Client()
+
+    manager = MCPToolManager(
+        tool_timeout_seconds=10,
+        session_factory=factory,
+        identity_provider=identity_provider,
+        config_loader=lambda _username: [
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                headers={"X-Client": "chatdata"},
+                identity=MCPIdentityConfig(audience="chatdata-query", scope="query:read"),
+            )
+        ],
+    )
+
+    await manager.call_tool_async(
+        "srv",
+        "echo",
+        {"text": "hi"},
+        username="测试用户",
+        user_id="10001",
+        request_time="2026-12-04 12:00:00",
+        conversation_id="conv_a",
+        query_text="查交易",
+        project_id="project_a",
+    )
+    await manager.call_tool_async(
+        "srv",
+        "echo",
+        {"text": "second"},
+        username="测试用户",
+        user_id="10001",
+        conversation_id="conv_a",
+        project_id="project_a",
+    )
+
+    first_request = identity_provider.requests[0]
+    assert first_request.user_id == "10001"
+    assert first_request.user_name == "测试用户"
+    assert first_request.project_id == "project_a"
+    assert first_request.conversation_id == "conv_a"
+    assert identity_provider.count == 2
+    assert captured["config"].headers == {"X-Client": "chatdata", "Authorization": "Bearer signed-2"}
+    assert calls[0]["meta"] == {
+        "conversation_id": "conv_a",
+        "query_text": "查交易",
+        "request_time": "2026-12-04 12:00:00",
+    }
+    assert "user_id" not in calls[0]["meta"]
+    assert "user_name" not in calls[0]["meta"]
+
+
+@pytest.mark.asyncio
+async def test_call_tool_fails_closed_without_user_or_token(monkeypatch):
+    @asynccontextmanager
+    async def factory(_config):
+        class Client:
+            async def call_tool(self, name, arguments, *, meta=None):
+                return _call_result("must-not-run")
+
+        yield Client()
+
+    config = MCPServerConfig(
+        server_id="srv",
+        transport="streamable_http",
+        url="https://mcp.example.com/mcp",
+        identity=MCPIdentityConfig(audience="chatdata-query", scope="query:read"),
+    )
+    manager = MCPToolManager(
+        session_factory=factory,
+        config_loader=lambda _username: [config],
+    )
+
+    with pytest.raises(RuntimeError, match="requires user_id"):
+        await manager.call_tool_async("srv", "echo", {})
+
+    class _ExpiredProvider:
+        def issue_access_token(self, _request):
+            return McpAccessToken(token="expired", expires_at=int(time.time()) - 1, jti="jti")
+
+    manager._identity_provider = _ExpiredProvider()
+    with pytest.raises(RuntimeError, match="expired"):
+        await manager.call_tool_async("srv", "echo", {}, user_id="10001")
+
+    manager._identity_provider = None
+
+    def unavailable(_request):
+        raise RuntimeError("identity unavailable")
+
+    monkeypatch.setattr(manager_module, "issue_mcp_access_token", unavailable)
+    with pytest.raises(RuntimeError, match="identity unavailable"):
+        await manager.call_tool_async("srv", "echo", {}, user_id="10001")
+
+
+def test_build_mcp_caller_meta_contains_no_identity():
+    meta = manager_module.build_mcp_caller_meta(
+        request_time="2026-12-04 12:00:00",
+        conversation_id="conv_a",
+    )
+
+    assert meta == {"conversation_id": "conv_a", "request_time": "2026-12-04 12:00:00"}
 
 
 @pytest.mark.asyncio
@@ -574,25 +845,35 @@ async def test_mcp_tools_and_calls_are_scoped_by_username():
     def config_loader(username):
         if username != "张三":
             return []
-        return [MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")]
+        return [
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity(),
+            )
+        ]
 
     manager, opens = _make_manager(config_loader=config_loader)
 
-    assert await manager.list_tools_async(username="李四") == []
+    assert await manager.list_tools_async(username="李四", user_id="10002") == []
     assert opens["count"] == 0
-    assert {tool.qualified_name for tool in await manager.list_tools_async(username="张三")} >= {
+    assert {tool.qualified_name for tool in await manager.list_tools_async(username="张三", user_id="10001")} >= {
         "mcp_srv_echo",
         "mcp_srv_greet",
     }
     with pytest.raises(ValueError, match="MCP server 未配置"):
-        await manager.call_tool_async("srv", "echo", {"text": "blocked"}, username="李四")
-    assert await manager.call_tool_async("srv", "echo", {"text": "allowed"}, username="张三") == "echo: allowed"
+        await manager.call_tool_async("srv", "echo", {"text": "blocked"}, username="李四", user_id="10002")
+    assert (
+        await manager.call_tool_async("srv", "echo", {"text": "allowed"}, username="张三", user_id="10001")
+        == "echo: allowed"
+    )
 
 
 @pytest.mark.asyncio
 async def test_call_tool_async_optional_param_defaults():
     manager, _opens = _make_manager()
-    result = await manager.call_tool_async("srv", "greet", {"name": "world"})
+    result = await manager.call_tool_async("srv", "greet", {"name": "world"}, user_id="10001")
     assert result == "hello, world"
 
 
@@ -620,11 +901,17 @@ async def test_call_tool_async_marks_input_required_result():
     manager = MCPToolManager(
         tool_timeout_seconds=10,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity(),
+            )
         ],
     )
-    result = await manager.call_tool_async("srv", "ask", {})
+    result = await manager.call_tool_async("srv", "ask", {}, user_id="10001")
     assert result.startswith("[mcp tool input_required]")
 
 
@@ -645,11 +932,17 @@ async def test_list_tools_async_adopts_server_ttl_hint():
         tool_timeout_seconds=10,
         cache_ttl_seconds=300,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity(),
+            )
         ],
     )
-    await manager.list_tools_async()
+    await manager.list_tools_async(user_id="10001")
     # 基础 TTL 不被永久改写；生效 TTL 取服务端提示换算的更短者
     assert manager._cache_ttl == 300
     assert manager._effective_cache_ttl == 30  # 30000ms → 30s
@@ -665,15 +958,16 @@ async def test_call_tool_async_unknown_server_raises():
 @pytest.mark.asyncio
 async def test_check_health_async():
     manager, _opens = _make_manager()
-    assert await manager.check_health_async("srv") is True
-    assert await manager.check_health_async("bad") is False
-    assert await manager.check_health_async("missing") is False
+    assert await manager.check_health_async("srv", user_id="10001") is True
+    assert await manager.check_health_async("bad", user_id="10001") is False
+    assert await manager.check_health_async("missing", user_id="10001") is False
+    assert await manager.check_health_async("srv") is False
 
 
 def test_sync_bridge_list_tools():
     """同步入口（装配路径）：无事件循环时直接 asyncio.run。"""
     manager, _opens = _make_manager()
-    tools = manager.list_tools()
+    tools = manager.list_tools(user_id="10001")
     assert {t.qualified_name for t in tools} >= {"mcp_srv_echo", "mcp_srv_greet"}
 
 
@@ -683,8 +977,12 @@ def test_sync_bridge_list_tools():
 @pytest.mark.asyncio
 async def test_build_langchain_tools_schema_and_call():
     manager, _opens = _make_manager()
-    tools_info = await manager.list_tools_async(force_refresh=True)
-    wrapped = build_langchain_tools(tools_info, call_tool_async=manager.call_tool_async)
+    tools_info = await manager.list_tools_async(user_id="10001", force_refresh=True)
+
+    async def _call_as_user(server_id, tool_name, arguments):
+        return await manager.call_tool_async(server_id, tool_name, arguments, user_id="10001")
+
+    wrapped = build_langchain_tools(tools_info, call_tool_async=_call_as_user)
     by_name = {tool.name: tool for tool in wrapped}
     assert set(by_name) == {"mcp_srv_echo", "mcp_srv_greet"}
     echo_tool = by_name["mcp_srv_echo"]
@@ -774,7 +1072,7 @@ def test_load_mcp_tools_empty_without_config(monkeypatch):
 async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monkeypatch):
     from apps.agent_app.mcp import manager as mcp_manager
 
-    calls: list[tuple[str, str | None, str | None, str | None]] = []
+    calls: list[tuple[str, str | None, str | None, str | None, str | None]] = []
     info = MCPToolInfo(
         server_id="srv",
         name="echo",
@@ -784,8 +1082,17 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
     )
 
     class _Manager:
-        def list_tools(self, *, username=None, force_refresh: bool = False):
-            calls.append(("list", username, None, None))
+        def list_tools(
+            self,
+            *,
+            username=None,
+            user_id=None,
+            user_name=None,
+            project_id=None,
+            conversation_id=None,
+            force_refresh: bool = False,
+        ):
+            calls.append(("list", username, user_id, user_name, project_id))
             return [info] if username == "张三" else []
 
         async def call_tool_async(
@@ -800,17 +1107,21 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
             request_time=None,
             conversation_id=None,
             query_text=None,
+            project_id=None,
         ):
-            calls.append(("call", username, user_id, user_name))
+            calls.append(("call", username, user_id, user_name, project_id))
             return f"{server_id}/{tool_name}:{arguments['text']}"
 
     monkeypatch.setattr(mcp_manager, "load_mcp_server_configs", lambda username=None: [object()])
     monkeypatch.setattr(mcp_manager, "get_mcp_tool_manager", lambda: _Manager())
 
-    tools = mcp_manager.load_mcp_tools(username="张三", user_id="10001")
+    tools = mcp_manager.load_mcp_tools(username="张三", user_id="10001", project_id="project_a")
     assert [tool.name for tool in tools] == ["mcp_srv_echo"]
     assert await tools[0].coroutine(text="hi") == "srv/echo:hi"
-    assert calls == [("list", "张三", None, None), ("call", "张三", "10001", "张三")]
+    assert calls == [
+        ("list", "张三", "10001", "张三", "project_a"),
+        ("call", "张三", "10001", "张三", "project_a"),
+    ]
 
 
 # ============ 插件 MCP 配置合并 ============
@@ -839,9 +1150,25 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
         SimpleNamespace(warning=lambda msg, *args: records.append(msg % args if args else str(msg))),
     )
     plugin_entries = [
-        {"id": "docs", "transport": "streamable_http", "url": "https://docs.example.com/mcp"},
-        {"id": "docs", "transport": "streamable_http", "url": "https://dup.example.com/mcp"},
-        {"id": "off", "transport": "streamable_http", "url": "https://off.example.com/mcp", "enabled": False},
+        {
+            "id": "docs",
+            "transport": "streamable_http",
+            "url": "https://docs.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+        },
+        {
+            "id": "docs",
+            "transport": "streamable_http",
+            "url": "https://dup.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+        },
+        {
+            "id": "off",
+            "transport": "streamable_http",
+            "url": "https://off.example.com/mcp",
+            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "enabled": False,
+        },
         {"id": "search", "transport": "sse", "url": "https://search.example.com/sse"},
         {"id": "bad id", "transport": "carrier-pigeon", "url": "https://x.example.com"},
     ]
@@ -863,12 +1190,13 @@ async def test_list_tools_async_keeps_ask_allow_approval_policy():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
+                identity=_identity(),
                 tools={"echo": MCPToolPolicy(approval="allow"), "greet": MCPToolPolicy(approval="ask")},
             ),
         ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
-    tools = await manager.list_tools_async()
+    tools = await manager.list_tools_async(user_id="10001")
     by_name = {tool.name: tool for tool in tools}
     assert by_name["echo"].approval == "allow"
     assert by_name["greet"].approval == "ask"
@@ -902,12 +1230,18 @@ async def test_call_tool_async_translates_wait_for_timeout():
     manager = MCPToolManager(
         tool_timeout_seconds=1,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity(),
+            )
         ],
     )
     with pytest.raises(TimeoutError, match="MCP tool srv/slow timed out after 1s"):
-        await manager.call_tool_async("srv", "slow", {})
+        await manager.call_tool_async("srv", "slow", {}, user_id="10001")
 
 
 @pytest.mark.asyncio
@@ -925,12 +1259,18 @@ async def test_call_tool_async_unwraps_taskgroup_timeout():
     manager = MCPToolManager(
         tool_timeout_seconds=1,
         session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
-            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+            MCPServerConfig(
+                server_id="srv",
+                transport="streamable_http",
+                url="https://mcp.example.com/mcp",
+                identity=_identity(),
+            )
         ],
     )
     with pytest.raises(TimeoutError, match="MCP tool srv/slow timed out after 1s"):
-        await manager.call_tool_async("srv", "slow", {})
+        await manager.call_tool_async("srv", "slow", {}, user_id="10001")
 
 
 @pytest.mark.asyncio
@@ -943,7 +1283,7 @@ async def test_tool_description_is_truncated_to_admission_limit(monkeypatch):
         lambda message, *args, **kwargs: warnings.append(str(message) % args if args else str(message)),
     )
     manager, _opens = _make_manager()
-    tools = await manager.list_tools_async()
+    tools = await manager.list_tools_async(user_id="10001")
     assert tools
     assert all(len(tool.description) <= 5 for tool in tools)
     assert any("tool_description_too_long" in message for message in warnings)

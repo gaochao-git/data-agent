@@ -12,8 +12,9 @@
       "transport": "streamable_http",
       "url": "https://mcp.example.com/mcp",
       "enabled": false,
-      "headers": {
-        "Authorization": "Bearer <token>"
+      "identity": {
+        "audience": "chatdata-demo",
+        "scope": "demo:read"
       },
       "tools": {
         "read_data": {

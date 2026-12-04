@@ -78,3 +78,44 @@ workspace/.system/tool-offload/  -> workspace/.system/tool-result/
 脚本幂等，目标已存在时不覆盖；只处理会话 `user-data`，不碰用户技能、插件和运行缓存。
 
 注意：历史消息里的旧 `result_path` 不会在数据库里自动改写，旧结果卡片可能需要重新查询或由前端按 `result_id` 重新定位。
+
+## MCP JWT 密钥
+
+每个部署环境只生成一套 RSA 密钥对，不能在每台 ChatData 副本或每个 MCP Server
+上分别生成。ChatData 读取私钥签发 JWT，所有 MCP Server 只读取同一把公钥验签。
+私钥不得提交到 Git；公钥不是秘密，可以进入模板或部署配置。
+
+公钥位置固定：
+
+```text
+server/conf/public.pem
+```
+
+私钥默认写到 `server/conf/private.pem`。生产环境应把私钥放到仓库外的受控目录，
+并通过 `MCP_IDENTITY_PRIVATE_KEY_FILE` 指定完整文件路径。
+
+从仓库根目录执行：
+
+```bash
+umask 077
+server/scripts/mcp_jwt_key.sh generate
+server/scripts/mcp_jwt_key.sh verify
+```
+
+生产环境指定私钥目录：
+
+```bash
+umask 077
+server/scripts/mcp_jwt_key.sh generate /etc/data-agent/mcp-jwt
+server/scripts/mcp_jwt_key.sh verify /etc/data-agent/mcp-jwt
+```
+
+然后分别配置：
+
+- 开发 ChatData：`MCP_IDENTITY_PRIVATE_KEY_FILE=<repo>/server/conf/private.pem`
+- 生产 ChatData：`MCP_IDENTITY_PRIVATE_KEY_FILE=/etc/data-agent/mcp-jwt/private.pem`
+- 每个 MCP Server：`MCP_IDENTITY_PUBLIC_KEY_FILE=<repo>/server/conf/public.pem`
+
+脚本不会覆盖已有密钥，也不会打印私钥。当前是单密钥方案，轮换时必须在一个发布
+窗口内同时切换 ChatData 和全部 MCP Server；需要无中断轮换时，再引入 `kid`
+和多公钥支持。
