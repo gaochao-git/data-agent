@@ -23,6 +23,16 @@ CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一
 `mcp_servers/query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
 不维护数据源组 ID。
 
+技能边界：
+
+- `data-analyzing`：语义模型检索、DSL/SQL 查询与结果分析；
+- `dashboard-builder`：系统技能，负责看板卡片规划、图表、布局、批量校验和 `.dashboard.json` 预览产物。
+
+系统看板技能不读取项目目录。卡片查询定义由数据查询技能提供，`dashboard_validate` 通过
+`required_skills` 加载该技能，看板写入仍由平台数据源组执行。
+
+语义模型治理在项目文件侧完成；Agent 侧不再提供治理技能或 YAML 自检 MCP 工具。
+
 该 MCP 声明为 `required=true`：未安装/未启用插件时 Agent 没有查询能力；插件启用后，
 配置缺失、连接失败、鉴权失败或工具不可用都会阻断 Agent 装配，不静默降级。
 

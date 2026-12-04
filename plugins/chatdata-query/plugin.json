@@ -2,7 +2,7 @@
   "name": "chatdata-query",
   "version": "1.0.0",
   "display_name": "ChatData 数据查询",
-  "description": "提供数据分析技能与 ChatData Query MCP。插件同时负责查询技能说明、工具策略和必需 MCP 连接，不包含查询执行实现。",
+  "description": "提供数据分析技能，并声明 ChatData Query MCP。插件负责技能说明、工具策略和必需 MCP 连接，不包含查询执行实现。",
   "skills": [
     "data-analyzing"
   ],
@@ -41,14 +41,7 @@
           "label": "校验看板",
           "approval": "allow",
           "required_skills": [
-            "data-analyzing"
-          ]
-        },
-        "semantic_model_check": {
-          "label": "校验语义模型",
-          "approval": "allow",
-          "required_skills": [
-            "data-analyzing"
+            "dashboard-builder"
           ]
         }
       }

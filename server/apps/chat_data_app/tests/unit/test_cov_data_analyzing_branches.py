@@ -1,7 +1,5 @@
 """ChatData query action branch coverage."""
 
-from types import SimpleNamespace
-
 import pytest
 
 from apps.chat_data_app.services.query import actions as query_actions
@@ -84,21 +82,3 @@ async def test_validate_dashboard_requires_ids_or_dict_payload():
             semantic_config_id="sc-1",
             context=_context(),
         )
-
-
-@pytest.mark.asyncio
-async def test_check_yaml_reports_duplicate_names(monkeypatch):
-    class _Manager:
-        async def get_datasource_async(self, _datasource_id):
-            return {"group_id": "g1"}
-
-    async def _prepare(*_args, **_kwargs):
-        return [], "重复模型名: a"
-
-    monkeypatch.setattr(query_actions, "get_datasource_manager", lambda: _Manager())
-    monkeypatch.setattr(query_actions, "prepare_ossie_import_models", _prepare)
-    monkeypatch.setattr(query_actions, "get_semantic_config_service", lambda: SimpleNamespace())
-
-    result = await query_actions.check_yaml(yaml_content="models: []", context=_context())
-    assert result.payload["stage"] == "duplicate_names"
-    assert result.payload["error"] == "重复模型名: a"

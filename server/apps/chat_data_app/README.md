@@ -136,10 +136,17 @@ index.vue
 ```
 
 查询能力整体由 `plugins/chatdata-query` 提供：插件声明 `data-analyzing` 技能和必需的 Query MCP，
-工具为 `query_list_targets`、`query_compile`、`query_execute`、`dashboard_validate`、
-`semantic_model_check`。MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
+工具为 `query_list_targets`、`query_compile`、`query_execute`、`dashboard_validate`。
+MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
 `services/query/actions.py`。插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
 不存在内建查询工具或静默降级。
+
+`dashboard_validate` 只要求先加载系统技能 `dashboard-builder`；查询工具仍要求先加载插件技能
+`data-analyzing`。看板技能负责规格、布局和预览，查询技能负责指标口径与 DSL，不在看板技能内
+读取项目语义文件。
+
+语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
+校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。
 
 DSL 模式为默认主链路：`NL -> DSL -> query_compile -> query_execute`；只有 DSL 无法表达查询结构时，才允许 `query_execute` 直接执行只读 SQL。两种模式通过 `dsl` / `sql` 参数二选一表达，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
 

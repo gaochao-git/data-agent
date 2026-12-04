@@ -35,33 +35,6 @@ def test_internal_query_action_forwards_trusted_context(client, auth_headers, mo
     assert captured["context"].operator_name == "测试用户"
 
 
-def test_internal_query_check_yaml_reads_conversation_workspace(client, auth_headers, monkeypatch):
-    captured = {}
-
-    async def fake_read(*_args, **_kwargs):
-        return {"content": "version: '1.0'"}
-
-    async def fake_dispatch(**kwargs):
-        captured.update(kwargs)
-        return QueryActionResult(action="check_yaml", payload={"success": True})
-
-    monkeypatch.setattr(query_internal, "read_conversation_workspace_file", fake_read)
-    monkeypatch.setattr(query_internal, "dispatch_query_action", fake_dispatch)
-    response = client.post(
-        "/internal/query/actions",
-        headers=auth_headers,
-        json={
-            "action": "check_yaml",
-            "action_payload": {"file_path": "/mnt/user-data/workspace/model.yaml"},
-            "datasource_id": "ds_a",
-            "conversation_id": "conv_a",
-        },
-    )
-
-    assert response.status_code == 200
-    assert captured["yaml_content"] == "version: '1.0'"
-
-
 def test_internal_query_action_returns_business_error(client, auth_headers, monkeypatch):
     async def fake_dispatch(**_kwargs):
         raise ValueError("语义模型不存在")

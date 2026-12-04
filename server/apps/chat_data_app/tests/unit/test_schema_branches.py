@@ -146,7 +146,7 @@ def test_normalize_dsl_accepts_json_string():
 
 
 # ---------------------------------------------------------------------------
-# 语义指标分型校验 / dashboard DSL 归一化 / check_yaml 迁移拒绝 / action 分发表
+# 语义指标分型校验 / dashboard DSL 归一化 / action 分发表
 # ---------------------------------------------------------------------------
 
 
@@ -215,16 +215,6 @@ def test_validate_dashboard_dsl_rejects_invalid_json():
 
     with pytest.raises(ValidationError, match="有效的 JSON"):
         _ValidateDashboardActionPayload(dsl="not-json{")
-
-
-def test_check_yaml_rejects_legacy_yaml_content():
-    """旧习惯 yaml_content 全文参数 → 给出可执行改法的迁移报错。"""
-    from apps.chat_data_app.schema import _CheckYamlActionPayload
-
-    with pytest.raises(ValidationError, match="yaml_content"):
-        _CheckYamlActionPayload.model_validate(
-            {"yaml_content": "models: []", "file_path": "/mnt/user-data/workspace/a.yaml"}
-        )
 
 
 def test_validate_query_action_payload_rejects_unknown_action():

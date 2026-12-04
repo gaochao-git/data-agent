@@ -18,13 +18,6 @@ from apps.chat_data_app.services.datasource.target_context import (
     source_type_to_dialect,
 )
 from apps.chat_data_app.services.runtime_config import SEMANTIC_MODEL_DISCOVERY_HINT
-from apps.chat_data_app.services.semantic.run.chat_data_ossie_importer import build_model_checklist
-from apps.chat_data_app.services.semantic.run.semantic_config_service import (
-    get_semantic_config_service,
-    load_semantic_physical_columns,
-    prepare_ossie_import_models,
-    quality_findings_for_imports,
-)
 from apps.chat_data_app.services.semantic.run.semantic_model_repository import (
     load_runtime_semantic_config,
     load_semantic_model,
@@ -325,96 +318,6 @@ async def validate_dashboard(
     return QueryActionResult(action="validate_dashboard", payload=payload)
 
 
-async def check_yaml(
-    *,
-    yaml_content: str,
-    context: QueryActionContext,
-) -> QueryActionResult:
-    """Run the same semantic-model import checks used by the preview endpoint."""
-    datasource_id = context.normalized_datasource_id
-    user_id = context.normalized_user_id
-    manager = get_datasource_manager()
-    datasource = await manager.get_datasource_async(datasource_id)
-    if not datasource:
-        raise ValueError(f"数据源不存在: {datasource_id}")
-    try:
-        imports, duplicate_error = await prepare_ossie_import_models(
-            manager,
-            datasource,
-            datasource_id,
-            str(yaml_content or ""),
-            semantic_service=get_semantic_config_service(),
-            user_id=user_id,
-        )
-    except ValueError as exc:
-        payload = {
-            "success": False,
-            "stage": "parse",
-            "datasource_id": datasource_id,
-            "error": str(exc),
-            "models": [],
-            "all_importable": False,
-        }
-        return QueryActionResult(action="check_yaml", payload=payload)
-    if duplicate_error:
-        payload = {
-            "success": False,
-            "stage": "duplicate_names",
-            "datasource_id": datasource_id,
-            "error": duplicate_error,
-            "models": [],
-            "all_importable": False,
-        }
-        return QueryActionResult(action="check_yaml", payload=payload)
-    payload = await _build_yaml_check_payload(manager, imports, datasource_id, user_id)
-    return QueryActionResult(action="check_yaml", payload=payload)
-
-
-async def _build_yaml_check_payload(
-    manager: Any,
-    imports: list[Any],
-    datasource_id: str,
-    user_id: str,
-) -> dict[str, Any]:
-    physical_columns = await load_semantic_physical_columns(manager, datasource_id)
-    findings_by_model = await quality_findings_for_imports(
-        imports,
-        datasource_id,
-        physical_columns=physical_columns,
-        user_id=user_id,
-    )
-    models: list[dict[str, Any]] = []
-    for item in imports:
-        model_payload: dict[str, Any] = {
-            "name": item.name,
-            "importable": item.importable,
-            "errors": list(item.errors),
-            "warnings": list(item.warnings),
-            "metric_count": len(item.metrics),
-            "dimension_count": len(item.dimensions),
-            "relationship_count": len(item.relationships),
-            "existing_config": dict(item.existing_config) if item.existing_config else None,
-            "conflict_locked": bool(item.conflict_locked),
-        }
-        findings = findings_by_model.get(item.name, []) if item.importable else None
-        if item.importable:
-            model_payload["quality"] = {"findings": findings}
-        model_payload["checklist"] = build_model_checklist(
-            item,
-            validation_error=item.validation_error,
-            quality_findings=findings,
-            inventory_available=physical_columns is not None,
-        )
-        models.append(model_payload)
-    return {
-        "success": True,
-        "stage": "checked",
-        "datasource_id": datasource_id,
-        "all_importable": bool(models) and all(model["importable"] for model in models),
-        "models": models,
-    }
-
-
 def _execution_target_entry(target: dict[str, Any], index: int) -> dict[str, Any]:
     return {
         "member_name": get_execution_target_name(target, index),
@@ -451,7 +354,6 @@ async def dispatch_query_action(
     action: str,
     action_payload: dict[str, Any],
     context: QueryActionContext,
-    yaml_content: str | None = None,
 ) -> QueryActionResult:
     """Validate and dispatch one query action from a trusted internal caller."""
     payload = validate_query_action_payload(action, action_payload)
@@ -477,15 +379,12 @@ async def dispatch_query_action(
         )
     if action == "list_execution_targets":
         return await list_execution_targets(context=context)
-    if yaml_content is None:
-        raise ValueError("check_yaml 需要服务端读取 yaml_content")
-    return await check_yaml(yaml_content=yaml_content, context=context)
+    raise ValueError(f"不支持的 action: {action}")
 
 
 __all__ = [
     "QueryActionContext",
     "QueryActionResult",
-    "check_yaml",
     "dispatch_query_action",
     "execute_query",
     "list_execution_targets",

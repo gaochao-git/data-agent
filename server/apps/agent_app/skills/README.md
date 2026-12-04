@@ -11,3 +11,5 @@
 - `skill-creator/`：**skill-creator 技能的种子资源（非运行时代码）**——会话内导入该技能时
   作为模板来源，其中文件以技能资源路径（`/mnt/skills/skill-creator/...`）
   被模型使用，Python 代码不直接 import。
+- `dashboard-builder/`：通用看板构建技能。只负责卡片规划、图表、布局、批量校验和预览产物；
+  指标口径与 DSL 由查询技能提供，不读取项目目录，不绑定项目或查询插件。

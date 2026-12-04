@@ -5,7 +5,7 @@
 
 设计约束：
 - 只做确定性检查（结构/覆盖度/可执行性/一致性/来源/文档六类），规则与
-  plugins/chatdata-query/skills/data-analyzing/references/governance/quality-rules.md 保持同一套
+  平台导入预览、质量报告和语义模型编辑校验保持同一套
   编码与口径；会话内技能按该清单分析，导入 preview 按本模块机器把关；
 - structure 域是阻断级硬门槛：判定逻辑与错误文案单点复用 core/config_validator
   的编排函数，check_config 把它们并入同一份报告；保存链路的
@@ -42,7 +42,7 @@ from ..core.config_validator import (
 SCORE_DEDUCTION = {"error": 8, "warning": 3, "info": 1}
 MAX_TARGET_EXAMPLES = 5
 
-# 规则目录：code -> (severity, category, label)。与技能 references/governance/quality-rules.md 同源。
+# 规则目录：code -> (severity, category, label)。平台导入预览、质量报告和语义模型编辑校验同源。
 RULES: dict[str, tuple[str, str, str]] = {
     # 结构校验 structure：阻断级硬门槛（保存链路 first_structure_error 从本域提取第一条错误）。
     # 判定逻辑与用户文案单点复用 core/config_validator 的编排函数，message 即完整错误句子，
@@ -762,7 +762,7 @@ def check_cross_model_metrics(
     - CON_CROSS_MODEL_NAME_CONFLICT  error    同名指标表达式不同（真口径冲突）
     - CON_CROSS_MODEL_METRIC_DUPLICATE warning 同名指标表达式相同（重复定义，宜合并）
 
-    focus_config_name：只报告与该模型相关的冲突（导入预览/check_yaml 按模型归因时用）；
+    focus_config_name：只报告与该模型相关的冲突（导入预览按模型归因时用）；
     缺省时报告全部两两冲突（数据源组级质量报告用）。
 
     返回与 ConfigQualityReport.to_payload()["findings"] 同构的字典列表，可直接并入

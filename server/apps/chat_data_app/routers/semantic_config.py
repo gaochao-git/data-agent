@@ -342,7 +342,7 @@ async def _prepare_ossie_import(
     """Ossie 导入公共前置：鉴权、数据源校验，校验核心委托 service 层共享实现。
 
     校验口径（解析 / 请求内重名 / 同名冲突标注 / 逐模型物理校验）统一在
-    services.semantic_config_service.prepare_ossie_import_models，与 check_yaml
+    services.semantic_config_service.prepare_ossie_import_models，与导入预览
     工具共用同一套实现；本函数只做 HTTP 错误形态转换。
 
     返回 tagged tuple：imports 仅在 error 为 None 时非空，调用方判空 error 即可同步收窄 imports。
@@ -391,7 +391,7 @@ async def preview_admin_ossie_semantic_import(
         physical_columns = await _load_physical_columns(get_datasource_manager(), datasource_id)
         # 仅填空字典闭环：对照现有字典逐模型计算填充计划，作为 preview 确认面
         existing_column_dicts = await get_semantic_config_service().get_column_dicts_async(datasource_id)
-        # 质量检查（单模型 5 维 + 跨模型口径）统一编排入口，与 check_yaml 工具同源
+        # 质量检查（单模型 5 维 + 跨模型口径）统一编排入口，与导入预览同源
         findings_by_model = await quality_findings_for_imports(
             imports, datasource_id, physical_columns=physical_columns, user_id=user_id
         )
@@ -770,7 +770,7 @@ async def _validate_semantic_config_with_scope(
 ) -> JSONResponse:
     """保存前校验（dry-run）：结构校验 + 质量/跨模型口径检查，不落库。
 
-    校验方法多处统一的编辑器入口：与导入 preview / check_yaml / admin 质量报告
+    校验方法多处统一的编辑器入口：与导入 preview / admin 质量报告
     共用同一套 RULES。structure_error 非空表示结构校验未过（保存会被拦截）；
     quality_findings 为质量提示（弹窗展示后由用户决定是否仍要保存）。
     """

@@ -21,7 +21,7 @@ workspace/dashboard_draft.json
   -> outputs/<业务主题>-<唯一后缀>.dashboard.json
 ```
 
-新建看板时先用 `file_write(file_path="workspace/dashboard_draft.json", content=dashboard_spec)` 写入草稿，校验通过后用 `file_move(source_path="workspace/dashboard_draft.json", destination_path="outputs/<业务主题>-<唯一后缀>.dashboard.json")` 移入最终预览文件。不要再次用 `file_write` 重写相同内容。修改已有看板预览时，直接先 `file_read` 指定 outputs 文件；局部修改使用 `file_edit(file_path, old_content, new_content)`，其中 `old_content` 必须是最新文件中完整、非空且唯一的一段原文。需要整体替换时在该 outputs 文件使用 `file_write`。
+新建看板时先用 `file_write(file_path="/mnt/user-data/workspace/dashboard_draft.json", content=dashboard_spec)` 写入草稿，校验通过后用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 移入最终预览文件。不要再次用 `file_write` 重写相同内容。修改已有看板预览时，直接先 `file_read` 指定 outputs 文件；局部修改使用 `file_edit(file_path, old_content, new_content)`，其中 `old_content` 必须是最新文件中完整、非空且唯一的一段原文。需要整体替换时在该 outputs 文件使用 `file_write`。
 
 草稿阶段可以整体覆盖同一个 `workspace/dashboard_draft.json`；不要用 append 拼接 JSON。写入或整体覆盖 `dashboard_spec` 时必须使用多行缩进 JSON 和 `file_write`。局部修改前必须先用 `file_read` 读取当前内容；`file_edit` 找不到原文或匹配多处时，重新读取并提供更长且唯一的 `old_content`，不能凭记忆重试。
 
@@ -242,7 +242,7 @@ KPI 行之后再放趋势、结构、排行和明细。不要让柱状图、折�
 
 看板卡片的 `dsl` 使用与智能问数一致的语义层规则，由平台工具转换为 SQL。不要手写 SQL，除非用户明确要求并且工具支持。
 
-语义模型的检索方式、关键词检索规则与「无命中即停止澄清」的边界，全部以 `/mnt/skills/data-analyzing/references/analysis/query.md` 为唯一依据，本指南不重复定义。看板卡片使用的指标和维度，必须是按该文档检索并精读模型 YAML 后确认的真实字段；不能凭模型名称、文件名或字段相似性猜测，手动选择只作为优先参考，不锁定语义模型。
+本技能不直接读取项目语义资产。卡片使用的 `semantic_config_id`、指标、维度和口径必须由当前数据查询技能确认；不能凭模型名称、文件名或字段相似性猜测。查询技能无法唯一判断时应先澄清，不得自行补字段。
 
 一个看板可以包含多个语义模型，但每张卡片只能使用一个 `semantic_config_id`。多个返回项都可能符合、但无法判断某张卡片要哪个业务口径时，必须先向用户澄清；不得在同一张卡片混用多个 `semantic_configs` 的指标或维度。AI 创建看板仍使用当前会话绑定的一个 `datasource_id`，不在卡片中重复填写数据源。
 
@@ -265,7 +265,7 @@ DSL 字段：
 
 指标规则：
 
-- `metrics` 必须来自语义模型 YAML 中确认的实际语义指标。
+- `metrics` 必须来自数据查询技能确认的实际语义指标。
 - `metrics` 必须是字符串数组，例如 `["订单金额"]`；不要写成对象数组，例如 `[{"name":"订单金额","aggregate":"SUM"}]`。
 - 聚合卡片优先使用聚合指标，例如数量、金额、均值、占比。
 - 不要在同一聚合卡片中混用原始值指标和聚合指标。
@@ -274,7 +274,7 @@ DSL 字段：
 
 维度规则：
 
-- `dimensions` 必须来自语义模型 YAML 中确认的实际语义维度。
+- `dimensions` 必须来自数据查询技能确认的实际语义维度。
 - 趋势卡片使用时间维度，建议写成 `{"name": "时间维度", "time_grain": "month"}` 这类对象。
 - 排行卡片使用对象维度、机构维度、区域维度、产品维度等。
 - 没有维度时返回总体聚合结果。
@@ -303,8 +303,8 @@ DSL 字段：
 
 ## 校验流程
 
-1. 为每张卡片确定一个语义模型，再生成完整 `dashboard_spec`；每张卡片必须包含 `semantic_config_id`，旧规格可以使用顶层默认字段。
-2. 每张卡片的 `semantic_config_id` 必须取按 `references/analysis/query.md` 检索到的、当前目录中实际存在的语义模型 ID。
+1. 为每张卡片取得数据查询技能确认的查询定义，再生成完整 `dashboard_spec`；每张卡片必须包含 `semantic_config_id`，旧规格可以使用顶层默认字段。
+2. 每张卡片的 `semantic_config_id` 必须来自数据查询技能确认的实际语义模型。
 3. **看板必须批量校验**：调用一次 `mcp_chatdata_dashboard_validate(dsl=dashboard_spec)`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会按卡片语义模型生成校验结果并返回 `mode=batch`、`valid_count`、`semantic_config_ids`、逐卡 `panels` 和 `warnings`。
 4. 根据批量返回的逐卡模型、`panels` 和 `warnings` 修正完整 `dashboard_spec`，再整体调用 `validate_dashboard`；禁止将每张卡片的 DSL 拆开单独校验。
 5. 有效卡片数量满足用户目标后，写入 `workspace/dashboard_draft.json` 草稿。
@@ -315,7 +315,7 @@ DSL 字段：
 
 ## 失败处理
 
-- 校验（validate_dsl / validate_dashboard）返回指标不存在：回到该卡片 `semantic_config_id` 对应的语义模型 YAML，按 `references/analysis/query.md` 的检索方式定位并确认字段定义，替换为真实存在的指标，不要编造指标。
+- 校验（validate_dsl / validate_dashboard）返回指标不存在：回到数据查询技能确认该卡片的真实指标定义，替换后重新校验，不要编造指标。
 - 校验返回维度不可用：检查工具返回的该指标可用维度，移除或替换不可用维度。
 - 趋势卡片校验失败：优先改用工具返回指标体系中真实存在的时间维度，并设置合适的 `time_grain`。
 - 排行卡片校验失败：确认 `order_by.field` 使用指标名，`dimensions` 使用对象、商品、机构、区域等真实维度。

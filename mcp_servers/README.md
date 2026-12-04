@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
-| `query_server` | `QUERY_MCP_PORT`（3004） | 5 个查询工具 | `plugins/chatdata-query` 的查询边界 |
+| `query_server` | `QUERY_MCP_PORT`（3004） | 4 个查询工具 | `plugins/chatdata-query` 的查询边界 |
 | `ontology_query_server` | `ONTOLOGY_MCP_PORT`（3005） | 4 个本体工具 | `plugins/ontology-query` 的独立本体只读查询边界 |
 
 单工具命令模型：
@@ -132,6 +132,6 @@ mcp_servers/
 - Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；主应用配置
   `CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 和
   `CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN` 后生效。连接失败、鉴权失败或
-  五个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
+  四个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
 - 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
   对 2.x server 与旧协议 server 均兼容。

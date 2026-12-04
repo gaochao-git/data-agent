@@ -223,17 +223,6 @@ async def dashboard_validate(
     return _json(result["payload"])
 
 
-@mcp.tool()
-async def semantic_model_check(file_path: str, ctx: Context) -> str:
-    """Run semantic-model YAML import checks for a file in the conversation workspace."""
-    result = await _call_internal(
-        ctx,
-        action="check_yaml",
-        action_payload={"file_path": file_path},
-    )
-    return _json(result["payload"])
-
-
 def main() -> None:
     token = os.getenv("MCP_AUTH_TOKEN", "").strip()
     if not token:

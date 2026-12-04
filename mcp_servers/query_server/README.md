@@ -11,7 +11,6 @@ DSL 编译、成员权限或语义模型校验。
 - `query_compile`
 - `query_execute`
 - `dashboard_validate`
-- `semantic_model_check`
 
 调用链：
 

@@ -1078,32 +1078,6 @@ class _ValidateDashboardActionPayload(BaseModel):
         return current
 
 
-class _CheckYamlActionPayload(BaseModel):
-    """``check_yaml`` 的入参结构：语义模型 YAML 交付前自检。
-
-    只收工作区路径、由后端直读文件：避免模型把整份 YAML 复述进参数
-    （token 翻倍、复述走样、参数超长），校验对象始终是磁盘上的权威内容。
-    """
-
-    file_path: str = Field(
-        ...,
-        min_length=1,
-        max_length=500,
-        description="会话工作区内 Ossie 语义模型 YAML 文件路径，如 /mnt/user-data/workspace/model.yaml",
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _reject_legacy_yaml_content(cls, data: Any) -> Any:
-        """模型仍按旧习惯传 yaml_content 时，给出可执行的改法而不是泛化拒绝。"""
-        if isinstance(data, dict) and "yaml_content" in data:
-            raise ValueError(
-                "check_yaml 不再接受 yaml_content 全文参数，请改传文件路径："
-                '{"file_path": "/mnt/user-data/workspace/.system/<项目名>/<模型文件>.yaml"}'
-            )
-        return data
-
-
 class _ListExecutionTargetsActionPayload(BaseModel):
     """``list_execution_targets`` 的入参结构：实时获取当前用户可用执行对象。
 
@@ -1118,7 +1092,6 @@ QUERY_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "validate_dsl": _ValidateDslActionPayload,
     "validate_dashboard": _ValidateDashboardActionPayload,
     "execute_query": SemanticQueryInput,
-    "check_yaml": _CheckYamlActionPayload,
     "list_execution_targets": _ListExecutionTargetsActionPayload,
 }
 

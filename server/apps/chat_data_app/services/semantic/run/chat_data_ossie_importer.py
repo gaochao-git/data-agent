@@ -846,7 +846,7 @@ def build_model_checklist(
     - quality_findings：SemanticQualityChecker 报告的 findings（可选，None=未执行）；
     - inventory_available：数据源物理表结构是否可用（不可用时物理/清单类检查降级为 skip）；
     - dict_fill_plan：仅填空字典填充计划（plan_column_dict_fills 的结果；None=未评估，
-      如 agent check_yaml 工具路径未对照现有字典）。
+      如导入预览路径未对照现有字典）。
 
     行结构：{group, name, status, message}，status ∈ pass / warn / fail / skip。
     不输出质量分与等级——分数无法指导动作，触发明细才有操作价值。

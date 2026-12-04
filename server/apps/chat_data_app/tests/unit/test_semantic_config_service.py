@@ -690,7 +690,7 @@ def test_cross_model_findings_for_imports_empty_imports_returns_empty():
 
 
 # ---------------------------------------------------------------------------
-# 导入链路质量检查编排（quality_findings_for_imports：preview 与 check_yaml 共用）
+# 导入链路质量检查编排（quality_findings_for_imports：preview 使用）
 # ---------------------------------------------------------------------------
 
 

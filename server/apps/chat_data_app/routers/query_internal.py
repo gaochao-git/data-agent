@@ -12,7 +12,6 @@ from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response
 
-from ..services.agent_run.conversation_workspace import read_conversation_workspace_file
 from ..services.query.actions import QueryActionContext, dispatch_query_action
 from .dependencies import _get_current_user, require_service_token
 
@@ -35,40 +34,11 @@ class InternalQueryActionRequest(BaseModel):
     query_text: str = ""
 
 
-async def _read_yaml_for_action(
-    *,
-    action: str,
-    action_payload: dict[str, Any],
-    conversation_id: str | None,
-    user_id: str,
-) -> str | None:
-    if action != "check_yaml":
-        return None
-    file_path = str(action_payload.get("file_path") or "").strip()
-    if not file_path:
-        raise ValueError("check_yaml 缺少 file_path")
-    if not conversation_id:
-        raise ValueError("check_yaml 需要可信 conversation_id")
-    file_payload = await read_conversation_workspace_file(
-        conversation_id,
-        user_id=user_id,
-        path=file_path,
-        max_bytes=2 * 1024 * 1024,
-    )
-    return str(file_payload.get("content") or "")
-
-
 @router.post("/actions")
 async def execute_query_action(payload: InternalQueryActionRequest, request: Request) -> JSONResponse:
     """Execute one trusted ChatData query action for the Query MCP server."""
     try:
         user = _get_current_user(request)
-        yaml_content = await _read_yaml_for_action(
-            action=payload.action,
-            action_payload=payload.action_payload,
-            conversation_id=payload.conversation_id,
-            user_id=user.user_id,
-        )
         result = await dispatch_query_action(
             action=payload.action,
             action_payload=payload.action_payload,
@@ -79,7 +49,6 @@ async def execute_query_action(payload: InternalQueryActionRequest, request: Req
                 conversation_id=payload.conversation_id,
                 query_text=payload.query_text,
             ),
-            yaml_content=yaml_content,
         )
         return business_response(data=result.to_dict(), msg="执行成功")
     except HTTPException:

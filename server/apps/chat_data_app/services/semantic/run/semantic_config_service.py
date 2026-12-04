@@ -1000,7 +1000,7 @@ async def prepare_ossie_import_models(
     semantic_service: SemanticConfigService | None = None,
     user_id: str = "",
 ) -> tuple[list[OssieSemanticModelImport], str | None]:
-    """Ossie 模型导入与 check_yaml 工具共用的校验前置（唯一权威实现，两侧各不再单独维护）。
+    """Ossie 模型导入与导入预览共用的校验前置（唯一权威实现）。
 
     步骤：
     1. YAML 解析为模型草稿（格式非法抛 ValueError，调用方转成各自错误形态）；
@@ -1175,7 +1175,7 @@ async def cross_model_findings_for_imports(
     semantic_service: SemanticConfigService | None = None,
     user_id: str = "",
 ) -> dict[str, list[dict[str, Any]]]:
-    """导入链路的跨模型指标口径检查（ossie-import/preview 与 check_yaml 工具共用）。
+    """导入链路的跨模型指标口径检查（ossie-import/preview 使用）。
 
     对每个可导入模型，计算它与「组内其他公共配置 + 同批其他导入模型」之间的
     指标口径冲突，返回 {模型名: findings}。要点：
@@ -1183,7 +1183,7 @@ async def cross_model_findings_for_imports(
       指标名不得泄进报告，自己的私有模型参与比较（个人模型间冲突同样要提示）；
     - 排除与导入模型同名的存量配置：replace 场景下旧配置会被整体覆盖，
       新模型与它比较没有意义（会误报同名冲突）；
-    - findings 不影响 importable（提示不阻断），与 quality-rules.md 跨模型节同源。
+    - findings 不影响 importable（提示不阻断），与平台质量规则同源。
     """
     service = semantic_service or get_semantic_config_service()
     importable = [item for item in imports if item.importable]
@@ -1212,7 +1212,7 @@ async def quality_findings_for_imports(
     semantic_service: SemanticConfigService | None = None,
     user_id: str = "",
 ) -> dict[str, list[dict[str, Any]]]:
-    """导入链路逐模型质量检查编排（ossie-import/preview 与 check_yaml 工具共用）。
+    """导入链路逐模型质量检查编排（ossie-import/preview 使用）。
 
     单模型 5 维规则（check_config）与跨模型口径（cross_model_findings_for_imports）
     并入同一 findings 清单，靠 CON_CROSS_MODEL_* 编码区分层级。物理列由调用方加载
@@ -1248,11 +1248,11 @@ async def quality_findings_for_save(
     semantic_service: SemanticConfigService | None = None,
     user_id: str = "",
 ) -> list[dict[str, Any]]:
-    """编辑器保存链路的质量检查（单模型 5 维规则 + 跨模型口径，与导入/工具同源）。
+    """编辑器保存链路的质量检查（单模型 5 维规则 + 跨模型口径，与导入同源）。
 
-    校验方法多处统一的单一入口：导入 preview、check_yaml 工具、admin 质量报告
+    校验方法多处统一的单一入口：导入 preview、admin 质量报告
     与本函数共用同一套 RULES 与跨模型比较逻辑。要点：
-    - 单模型层与 preview/check_yaml 完全同一 check_config（enabled/scope_type 仅占位）；
+    - 单模型层与 preview 完全同一 check_config（enabled/scope_type 仅占位）；
     - 跨模型层比较池=公共配置 + 自己的私有配置，update 场景按 exclude_config_id
       排除自身（不与自己比较）；
     - 提示不阻断：返回 findings 列表由端点附进保存响应，任一读取失败降级为空列表，
