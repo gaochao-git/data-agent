@@ -15,7 +15,7 @@ from langchain.agents.middleware import (
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 
-from apps.chat_data_app.services.llm_config import get_chat_data_llm
+from apps.agent_app.model_runtime import create_llm
 from utils.logger import get_logger
 
 from .middleware.assembly import assemble_middleware
@@ -69,7 +69,7 @@ def create_streaming_chat_model(
     enable_thinking: bool | None = None,
     thinking_effort: str | None = None,
     stream_usage: bool = True,
-    llm_factory: Callable[..., BaseChatModel] = get_chat_data_llm,
+    llm_factory: Callable[..., BaseChatModel] = create_llm,
 ) -> BaseChatModel:
     """创建智能体使用的流式聊天模型。
 

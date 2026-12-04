@@ -14,26 +14,28 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.agent_app.plugins import installer as plugin_installer  # noqa: E402
-from apps.agent_app.plugins import loader as plugin_loader  # noqa: E402
-from apps.agent_app.plugins.installer import (  # noqa: E402
+from apps.agent_app.plugins.manifest import (  # noqa: E402
+    PluginManifestError,
+    parse_plugin_manifest,
+)
+from apps.chat_data_app.services import (
+    plugin_installer,  # noqa: E402
+    plugin_service,  # noqa: E402
+)
+from apps.chat_data_app.services import plugin_loader as plugin_loader  # noqa: E402
+from apps.chat_data_app.services.plugin_installer import (  # noqa: E402
     PluginInstallError,
     PluginNotFoundError,
     install_plugin_from_zip_bytes,
     uninstall_plugin,
 )
-from apps.agent_app.plugins.loader import (  # noqa: E402
+from apps.chat_data_app.services.plugin_loader import (  # noqa: E402
     clear_metadata_cache,
     enabled_plugin_mcp_servers,
     enabled_plugin_skill_sources,
     load_plugins_metadata,
     refresh_plugin_state,
 )
-from apps.agent_app.plugins.manifest import (  # noqa: E402
-    PluginManifestError,
-    parse_plugin_manifest,
-)
-from apps.chat_data_app.services import plugin_service  # noqa: E402
 
 VALID_MANIFEST = {
     "name": "ops-readonly",

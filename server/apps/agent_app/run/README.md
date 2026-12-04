@@ -1,8 +1,9 @@
 # Agent Run
 
-Run 级运行时服务：事件流（Redis Stream 直播 + MySQL 消息级快照）、调度循环、inbox 账本、
-会话事件服务、运行参数解析（`completion_options.py`，sql options → CompletionRunOptions）。持久化分层、游标协议与断点恢复矩阵的规格契约见
-`services/agent_run/README.md`——修改事件流相关代码前先读该规格。
+本目录是 Agent 通用 Run 协议层：运行参数解析、执行准入、上下文构造、Redis 事件总线
+和恢复契约。ChatData 的 inbox 账本、调度循环、会话事件服务与子智能体任务实现位于
+`apps.chat_data_app.services.agent_run`。持久化分层、游标协议与断点恢复矩阵的规格见
+`apps/chat_data_app/services/agent_run/README.md`。
 
 ## 任务入口契约
 
@@ -19,14 +20,14 @@ Run 级运行时服务：事件流（Redis Stream 直播 + MySQL 消息级快照
 | 子智能体通知 | `SubagentEventService` → `start_run` | 挂到当前活跃 Run，不丢事件 |
 
 所有新入口必须带 `task_source`，`start_run` 会对带该字段的上下文做必填校验；旧调用不带
-`task_source` 时保持兼容。子智能体任务账本（`subagent_task_service.create_task`）与 Run 生命周期
+`task_source` 时保持兼容。子智能体任务账本（ChatData `subagent_task_service.create_task`）与 Run 生命周期
 不同，仍走独立入口，不并入本契约。
 
 新增入口检查清单（四条缺一不可）：
 
 1. 在 `RunSource` 增加来源值，禁止直接写字符串；
 2. 用户/定时入口用 `build_run_context`，派生入口用 `inherit_run_context`，禁止手拼 dict；
-3. 统一调用 `agent_inbox_service.start_run` 建 Run，不绕过活跃 Run 检查；
+3. 统一调用 ChatData `agent_inbox_service.start_run` 建 Run，不绕过活跃 Run 检查；
 4. 冲突策略（409 / 重试 / 挂载）由入口显式实现，不要塞进上下文构造器。
 
 续跑 Run（`complete_run` 生成 `run_kind=continuation`）不经过 `start_run`，
@@ -51,7 +52,7 @@ Standby/C 节点不参与 pending 轮询、过期 Run 回收、定时任务调�
 同样落一行，但 `execution_mode=sync`、`notify_on_finish=false`，结果直接回到当前轮，不创建
 完成通知 Run。任务状态：`pending → running → completed/failed/timeout/
 cancelled/interrupted/lost`；`cancelling` 是跨 worker 的取消请求，执行节点在下一次心跳
-（固定 5 秒）停止协程并收口。租约过期由活动节点的 `agent_run_runtime` 统一扫描，避免多副本
+（固定 5 秒）停止协程并收口。租约过期由活动节点的 ChatData `agent_run_runtime` 统一扫描，避免多副本
 重复判断。后台 pending/running 任务通过「旧 owner + 旧状态 + 旧租约」原子认领后自动接管，
 同一 `task_id` 最多恢复两次，并在 meta 记录 `execution_attempt/recovery_count`。恢复执行器
 按任务绑定在创建它的进程内；进程重启后没有该 runner，最多等待 120 秒，超时仍无执行器

@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import Awaitable, Callable
 
-from apps.chat_data_app.services.setting_service import get_runtime_setting
+from apps.agent_app.runtime_settings import get_runtime_setting
 from utils.logger import get_logger
 
 logger = get_logger(__name__)

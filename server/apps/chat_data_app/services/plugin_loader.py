@@ -1,4 +1,4 @@
-"""插件目录扫描与运行期视图。
+"""ChatData 插件目录扫描与运行期视图。
 
 磁盘布局：``CHAT_DATA_HOME/plugins/<name>/``，目录下必有 ``plugin.json``。
 
@@ -16,16 +16,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from apps.chat_data_app.daos.plugin_dao import PluginDao
-from utils.logger import get_logger
-from utils.storage_paths import CHAT_DATA_HOME
-
-from .manifest import (
+from apps.agent_app.plugins.manifest import (
     PLUGIN_MANIFEST_FILENAME,
     PluginManifest,
     PluginManifestError,
     load_plugin_manifest,
 )
+from apps.chat_data_app.daos.plugin_dao import PluginDao
+from utils.logger import get_logger
+from utils.storage_paths import CHAT_DATA_HOME
 
 logger = get_logger(__name__)
 

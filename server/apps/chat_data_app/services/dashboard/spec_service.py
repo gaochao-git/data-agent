@@ -6,9 +6,9 @@ import inspect
 from datetime import datetime
 from typing import Any
 
+from utils.chart_types import get_chart_type_label, is_supported_chart_type_input, normalize_chart_type
 from utils.logger import get_logger
 
-from ...chart_types import get_chart_type_label, is_supported_chart_type_input, normalize_chart_type
 from ..datasource.manager import get_datasource_manager
 from ..semantic.core.query_plan import is_composite_metric, is_derived_metric
 from ..semantic.run.semantic_config_service import get_semantic_config_service

@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
-from apps.agent_app.run import agent_run_runtime as rt
-from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError
-from apps.agent_app.run.agent_run_runtime import AgentRunRuntime, _RunExecutionState
+from apps.chat_data_app.services.agent_run import agent_run_runtime as rt
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError
+from apps.chat_data_app.services.agent_run.agent_run_runtime import AgentRunRuntime, _RunExecutionState
 
 
 class _Bus:

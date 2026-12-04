@@ -19,6 +19,12 @@ from utils.alarm import SQL_BLOCK_MULTI_STATEMENT, emit_dangerous_sql_alarm
 from utils.database import get_session
 from utils.logger import get_logger
 from utils.models import ChatDataQueryExecution, ChatDataQueryTask
+from utils.query_result import (
+    QUERY_SUCCEEDED_STATUS,
+    build_query_result_payload,
+    query_result_status,
+    query_result_succeeded,
+)
 
 from ...daos.query_execution_dao import QueryExecutionDao
 from ...daos.query_task_dao import QueryTaskDao
@@ -30,12 +36,6 @@ from ..setting_service import get_runtime_setting
 from . import cache as query_cache
 from .concurrency import run_with_sql_user_datasource_limit
 from .executor import build_effective_sql, fetch_http_query_task_result, get_executor
-from .result import (
-    QUERY_SUCCEEDED_STATUS,
-    build_query_result_payload,
-    query_result_status,
-    query_result_succeeded,
-)
 from .sql_guard import run_sql_guard
 
 logger = get_logger(__name__)

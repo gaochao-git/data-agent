@@ -1,4 +1,4 @@
-"""智能体定时任务调度 Runtime。
+"""ChatData 智能体定时任务调度 Runtime。
 
 应用内常驻轮询（仿 agent_run_runtime 的 dispatcher 模式），每个 tick 三步：
 1. plan：对到期任务计算触发计划，写入触发实例（job_id+plan_time 唯一兜底），
@@ -25,16 +25,11 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.agent_app.run.agent_inbox_service import (
-    AgentInboxService,
-    AgentRunConflictError,
-    AgentRunNotActiveError,
-    agent_inbox_service,
-)
-from apps.agent_app.run.agent_run_runtime import agent_run_runtime
 from apps.agent_app.run.completion_options import parse_completion_run_options
 from apps.agent_app.run.executor_gate import configured_node_id, is_executor_allowed
 from apps.agent_app.run.run_context import RunContext, RunSource, build_run_context
+from apps.agent_app.runtime_config import read_bool_env, read_positive_int_env
+from apps.agent_app.runtime_settings import get_runtime_setting
 from apps.chat_data_app import AGENT_ID
 from apps.chat_data_app.daos.agent_schedule_dao import (
     RUN_STATUS_TO_TRIGGER_STATUS,
@@ -49,11 +44,17 @@ from apps.chat_data_app.daos.agent_schedule_dao import (
 )
 from apps.chat_data_app.services.agent_schedule.trigger_time import SCHEDULE_TYPE_ONCE, compute_next_trigger
 from apps.chat_data_app.services.conversation_service import conversation_dao as bound_conversation_dao
-from apps.chat_data_app.services.runtime_config import read_bool_env, read_positive_int_env
-from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.database import get_session
 from utils.logger import get_logger
 from utils.models import ChatDataAgentSchedule, ChatDataAgentScheduleRun
+
+from .agent_inbox_service import (
+    AgentInboxService,
+    AgentRunConflictError,
+    AgentRunNotActiveError,
+    agent_inbox_service,
+)
+from .agent_run_runtime import agent_run_runtime
 
 logger = get_logger(__name__)
 

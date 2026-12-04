@@ -129,8 +129,8 @@ def test_message_tokens_falls_back_to_additional_kwargs_tool_calls():
 
 
 def _patch_startup_budget_sources(monkeypatch, configs, output_tokens, summary_output_tokens):
-    monkeypatch.setattr(cb, "get_chat_data_model_configs", lambda: configs)
-    monkeypatch.setattr(cb, "get_chat_data_output_max_tokens", lambda: output_tokens)
+    monkeypatch.setattr(cb, "get_model_configs", lambda: configs)
+    monkeypatch.setattr(cb, "get_output_max_tokens", lambda: output_tokens)
     monkeypatch.setattr(cb, "get_context_compression_summary_output_max_tokens", lambda: summary_output_tokens)
     # validate 内部会取压缩目标做自洽校验；按触发阈值 30% 的同口径桩掉，避免依赖真实模型注册表
     budgets = {}

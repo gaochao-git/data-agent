@@ -1,4 +1,4 @@
-"""进程内有界并发的 ChatData Agent Run Runtime。"""
+"""ChatData 进程内有界并发的 Agent Run Runtime。"""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from apps.chat_data_app.services.setting_service import get_runtime_setting
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.executor_gate import configured_node_id, is_executor_allowed
+from apps.agent_app.run.redis_event_bus import RedisEventBus
+from apps.agent_app.runtime_settings import get_runtime_setting
 from shutdown_config import RUN_SHUTDOWN_DRAIN_SECONDS
 from utils.logger import get_logger
 
 from .agent_inbox_service import AgentInboxService, AgentRunLeaseLostError, agent_inbox_service
 from .agent_run_event_service import AgentRunEventService, agent_run_event_service, format_terminal_done
-from .chat_data_stream_request import ChatDataStreamRequest
-from .executor_gate import configured_node_id, is_executor_allowed
-from .redis_event_bus import RedisEventBus
 from .subagent_task_service import subagent_task_service
 
 logger = get_logger(__name__)

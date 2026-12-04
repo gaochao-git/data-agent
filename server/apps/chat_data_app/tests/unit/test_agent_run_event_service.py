@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError
-from apps.agent_app.run.agent_run_event_service import AgentRunEventService, format_terminal_done
 from apps.agent_app.run.redis_event_bus import RedisRunOwnerMismatchError
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError
+from apps.chat_data_app.services.agent_run.agent_run_event_service import AgentRunEventService, format_terminal_done
 
 
 class _Bus:
@@ -69,7 +69,7 @@ async def test_append_never_opens_mysql_transaction(monkeypatch):
         raise AssertionError("事件发布不应访问 MySQL")
 
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         unexpected_database_access,
     )
 
@@ -165,7 +165,7 @@ async def test_latest_event_id_prefers_redis_tail(monkeypatch):
         raise AssertionError("Redis 可用时不应读取 inbox 恢复游标")
 
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         unexpected_database_access,
     )
 
@@ -186,7 +186,7 @@ async def test_wait_for_done_waits_until_terminal_event(monkeypatch):
 
     service = AgentRunEventService(bus=Bus(), inbox_dao=_InboxDao(content={}))
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
     assert await service.wait_for_done("run-1", timeout=0.2) is True
@@ -203,7 +203,7 @@ async def test_wait_for_done_falls_back_to_inbox_terminal_event(monkeypatch):
         inbox_dao=_InboxDao(content={"terminal_event": {"stream_id": "1740000000003-0", "event_type": "done"}}),
     )
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
 
@@ -218,7 +218,7 @@ async def test_wait_for_done_times_out_without_terminal_evidence(monkeypatch):
 
     service = AgentRunEventService(bus=Bus(), inbox_dao=_InboxDao(content={}))
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
 
@@ -236,7 +236,7 @@ async def test_latest_event_id_falls_back_to_inbox_when_redis_unavailable(monkey
         inbox_dao=_InboxDao(content={"terminal_event": {"stream_id": "1740000000003-0", "event_type": "done"}}),
     )
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
 
@@ -251,7 +251,7 @@ async def test_latest_event_id_defaults_to_zero_cursor_without_terminal_record(m
 
     service = AgentRunEventService(bus=Bus(), inbox_dao=_InboxDao(content={}))
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
 
@@ -278,12 +278,12 @@ async def test_stream_ends_after_terminal_grace_when_stream_expired(monkeypatch)
         return None
 
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
         0.0,
     )
 
@@ -325,10 +325,10 @@ async def test_stream_keeps_waiting_while_run_is_active(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
 
     events = [event async for event in service.stream(run_id="run-1")]
 
@@ -360,12 +360,12 @@ async def test_wait_for_done_skips_durable_check_between_polls(monkeypatch):
 
     service = AgentRunEventService(bus=MessageBus(), inbox_dao=_InboxDao(content={}))
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.QUESTION_DONE_DURABLE_POLL_SECONDS",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.QUESTION_DONE_DURABLE_POLL_SECONDS",
         10.0,
     )
 
@@ -417,7 +417,7 @@ async def test_wait_between_polls_sleeps_when_stream_missing(monkeypatch):
     async def fake_sleep(seconds):
         sleeps.append(seconds)
 
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", fake_sleep)
 
     await service._wait_between_polls("run-1", False)
     await service._wait_between_polls("run-1", True)
@@ -462,7 +462,7 @@ async def test_stream_continues_after_non_done_events_and_skips_failed_snapshot(
 
     service = AgentRunEventService(bus=MessageThenEmptyBus(), inbox_dao=BoomDao())
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
     disconnect_calls = 0
@@ -475,7 +475,7 @@ async def test_stream_continues_after_non_done_events_and_skips_failed_snapshot(
     async def no_sleep(_seconds):
         return None
 
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
 
     events = [event async for event in service.stream(run_id="run-1", is_disconnected=disconnected)]
 
@@ -501,10 +501,10 @@ async def test_stream_ends_silently_when_snapshot_missing_after_grace(monkeypatc
     async def no_sleep(_seconds):
         return None
 
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.get_session", lambda: _Session())
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.get_session", lambda: _Session())
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
         0.0,
     )
 
@@ -533,10 +533,10 @@ async def test_stream_waits_within_grace_before_fallback(monkeypatch):
     async def no_sleep(_seconds):
         return None
 
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.get_session", lambda: _Session())
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.get_session", lambda: _Session())
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
         10.0,
     )
 
@@ -553,7 +553,7 @@ async def test_get_run_snapshot_returns_none_for_missing_row(monkeypatch):
 
     service = AgentRunEventService(bus=_Bus(), inbox_dao=MissingRowDao())
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
 
@@ -582,17 +582,17 @@ async def test_stream_fast_fallback_when_redis_unavailable_and_terminal(monkeypa
         return None
 
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.get_session",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.get_session",
         lambda: _Session(),
     )
-    monkeypatch.setattr("apps.agent_app.run.agent_run_event_service.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_event_service.asyncio.sleep", no_sleep)
     # 故意把正常宽限调大：证明收窄来自 unavailable 感知而非默认值
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.TERMINAL_PERSISTENCE_GRACE_SECONDS",
         100.0,
     )
     monkeypatch.setattr(
-        "apps.agent_app.run.agent_run_event_service.TERMINAL_UNAVAILABLE_GRACE_SECONDS",
+        "apps.chat_data_app.services.agent_run.agent_run_event_service.TERMINAL_UNAVAILABLE_GRACE_SECONDS",
         0.0,
     )
 

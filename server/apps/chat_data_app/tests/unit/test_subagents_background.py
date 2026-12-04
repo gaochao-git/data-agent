@@ -21,9 +21,9 @@ from sqlalchemy import select
 from apps.agent_app.middleware import subagent_history as subagent_history_module
 from apps.agent_app.middleware import subagents as subagents_module
 from apps.agent_app.middleware.subagent_async import _format_task_report
-from apps.agent_app.run import subagent_task_service as service_module
-from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError, agent_inbox_service
-from apps.agent_app.run.subagent_task_service import (
+from apps.chat_data_app.services.agent_run import subagent_task_service as service_module
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError, agent_inbox_service
+from apps.chat_data_app.services.agent_run.subagent_task_service import (
     SubagentTaskCapacityError,
     SubagentTaskRecord,
     notification_message_id,
@@ -1754,7 +1754,7 @@ def test_approval_resume_value_shapes_single_and_batch():
 
 @pytest.mark.asyncio
 async def test_task_push_failure_backs_off_between_heartbeats(monkeypatch):
-    from apps.agent_app.run.subagent_task_service import SubagentTaskService
+    from apps.chat_data_app.services.agent_run.subagent_task_service import SubagentTaskService
 
     service = SubagentTaskService(dao=object(), inbox=object(), event_service=object())
     calls: list[tuple[str, str]] = []
@@ -1783,7 +1783,7 @@ async def test_task_push_failure_backs_off_between_heartbeats(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_task_push_skips_stale_parent_token_after_owner_mismatch(monkeypatch):
-    from apps.agent_app.run.subagent_task_service import SubagentTaskService
+    from apps.chat_data_app.services.agent_run.subagent_task_service import SubagentTaskService
 
     class Clock:
         def __init__(self, *values: float) -> None:
@@ -1820,7 +1820,7 @@ async def test_task_push_skips_stale_parent_token_after_owner_mismatch(monkeypat
 
 @pytest.mark.asyncio
 async def test_task_push_failure_without_active_run_backs_off(monkeypatch):
-    from apps.agent_app.run.subagent_task_service import SubagentTaskService
+    from apps.chat_data_app.services.agent_run.subagent_task_service import SubagentTaskService
 
     class Clock:
         def __init__(self, *values: float) -> None:
@@ -1857,7 +1857,7 @@ async def test_task_push_failure_without_active_run_backs_off(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_task_push_event_maps_owner_mismatch_to_lease_lost():
-    from apps.agent_app.run.subagent_task_service import SubagentTaskService
+    from apps.chat_data_app.services.agent_run.subagent_task_service import SubagentTaskService
 
     class FailingEventService:
         def __init__(self, exc: Exception) -> None:

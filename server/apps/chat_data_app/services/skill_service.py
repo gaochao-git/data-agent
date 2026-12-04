@@ -12,6 +12,10 @@ from typing import Any, cast
 
 from sqlalchemy.exc import IntegrityError
 
+from apps.agent_app.contracts.skill_source import get_skill_source
+from apps.agent_app.contracts.workspace_preview import get_workspace_preview_source
+from apps.agent_app.runtime_settings import get_runtime_setting, get_upload_size_limit
+from apps.agent_app.skills import SkillMetadata, activate_skill, clear_metadata_cache, load_metadata, parse_metadata
 from apps.chat_data_app.daos.skill_dao import SkillDao
 from apps.chat_data_app.services.agent_run.conversation_workspace import (
     WORKSPACE_RAW_PREVIEW_MAX_BYTES,
@@ -21,7 +25,6 @@ from apps.chat_data_app.services.agent_run.uploaded_file_service import (
     ALLOWED_FILE_EXTENSIONS,
     UPLOAD_CHUNK_SIZE,
 )
-from apps.chat_data_app.services.setting_service import get_runtime_setting, get_upload_size_limit
 from utils.logger import get_logger
 from utils.skill_paths import (
     SKILL_MD_MAX_BYTES,
@@ -29,10 +32,6 @@ from utils.skill_paths import (
     USER_SKILL_CATEGORY,
     physical_skill_category_root,
 )
-
-from ..contracts.skill_source import get_skill_source
-from ..contracts.workspace_preview import get_workspace_preview_source
-from . import SkillMetadata, activate_skill, clear_metadata_cache, load_metadata, parse_metadata
 
 logger = get_logger(__name__)
 USER_SKILL_ROOT = physical_skill_category_root(USER_SKILL_CATEGORY)
@@ -355,8 +354,8 @@ def _plugin_skill_rows(
 
     与会话技能快照同语义：与系统/用户技能同名时跳过（快照为扁平 /mnt/skills/<name>）。
     """
-    from ..contracts.skill_source import get_skill_source
-    from .loader import parse_metadata
+    from apps.agent_app.contracts.skill_source import get_skill_source
+    from apps.agent_app.skills import parse_metadata
 
     rows: list[dict[str, Any]] = []
     source = get_skill_source()
@@ -392,7 +391,7 @@ def _plugin_name_by_skill() -> dict[str, str]:
     不应因为插件状态读取失败而让整个只读列表报错。
     """
     try:
-        from ..plugins.loader import enabled_plugins
+        from .plugin_loader import enabled_plugins
 
         mapping: dict[str, str] = {}
         for plugin in enabled_plugins():
@@ -676,8 +675,8 @@ class SkillService:
         include_all_plugins: bool = False,
     ) -> dict[str, Any] | None:
         """读取插件技能详情；列表用 plugin:<name> 作为唯一 id。"""
-        from ..contracts.skill_source import get_skill_source
-        from .loader import parse_metadata
+        from apps.agent_app.contracts.skill_source import get_skill_source
+        from apps.agent_app.skills import parse_metadata
 
         plugin_skill_name = name[len("plugin:") :]
         source = get_skill_source()

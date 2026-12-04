@@ -11,10 +11,10 @@ from langchain.agents.middleware import AgentMiddleware, ToolCallRequest, wrap_t
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
+from apps.agent_app.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
 from apps.agent_app.workspace.runtime import workspace_runtime_from_state
-from apps.chat_data_app.services.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
-from apps.chat_data_app.services.sql_run.result import query_result_status, query_result_succeeded
 from utils.logger import get_logger
+from utils.query_result import query_result_status, query_result_succeeded
 from utils.tool_result_store import QUERY_RESULT_DIR_NAME, TOOL_OFFLOAD_DIR_NAME, ToolResultRecord
 
 from ..tool_results import (

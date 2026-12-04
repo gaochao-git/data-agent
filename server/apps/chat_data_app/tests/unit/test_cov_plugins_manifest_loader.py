@@ -13,14 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from apps.agent_app.plugins import loader as plugin_loader
-from apps.agent_app.plugins.loader import PluginMetadata
 from apps.agent_app.plugins.manifest import (
     PluginManifest,
     PluginManifestError,
     load_plugin_manifest,
     parse_plugin_manifest,
 )
+from apps.chat_data_app.services import plugin_loader as plugin_loader
+from apps.chat_data_app.services.plugin_loader import PluginMetadata
 
 VALID_MANIFEST = {"name": "ops-readonly", "version": "1.0.0", "skills": []}
 

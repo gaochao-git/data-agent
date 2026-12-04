@@ -8,10 +8,10 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from apps.chat_data_app.services.runtime_config import (
+from apps.agent_app.runtime_config import (
     SUBAGENT_RESULT_PREVIEW_MAX_CHARS,
 )
-from apps.chat_data_app.tool_stream_progress import extract_tool_line_counts
+from apps.agent_app.streaming.tool_stream_progress import extract_tool_line_counts
 from utils.tool_call_args import coerce_tool_call_args
 
 from .subagent_async import _truncate_text

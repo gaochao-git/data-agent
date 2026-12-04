@@ -1,4 +1,4 @@
-"""流式工具调用 chunk 的 id/name/index 索引。
+"""Agent 流式工具调用 chunk 的 id/name/index 索引。
 
 主图与子图消费的是同一种 LangGraph chunk 形状：首个分片通常带
 ``id``/``name``，后续分片可能只带 ``index``（甚至什么都不带），参数正文

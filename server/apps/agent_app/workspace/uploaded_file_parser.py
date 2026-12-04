@@ -14,7 +14,7 @@ from docx.document import Document
 from docx.table import Table, _Cell
 from markitdown import MarkItDown
 
-from apps.chat_data_app.services.setting_service import get_runtime_setting
+from apps.agent_app.runtime_settings import get_runtime_setting
 from utils.logger import get_logger
 
 logger = get_logger(__name__)

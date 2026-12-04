@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
-from apps.chat_data_app.sse_protocol import SSE_EVENT_MESSAGE_END, SSE_EVENT_QUESTION_REQUESTED
+from apps.agent_app.streaming.sse_protocol import SSE_EVENT_MESSAGE_END, SSE_EVENT_QUESTION_REQUESTED
 
 USER_PERSISTENCE_CANCEL_WAIT_SECONDS = 3.0
 

@@ -15,8 +15,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from apps.agent_app.run import agent_inbox_service as inbox_module
-from apps.agent_app.run.agent_inbox_service import (
+from apps.chat_data_app.daos.agent_inbox_dao import AgentInboxDao
+from apps.chat_data_app.services.agent_run import agent_inbox_service as inbox_module
+from apps.chat_data_app.services.agent_run.agent_inbox_service import (
     AgentInboxService,
     AgentQuestionNotFoundError,
     AgentRunLeaseLostError,
@@ -26,7 +27,6 @@ from apps.agent_app.run.agent_inbox_service import (
     is_valid_redis_stream_id,
     normalize_history_checkpoint,
 )
-from apps.chat_data_app.daos.agent_inbox_dao import AgentInboxDao
 
 NOW = datetime(2026, 1, 1, 12, 0, 0)
 

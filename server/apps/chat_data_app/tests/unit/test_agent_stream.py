@@ -1643,7 +1643,7 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
 # ---- 图片附件准入（vision_attachments 路径标记，base64 由 middleware 请求层装载） ----
 
 from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.agent_app.run.conversation_event_service import _extract_text_content
+from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_text_content
 from apps.chat_data_app.services.agent_run.message_compose import (
     is_image_attachment as _is_image_attachment,
 )

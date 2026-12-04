@@ -132,7 +132,7 @@ def _middleware(model_id="qwen-test", monkeypatch=None, *, vlm=True):
     if monkeypatch is not None:
         monkeypatch.setattr(
             image_injection,
-            "get_chat_data_model_config",
+            "get_model_config",
             lambda _model_id: {"vlm": vlm},
         )
     return image_injection.create_image_injection_middleware(model_id)

@@ -34,13 +34,13 @@ from langchain_core.tools import StructuredTool
 from langgraph.config import get_stream_writer
 from langgraph.types import Command
 
-from apps.chat_data_app.services.runtime_config import (
+from apps.agent_app.runtime_config import (
     SUBAGENT_RESULT_PREVIEW_MAX_CHARS as SUBAGENT_RESULT_PREVIEW_MAX_CHARS,  # noqa: F401 - 兼容 re-export
 )
-from apps.chat_data_app.services.runtime_config import (
+from apps.agent_app.runtime_config import (
     TOOL_RESULT_OFFLOAD_SIZE as TOOL_RESULT_OFFLOAD_SIZE,  # noqa: F401 - 兼容 re-export
 )
-from apps.chat_data_app.services.setting_service import get_runtime_setting
+from apps.agent_app.runtime_settings import get_runtime_setting
 from utils.checkpoint import get_checkpointer
 from utils.logger import get_logger
 

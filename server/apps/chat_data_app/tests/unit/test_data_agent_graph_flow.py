@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage
 from apps.agent_app import data_agent
 from apps.agent_app.agent_state import ChatDataAgentState
 from apps.agent_app.contracts.business_context import BusinessContext
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.data_agent import (
     IdentityContext,
     ModelInvocationConfig,
@@ -21,7 +22,6 @@ from apps.agent_app.data_agent import (
 from apps.agent_app.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
 from apps.agent_app.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app.services.agent_run.conversation_workspace import ConversationWorkspaceRuntime
-from apps.chat_data_app.services.project_types import ProjectRuntimeContext
 
 
 def _runtime(tmp_path):

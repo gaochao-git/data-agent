@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from apps.agent_app import runtime_config as rc
 from apps.agent_app import runtime_options as ro
-from apps.chat_data_app.services import runtime_config as rc
 
 
 def test_defaults_are_local_without_bash():
@@ -48,12 +48,11 @@ def test_resolve_applies_hot_subagent_defaults(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_subagent_hot_defaults_maps_settings_to_kwargs(monkeypatch):
     """热值 helper 把三个子智能体开关的运行时配置映射为 resolve 的同名参数。"""
-    from apps.chat_data_app.services import setting_service as ss
 
     async def fake_setting(key: str) -> bool:
         return key == "CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED"
 
-    monkeypatch.setattr(ss, "get_runtime_setting", fake_setting)
+    monkeypatch.setattr(ro, "get_runtime_setting", fake_setting)
     hot = await ro.get_subagent_hot_defaults()
     assert hot == {
         "explore_subagent_enabled": False,

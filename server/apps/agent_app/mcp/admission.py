@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from apps.chat_data_app.services.runtime_config import read_bool_env, read_positive_int_env
+from apps.agent_app.runtime_config import read_bool_env, read_positive_int_env
 
 MCP_REQUIRE_HTTPS_ENV = "CHAT_DATA_MCP_REQUIRE_HTTPS"
 MCP_ALLOWED_HOSTS_ENV = "CHAT_DATA_MCP_ALLOWED_HOSTS"

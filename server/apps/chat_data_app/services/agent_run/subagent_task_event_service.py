@@ -1,4 +1,4 @@
-"""后台子智能体任务的实时 SSE 事件流。
+"""ChatData 后台子智能体任务的实时 SSE 事件流。
 
 任务账本负责状态与最终结果；本模块只承载“过程快照”这类高频、可丢弃的
 实时数据。事件写 Redis Stream：
@@ -18,10 +18,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from uuid import uuid4
 
-from apps.chat_data_app.sse_protocol import SSE_EVENT_NAMES, format_sse
+from apps.agent_app.run.redis_event_bus import RedisEventBus, build_redis_event_bus
+from apps.agent_app.streaming.sse_protocol import SSE_EVENT_NAMES, format_sse
 from utils.logger import get_logger
-
-from .redis_event_bus import RedisEventBus, build_redis_event_bus
 
 logger = get_logger(__name__)
 

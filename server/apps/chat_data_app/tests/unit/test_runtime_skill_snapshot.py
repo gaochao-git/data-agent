@@ -14,10 +14,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.skills import skill_service as skill_service_module
 from apps.agent_app.workspace import runtime as runtime_module
 from apps.agent_app.workspace import runtime_skill_snapshot as snapshot_module
 from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
+from apps.chat_data_app.services import skill_service as skill_service_module
 from utils import storage_paths as storage_paths_module
 
 

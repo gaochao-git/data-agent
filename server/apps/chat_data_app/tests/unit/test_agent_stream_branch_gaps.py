@@ -16,9 +16,9 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage, ToolMessageChunk
 
-from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError
 from apps.agent_app.run.completion_options import normalize_thinking_effort
 from apps.chat_data_app import agent_run_support, agent_stream
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError
 
 # --------------------------------------------------------------------------- #
 # _normalize_thinking_effort（291-296）

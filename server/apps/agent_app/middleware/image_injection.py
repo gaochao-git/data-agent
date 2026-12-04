@@ -31,12 +31,12 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware, ModelCallResult, ModelRequest, wrap_model_call
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from apps.agent_app.model_runtime import get_model_config
 from apps.agent_app.workspace.runtime import (
     resolve_workspace_path,
     workspace_runtime_from_state,
 )
 from apps.agent_app.workspace.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
-from apps.chat_data_app.services.llm_config import get_chat_data_model_config
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -64,7 +64,7 @@ def create_image_injection_middleware(
         messages = list(getattr(request, "messages", None) or [])
         pending_requests = _collect_pending_image_requests(messages)
 
-        if not bool(get_chat_data_model_config(model_id).get("vlm")):
+        if not bool(get_model_config(model_id).get("vlm")):
             read_image_pendings = [
                 message
                 for message in messages

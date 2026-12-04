@@ -611,8 +611,8 @@ async def test_multiple_compactions_stamp_distinct_realtime_anchors(monkeypatch)
 
 def test_subagent_compression_frame_is_registered_on_both_streams():
     """压缩帧既要过主 Run 白名单，也要过后台任务 Redis 事件白名单。"""
+    from apps.agent_app.streaming.sse_protocol import SSE_EVENT_NAMES, SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION
     from apps.chat_data_app import agent_stream as agent_stream_module
-    from apps.chat_data_app.sse_protocol import SSE_EVENT_NAMES, SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION
 
     assert SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION in SSE_EVENT_NAMES
     assert SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION in agent_stream_module._SUBAGENT_TOOL_EVENT_TYPES
@@ -620,8 +620,8 @@ def test_subagent_compression_frame_is_registered_on_both_streams():
 
 def test_tool_args_delta_frame_is_registered_on_both_streams():
     """参数增量帧既要过主 Run 白名单，也要过后台任务 Redis 事件白名单。"""
+    from apps.agent_app.streaming.sse_protocol import SSE_EVENT_NAMES, SSE_EVENT_TOOL_ARGS_DELTA
     from apps.chat_data_app import agent_stream as agent_stream_module
-    from apps.chat_data_app.sse_protocol import SSE_EVENT_NAMES, SSE_EVENT_TOOL_ARGS_DELTA
 
     assert SSE_EVENT_TOOL_ARGS_DELTA in SSE_EVENT_NAMES
     assert SSE_EVENT_TOOL_ARGS_DELTA in agent_stream_module._SUBAGENT_TOOL_EVENT_TYPES
@@ -629,8 +629,8 @@ def test_tool_args_delta_frame_is_registered_on_both_streams():
 
 def test_subagent_generation_speed_frame_is_registered_on_both_streams():
     """生成速率帧必须同时进协议表与主 Run 入站白名单，否则会被静默丢弃。"""
+    from apps.agent_app.streaming.sse_protocol import SSE_EVENT_NAMES, SSE_EVENT_SUBAGENT_GENERATION_SPEED
     from apps.chat_data_app import agent_stream as agent_stream_module
-    from apps.chat_data_app.sse_protocol import SSE_EVENT_NAMES, SSE_EVENT_SUBAGENT_GENERATION_SPEED
 
     assert SSE_EVENT_SUBAGENT_GENERATION_SPEED in SSE_EVENT_NAMES
     assert SSE_EVENT_SUBAGENT_GENERATION_SPEED in agent_stream_module._SUBAGENT_TOOL_EVENT_TYPES
@@ -660,7 +660,7 @@ def test_forward_subagent_compression_started_ignores_other_custom_chunks(payloa
 def test_forward_subagent_compression_started_emits_phase_started_frame():
     """「压缩中」占位不带 token 明细，前端据此渲染 spinner 分隔卡。"""
     from apps.agent_app.middleware import subagent_stream as stream_module
-    from apps.chat_data_app.sse_protocol import SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION
+    from apps.agent_app.streaming.sse_protocol import SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION
 
     state = subagents_module._SubagentStreamState("call-1")
     written = []

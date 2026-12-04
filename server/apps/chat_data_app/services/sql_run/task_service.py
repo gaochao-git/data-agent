@@ -11,18 +11,18 @@ from typing import Any, cast
 
 from utils.logger import get_logger
 from utils.models import ChatDataQueryExecution
+from utils.query_result import (
+    QUERY_RUNNING_STATUS,
+    build_query_result_payload,
+    query_result_status,
+    query_result_succeeded,
+)
 
 from ...schema import QueryTaskCreateRequest
 from ..dashboard import runtime as dashboard_runtime
 from ..query import QueryOrchestrator, QuerySource, QuerySpec
 from . import runtime as query_runtime
 from .history_service import QUERY_TASK_FINAL_STATUSES, QueryHistoryService
-from .result import (
-    QUERY_RUNNING_STATUS,
-    build_query_result_payload,
-    query_result_status,
-    query_result_succeeded,
-)
 
 logger = get_logger(__name__)
 

@@ -21,12 +21,12 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.plugins import loader as plugins_loader
 from apps.agent_app.skills import loader as skills_loader
-from apps.agent_app.skills import skill_service as ss
 from apps.chat_data_app.daos import skill_dao as skill_dao_module
 from apps.chat_data_app.daos.skill_dao import SkillDao
 from apps.chat_data_app.routers import skills as skills_routes
+from apps.chat_data_app.services import plugin_loader as plugins_loader
+from apps.chat_data_app.services import skill_service as ss
 from utils.error_codes import ErrorCode
 from utils.models import Base, ChatDataSkill, ChatDataSkillFavorite, ChatDataSkillVersion
 

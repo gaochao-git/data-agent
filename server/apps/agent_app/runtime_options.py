@@ -13,6 +13,8 @@
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from apps.agent_app.runtime_settings import get_runtime_setting
+
 WorkspaceBackend = Literal["local", "sandbox"]
 
 
@@ -31,7 +33,7 @@ class AgentRuntimeOptions:
 
 def get_chat_data_default_runtime_options() -> AgentRuntimeOptions:
     """从环境变量读取系统默认运行选项。"""
-    from apps.chat_data_app.services.runtime_config import (
+    from apps.agent_app.runtime_config import (
         CHAT_DATA_DEFAULT_EXPLORE_SUBAGENT_ENABLED,
         CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED,
         CHAT_DATA_DEFAULT_WORKSPACE_BACKEND,
@@ -83,8 +85,6 @@ async def get_subagent_hot_defaults() -> dict:
     键名与 ``resolve_agent_runtime_options`` 的同名参数一一对应，经 ``**`` 解包
     透传；三个开关的读取单一入口在此，新增子智能体开关只改本函数与解析参数。
     """
-    from apps.chat_data_app.services.setting_service import get_runtime_setting
-
     return {
         "explore_subagent_enabled": bool(await get_runtime_setting("CHAT_DATA_DEFAULT_EXPLORE_SUBAGENT_ENABLED")),
         "general_subagent_enabled": bool(await get_runtime_setting("CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED")),

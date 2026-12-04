@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.chat_data_app.chart_types import CHART_TYPE_ITEMS, get_chart_type_prompt_text
+from utils.chart_types import CHART_TYPE_ITEMS, get_chart_type_prompt_text
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 FRONTEND_CHART_TYPES_PATH = REPO_ROOT / "web-vue" / "src" / "views" / "chat-data" / "chartTypes.ts"

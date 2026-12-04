@@ -24,9 +24,9 @@ from langgraph.errors import GraphRecursionError
 
 from apps.agent_app.middleware import subagent_stream
 from apps.agent_app.middleware.subagents import _build_task_result_artifacts
-from apps.agent_app.run.conversation_event_service import _serialize_subagent_artifacts
 from apps.chat_data_app import agent_run_support
 from apps.chat_data_app import agent_stream as agent_stream_module
+from apps.chat_data_app.services.agent_run.conversation_event_service import _serialize_subagent_artifacts
 
 
 def _adapter(config=None):

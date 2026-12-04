@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from apps.agent_app.mcp import probe
-from apps.agent_app.plugins import installer
+from apps.chat_data_app.services import plugin_installer as installer
 
 
 def test_probe_mcp_server_tools_returns_summary(monkeypatch):

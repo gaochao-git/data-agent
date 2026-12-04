@@ -34,12 +34,9 @@ from apps.agent_app.context.context_budget import (
     ContextInputLimitExceededError,
     sanitize_context_usage_for_response,
 )
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.middleware.context_usage import _usage_aux_stats
 from apps.agent_app.middleware.steering import SteeringMessageTracker
-from apps.agent_app.plugins.loader import refresh_plugin_state
-from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError, agent_inbox_service
-from apps.agent_app.run.agent_run_event_service import agent_run_event_service
-from apps.agent_app.run.agent_run_runtime import agent_run_runtime
 from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.agent_app.run.completion_options import (
     parse_completion_run_options,
@@ -47,7 +44,6 @@ from apps.agent_app.run.completion_options import (
     parse_file_selections,
     parse_quoted_snippets,
 )
-from apps.agent_app.run.conversation_event_service import conversation_event_service
 from apps.agent_app.run.conversation_runtime import (
     TurnLifecycleHooks,
     TurnPersistenceHooks,
@@ -65,9 +61,58 @@ from apps.agent_app.run.user_message_suffixes import (
 from apps.agent_app.run.user_message_suffixes import (
     quote_snippets_suffix as _quote_snippets_suffix,
 )
+from apps.agent_app.streaming.generation_speed import (
+    SPEED_EMIT_INTERVAL_MS as _SPEED_EMIT_INTERVAL_MS,  # noqa: F401  # 测试按模块属性读取
+)
+from apps.agent_app.streaming.generation_speed import (
+    SPEED_MIN_SPAN_MS as _SPEED_MIN_SPAN_MS,  # noqa: F401  # 测试按模块属性读取
+)
+from apps.agent_app.streaming.generation_speed import (
+    SPEED_WINDOW_MS as _SPEED_WINDOW_MS,  # noqa: F401  # 测试按模块属性读取
+)
+from apps.agent_app.streaming.generation_speed import (
+    GenerationSpeedSampler,
+    decode_duration_ms,
+    decode_tokens_per_second,
+    estimate_stream_tokens,
+)
+from apps.agent_app.streaming.sse_protocol import (
+    SSE_EVENT_CONTEXT_COMPRESSION,
+    SSE_EVENT_ERROR,
+    SSE_EVENT_GENERATION_SPEED,
+    SSE_EVENT_INBOX_ADMITTED,
+    SSE_EVENT_MESSAGE,
+    SSE_EVENT_RUN_STEPS,
+    SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION,
+    SSE_EVENT_SUBAGENT_CONTEXT_USAGE,
+    SSE_EVENT_SUBAGENT_GENERATION_SPEED,
+    SSE_EVENT_SUBAGENT_MESSAGE,
+    SSE_EVENT_SUBAGENT_MESSAGE_DELTA,
+    SSE_EVENT_SUBAGENT_STEPS,
+    SSE_EVENT_SUBAGENT_THINKING_DELTA,
+    SSE_EVENT_TOKEN_USAGE,
+    SSE_EVENT_TOOL,
+    SSE_EVENT_TOOL_ARGS_DELTA,
+    SSE_EVENT_TOOL_COMPLETED,
+    SSE_EVENT_TOOL_FAILED,
+    SSE_EVENT_TOOL_PROGRESS,
+    SSE_EVENT_TOOL_STARTED,
+)
+
+# 工具参数流式进度与 SSE 格式化（源模块：tool_stream_progress，agent_stream 行数红线拆出）。
+from apps.agent_app.streaming.tool_stream_progress import (
+    _count_text_lines,  # noqa: F401  # 测试按模块属性引用 _count_text_lines，属有意重导出
+    _extract_streaming_text_field,  # noqa: F401  # 测试按模块属性引用 _extract_streaming_text_field，属有意重导出
+    _format_sse,
+)
 from apps.agent_app.workspace.runtime import is_system_result_workspace_path, resolve_workspace_path
 from apps.agent_app.workspace.uploaded_file_parser import get_image_size_limit
 from apps.agent_app.workspace.workspace_path_policy import USER_DATA_VIRTUAL_ROOT, WORKSPACE_PATH_POLICY
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError, agent_inbox_service
+from apps.chat_data_app.services.agent_run.agent_run_event_service import agent_run_event_service
+from apps.chat_data_app.services.agent_run.agent_run_runtime import agent_run_runtime
+from apps.chat_data_app.services.agent_run.conversation_event_service import conversation_event_service
+from apps.chat_data_app.services.plugin_loader import refresh_plugin_state
 from utils.alarm import emit_llm_connection_alarm_if_needed, emit_llm_first_token_timeout_alarm
 from utils.logger import get_logger
 from utils.tool_call_markup import sanitize_message_payload
@@ -130,21 +175,6 @@ from .agent_stream_events import (  # noqa: F401  # 部分为有意重导出，�
     _ToolStreamState,
     _visible_tool_count,
 )
-from .generation_speed import (
-    SPEED_EMIT_INTERVAL_MS as _SPEED_EMIT_INTERVAL_MS,  # noqa: F401  # 测试按模块属性读取
-)
-from .generation_speed import (
-    SPEED_MIN_SPAN_MS as _SPEED_MIN_SPAN_MS,  # noqa: F401  # 测试按模块属性读取
-)
-from .generation_speed import (
-    SPEED_WINDOW_MS as _SPEED_WINDOW_MS,  # noqa: F401  # 测试按模块属性读取
-)
-from .generation_speed import (
-    GenerationSpeedSampler,
-    decode_duration_ms,
-    decode_tokens_per_second,
-    estimate_stream_tokens,
-)
 from .services import conversation_service as conversation
 from .services import project_service
 from .services.agent_run.message_compose import (
@@ -156,38 +186,8 @@ from .services.memory.conversation_memory_service import (
     after_agent_turn_with_memory,
     render_session_memory_block,
 )
-from .services.project_types import ProjectRuntimeContext
 from .services.runtime_config import LLM_FIRST_TOKEN_TIMEOUT_SECONDS
 from .services.setting_service import get_runtime_setting
-from .sse_protocol import (
-    SSE_EVENT_CONTEXT_COMPRESSION,
-    SSE_EVENT_ERROR,
-    SSE_EVENT_GENERATION_SPEED,
-    SSE_EVENT_INBOX_ADMITTED,
-    SSE_EVENT_MESSAGE,
-    SSE_EVENT_RUN_STEPS,
-    SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION,
-    SSE_EVENT_SUBAGENT_CONTEXT_USAGE,
-    SSE_EVENT_SUBAGENT_GENERATION_SPEED,
-    SSE_EVENT_SUBAGENT_MESSAGE,
-    SSE_EVENT_SUBAGENT_MESSAGE_DELTA,
-    SSE_EVENT_SUBAGENT_STEPS,
-    SSE_EVENT_SUBAGENT_THINKING_DELTA,
-    SSE_EVENT_TOKEN_USAGE,
-    SSE_EVENT_TOOL,
-    SSE_EVENT_TOOL_ARGS_DELTA,
-    SSE_EVENT_TOOL_COMPLETED,
-    SSE_EVENT_TOOL_FAILED,
-    SSE_EVENT_TOOL_PROGRESS,
-    SSE_EVENT_TOOL_STARTED,
-)
-
-# 工具参数流式进度与 SSE 格式化（源模块：tool_stream_progress，agent_stream 行数红线拆出）。
-from .tool_stream_progress import (
-    _count_text_lines,  # noqa: F401  # 测试按模块属性引用 _count_text_lines，属有意重导出
-    _extract_streaming_text_field,  # noqa: F401  # 测试按模块属性引用 _extract_streaming_text_field，属有意重导出
-    _format_sse,
-)
 
 logger = get_logger(__name__)
 

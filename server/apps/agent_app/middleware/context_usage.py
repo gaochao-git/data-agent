@@ -14,7 +14,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.config import get_stream_writer
 from langgraph.types import Command
 
-from apps.chat_data_app.services.runtime_config import get_context_compression_config
+from apps.agent_app.runtime_config import get_context_compression_config
 from utils.alarm import emit_llm_connection_alarm_if_needed
 from utils.logger import get_logger
 

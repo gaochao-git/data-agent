@@ -486,11 +486,11 @@ async def test_context_compression_uses_configured_summary_output_budget(monkeyp
         async def ainvoke(self, _messages):
             return AIMessage(content="压缩摘要")
 
-    def fake_get_chat_data_llm(**kwargs):
+    def fake_create_llm(**kwargs):
         captured.update(kwargs)
         return SummaryLLM()
 
-    monkeypatch.setattr(context_compression, "get_chat_data_llm", fake_get_chat_data_llm)
+    monkeypatch.setattr(context_compression, "create_llm", fake_create_llm)
 
     assert context_compression._get_summary_input_limit_tokens(
         "summary-model"

@@ -1,4 +1,4 @@
-"""后台 Run 事件服务，提供可重放的 SSE 事件读取。"""
+"""ChatData 后台 Run 事件服务，提供可重放的 SSE 事件读取。"""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
+from apps.agent_app.run.redis_event_bus import RedisEventBus, RedisRunOwnerMismatchError, build_redis_event_bus
+from apps.agent_app.streaming.sse_protocol import SSE_EVENT_DONE, format_sse
 from apps.chat_data_app.daos.agent_inbox_dao import AgentInboxDao, agent_inbox_dao
-from apps.chat_data_app.sse_protocol import SSE_EVENT_DONE, format_sse
 from utils.database import get_session
 from utils.logger import get_logger
 
@@ -19,7 +20,6 @@ from .agent_inbox_service import (
     AgentRunLeaseLostError,
     load_run_content,
 )
-from .redis_event_bus import RedisEventBus, RedisRunOwnerMismatchError, build_redis_event_bus
 
 _EVENT_NAME_RE = re.compile(r"(?:^|\n)event:\s*([^\n]+)")
 logger = get_logger(__name__)

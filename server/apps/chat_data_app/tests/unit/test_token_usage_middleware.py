@@ -53,7 +53,7 @@ from apps.agent_app.context.context_budget import (
     sanitize_context_usage_for_response,
     validate_context_budget_startup_config,
 )
-from apps.chat_data_app.services.runtime_config import get_context_window
+from apps.agent_app.model_runtime import get_context_window
 
 
 def test_estimate_tokens_uses_project_formula():
@@ -321,11 +321,11 @@ def test_model_context_budget_never_delays_compression_past_output_reserve(monke
 
 def test_context_budget_startup_validation_rejects_output_reserve_without_input_space(monkeypatch):
     monkeypatch.setattr(
-        "apps.agent_app.context.context_budget.get_chat_data_model_configs",
+        "apps.agent_app.context.context_budget.get_model_configs",
         lambda: [{"id": "tiny", "context_window": 1000}],
     )
     monkeypatch.setattr(
-        "apps.agent_app.context.context_budget.get_chat_data_output_max_tokens",
+        "apps.agent_app.context.context_budget.get_output_max_tokens",
         lambda: 1000,
     )
     monkeypatch.setattr(

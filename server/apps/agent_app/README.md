@@ -1,6 +1,8 @@
-# ChatData Agent
+# Agent App
 
-ChatData 的业务 Agent 运行域：装配、工具、中间件、提示词、工作区文件系统、技能与运行时服务。
+通用 Agent 内核及 ChatData 装配：装配、工具、中间件、提示词、工作区文件系统、
+技能加载与通用运行时契约。业务持久化、插件管理、Run 账本和具体端口实现位于
+`chat_data_app`。
 
 装配为声明式规格驱动：`AgentAssemblySpec`（`data_agent.py`）声明 agent 名、system prompt
 与工具选择（include/exclude），`create_agent_from_spec(spec, ...)` 按规格装配；
@@ -20,11 +22,11 @@ ChatData 的业务 Agent 运行域：装配、工具、中间件、提示词、�
 | `middleware/` | create_agent 中间件（上下文压缩、工具结果卸载、图片注入等） |
 | `prompts/` | 提示词包；`chat_data.py` 为 system prompt 构建 |
 | `workspace/` | 会话工作区虚拟文件系统（见 `workspace/README.md`，重点） |
-| `run/` | Run 事件流与调度（事件持久化规格见 `services/agent_run/README.md`） |
-| `skills/` | 技能加载与技能服务 |
+| `run/` | 通用 Run 协议、上下文构造、执行准入、Redis 事件总线和恢复契约 |
+| `skills/` | SKILL.md 加载、元数据解析与提示词格式化；技能 CRUD 在 `chat_data_app/services/skill_service.py` |
 | `context/` | 上下文预算估算 |
 | `mcp/` | 宿主内置 MCP client：工具枚举缓存/调用/健康检查 + 检索目录（两级加载，见 `mcp/README.md`） |
-| `plugins/` | 技能包插件：manifest + zip 安装 + 启停卸载（见 `plugins/README.md`） |
+| `plugins/` | 插件 manifest、模板与通用校验；安装、启停和权限在 `chat_data_app/services/plugin_*.py` |
 
 ## 扩展边界
 
@@ -33,16 +35,15 @@ ChatData 的业务 Agent 运行域：装配、工具、中间件、提示词、�
   （工具名 `mcp_<server>_<tool>`），主智能体可用，`general` 子智能体继承实体工具，
   `explore` 仍按只读白名单隔离；工具数量大时
   按 `AgentAssemblySpec.mcp_tool_search` 两级加载（目录 + 按需检索），见 `mcp/README.md`；
-- **插件技能**：插件 `skills/` 声明经 `skill_service.list_runtime_skill_sources_async`
+- **插件技能**：插件 `skills/` 声明经 `chat_data_app.services.skill_service.list_runtime_skill_sources_async`
   进入会话技能快照（与系统/用户技能同名时跳过）。
 
 ## 依赖方向约定
 
-- `agent_app/` 内部允许依赖 `services/` 的**公共服务**（`llm_config`、`runtime_config`）与**领域服务**
-  （`semantic.*`、`sql_run`）；这是 agent 消费服务层的正常方向。
-- 禁止 agent 工具/中间件反向依赖 `services.agent_run.conversation_workspace` 等编排层——
-  工作区核心统一从 `agent_app/workspace/runtime.py` 导入（`test_agent_boundary.py` 有边数护栏）。
-- `services/` 对 `agent_app/` 的依赖边数只许通过搬迁减少（护栏测试锁定上限）。
+- `agent_app` 不得导入任何 `chat_data_app` 实现，边界测试按 AST 直接断言为零。
+- 模型、运行时配置、项目权限、会话记忆、技能来源、MCP 来源和子智能体任务的业务实现，
+  由 `chat_data_app/bootstrap.py` 在 composition root 注册到 `agent_app/contracts`。
+- `chat_data_app` 可以依赖 Agent 的通用契约与机制；禁止把业务 DAO、数据库模型或路由反向塞回 Agent。
 
 ## 运行选项与安全形态
 
@@ -53,9 +54,9 @@ ChatData 的业务 Agent 运行域：装配、工具、中间件、提示词、�
 ## 跨层契约（contracts/）
 
 `agent_app/contracts/` 只放 `Protocol` 与纯类型，供上层依赖、由装配层注入实现；目前
-`InboxPort` 断开 `middleware -> run`，`SkillSourcePort` / `SkillSnapshotPort` /
-`McpServerSourcePort` / `WorkspacePreviewPort` 分别断开 skills/workspace/plugins 的包级环。新增跨层 Port 前先确认
-确实存在反向依赖/环，普通工具函数不抽 Port。
+`InboxPort`、`ModelRuntimePort`、`RuntimeSettingsPort`、`ProjectAccessPort`、
+`MemoryRuntimePort`、`SkillSourcePort`、`McpServerSourcePort` 等断开 Agent
+与业务实现。新增跨层 Port 前先确认确实存在可变业务实现或反向依赖；普通工具函数不抽 Port。
 
 ## 装配诊断
 

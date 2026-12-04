@@ -1,4 +1,4 @@
-"""子智能体生命周期事件 outbox 的统一投递。
+"""ChatData 子智能体生命周期事件 outbox 的统一投递。
 
 所有需要主智能体感知的事件（审批、终态、审批恢复、未来的用户直聊）
 都写入 ``chat_data_subagent_event``，由本模块统一负责：
@@ -18,6 +18,7 @@ import json
 from datetime import datetime
 from typing import Any
 
+from apps.agent_app.run.run_context import RunContext, RunSource, inherit_run_context
 from apps.chat_data_app.daos.agent_inbox_dao import agent_inbox_dao
 from apps.chat_data_app.daos.subagent_event_dao import (
     DELIVERY_PENDING,
@@ -33,7 +34,6 @@ from .agent_inbox_service import (
     agent_inbox_service,
     load_run_content,
 )
-from .run_context import RunContext, RunSource, inherit_run_context
 
 logger = get_logger(__name__)
 

@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, cast
 
-from apps.chat_data_app.sse_protocol import SSE_EVENT_HEARTBEAT, format_sse
+from apps.agent_app.streaming.sse_protocol import SSE_EVENT_HEARTBEAT, format_sse
 
 HEARTBEAT_INTERVAL_SECONDS = 5.0
 DisconnectCheck = Callable[[], Awaitable[bool] | bool] | bool

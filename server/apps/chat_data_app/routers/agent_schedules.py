@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from apps.agent_app.run.agent_schedule_runtime import agent_schedule_runtime
+from apps.chat_data_app.services.agent_run.agent_schedule_runtime import agent_schedule_runtime
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response

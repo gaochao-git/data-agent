@@ -35,16 +35,16 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.agent_app.run.agent_inbox_service import AgentInboxService
-from apps.agent_app.run.agent_run_event_service import AgentRunEventService
-from apps.agent_app.run.agent_run_runtime import AgentRunRuntime
-from apps.agent_app.run.conversation_event_service import ConversationEventService
 from apps.agent_app.run.redis_event_bus import RedisEventBus, RedisRunOwnerMismatchError
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentInboxService
+from apps.chat_data_app.services.agent_run.agent_run_event_service import AgentRunEventService
+from apps.chat_data_app.services.agent_run.agent_run_runtime import AgentRunRuntime
+from apps.chat_data_app.services.agent_run.conversation_event_service import ConversationEventService
 from utils.models import Base, ChatDataAgentInbox, UserThread
 
-inbox_module = importlib.import_module("apps.agent_app.run.agent_inbox_service")
-event_module = importlib.import_module("apps.agent_app.run.agent_run_event_service")
-ledger_module = importlib.import_module("apps.agent_app.run.conversation_event_service")
+inbox_module = importlib.import_module("apps.chat_data_app.services.agent_run.agent_inbox_service")
+event_module = importlib.import_module("apps.chat_data_app.services.agent_run.agent_run_event_service")
+ledger_module = importlib.import_module("apps.chat_data_app.services.agent_run.conversation_event_service")
 
 
 def _sse(seq: int) -> str:

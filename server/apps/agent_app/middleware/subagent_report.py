@@ -11,7 +11,7 @@ from typing import Any
 from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage
 
-from apps.chat_data_app.services.runtime_config import (
+from apps.agent_app.runtime_config import (
     SUBAGENT_RESULT_PREVIEW_MAX_CHARS,
     TOOL_RESULT_OFFLOAD_SIZE,
 )

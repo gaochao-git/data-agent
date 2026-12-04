@@ -9,12 +9,30 @@ from decimal import ROUND_HALF_UP, Decimal, getcontext
 from typing import Annotated, Any
 
 from langchain_core.tools import tool
-from pydantic import Field
+from pydantic import BaseModel, Field
 
-from apps.chat_data_app.schema import CalculatorItem
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+class CalculatorItem(BaseModel):
+    """单个确定性计算项。"""
+
+    name: str | None = Field(default=None, max_length=100, description="计算项名称，用于区分多个结果")
+    expression: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="只包含数字、括号和 + - * / 的算术表达式；单位换算时把倍率直接写进表达式",
+    )
+    decimal_places: int | None = Field(
+        default=None,
+        ge=0,
+        le=12,
+        description="需要四舍五入时保留的小数位数；不传则返回计算结果原值",
+    )
+
 
 # 一元(pos/neg)与二元(add/sub/mul/truediv)签名不同，统一按任意参数调用后返回 Decimal/Any；
 # 键需同时容纳 ast.operator 与 ast.unaryop 两个分支，故用 ast.AST

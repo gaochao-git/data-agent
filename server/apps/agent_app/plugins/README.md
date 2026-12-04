@@ -1,7 +1,13 @@
-# agent/plugins — 技能包插件
+# agent/plugins - 插件契约
 
-把「技能 + MCP server 声明」打包成可安装的资源型插件，安装到
-``CHAT_DATA_HOME/plugins/<name>/`` 后由宿主在装配/快照构建时自动发现。
+本目录只放「技能 + MCP server 声明」的通用 manifest、模板与结构校验。
+插件的磁盘安装、DB 启停状态、人员权限和管理接口位于 `chat_data_app`：
+
+- `apps.chat_data_app.services.plugin_loader`
+- `apps.chat_data_app.services.plugin_installer`
+- `apps.chat_data_app.services.plugin_service`
+
+插件安装到 ``CHAT_DATA_HOME/plugins/<name>/`` 后，由 ChatData 在装配/快照构建时自动发现。
 
 ## 目录布局
 
@@ -50,14 +56,14 @@ CHAT_DATA_HOME/plugins/<name>/
 
 | 声明 | 消费点 | 生效时机 |
 | --- | --- | --- |
-| `skills` | `loader.enabled_plugin_skill_sources(username)` → `skill_service.list_runtime_skill_sources_async()` → 会话 runtime-skills 快照 | 新会话/下一次快照重建（技能指纹变更自动触发）；与系统/用户技能同名时跳过并告警 |
-| `mcp_servers` | `loader.enabled_plugin_mcp_servers(username)` → `mcp/config.load_mcp_server_configs(username)` → agent 装配/检索/调用 | 下一次 agent 装配（新运行） |
+| `skills` | ChatData `plugin_loader.enabled_plugin_skill_sources(username)` → `skill_service.list_runtime_skill_sources_async()` → 会话 runtime-skills 快照 | 新会话/下一次快照重建（技能指纹变更自动触发）；与系统/用户技能同名时跳过并告警 |
+| `mcp_servers` | ChatData `plugin_loader.enabled_plugin_mcp_servers(username)` → `mcp/config.load_mcp_server_configs(username)` → agent 装配/检索/调用 | 下一次 agent 装配（新运行） |
 
 磁盘 manifest 按 ``plugin.json`` 的 ``(mtime_ns, size)`` 指纹缓存：每轮扫描逐插件
 ``stat``，文件被原地修改后下一轮即生效，不需要重启或跨 worker 广播；安装/卸载路径
 仍会显式清空缓存。
 
-启停读取链路：`loader.refresh_plugin_state()` 从 DB 拉启用名集合写入进程内快照
+启停读取链路：ChatData `plugin_loader.refresh_plugin_state()` 从 DB 拉启用名集合写入进程内快照
 `_enabled_state`，装配/技能快照/管理列表三个入口都先 `await` 它。DB 读失败按
 fail-closed 处理（快照清空、当轮全部按禁用，不兜底旧值），因此**表不可用 = 插件静默
 不生效**，排障先看 `刷新插件启停状态失败` 日志。

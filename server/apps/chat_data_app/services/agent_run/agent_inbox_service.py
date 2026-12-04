@@ -1,4 +1,4 @@
-"""跨进程 Agent 运行协调与运行中消息收件箱。"""
+"""ChatData 跨进程 Agent 运行协调与运行中消息收件箱。"""
 
 from __future__ import annotations
 
@@ -13,13 +13,12 @@ from uuid import uuid4
 from langchain_core.messages import HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.agent_app.run.run_context import RunContext, inherit_run_context, validate_run_context
+from apps.agent_app.runtime_settings import get_runtime_setting
 from apps.chat_data_app.daos.agent_inbox_dao import AgentInboxDao, agent_inbox_dao
-from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.database import get_session
 from utils.logger import get_logger
 from utils.models import ChatDataAgentInbox
-
-from .run_context import RunContext, inherit_run_context, validate_run_context
 
 logger = get_logger(__name__)
 

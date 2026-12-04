@@ -10,9 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError
-from apps.agent_app.run.conversation_event_service import ConversationEventService
 from apps.chat_data_app.daos.conversation_event_dao import ConversationEventDao
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError
+from apps.chat_data_app.services.agent_run.conversation_event_service import ConversationEventService
 from utils.models import Base, ChatDataAgentInbox, ChatDataConversationEvent, UserThread
 
 
@@ -757,7 +757,9 @@ async def test_event_append_retries_connection_errors_and_propagates_final_failu
     async def skip_retry_delay(_delay):
         return None
 
-    monkeypatch.setattr("apps.agent_app.run.conversation_event_service.asyncio.sleep", skip_retry_delay)
+    monkeypatch.setattr(
+        "apps.chat_data_app.services.agent_run.conversation_event_service.asyncio.sleep", skip_retry_delay
+    )
     message = HumanMessage(content="重试写入", id="turn-retry")
     retry_dao = RetryDao(failures=2)
     await ConversationEventService(retry_dao).persist_user_message(
@@ -817,7 +819,7 @@ async def test_token_usage_failure_does_not_clear_visible_history():
 
 def test_serialized_messages_carry_execution_timing_only_when_stamped():
     """AI/工具消息盖了起止时间才写入 payload；耗时由展示端相减得出。"""
-    from apps.agent_app.run.conversation_event_service import (
+    from apps.chat_data_app.services.agent_run.conversation_event_service import (
         _serialize_ai_message,
         _serialize_tool_message,
     )
@@ -861,7 +863,7 @@ def test_serialized_messages_carry_execution_timing_only_when_stamped():
 
 def test_human_message_payload_strips_blocks_and_carries_vision_attachments():
     """保险丝：blocks 里的图片降级为占位文本；vision_attachments 标记随行。"""
-    from apps.agent_app.run.conversation_event_service import (
+    from apps.chat_data_app.services.agent_run.conversation_event_service import (
         _serialize_human_message,
     )
 
@@ -895,7 +897,7 @@ def test_human_message_payload_strips_blocks_and_carries_vision_attachments():
 
 def test_tool_message_payload_carries_subagent_trail_snapshot():
     """subagent 工具的子智能体过程快照随 tool_result 事件持久化（历史回放还原用）。"""
-    from apps.agent_app.run.conversation_event_service import (
+    from apps.chat_data_app.services.agent_run.conversation_event_service import (
         _serialize_tool_message,
     )
 
@@ -944,7 +946,7 @@ def test_tool_message_payload_carries_subagent_trail_snapshot():
 
 def test_tool_message_payload_carries_subagent_context_usage():
     """subagent 工具的上下文用量快照随 tool_result 事件持久化（历史回放还原徽标用）。"""
-    from apps.agent_app.run.conversation_event_service import (
+    from apps.chat_data_app.services.agent_run.conversation_event_service import (
         _serialize_tool_message,
     )
 
@@ -1521,7 +1523,7 @@ async def test_persist_user_message_insert_only_does_not_overwrite_existing(conv
 
 def test_compare_stream_ids_malformed_falls_back():
     """非法 stream_id 走字符串兜底键，不抛异常。"""
-    from apps.agent_app.run import conversation_event_service as ces
+    from apps.chat_data_app.services.agent_run import conversation_event_service as ces
 
     assert ces._compare_stream_ids("1-2", "abc") == 1
     assert ces._compare_stream_ids("abc", "1-2") == -1
@@ -1601,7 +1603,7 @@ async def test_append_events_raises_on_non_connection_error(conversation_event_s
 
 @pytest.mark.asyncio
 async def test_append_events_retries_on_connection_error(monkeypatch, conversation_event_service):
-    from apps.agent_app.run import conversation_event_service as ces
+    from apps.chat_data_app.services.agent_run import conversation_event_service as ces
 
     monkeypatch.setattr(ces, "EVENT_APPEND_RETRY_DELAY_SECONDS", 0)
     service, _create_thread, _get_session = conversation_event_service
@@ -1672,7 +1674,7 @@ async def test_get_first_user_message_db_error_returns_none(conversation_event_s
 
 
 def test_turn_message_range_stops_at_next_human():
-    from apps.agent_app.run.conversation_event_service import _turn_message_range
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _turn_message_range
 
     messages = [
         HumanMessage(content="q1", id="t1"),
@@ -1686,7 +1688,7 @@ def test_turn_message_range_stops_at_next_human():
 
 
 def test_partition_compression_events_unanchored():
-    from apps.agent_app.run.conversation_event_service import _partition_compression_events
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _partition_compression_events
 
     anchored = {"id": "e1", "anchor_message_id": "m1"}
     unanchored = {"id": "e2", "anchor_message_id": ""}
@@ -1696,7 +1698,7 @@ def test_partition_compression_events_unanchored():
 
 
 def test_build_turn_events_flushes_unanchored_and_leftover_anchors():
-    from apps.agent_app.run.conversation_event_service import _build_turn_events
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _build_turn_events
 
     turn_id = "t1"
     ai = AIMessage(content="a", id="ai-1")
@@ -1717,7 +1719,7 @@ def test_build_turn_events_flushes_unanchored_and_leftover_anchors():
 
 
 def test_build_turn_events_skips_human_message_without_id():
-    from apps.agent_app.run.conversation_event_service import _build_turn_events
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _build_turn_events
 
     turn_id = "t1"
     events = _build_turn_events(
@@ -1730,7 +1732,7 @@ def test_build_turn_events_skips_human_message_without_id():
 
 
 def test_normalize_reasoning_segments_filters_invalid():
-    from apps.agent_app.run.conversation_event_service import _normalize_reasoning_segments
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _normalize_reasoning_segments
 
     normalized = _normalize_reasoning_segments(
         [
@@ -1747,7 +1749,7 @@ def test_normalize_reasoning_segments_filters_invalid():
 
 
 def test_normalize_context_compression_events_filters_invalid():
-    from apps.agent_app.run.conversation_event_service import _normalize_context_compression_events
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _normalize_context_compression_events
 
     valid = {"id": "e1", "turn_id": "t1", "estimated_tokens_before": "12"}
     normalized = _normalize_context_compression_events(
@@ -1775,7 +1777,7 @@ def test_normalize_context_compression_events_filters_invalid():
 
 
 def test_non_negative_int():
-    from apps.agent_app.run.conversation_event_service import _non_negative_int
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _non_negative_int
 
     assert _non_negative_int("3") == 3
     assert _non_negative_int(None) == 0
@@ -1785,7 +1787,7 @@ def test_non_negative_int():
 
 
 def test_execution_timing_skips_invalid_values():
-    from apps.agent_app.run.conversation_event_service import _execution_timing
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _execution_timing
 
     message = SimpleNamespace(
         additional_kwargs={
@@ -1801,7 +1803,7 @@ def test_execution_timing_skips_invalid_values():
 
 
 def test_sanitize_user_message_content_mixed_blocks():
-    from apps.agent_app.run.conversation_event_service import _sanitize_user_message_content
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _sanitize_user_message_content
 
     assert _sanitize_user_message_content("纯文本") == "纯文本"
     mixed = [
@@ -1815,7 +1817,7 @@ def test_sanitize_user_message_content_mixed_blocks():
 
 
 def test_serialize_ai_message_full_payload():
-    from apps.agent_app.run.conversation_event_service import _serialize_ai_message
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _serialize_ai_message
 
     # langchain 会校验 tool_calls 元素形状，这里直接用 SimpleNamespace 构造非法混合列表
     message = SimpleNamespace(
@@ -1836,7 +1838,7 @@ def test_serialize_ai_message_full_payload():
 
 
 def test_extract_reasoning_content_sources():
-    from apps.agent_app.run.conversation_event_service import _extract_reasoning_content
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_reasoning_content
 
     assert _extract_reasoning_content(SimpleNamespace(additional_kwargs=None, response_metadata=None)) == ""
     assert (
@@ -1849,7 +1851,7 @@ def test_extract_reasoning_content_sources():
 
 
 def test_extract_text_content_blocks_and_attachment_lines():
-    from apps.agent_app.run.conversation_event_service import _extract_text_content
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_text_content
 
     assert _extract_text_content(123) == ""
     assert _extract_text_content("  ") == ""
@@ -1865,7 +1867,7 @@ def test_extract_text_content_blocks_and_attachment_lines():
 
 def test_build_turn_events_human_message_without_id_direct():
     """无 ID 的 HumanMessage 直接进入构造器时跳过（不落事件）。"""
-    from apps.agent_app.run.conversation_event_service import (
+    from apps.chat_data_app.services.agent_run.conversation_event_service import (
         _build_turn_events_human_message,
     )
 
@@ -1875,7 +1877,7 @@ def test_build_turn_events_human_message_without_id_direct():
 
 
 def test_build_turn_events_includes_tool_message():
-    from apps.agent_app.run.conversation_event_service import _build_turn_events
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _build_turn_events
 
     turn_id = "t1"
     events = _build_turn_events(
@@ -1892,7 +1894,7 @@ def test_build_turn_events_includes_tool_message():
 
 
 def test_extract_text_content_skips_empty_text_blocks():
-    from apps.agent_app.run.conversation_event_service import _extract_text_content
+    from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_text_content
 
     blocks = [
         {"type": "text", "text": "   "},
@@ -1903,7 +1905,7 @@ def test_extract_text_content_skips_empty_text_blocks():
 
 
 def test_serialize_ai_message_resolves_proxy_target_label(monkeypatch):
-    from apps.agent_app.run import conversation_event_service as event_service
+    from apps.chat_data_app.services.agent_run import conversation_event_service as event_service
 
     monkeypatch.setattr(
         event_service,

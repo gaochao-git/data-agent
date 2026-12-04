@@ -14,11 +14,12 @@ from langchain_core.messages import BaseMessage, HumanMessage, RemoveMessage, Sy
 from langgraph.config import get_stream_writer
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from apps.chat_data_app.services.llm_config import (
-    get_chat_data_llm,
+from apps.agent_app.model_runtime import (
+    create_llm,
     get_context_compression_summary_output_max_tokens,
+    get_context_window,
 )
-from apps.chat_data_app.services.runtime_config import get_context_compression_config, get_context_window
+from apps.agent_app.runtime_config import get_context_compression_config
 from utils.alarm import emit_llm_connection_alarm_if_needed
 from utils.logger import get_logger
 
@@ -1369,7 +1370,7 @@ async def _summarize_messages_with_llm(
         previous_summary=previous_summary,
         todo_snapshot=todo_snapshot,
     )
-    llm = get_chat_data_llm(
+    llm = create_llm(
         model=model_id,
         streaming=False,
         max_tokens=_resolve_summary_output_max_tokens(model_id),

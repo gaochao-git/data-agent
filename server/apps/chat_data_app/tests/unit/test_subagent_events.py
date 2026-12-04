@@ -9,17 +9,17 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.agent_app.run import subagent_event_service as event_service_module
-from apps.agent_app.run import subagent_task_service as service_module
-from apps.agent_app.run.agent_inbox_service import agent_inbox_service
-from apps.agent_app.run.subagent_event_service import (
+from apps.chat_data_app.services.agent_run import subagent_event_service as event_service_module
+from apps.chat_data_app.services.agent_run import subagent_task_service as service_module
+from apps.chat_data_app.services.agent_run.agent_inbox_service import agent_inbox_service
+from apps.chat_data_app.services.agent_run.subagent_event_service import (
     EVENT_RESUMED,
     EVENT_TERMINAL,
     EVENT_USER_MESSAGE,
     EVENT_WAITING_APPROVAL,
     terminal_event_id,
 )
-from apps.agent_app.run.subagent_task_service import subagent_task_service
+from apps.chat_data_app.services.agent_run.subagent_task_service import subagent_task_service
 from utils.models import Base, ChatDataAgentInbox, ChatDataSubagentEvent, UserThread
 
 CONV = "conv-event-test"

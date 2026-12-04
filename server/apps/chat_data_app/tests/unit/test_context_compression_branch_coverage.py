@@ -24,7 +24,7 @@ async def test_summarize_messages_alarms_and_reraises_on_llm_failure(monkeypatch
         async def ainvoke(self, _messages):
             raise ConnectionResetError("connection reset by peer")
 
-    monkeypatch.setattr(context_compression, "get_chat_data_llm", lambda **_kwargs: FailingLLM())
+    monkeypatch.setattr(context_compression, "create_llm", lambda **_kwargs: FailingLLM())
     alarms = []
     monkeypatch.setattr(
         context_compression,
@@ -48,7 +48,7 @@ async def test_summarize_messages_joins_list_content_blocks(monkeypatch):
         async def ainvoke(self, _messages):
             return AIMessage(content=[{"type": "text", "text": "第一段"}, {"type": "text", "text": "第二段"}])
 
-    monkeypatch.setattr(context_compression, "get_chat_data_llm", lambda **_kwargs: BlockLLM())
+    monkeypatch.setattr(context_compression, "create_llm", lambda **_kwargs: BlockLLM())
     monkeypatch.setattr(context_compression, "get_context_window", lambda _model_id: 256000)
     summary = await context_compression._summarize_messages_with_llm(
         [HumanMessage(content="历史")],
@@ -63,7 +63,7 @@ async def test_summarize_messages_handles_plain_string_response(monkeypatch):
         async def ainvoke(self, _messages):
             return "直接返回字符串"
 
-    monkeypatch.setattr(context_compression, "get_chat_data_llm", lambda **_kwargs: StringLLM())
+    monkeypatch.setattr(context_compression, "create_llm", lambda **_kwargs: StringLLM())
     assert (
         await context_compression._summarize_messages_with_llm(
             [HumanMessage(content="历史")],

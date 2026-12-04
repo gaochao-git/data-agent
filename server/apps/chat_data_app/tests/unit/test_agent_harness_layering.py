@@ -27,11 +27,13 @@ KNOWN_EDGES = {
     ("middleware", "contracts"),
     ("middleware", "mcp"),
     ("middleware", "prompts"),
+    ("middleware", "streaming"),
     ("middleware", "tools"),
     ("middleware", "workspace"),
     ("plugins", "contracts"),
     ("plugins", "mcp"),
     ("run", "contracts"),
+    ("run", "streaming"),
     ("skills", "contracts"),
     # 运行技能源枚举包含插件提供的技能（skill_service._append_runtime_user_skill_source
     # 读取 plugins.loader 的启用清单）；方向 skills→plugins 为有意设计，反向禁止。
@@ -150,8 +152,8 @@ def test_explicit_port_configuration_is_idempotent():
 def test_app_startup_binds_subagent_task_service_port():
     """子任务账本服务由应用启动入口显式绑定，不依赖实现模块 import 副作用。"""
     from apps.agent_app.contracts.subagent_task import get_subagent_task_service
-    from apps.agent_app.run.subagent_task_service import subagent_task_service
     from apps.chat_data_app.bootstrap import initialize_chat_data_app
+    from apps.chat_data_app.services.agent_run.subagent_task_service import subagent_task_service
 
     initialize_chat_data_app()
     assert get_subagent_task_service() is subagent_task_service

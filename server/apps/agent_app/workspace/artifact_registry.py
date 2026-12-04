@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from apps.chat_data_app.chart_types import (
+from utils.chart_types import (
     chart_type_max_y_fields,
     chart_type_requires_data,
     chart_type_requires_x,

@@ -8,10 +8,10 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessageChunk, ToolMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
 
-from apps.agent_app.run.agent_inbox_service import ClaimedAgentMessages
 from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app import agent_run_support
 from apps.chat_data_app.routers import conversations as conversation_router
+from apps.chat_data_app.services.agent_run.agent_inbox_service import ClaimedAgentMessages
 from apps.chat_data_app.services.query import actions as query_actions
 from apps.chat_data_app.services.semantic.run import (
     semantic_conversation_context,

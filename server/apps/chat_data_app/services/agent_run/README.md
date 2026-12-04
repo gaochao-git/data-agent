@@ -1,8 +1,8 @@
-# Agent Run
+# ChatData Agent Run
 
-本目录负责 Agent 会话运行时、上下文预算、事件记录、工作区、文件、技能快照和 Office 适配。
-
-Agent 工具通过本目录的运行时访问工作区，不直接依赖宿主机路径或沙箱 SDK。
+本目录负责 ChatData 的 Run 账本、调度循环、事件快照、子智能体任务与通知实现。
+通用运行协议、上下文预算、工作区、文件、技能快照和 Office 适配仍位于
+`apps.agent_app`；本目录只实现业务持久化和编排。
 
 ## Run 事件流：MySQL + Redis 可断点恢复持久化设计
 

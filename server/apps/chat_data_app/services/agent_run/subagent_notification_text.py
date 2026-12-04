@@ -1,4 +1,4 @@
-"""子智能体生命周期通知文案。
+"""ChatData 子智能体生命周期通知文案。
 
 通知是主智能体感知后台任务状态的唯一业务入口，文案必须明确区分终态类型
 与取消来源；单独成模块，避免任务账本服务继续膨胀。
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..contracts.subagent_task import CANCEL_ORIGIN_AGENT, CANCEL_ORIGIN_USER, TASK_STATUS_LABELS
+from apps.agent_app.contracts.subagent_task import CANCEL_ORIGIN_AGENT, CANCEL_ORIGIN_USER, TASK_STATUS_LABELS
 
 if TYPE_CHECKING:
     from .subagent_task_service import SubagentTaskRecord

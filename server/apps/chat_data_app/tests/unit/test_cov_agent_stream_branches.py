@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app import agent_stream
 from apps.chat_data_app.agent_stream import (
@@ -23,7 +24,6 @@ from apps.chat_data_app.agent_stream import (
     _tool_duration_in_window,
     _usage_aux_stats,
 )
-from apps.chat_data_app.services.project_types import ProjectRuntimeContext
 
 
 def _adapter(*, agent=None, **attrs):

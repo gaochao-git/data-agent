@@ -8,7 +8,8 @@ from typing import Any, ForwardRef, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from .chart_types import ChartType
+from utils.chart_types import ChartType
+
 from .services.runtime_config import MAX_QUERY_TIMEOUT_SECONDS
 from .services.semantic.core.input_validator import FILTER_OPERATORS
 
@@ -1150,24 +1151,6 @@ def validate_query_action_payload(action: str, action_payload: dict[str, Any]) -
         if has_dsl == has_sql:
             raise ValueError("action=execute_query 必须且只能传入 dsl 或 sql 其中一个")
     return payload
-
-
-class CalculatorItem(BaseModel):
-    """单个确定性计算项"""
-
-    name: str | None = Field(default=None, max_length=100, description="计算项名称，用于区分多个结果")
-    expression: str = Field(
-        ...,
-        min_length=1,
-        max_length=500,
-        description="只包含数字、括号和 + - * / 的算术表达式；单位换算时把倍率直接写进表达式",
-    )
-    decimal_places: int | None = Field(
-        default=None,
-        ge=0,
-        le=12,
-        description="需要四舍五入时保留的小数位数；不传则返回计算结果原值",
-    )
 
 
 # ============ Dashboard 模型 ============

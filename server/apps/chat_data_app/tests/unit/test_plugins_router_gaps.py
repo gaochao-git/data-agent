@@ -8,12 +8,12 @@ import json
 
 import pytest
 
-from apps.agent_app.plugins.installer import (
+from apps.agent_app.plugins.manifest import PluginManifestError
+from apps.chat_data_app.routers import plugins as plugins_router
+from apps.chat_data_app.services.plugin_installer import (
     PluginInstallError,
     PluginNotFoundError,
 )
-from apps.agent_app.plugins.manifest import PluginManifestError
-from apps.chat_data_app.routers import plugins as plugins_router
 from utils.error_codes import ErrorCode
 
 

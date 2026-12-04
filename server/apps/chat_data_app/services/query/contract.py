@@ -79,7 +79,7 @@ class QueryResult:
 
     def to_legacy_payload(self) -> dict[str, Any]:
         """兼容旧查询结果协议；迁移期调用方仍消费 results[]/status/error。"""
-        from ..sql_run.result import build_query_result_payload
+        from utils.query_result import build_query_result_payload
 
         payload = build_query_result_payload(sql=self.sql, member_results=self.members, fallback_error=self.error)
         if self.query_mode:

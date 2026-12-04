@@ -12,10 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.plugins import installer as plugin_installer
-from apps.agent_app.plugins import loader as plugin_loader
-from apps.agent_app.plugins.loader import clear_metadata_cache
+from apps.chat_data_app.services import plugin_installer as plugin_installer
+from apps.chat_data_app.services import plugin_loader as plugin_loader
 from apps.chat_data_app.services import plugin_service
+from apps.chat_data_app.services.plugin_loader import clear_metadata_cache
 from utils.error_codes import ErrorCode
 
 
@@ -260,7 +260,7 @@ def test_selected_plugin_skill_permission_end_to_end(
     plugin_root,
     monkeypatch,
 ):
-    from apps.agent_app.skills import skill_service as skill_service_module
+    from apps.chat_data_app.services import skill_service as skill_service_module
 
     installed = client.post(
         "/api/chatdata/admin/plugins/install",

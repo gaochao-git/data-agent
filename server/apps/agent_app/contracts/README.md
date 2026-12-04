@@ -3,11 +3,12 @@
 Harness 内部跨层契约（Port）层。
 
 - 只放 `Protocol` 和纯类型，不 import 任何 `agent` 实现子包；
-- 上层依赖接口，具体实现由 `data_agent`/`run` 装配时注入；
-- `InboxPort`：`middleware/steering` 不再直接依赖 `run/agent_inbox_service`；
-- `SkillSourcePort`：技能服务不再直接依赖 `plugins.loader`；
-- `SkillSnapshotPort`：workspace 技能快照不再直接依赖 `skills.skill_service`；
-- `McpServerSourcePort`：MCP 配置加载不再直接依赖 `plugins.loader`；
+- 上层依赖接口，具体实现由 `chat_data_app/bootstrap.py` 在 composition root 注入；
+- `InboxPort`：Agent 中间件不直接依赖 ChatData Run 账本；
+- `ModelRuntimePort` / `RuntimeSettingsPort`：模型与热配置不再回读 ChatData DAO/配置模块；
+- `ProjectAccessPort` / `MemoryRuntimePort`：项目权限与会话记忆由业务实现注入；
+- `SkillSourcePort` / `SkillSnapshotPort`：技能来源和快照不再直接依赖业务技能服务；
+- `McpServerSourcePort`：MCP 配置加载不再直接依赖业务插件加载器；
 - `WorkspacePreviewPort`：技能 Office 预览不再直接依赖 workspace 实现；
 - `mcp_display` / `mcp_tools`：run 的事件序列化不再直接依赖 mcp.manager/catalog。
 - `BusinessContext`：业务域上下文的纯类型载体，内核只按 key 原样传递，

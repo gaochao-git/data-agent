@@ -634,7 +634,7 @@ def test_data_agent_uses_configured_model_without_fallback(monkeypatch, tmp_path
         return object()
 
     _set_registry(monkeypatch, tmp_path, [_ox_alpha()])
-    monkeypatch.setattr(data_agent, "get_chat_data_llm", fake_get_chat_data_llm)
+    monkeypatch.setattr(data_agent, "create_llm", fake_get_chat_data_llm)
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *args, **kwargs: [])
 

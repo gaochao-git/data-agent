@@ -13,14 +13,14 @@ from typing import Any, cast
 
 import pytest
 
-from apps.agent_app.run.agent_inbox_service import (
+from apps.agent_app.run.redis_event_bus import RedisEventBus
+from apps.chat_data_app.services.agent_run.agent_inbox_service import (
     AgentInboxService,
     AgentRunCancellationResult,
     AgentRunReapResult,
 )
-from apps.agent_app.run.agent_run_event_service import AgentRunEventService
-from apps.agent_app.run.agent_run_runtime import AgentRunRuntime
-from apps.agent_app.run.redis_event_bus import RedisEventBus
+from apps.chat_data_app.services.agent_run.agent_run_event_service import AgentRunEventService
+from apps.chat_data_app.services.agent_run.agent_run_runtime import AgentRunRuntime
 
 _REAL_SLEEP = asyncio.sleep
 
@@ -161,7 +161,7 @@ async def test_stop_cancels_owned_tasks_and_bounds_drain(monkeypatch):
     runtime._owned_runs.add("run-a")
     await started.wait()
 
-    monkeypatch.setattr("apps.agent_app.run.agent_run_runtime.RUN_SHUTDOWN_DRAIN_SECONDS", 0.01)
+    monkeypatch.setattr("apps.chat_data_app.services.agent_run.agent_run_runtime.RUN_SHUTDOWN_DRAIN_SECONDS", 0.01)
     await runtime.stop()
 
     assert not task.done()  # 超过有界等待后不强杀，留给进程退出/租约回收

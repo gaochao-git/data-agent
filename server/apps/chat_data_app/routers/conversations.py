@@ -15,7 +15,12 @@ from pydantic import BaseModel, Field
 from apps.agent_app.context.context_budget import strip_context_usage_content_for_history
 from apps.agent_app.contracts.subagent_task import CANCEL_ORIGIN_USER, SubagentSessionActiveError
 from apps.agent_app.middleware.subagent_trail_snapshot import load_live_trail_snapshot
-from apps.agent_app.run.agent_inbox_service import (
+from apps.agent_app.run.completion_options import parse_file_selections, parse_quoted_snippets
+from apps.agent_app.workspace.runtime_skill_snapshot import build_runtime_skill_snapshot_async
+from apps.chat_data_app.agent_run_support import (
+    materialize_conversation_semantic_models,
+)
+from apps.chat_data_app.services.agent_run.agent_inbox_service import (
     AgentQuestionNotFoundError,
     AgentQuestionNotWaitingError,
     AgentRunConflictError,
@@ -24,20 +29,15 @@ from apps.agent_app.run.agent_inbox_service import (
     SteerMessageNotPendingError,
     agent_inbox_service,
 )
-from apps.agent_app.run.agent_run_event_service import agent_run_event_service
-from apps.agent_app.run.agent_run_runtime import agent_run_runtime
-from apps.agent_app.run.completion_options import parse_file_selections, parse_quoted_snippets
-from apps.agent_app.run.conversation_event_service import conversation_event_service
-from apps.agent_app.run.subagent_task_event_service import subagent_task_event_service
-from apps.agent_app.run.subagent_task_service import (
+from apps.chat_data_app.services.agent_run.agent_run_event_service import agent_run_event_service
+from apps.chat_data_app.services.agent_run.agent_run_runtime import agent_run_runtime
+from apps.chat_data_app.services.agent_run.conversation_event_service import conversation_event_service
+from apps.chat_data_app.services.agent_run.subagent_task_event_service import subagent_task_event_service
+from apps.chat_data_app.services.agent_run.subagent_task_service import (
     TASK_STATUS_LABELS,
     TERMINAL_TASK_STATUSES,
     parse_task_status_filter,
     subagent_task_service,
-)
-from apps.agent_app.workspace.runtime_skill_snapshot import build_runtime_skill_snapshot_async
-from apps.chat_data_app.agent_run_support import (
-    materialize_conversation_semantic_models,
 )
 from auth import AuthenticatedUser, AuthenticationError, get_forwarded_user
 from utils.error_codes import ErrorCode

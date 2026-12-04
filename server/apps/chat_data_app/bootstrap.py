@@ -3,17 +3,36 @@
 from fastapi import APIRouter
 
 from apps.agent_app import get_data_agent_graph
+from apps.agent_app.contracts.mcp_server_source import register_mcp_server_source
+from apps.agent_app.contracts.skill_source import register_skill_snapshot_source, register_skill_source
 from apps.agent_app.contracts.subagent_task import register_subagent_task_service
-from apps.agent_app.run.subagent_task_service import subagent_task_service
+from apps.agent_app.memory_runtime import register_memory_runtime
+from apps.agent_app.model_runtime import register_model_runtime
+from apps.agent_app.project_access import register_project_access
+from apps.agent_app.runtime_settings import register_runtime_settings
+from apps.chat_data_app.services.agent_run.subagent_task_service import subagent_task_service
 
 from . import AGENT_ID
 from .agent_stream import sql_completion_handler
 from .routers.conversations import register_agent, register_completion_handler
 from .routes import router
+from .services.memory_runtime_adapter import ChatDataMemoryRuntime
+from .services.model_runtime_adapter import ChatDataModelRuntime
+from .services.plugin_loader import PluginMcpServerSource, PluginSkillSource
+from .services.project_access_adapter import ChatDataProjectAccess
+from .services.runtime_settings_adapter import ChatDataRuntimeSettings
+from .services.skill_service import SkillSnapshotSource
 
 
 def initialize_chat_data_app() -> APIRouter:
     """注册 Chat Data Agent、完成处理器并返回聚合路由。"""
+    register_memory_runtime(ChatDataMemoryRuntime())
+    register_model_runtime(ChatDataModelRuntime())
+    register_project_access(ChatDataProjectAccess())
+    register_runtime_settings(ChatDataRuntimeSettings())
+    register_skill_source(PluginSkillSource())
+    register_mcp_server_source(PluginMcpServerSource())
+    register_skill_snapshot_source(SkillSnapshotSource())
     register_subagent_task_service(subagent_task_service)
     register_agent(
         agent_id=AGENT_ID,

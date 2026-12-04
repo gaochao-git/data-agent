@@ -8,11 +8,11 @@ from typing import Any, overload
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from utils.chart_types import get_chart_type_label
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response, error_response
 
-from ..chart_types import get_chart_type_label
 from ..schema import (
     DashboardCreateRequest,
     DashboardFromSpecRequest,

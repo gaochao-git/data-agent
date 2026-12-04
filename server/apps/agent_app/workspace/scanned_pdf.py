@@ -18,9 +18,9 @@ import fitz  # PyMuPDF
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 
+from apps.agent_app.model_runtime import create_llm
+from apps.agent_app.runtime_settings import get_runtime_setting
 from apps.agent_app.workspace.uploaded_file_parser import get_image_size_limit
-from apps.chat_data_app.services.llm_config import get_chat_data_llm
-from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -99,7 +99,7 @@ def _page_range_header(start: int, end: int) -> str:
 async def transcribe_scanned_pdf(source_path: Path, *, llm_factory: Callable[..., BaseChatModel] | None = None) -> str:
     """渲染扫描页并调用视觉模型分批转写为 Markdown。
 
-    llm_factory 仅供测试注入；生产走 get_chat_data_llm 新起一次独立模型调用——
+    llm_factory 仅供测试注入；生产走 Agent 模型运行时新起一次独立模型调用——
     与 read_image 的链路不同（后者把图注入主对话、由主模型看图，自身不调 LLM）。
     单模型部署下两者等价；将来主模型/工具模型分开配置时需各自对齐视觉能力。
     模型不支持图片输入等失败统一包装为 ValueError，由 parse_document 返回给 agent。
@@ -125,7 +125,7 @@ async def transcribe_scanned_pdf(source_path: Path, *, llm_factory: Callable[...
             max_bytes,
         )
 
-        factory = llm_factory or get_chat_data_llm
+        factory = llm_factory or create_llm
         sections: list[str] = []
         try:
             for start in range(0, len(rendered), _TRANSCRIBE_BATCH_SIZE):

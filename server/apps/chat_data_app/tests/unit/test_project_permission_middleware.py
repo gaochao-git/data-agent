@@ -23,7 +23,7 @@ async def test_project_permission_middleware_denies_membership_and_project_write
 
     async def deny(project_id, *, user_id):
         checked.append((project_id, user_id))
-        raise project_permission.ProjectPermissionError("无权访问项目")
+        raise project_permission.ProjectAccessDeniedError("无权访问项目")
 
     monkeypatch.setattr(project_permission, "authorize_tool_call", deny)
     middleware = project_permission.create_project_permission_middleware()

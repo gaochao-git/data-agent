@@ -1,4 +1,4 @@
-"""会话原始事件的持久化与历史恢复服务。"""
+"""ChatData 会话原始事件的持久化与历史恢复服务。"""
 
 from __future__ import annotations
 
@@ -13,20 +13,21 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 
 from apps.agent_app.contracts.mcp_display import get_mcp_tool_display_name
 from apps.agent_app.contracts.mcp_tools import MCP_TOOL_CALL_TOOL_NAME
-from apps.agent_app.run.agent_inbox_service import (
-    AgentRunLeaseLostError,
-    is_valid_redis_stream_id,
-    normalize_history_checkpoint,
-)
-from apps.agent_app.run.agent_inbox_service import load_run_content as _load_run_content
+from apps.agent_app.model_runtime import get_default_model, get_model_config
+from apps.agent_app.streaming.tool_stream_progress import extract_tool_line_counts
 from apps.chat_data_app.daos.agent_inbox_dao import AgentInboxDao, agent_inbox_dao
 from apps.chat_data_app.daos.conversation_event_dao import ConversationEventDao
-from apps.chat_data_app.services.llm_config import get_chat_data_model_config, get_default_chat_data_model
-from apps.chat_data_app.tool_stream_progress import extract_tool_line_counts
 from utils.database import get_session
 from utils.db_failover import is_mysql_connection_error
 from utils.logger import get_logger
 from utils.tool_call_markup import has_tool_call_markup, sanitize_message_content, sanitize_tool_call_markup
+
+from .agent_inbox_service import (
+    AgentRunLeaseLostError,
+    is_valid_redis_stream_id,
+    normalize_history_checkpoint,
+)
+from .agent_inbox_service import load_run_content as _load_run_content
 
 logger = get_logger(__name__)
 
@@ -51,8 +52,8 @@ def _resolve_registered_model_id(model: str | None) -> str:
     raw = str(model or "").strip()
     try:
         if not raw:
-            return get_default_chat_data_model()
-        config = get_chat_data_model_config(raw)
+            return get_default_model()
+        config = get_model_config(raw)
         return str(config.get("id") or raw)
     except Exception:
         # 注册表不可用时不能拖垮会话打开；原值仍比空串更接近真实使用模型。

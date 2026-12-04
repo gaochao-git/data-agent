@@ -1,4 +1,4 @@
-"""Unified query result contract helpers."""
+"""Unified query and tool result contract helpers."""
 
 from __future__ import annotations
 

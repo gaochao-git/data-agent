@@ -12,10 +12,10 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.plugins import loader as plugins_loader_module
 from apps.agent_app.skills import clear_metadata_cache, parse_metadata
-from apps.agent_app.skills import skill_service as skill_service_module
-from apps.agent_app.skills.skill_service import SkillService, skill_service
+from apps.chat_data_app.services import plugin_loader as plugins_loader_module
+from apps.chat_data_app.services import skill_service as skill_service_module
+from apps.chat_data_app.services.skill_service import SkillService, skill_service
 from utils.builtin_skills import OFFICE_SKILL
 
 
@@ -2468,7 +2468,7 @@ def _install_plugin_skill(tmp_path, *, plugin_name="ops-readonly", skill_name="f
 
 
 def test_list_runtime_skill_sources_async_includes_enabled_plugin_skills(monkeypatch, tmp_path):
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     system_root = tmp_path / "system"
     skill_dir = system_root / "demo-sys"
@@ -2510,7 +2510,7 @@ def test_list_runtime_skill_sources_async_includes_enabled_plugin_skills(monkeyp
 
 def test_list_runtime_skill_sources_async_skips_conflicting_plugin_skill_name(monkeypatch, tmp_path):
     """插件技能与系统技能同名时跳过：快照是扁平 /mnt/skills/<name>，不允许重名。"""
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     system_root = tmp_path / "system"
     skill_dir = system_root / "demo-sys"

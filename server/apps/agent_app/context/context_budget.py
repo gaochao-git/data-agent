@@ -12,15 +12,15 @@ from typing import Any
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-from apps.chat_data_app.services.llm_config import (
-    get_chat_data_model_configs,
-    get_chat_data_model_max_output_tokens,
-    get_chat_data_output_max_tokens,
+from apps.agent_app.model_runtime import (
     get_context_compression_summary_output_max_tokens,
-)
-from apps.chat_data_app.services.runtime_config import (
-    get_context_compression_config,
     get_context_window,
+    get_model_configs,
+    get_model_max_output_tokens,
+    get_output_max_tokens,
+)
+from apps.agent_app.runtime_config import (
+    get_context_compression_config,
     is_context_usage_system_prompt_visible,
     read_compression_trigger_ratio_env,
 )
@@ -251,7 +251,7 @@ class ContextBudget:
 def get_model_context_budget(model_id: str | None, *, max_output_tokens: int | None = None) -> ContextBudget:
     """按模型窗口、输出预留和质量阈值构造统一预算。"""
     context_window = max(int(get_context_window(model_id)), 1)
-    requested_output = max(int(max_output_tokens or get_chat_data_model_max_output_tokens(model_id)), 1)
+    requested_output = max(int(max_output_tokens or get_model_max_output_tokens(model_id)), 1)
     reserved_output = min(requested_output, max(context_window - 1, 0))
     hard_input_limit = max(context_window - reserved_output, 1)
     trigger_ratio = float(get_context_compression_config().get("trigger_ratio", 0.70))
@@ -272,10 +272,10 @@ def get_model_context_budget(model_id: str | None, *, max_output_tokens: int | N
 def validate_context_budget_startup_config() -> None:
     """Validate model-level budgets that are fully known when the service starts."""
     read_compression_trigger_ratio_env()
-    output_tokens = get_chat_data_output_max_tokens()
+    output_tokens = get_output_max_tokens()
     summary_output_tokens = get_context_compression_summary_output_max_tokens()
     errors: list[str] = []
-    for config in get_chat_data_model_configs():
+    for config in get_model_configs():
         model_id = str(config.get("id") or "")
         context_window = max(int(config.get("context_window") or 0), 1)
         if not config.get("max_output_tokens") and output_tokens >= context_window:

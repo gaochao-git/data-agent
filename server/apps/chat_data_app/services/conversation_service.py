@@ -20,8 +20,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
 from apps.agent_app.prompts.conversation_title import TITLE_GENERATION_PROMPT
-from apps.agent_app.run.conversation_event_service import conversation_event_service
 from apps.chat_data_app.daos.conversation_dao import ConversationDao
+from apps.chat_data_app.services.agent_run.conversation_event_service import conversation_event_service
 from apps.chat_data_app.services.llm_config import get_chat_data_llm
 from utils.alarm import emit_llm_connection_alarm_if_needed
 from utils.database import get_session

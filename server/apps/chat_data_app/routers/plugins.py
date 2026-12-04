@@ -14,9 +14,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from apps.agent_app.mcp.template import build_mcp_server_template_zip
-from apps.agent_app.plugins.installer import PluginInstallError, PluginNotFoundError
 from apps.agent_app.plugins.manifest import PluginManifestError
 from apps.agent_app.plugins.template import build_plugin_template_zip
+from apps.chat_data_app.services.plugin_installer import PluginInstallError, PluginNotFoundError
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response

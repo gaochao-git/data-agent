@@ -1,4 +1,4 @@
-"""ChatData chart type registry."""
+"""Chart type registry shared by Agent artifacts and ChatData dashboards."""
 
 from __future__ import annotations
 

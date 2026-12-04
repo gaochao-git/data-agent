@@ -242,7 +242,7 @@ async def prepare_workspace_execution_session(
         "connection_config": _connection_config(request_timeout),
         "metadata": {
             "managed_by": "fxcjg",
-            "module": "chat_data_app",
+            "module": "agent_app",
             "workspace_backend": OPENSANDBOX_BACKEND,
             "sandbox_mode": mode,
         },

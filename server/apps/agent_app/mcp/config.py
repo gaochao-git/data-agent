@@ -14,7 +14,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from apps.chat_data_app.services.runtime_config import read_positive_int_env
+from apps.agent_app.runtime_config import read_positive_int_env
 from utils.logger import get_logger
 
 from .admission import validate_mcp_server_config

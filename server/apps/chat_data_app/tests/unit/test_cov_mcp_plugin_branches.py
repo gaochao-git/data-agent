@@ -41,8 +41,8 @@ from apps.agent_app.mcp.manager import (
     load_mcp_tools,
     open_mcp_session,
 )
-from apps.agent_app.plugins import installer as installer_module
-from apps.agent_app.plugins.installer import PluginInstallError, install_plugin_from_zip_bytes
+from apps.chat_data_app.services import plugin_installer as installer_module
+from apps.chat_data_app.services.plugin_installer import PluginInstallError, install_plugin_from_zip_bytes
 
 # ---------------------------------------------------------------------------
 # mcp/config.py
@@ -96,7 +96,7 @@ def test_load_configs_skips_server_rejected_by_admission(monkeypatch):
     entry = {"id": "srv", "transport": "streamable_http", "url": "https://mcp"}
     monkeypatch.setattr(config_module, "_admit_config", lambda _config, _source: False)
     monkeypatch.setattr(
-        "apps.agent_app.plugins.loader.enabled_plugin_mcp_servers",
+        "apps.chat_data_app.services.plugin_loader.enabled_plugin_mcp_servers",
         lambda username=None: [entry],
     )
     assert load_mcp_server_configs() == []

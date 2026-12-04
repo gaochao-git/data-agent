@@ -24,15 +24,17 @@ from langgraph.types import Command
 
 from apps.agent_app import AgentRuntimeOptions
 from apps.agent_app.context.context_budget import compact_context_usage_for_history, sanitize_context_usage_for_response
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.middleware.steering import SteeringMessageTracker
-from apps.agent_app.run.agent_inbox_service import agent_inbox_service
-from apps.agent_app.run.agent_run_event_service import agent_run_event_service
-from apps.agent_app.run.conversation_event_service import conversation_event_service
 from apps.agent_app.skills import format_skills_prompt
+from apps.agent_app.streaming.sse_protocol import SSE_EVENT_CONVERSATION_TITLE_UPDATED, SSE_EVENT_ERROR, format_sse
 from apps.agent_app.workspace.runtime_skill_snapshot import (
     list_snapshot_skill_metadata,
 )
 from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
+from apps.chat_data_app.services.agent_run.agent_inbox_service import agent_inbox_service
+from apps.chat_data_app.services.agent_run.agent_run_event_service import agent_run_event_service
+from apps.chat_data_app.services.agent_run.conversation_event_service import conversation_event_service
 from utils.logger import get_logger
 
 from .services import conversation_service as conversation
@@ -43,13 +45,11 @@ from .services.agent_run.conversation_workspace import (
 )
 from .services.agent_run.uploaded_file_service import get_file_info
 from .services.datasource.manager import get_datasource_manager
-from .services.project_types import ProjectRuntimeContext
 from .services.semantic.run.semantic_conversation_context import (
     SemanticConversationContext,
     prepare_semantic_conversation_context,
 )
 from .services.semantic.run.semantic_materializer import prematerialize_enabled_semantic_models
-from .sse_protocol import SSE_EVENT_CONVERSATION_TITLE_UPDATED, SSE_EVENT_ERROR, format_sse
 
 if TYPE_CHECKING:
     from .agent_stream import _AgentSseStreamAdapter

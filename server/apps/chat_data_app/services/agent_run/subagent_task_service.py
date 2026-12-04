@@ -1,4 +1,4 @@
-"""后台子智能体任务账本、租约与完成通知。
+"""ChatData 后台子智能体任务账本、租约与完成通知。
 
 任务行持久化在 ``chat_data_agent_inbox``（``record_type='task'``）：
 - 进程内只保留 asyncio 执行句柄，任务状态以 MySQL 为唯一真值；
@@ -21,20 +21,7 @@ from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import uuid4
 
-from apps.chat_data_app.daos.agent_inbox_dao import agent_inbox_dao
-from apps.chat_data_app.daos.subagent_session_dao import subagent_session_dao
-from apps.chat_data_app.daos.subagent_task_dao import (
-    SubagentTaskDao,
-    load_task_meta,
-    subagent_task_dao,
-)
-from apps.chat_data_app.services.setting_service import get_runtime_setting
-from apps.chat_data_app.sse_protocol import SSE_EVENT_SUBAGENT_TASK_UPDATED, format_sse
-from utils.database import get_session
-from utils.logger import get_logger
-from utils.models import ChatDataAgentInbox, ChatDataSubagentSession
-
-from ..contracts.subagent_task import (
+from apps.agent_app.contracts.subagent_task import (
     ACTIVE_TASK_STATUSES,
     CANCEL_ORIGIN_AGENT,
     CANCEL_ORIGIN_USER,
@@ -62,6 +49,28 @@ from ..contracts.subagent_task import (
     SubagentTaskView,
     parse_task_status_filter,
 )
+from apps.agent_app.run.subagent_recovery import (
+    MAX_TASK_RECOVERY_ATTEMPTS,
+    TASK_RECOVERY_RUNNER_WAIT_SECONDS,
+    defer_or_expire_missing_runner,
+    execution_attempt,
+    recovery_candidate,
+    recovery_count,
+    recovery_runtime,
+)
+from apps.agent_app.runtime_settings import get_runtime_setting
+from apps.agent_app.streaming.sse_protocol import SSE_EVENT_SUBAGENT_TASK_UPDATED, format_sse
+from apps.chat_data_app.daos.agent_inbox_dao import agent_inbox_dao
+from apps.chat_data_app.daos.subagent_session_dao import subagent_session_dao
+from apps.chat_data_app.daos.subagent_task_dao import (
+    SubagentTaskDao,
+    load_task_meta,
+    subagent_task_dao,
+)
+from utils.database import get_session
+from utils.logger import get_logger
+from utils.models import ChatDataAgentInbox, ChatDataSubagentSession
+
 from .agent_inbox_service import (
     AgentRunLeaseLostError,
     AgentRunNotActiveError,
@@ -94,15 +103,6 @@ from .subagent_notification_text import (
 )
 from .subagent_notification_text import (
     user_message_notification_text as _user_message_notification_text,
-)
-from .subagent_recovery import (
-    MAX_TASK_RECOVERY_ATTEMPTS,
-    TASK_RECOVERY_RUNNER_WAIT_SECONDS,
-    defer_or_expire_missing_runner,
-    execution_attempt,
-    recovery_candidate,
-    recovery_count,
-    recovery_runtime,
 )
 from .subagent_task_event_service import (
     SubagentTaskStreamWriter,

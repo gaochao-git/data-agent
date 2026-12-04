@@ -16,11 +16,11 @@ from apps.agent_app.contracts.subagent_task import (
     SubagentSessionClosedError,
     SubagentTaskCapacityError,
 )
-from apps.agent_app.run import subagent_event_service as event_service_module
-from apps.agent_app.run import subagent_task_service as service_module
-from apps.agent_app.run.agent_inbox_service import AgentRunConflictError, agent_inbox_service
-from apps.agent_app.run.subagent_task_service import subagent_task_service
 from apps.chat_data_app.daos.subagent_session_dao import subagent_session_dao
+from apps.chat_data_app.services.agent_run import subagent_event_service as event_service_module
+from apps.chat_data_app.services.agent_run import subagent_task_service as service_module
+from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunConflictError, agent_inbox_service
+from apps.chat_data_app.services.agent_run.subagent_task_service import subagent_task_service
 from utils.models import Base, ChatDataSubagentSession, UserThread
 
 CONV = "conv-session-lifecycle"

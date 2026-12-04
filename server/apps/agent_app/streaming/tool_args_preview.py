@@ -1,4 +1,4 @@
-"""工具参数生成过程的实时预览（主图 / 子图共用口径）。
+"""Agent 工具参数生成过程的实时预览（主图 / 子图共用口径）。
 
 模型逐 token 生成 tool_call.args 时，LangChain 通过 ``tool_call_chunks`` 给出
 连续片段。这里按 tool_call_id 做 16ms 时间窗合并：首片立即下发，同一窗口内的

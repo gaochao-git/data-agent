@@ -16,13 +16,9 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 
-from apps.chat_data_app.services.llm_config import (
-    get_chat_data_llm,
-    get_chat_data_model_config,
-    get_default_chat_data_model,
-)
-from apps.chat_data_app.services.memory.conversation_memory_service import schedule_memory_extraction_now
-from apps.chat_data_app.services.project_types import ProjectRuntimeContext
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
+from apps.agent_app.memory_runtime import schedule_memory_extraction_now
+from apps.agent_app.model_runtime import create_llm, get_default_model, get_model_config
 from utils.logger import get_logger
 
 from .agent_runtime import (
@@ -496,9 +492,12 @@ def _project_mcp_server_ids(
     """按项目插件绑定收敛 MCP server 白名单；空绑定表示项目不开放 MCP。"""
     if project is None:
         return spec_server_ids
-    from .plugins.loader import enabled_plugin_mcp_servers
+    from .contracts.mcp_server_source import get_mcp_server_source
 
-    entries = enabled_plugin_mcp_servers(username, project.plugin_names)
+    source = get_mcp_server_source()
+    if source is None:
+        raise RuntimeError("MCP server source 尚未装配")
+    entries = source.enabled_plugin_mcp_servers(username=username, plugin_names=project.plugin_names)
     project_server_ids = frozenset(
         str(entry.get("id") or entry.get("server_id") or "").strip()
         for entry in entries
@@ -622,10 +621,10 @@ def _normalize_model_id(model_id: str | None) -> str | None:
     if model_id is None:
         return None
     try:
-        get_chat_data_model_config(model_id)
+        get_model_config(model_id)
         return model_id
     except ValueError:
-        fallback = get_default_chat_data_model()
+        fallback = get_default_model()
         logger.warning("请求模型 %r 不在模型注册表中（已删除或停用），降级为默认模型 %r", model_id, fallback)
         return fallback
 
@@ -843,7 +842,7 @@ def _assemble_model(inputs: _AgentAssemblyInputs) -> BaseChatModel:
         enable_thinking=inputs.invocation.enable_thinking,
         thinking_effort=inputs.invocation.thinking_effort,
         stream_usage=True,
-        llm_factory=get_chat_data_llm,
+        llm_factory=create_llm,
     )
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.workspace.runtime import resolve_workspace_path, to_visible_path
 from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
 from apps.chat_data_app.agent_run_support import _mount_project_files
@@ -17,7 +18,6 @@ from apps.chat_data_app.schema import (
 )
 from apps.chat_data_app.services import conversation_service as conversation_module
 from apps.chat_data_app.services import project_service
-from apps.chat_data_app.services.project_types import ProjectRuntimeContext
 from utils.models import Base, ChatDataProject, ChatDataProjectMember
 from utils.storage_paths import project_files_dir
 

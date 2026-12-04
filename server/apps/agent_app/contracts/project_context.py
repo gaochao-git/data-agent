@@ -1,4 +1,4 @@
-"""通用智能体项目的跨层运行契约。"""
+"""通用智能体项目的运行上下文契约。"""
 
 from __future__ import annotations
 

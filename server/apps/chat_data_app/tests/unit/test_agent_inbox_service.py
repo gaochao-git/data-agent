@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from apps.agent_app.middleware.steering import SteeringMessageTracker, create_steering_middleware
 from apps.agent_app.middleware.tool_execution_fence import create_tool_execution_fence_middleware
-from apps.agent_app.run import agent_inbox_service as inbox_module
-from apps.agent_app.run.agent_inbox_service import (
+from apps.chat_data_app.services.agent_run import agent_inbox_service as inbox_module
+from apps.chat_data_app.services.agent_run.agent_inbox_service import (
     AgentInboxService,
     AgentQuestionNotWaitingError,
     AgentRunConflictError,
@@ -1523,7 +1523,7 @@ async def test_agent_inbox_list_message_states_returns_meta(inbox_service):
 
 def test_load_inbox_meta_tolerates_bad_data():
     """meta 列坏数据（非 JSON / 非 dict / 空）一律回退空 dict，不影响构建消息。"""
-    from apps.agent_app.run.agent_inbox_service import _load_inbox_meta
+    from apps.chat_data_app.services.agent_run.agent_inbox_service import _load_inbox_meta
 
     assert _load_inbox_meta(None) == {}
     assert _load_inbox_meta("") == {}

@@ -8,17 +8,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.run import conversation_event_service as service_module
-from apps.agent_app.run.conversation_event_service import ConversationEventService
+from apps.chat_data_app.services.agent_run import conversation_event_service as service_module
+from apps.chat_data_app.services.agent_run.conversation_event_service import ConversationEventService
 
 
 def _model_registry(monkeypatch):
     monkeypatch.setattr(
         service_module,
-        "get_chat_data_model_config",
+        "get_model_config",
         lambda model: {"id": "registry-id"} if model == "request-model" else (_ for _ in ()).throw(ValueError(model)),
     )
-    monkeypatch.setattr(service_module, "get_default_chat_data_model", lambda: "default-id")
+    monkeypatch.setattr(service_module, "get_default_model", lambda: "default-id")
 
 
 def test_resolve_registered_model_id_maps_request_model(monkeypatch):

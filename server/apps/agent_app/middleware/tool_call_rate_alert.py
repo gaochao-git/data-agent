@@ -21,7 +21,7 @@ from langchain.agents.middleware import AgentMiddleware, ToolCallRequest, wrap_t
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from apps.chat_data_app.services.setting_service import get_runtime_setting
+from apps.agent_app.runtime_settings import get_runtime_setting
 from utils.alarm import emit_tool_call_rate_alarm
 from utils.logger import get_logger
 

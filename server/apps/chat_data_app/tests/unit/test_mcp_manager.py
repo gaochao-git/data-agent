@@ -247,7 +247,7 @@ def test_parse_mcp_server_config_rejects_invalid(raw):
 
 def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeypatch):
     """MCP server 唯一来源为插件声明：禁用/未通过准入的条目被跳过。"""
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
         {"id": "off", "transport": "streamable_http", "url": "https://off.example.com/mcp", "enabled": False},
@@ -263,7 +263,7 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
 
 
 def test_load_required_plugin_mcp_server_resolves_env_placeholders(monkeypatch):
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
         {
@@ -290,7 +290,7 @@ def test_load_required_plugin_mcp_server_resolves_env_placeholders(monkeypatch):
 
 
 def test_load_required_plugin_mcp_server_requires_token(monkeypatch):
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
         {
@@ -310,7 +310,7 @@ def test_load_required_plugin_mcp_server_requires_token(monkeypatch):
 
 
 def test_load_required_plugin_mcp_server_rejects_invalid_config(monkeypatch):
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
         {
@@ -764,7 +764,7 @@ def test_get_mcp_tool_display_name_reads_singleton_cache():
 
 def test_load_mcp_tools_empty_without_config(monkeypatch):
     from apps.agent_app.mcp import manager as mcp_manager
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: [])
     assert mcp_manager.load_mcp_tools() == []
@@ -830,7 +830,7 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
     from types import SimpleNamespace
 
     from apps.agent_app.mcp import config as mcp_config
-    from apps.agent_app.plugins import loader as plugin_loader
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     records: list[str] = []
     monkeypatch.setattr(

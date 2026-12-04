@@ -16,6 +16,10 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from apps.agent_app.contracts.project_context import (
+    PROJECT_ROLES,
+    ProjectRuntimeContext,
+)
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
 from utils.redis_lock import (
@@ -27,10 +31,6 @@ from utils.redis_lock import (
 from utils.storage_paths import project_files_dir
 
 from ..daos.project_dao import ProjectDao
-from .project_types import (
-    PROJECT_ROLES,
-    ProjectRuntimeContext,
-)
 
 logger = get_logger(__name__)
 

@@ -9,7 +9,8 @@ from langchain.agents.middleware import AgentMiddleware, ToolCallRequest, wrap_t
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from apps.chat_data_app.services.project_service import ProjectPermissionError, authorize_tool_call
+from apps.agent_app.contracts.project_access import ProjectAccessDeniedError
+from apps.agent_app.project_access import authorize_tool_call
 from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
 
 _PROJECT_WRITE_PATH_PREFIX = f"{PROJECT_VIRTUAL_ROOT}/"
@@ -70,7 +71,7 @@ def create_project_permission_middleware() -> AgentMiddleware:
                 project_id,
                 user_id=str(context.get("user_id") or "").strip(),
             )
-        except ProjectPermissionError as exc:
+        except ProjectAccessDeniedError as exc:
             return _deny_message(request, str(exc))
         return await handler(request)
 

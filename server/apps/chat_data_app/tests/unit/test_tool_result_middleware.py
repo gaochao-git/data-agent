@@ -16,9 +16,9 @@ os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 from apps.agent_app import tool_results
 from apps.agent_app.mcp.manager import MCPToolInfo, build_langchain_tools
 from apps.agent_app.middleware import tool_result
+from apps.agent_app.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
 from apps.agent_app.workspace import runtime as workspace_runtime_module
 from apps.chat_data_app.services.agent_run import conversation_workspace
-from apps.chat_data_app.services.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
 
 
 def _request(

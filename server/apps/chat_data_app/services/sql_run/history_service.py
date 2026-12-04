@@ -12,10 +12,10 @@ from urllib.parse import unquote
 
 from utils.logger import get_logger
 from utils.models import ChatDataQueryExecution, ChatDataQueryTask
+from utils.query_result import query_result_status
 
 from ...daos.query_history_dao import QueryHistoryDao
 from . import runtime as query_runtime
-from .result import query_result_status
 
 logger = get_logger(__name__)
 

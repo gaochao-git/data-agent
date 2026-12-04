@@ -20,7 +20,7 @@ except ImportError:
 
 def _result_succeeded(result: Any) -> bool:
     """查询结果是否成功；status 为唯一权威口径（query_result_succeeded 内兼容旧 success 记录）。"""
-    from apps.chat_data_app.services.sql_run.result import query_result_succeeded
+    from utils.query_result import query_result_succeeded
 
     return query_result_succeeded(result)
 

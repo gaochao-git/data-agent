@@ -613,7 +613,7 @@ def test_heartbeat_stops_without_cancel_on_normal_transition(monkeypatch):
 
 
 def test_heartbeat_cancels_owner_on_lease_lost(monkeypatch):
-    from apps.agent_app.run.agent_run_runtime import AgentRunLeaseLostError
+    from apps.chat_data_app.services.agent_run.agent_run_runtime import AgentRunLeaseLostError
 
     task, _ = _run_heartbeat(monkeypatch, [AgentRunLeaseLostError("租约被接管")])
     assert task.cancelled_with == ["agent_run_lease_lost"]
