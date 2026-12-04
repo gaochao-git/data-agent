@@ -12,9 +12,9 @@ from langchain_core.exceptions import ModelConnectionError, ModelRateLimitError,
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 import auth
-from apps.chat_data_app.agent.contracts import skill_metadata as skill_metadata_module
-from apps.chat_data_app.agent.skills import loader
-from apps.chat_data_app.agent.tools import calculator
+from apps.agent_app.contracts import skill_metadata as skill_metadata_module
+from apps.agent_app.skills import loader
+from apps.agent_app.tools import calculator
 from apps.chat_data_app.routers import (  # noqa: F401  # 测试按模块属性引用 conversation_workspace，属有意重导出
     conversation_workspace,
     dependencies,

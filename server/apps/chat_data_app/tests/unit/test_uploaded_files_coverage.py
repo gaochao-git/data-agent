@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.workspace import uploaded_file_parser as ufp
+from apps.agent_app.workspace import uploaded_file_parser as ufp
 from apps.chat_data_app.daos.uploaded_file_dao import UploadedFileDao
 from apps.chat_data_app.routers import uploaded_files as uploaded_files_routes
 from apps.chat_data_app.services.agent_run import uploaded_file_service as ufs

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from apps.chat_data_app.agent.context import context_budget as cb
-from apps.chat_data_app.agent.context.runtime import ContextRuntime
+from apps.agent_app.context import context_budget as cb
+from apps.agent_app.context.runtime import ContextRuntime
 
 
 def test_runtime_create_configures_budget_and_reuses_static_tokens(monkeypatch):

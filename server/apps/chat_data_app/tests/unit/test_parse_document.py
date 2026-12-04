@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from apps.chat_data_app.agent.tools import parse_document as parse_document_module
-from apps.chat_data_app.agent.tools.parse_document import create_parse_document_tool
-from apps.chat_data_app.agent.workspace.runtime import ConversationWorkspaceRuntime
-from apps.chat_data_app.agent.workspace.workspace_project_mount import prepare_project_mount
+from apps.agent_app.tools import parse_document as parse_document_module
+from apps.agent_app.tools.parse_document import create_parse_document_tool
+from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
+from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
 
 
 def _make_runtime(tmp_path) -> ConversationWorkspaceRuntime:

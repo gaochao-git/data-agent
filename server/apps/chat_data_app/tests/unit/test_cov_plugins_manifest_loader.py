@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from apps.chat_data_app.agent.plugins import loader as plugin_loader
-from apps.chat_data_app.agent.plugins.loader import PluginMetadata
-from apps.chat_data_app.agent.plugins.manifest import (
+from apps.agent_app.plugins import loader as plugin_loader
+from apps.agent_app.plugins.loader import PluginMetadata
+from apps.agent_app.plugins.manifest import (
     PluginManifest,
     PluginManifestError,
     load_plugin_manifest,

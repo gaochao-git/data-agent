@@ -4,9 +4,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 
-from auth import AuthenticatedUser, AuthenticationError, get_forwarded_user
+from auth import (
+    AuthenticatedUser,
+    AuthenticationError,
+    get_forwarded_user,
+    service_token_header,
+    validate_service_token,
+)
+
+
+async def require_service_token(service_token: str | None = Depends(service_token_header)) -> None:
+    """统一校验 ChatData service-to-service token。"""
+    try:
+        validate_service_token(service_token)
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
 def _get_current_user(request: Request) -> AuthenticatedUser:

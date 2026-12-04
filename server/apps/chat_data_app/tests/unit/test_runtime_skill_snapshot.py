@@ -14,10 +14,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.skills import skill_service as skill_service_module
-from apps.chat_data_app.agent.workspace import runtime as runtime_module
-from apps.chat_data_app.agent.workspace import runtime_skill_snapshot as snapshot_module
-from apps.chat_data_app.agent.workspace.runtime import ConversationWorkspaceRuntime
+from apps.agent_app.skills import skill_service as skill_service_module
+from apps.agent_app.workspace import runtime as runtime_module
+from apps.agent_app.workspace import runtime_skill_snapshot as snapshot_module
+from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
 from utils import storage_paths as storage_paths_module
 
 
@@ -613,8 +613,8 @@ def _cross_process_writer_script() -> str:
         import time
         from pathlib import Path
 
-        from apps.chat_data_app.agent.contracts import skill_source
-        from apps.chat_data_app.agent.workspace import runtime_skill_snapshot as snap
+        from apps.agent_app.contracts import skill_source
+        from apps.agent_app.workspace import runtime_skill_snapshot as snap
         from utils import storage_paths as sp
 
         cache_root = Path(os.environ["DA_CACHE"])

@@ -26,8 +26,8 @@ load_runtime_env(SERVER_DIR)
 
 from sqlalchemy import select  # noqa: E402
 
-from apps.chat_data_app.agent.plugins.loader import plugins_root  # noqa: E402
-from apps.chat_data_app.agent.plugins.manifest import (  # noqa: E402
+from apps.agent_app.plugins.loader import plugins_root  # noqa: E402
+from apps.agent_app.plugins.manifest import (  # noqa: E402
     PluginManifest,
     PluginManifestError,
     load_plugin_manifest,

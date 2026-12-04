@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from apps.chat_data_app.agent.context.context_budget import ContextBudget
-from apps.chat_data_app.agent.middleware import context_compression as cc
-from apps.chat_data_app.agent.middleware.context_compression import (
+from apps.agent_app.context.context_budget import ContextBudget
+from apps.agent_app.middleware import context_compression as cc
+from apps.agent_app.middleware.context_compression import (
     ContextInputLimitExceededError,
     build_context_compression_update,
     create_context_compression_middleware,

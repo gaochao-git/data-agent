@@ -1,11 +1,11 @@
 """现场快照采集脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.output import truncate_output
-from mcp_servers.common.validation import validate_host
-
 import re
 import time
 from typing import Any, Dict, List, Optional
+
+from ..output import truncate_output
+from ..ssh_client import get_ssh_client
+from ..validation import validate_host
 
 SAFE_SINCE_PATTERN = re.compile(r"^[a-zA-Z0-9 :._-]+$")
 SAFE_SERVICE_PATTERN = re.compile(r"^[a-zA-Z0-9_.@-]+$")

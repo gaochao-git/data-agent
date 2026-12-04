@@ -3,13 +3,13 @@ import time
 
 import pytest
 
-from apps.chat_data_app.agent.run.agent_inbox_service import (
+from apps.agent_app.run.agent_inbox_service import (
     AgentRunCancellationResult,
     AgentRunCompletionResult,
     AgentRunLeaseLostError,
     AgentRunReapResult,
 )
-from apps.chat_data_app.agent.run.agent_run_runtime import AgentRunRuntime
+from apps.agent_app.run.agent_run_runtime import AgentRunRuntime
 
 
 class _EventBus:
@@ -593,7 +593,7 @@ async def test_claim_owner_failure_propagates_original_error_when_finish_also_fa
     )
     monkeypatch.setattr(runtime, "_build_stream_factory", lambda _prepared: stream)
     # get_logger 默认 propagate=False，caplog 收不到记录；测试期临时放开
-    from apps.chat_data_app.agent.run import agent_run_runtime as runtime_module
+    from apps.agent_app.run import agent_run_runtime as runtime_module
 
     monkeypatch.setattr(runtime_module.logger, "propagate", True)
 

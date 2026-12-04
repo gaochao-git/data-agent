@@ -18,8 +18,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app import agent_stream
-from apps.chat_data_app.agent.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app.agent_stream import _generate_chat_data_stream
 from apps.chat_data_app.tests.unit.agent_stream_stubs import (
     _collect_async_iter,

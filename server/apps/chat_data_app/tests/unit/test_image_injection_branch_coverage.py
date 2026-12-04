@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.chat_data_app.agent.middleware import image_injection as ii
+from apps.agent_app.middleware import image_injection as ii
 
 # 1x1 透明 PNG
 PNG_1PX = base64.b64decode(

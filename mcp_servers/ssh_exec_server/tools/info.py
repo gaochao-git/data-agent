@@ -1,5 +1,6 @@
 """系统信息脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
+from ..ssh_client import get_ssh_client
+
 
 def execute(host: str, timeout: int = 30) -> dict:
     """获取系统基本信息

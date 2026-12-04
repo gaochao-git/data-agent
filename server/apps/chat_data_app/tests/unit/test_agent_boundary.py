@@ -1,16 +1,17 @@
 """agent harness 边界约束（棘轮：只许收紧，不许放松）。
 
-- agent/context 子系统不得依赖业务面（semantic/sql_run/dashboard/datasource/daos）。
-- agent/ 对 services.agent_run 的依赖边数只许下降；每搬走一块就同步下调上限。
+- agent_app/context 子系统不得依赖业务面（semantic/sql_run/dashboard/datasource/daos）。
+- agent_app/ 对 services.agent_run 的依赖边数只许下降；每搬走一块就同步下调上限。
 """
 
 import re
 from pathlib import Path
 
-AGENT_DIR = Path(__file__).resolve().parents[2] / "agent"
+APPS_DIR = Path(__file__).resolve().parents[3]
+AGENT_DIR = APPS_DIR / "agent_app"
 CONTEXT_DIR = AGENT_DIR / "context"
 
-# agent/context 禁止出现的业务面标记
+# agent_app/context 禁止出现的业务面标记
 CONTEXT_FORBIDDEN_MARKERS = (
     "services.semantic",
     "services.sql_run",
@@ -19,13 +20,13 @@ CONTEXT_FORBIDDEN_MARKERS = (
     "daos.",
 )
 
-# agent/ 对 services.agent_run 依赖边的当前上限
+# agent_app/ 对 services.agent_run 依赖边的当前上限
 # （2026-08：context_budget 迁出后 16；run 协调组迁出后 15；workspace 机制层迁出后 12）
 AGENT_RUN_EDGE_CEILING = 12
 
-# services/ 反向依赖 agent/ 的边数上限（含懒加载）。
+# services/ 反向依赖 agent_app/ 的边数上限（含懒加载）。
 # 2026-08：skill_service 迁出后 6；conversation_event_service 迁出后 5；
-# workspace 机制层迁入 agent/workspace 后，留守门面（conversation_workspace/双 backend）
+# workspace 机制层迁入 agent_app/workspace 后，留守门面（conversation_workspace/双 backend）
 # 反向引用机制属"业务消费 harness"的合法方向，第三刀门面迁入后大幅塌缩。
 # 2026-09：插件架构（62fa391 合入 master）新增 plugin_service 对 agent.plugins/agent.mcp
 # 的 4 条管理面依赖，属有意设计，基线对齐为 13；棘轮继续只防增长。
@@ -61,13 +62,13 @@ def test_agent_run_edge_count_only_shrinks():
             if _IMPORT_LINE_RE.match(line) and "services.agent_run" in line:
                 count += 1
     assert count <= AGENT_RUN_EDGE_CEILING, (
-        f"agent/ 对 services.agent_run 的依赖边数 {count} 超过上限 "
+        f"agent_app/ 对 services.agent_run 的依赖边数 {count} 超过上限 "
         f"{AGENT_RUN_EDGE_CEILING}；只许通过搬迁下调上限，不许新增依赖"
     )
 
 
 def test_services_reverse_deps_on_agent_only_shrink():
-    services_dir = AGENT_DIR.parent / "services"
+    services_dir = APPS_DIR / "chat_data_app" / "services"
     agent_pkg_markers = ("agent.skills", "agent.prompts", "agent.run", "agent.context", "agent.workspace")
     count = 0
     for _path, text in _python_sources(services_dir):
@@ -80,6 +81,6 @@ def test_services_reverse_deps_on_agent_only_shrink():
             if targets_agent:
                 count += 1
     assert count <= SERVICES_TO_AGENT_EDGE_CEILING, (
-        f"services/ 反向依赖 agent/ 的边数 {count} 超过上限 "
+        f"services/ 反向依赖 agent_app/ 的边数 {count} 超过上限 "
         f"{SERVICES_TO_AGENT_EDGE_CEILING}；只许通过搬迁下调上限，不许新增依赖"
     )

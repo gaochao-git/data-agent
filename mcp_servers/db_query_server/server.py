@@ -16,10 +16,10 @@ from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from mcp_servers.common.config import MCP_DB_QUERY_PORT
-from mcp_servers.common.output import debug_log, truncate_output
-from mcp_servers.common.request_context import read_caller_context
-from mcp_servers.db_query_server.tools import (
+from .config import MCP_DB_QUERY_PORT
+from .output import debug_log, truncate_output
+from .request_context import read_caller_context
+from .tools import (
     mysql_connections,
     mysql_info,
     mysql_locks,

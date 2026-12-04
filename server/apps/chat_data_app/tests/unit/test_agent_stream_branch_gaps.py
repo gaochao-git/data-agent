@@ -16,9 +16,9 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage, ToolMessageChunk
 
+from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError
+from apps.agent_app.run.completion_options import normalize_thinking_effort
 from apps.chat_data_app import agent_run_support, agent_stream
-from apps.chat_data_app.agent.run.agent_inbox_service import AgentRunLeaseLostError
-from apps.chat_data_app.agent.run.completion_options import normalize_thinking_effort
 
 # --------------------------------------------------------------------------- #
 # _normalize_thinking_effort（291-296）
@@ -476,14 +476,14 @@ def test_build_completion_event_carries_args_for_frontend():
 def test_build_completion_event_fills_missing_tool_timing():
     """完成事件缺计时（被外层中间件提前拒绝）时，用 tool_started 时刻兜底补齐。"""
     state = agent_stream._ToolStreamState()
-    state.handle_tool_calls([{"id": "call-1", "name": "data_analyzing_tool", "args": {}}])
+    state.handle_tool_calls([{"id": "call-1", "name": "mcp_chatdata_query_execute", "args": {}}])
     started_at_ms = state.tool_started_at["call-1"]
 
     payload = state.build_tool_message_payload(
         ToolMessageChunk(
             content='{"status": "error"}',
             tool_call_id="call-1",
-            name="data_analyzing_tool",
+            name="mcp_chatdata_query_execute",
             status="error",
         )
     )

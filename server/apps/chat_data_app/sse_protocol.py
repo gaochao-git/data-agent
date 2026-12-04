@@ -5,7 +5,7 @@
 1. **SSE 帧名**（本模块 ``SSE_EVENT_*`` 常量）：``event:`` 行上出现的字符串，
    由 :func:`format_sse` 序列化后进入 SSE 响应体；Redis Run 记录的 ``payload``
    存的就是整帧文本，断线续传原样转发，因此帧名只有本模块这一个来源。
-2. **持久化事件类型**（``agent/run/conversation_event_service.py`` 的 ``EVENT_*``：
+2. **持久化事件类型**（``agent_app/run/conversation_event_service.py`` 的 ``EVENT_*``：
    ``user_message`` / ``reasoning`` / ``assistant_message`` / ``tool_result`` 等）：
    落库与历史回放的事件轴，**不是**帧名。其中 ``context_compression`` / ``token_usage``
    与本模块常量恰好等值纯属巧合——两条轴独立演进，禁止互相引用或共用常量，

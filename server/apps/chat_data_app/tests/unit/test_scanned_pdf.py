@@ -7,15 +7,15 @@ from types import SimpleNamespace
 import fitz
 import pytest
 
-from apps.chat_data_app.agent.workspace import scanned_pdf
-from apps.chat_data_app.agent.workspace.scanned_pdf import (
+from apps.agent_app.workspace import scanned_pdf
+from apps.agent_app.workspace.scanned_pdf import (
     is_likely_scanned_pdf,
     load_pdf_page_texts,
     render_pdf_pages,
     select_page_numbers,
     transcribe_scanned_pdf,
 )
-from apps.chat_data_app.agent.workspace.uploaded_file_parser import (
+from apps.agent_app.workspace.uploaded_file_parser import (
     EmptyExtractionError,
     parse_uploaded_file_to_markdown,
 )

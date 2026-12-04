@@ -8,8 +8,6 @@ from typing import Any, ForwardRef, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from utils.builtin_skills import DATA_ANALYZING_SKILL
-
 from .chart_types import ChartType
 from .services.runtime_config import MAX_QUERY_TIMEOUT_SECONDS
 from .services.semantic.core.input_validator import FILTER_OPERATORS
@@ -964,7 +962,7 @@ class ExecuteSemanticInput(BaseModel):
     semantic_config_id: str = Field(
         ...,
         min_length=1,
-        description=f"本次 DSL 使用的指标集 ID；语义模型检索方式以 {DATA_ANALYZING_SKILL} 技能为准",
+        description="本次 DSL 使用的指标集 ID；语义模型检索方式以当前加载的查询技能为准",
     )
     dsl: dict[str, Any] = Field(
         ...,
@@ -1102,7 +1100,7 @@ class _ListExecutionTargetsActionPayload(BaseModel):
 
 # action -> action_payload 校验模型。新增 action 时在此登记对应 payload 模型，
 # 入参校验与 handler 内的解析共用同一张表，保证两处口径一致。
-DATA_ANALYZING_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
+QUERY_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "validate_dsl": _ValidateDslActionPayload,
     "validate_dashboard": _ValidateDashboardActionPayload,
     "execute_query": SemanticQueryInput,
@@ -1111,54 +1109,13 @@ DATA_ANALYZING_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
 }
 
 
-class DataAnalyzingInput(BaseModel):
-    """数据分析工具入参：按 ``action`` 分派，``action_payload`` 结构随 action 变化。
-
-    五个 action：``validate_dsl`` / ``validate_dashboard`` 校验（不执行）、
-    ``execute_query`` 执行查询（DSL 或 SQL 二选一）、``check_yaml`` 语义模型 YAML 自检、
-    ``list_execution_targets`` 实时获取可用执行对象（只读发现通道）。
-    action_payload 不平铺成顶层字段（后续扩展 action 只加 payload 模型即可），
-    payload 的跨字段校验在工具实现入口经 ``validate_data_analyzing_payload`` 完成——
-    不能放进 model_validator：langgraph 的 ToolInvocationError 会过滤 loc 为空的
-    校验错误（model_validator 抛错的 loc 恒为 ()），错误详情会被渲染成空白，
-    模型与用户都看不到原因；在工具函数体内抛错则走 ToolErrorMiddleware，详情完整可见。
-    """
-
-    action: Literal[
-        "validate_dsl",
-        "validate_dashboard",
-        "execute_query",
-        "check_yaml",
-        "list_execution_targets",
-    ] = Field(
-        ...,
-        description=(
-            "操作类型：validate_dsl 校验 DSL；validate_dashboard 校验整份 dashboard_spec；"
-            "execute_query 执行查询（dsl/sql 二选一）；check_yaml 语义模型 YAML 自检；"
-            "list_execution_targets 列可用执行对象"
-        ),
-    )
-    action_payload: dict[str, Any] = Field(
-        ...,
-        description=(
-            "操作参数 JSON，结构随 action 变化；模板与约束见 data-analyzing 技能文档"
-            "（参数不合法会返回具体字段错误，按提示修正）。"
-        ),
-    )
-    intent: str = Field(
-        default="",
-        description="一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示",
-    )
-
-
-def validate_data_analyzing_payload(action: str, action_payload: dict[str, Any]) -> Any:
+def validate_query_action_payload(action: str, action_payload: dict[str, Any]) -> Any:
     """按 action 校验 ``action_payload``，返回已验证的 payload 模型实例。
 
-    与 handler 内的解析共用 :data:`DATA_ANALYZING_ACTION_PAYLOAD_MODELS` 一张表，
-    保证入参校验与 handler 解析口径一致。必须在工具实现入口调用而不是放进
-    ``DataAnalyzingInput`` 的 model_validator——原因见该类 docstring。
+    与 handler 内的解析共用 :data:`QUERY_ACTION_PAYLOAD_MODELS` 一张表，
+    保证入参校验与 handler 解析口径一致。
     """
-    payload_model = DATA_ANALYZING_ACTION_PAYLOAD_MODELS.get(action)
+    payload_model = QUERY_ACTION_PAYLOAD_MODELS.get(action)
     if payload_model is None:
         raise ValueError(f"不支持的 action: {action}")
     try:
@@ -1198,22 +1155,6 @@ class CalculatorItem(BaseModel):
         le=12,
         description="需要四舍五入时保留的小数位数；不传则返回计算结果原值",
     )
-
-
-class GenerateChartInput(BaseModel):
-    """图表生成工具的输入参数"""
-
-    result_id: str = Field(description="查询结果ID，从 data_analyzing_tool 的 execute_query 返回的 result_id")
-    chart_type: ChartType | None = Field(default=None, description="图表类型。不传则返回数据分析，由你来推荐")
-    x_field: str | None = Field(default=None, description="X轴字段名。不传则返回数据分析")
-    y_field: str | None = Field(default=None, description="Y轴字段名；关系图时表示终点字段。不传则返回数据分析")
-    series_field: str | None = Field(default=None, description="分组字段名（可选），传入则生成多折线图")
-
-
-class LoadSkillInput(BaseModel):
-    """加载 Skill 工具的输入参数"""
-
-    skill_name: str = Field(description=f"要加载的 skill 名称，如 {DATA_ANALYZING_SKILL}")
 
 
 # ============ Dashboard 模型 ============

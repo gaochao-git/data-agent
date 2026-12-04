@@ -1,8 +1,9 @@
 """进程列表脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_filter
-
 from typing import Optional
+
+from ..ssh_client import get_ssh_client
+from ..validation import validate_filter
+
 
 def execute(host: str, filter: Optional[str] = None, sort_by: Optional[str] = None, timeout: int = 30) -> dict:
     """查看进程列表

@@ -13,10 +13,10 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.agent.tools import calculator_tool
-from apps.chat_data_app.agent.tools import data_analyzing as agent_tools
-from apps.chat_data_app.agent.tools.current_time import get_current_time_payload, get_current_time_tool
+from apps.agent_app.tools import calculator_tool
+from apps.agent_app.tools.current_time import get_current_time_payload, get_current_time_tool
 from apps.chat_data_app.schema import SemanticQueryInput
+from apps.chat_data_app.services.semantic.run.semantic_query_service import execute_semantic_query_sql
 from apps.chat_data_app.services.sql_run import runtime as query_runtime
 
 
@@ -230,7 +230,7 @@ def test_execute_sql_real_returns_multi_member_results(monkeypatch):
     )
 
     result = asyncio.run(
-        agent_tools._execute_sql_real(
+        execute_semantic_query_sql(
             sql="select 1",
             datasource_id="ds_group",
             member_datasource_ids=["member_a", "member_b"],
@@ -285,7 +285,7 @@ def test_execute_sql_real_uses_first_successful_member_as_primary(monkeypatch):
     )
 
     result = asyncio.run(
-        agent_tools._execute_sql_real(
+        execute_semantic_query_sql(
             sql="select 1",
             datasource_id="ds_group",
             member_datasource_ids=["member_a", "member_b"],
@@ -332,7 +332,7 @@ def test_execute_sql_real_runs_members_concurrently(monkeypatch):
 
     start = time.perf_counter()
     result = asyncio.run(
-        agent_tools._execute_sql_real(
+        execute_semantic_query_sql(
             sql="select 1",
             datasource_id="ds_group",
             member_datasource_ids=["member_a", "member_b"],
@@ -381,7 +381,7 @@ def test_execute_sql_real_keeps_other_members_when_one_member_raises(monkeypatch
     )
 
     result = asyncio.run(
-        agent_tools._execute_sql_real(
+        execute_semantic_query_sql(
             sql="select 1",
             datasource_id="ds_group",
             member_datasource_ids=["member_a", "member_b"],
@@ -402,8 +402,8 @@ def test_execute_sql_real_returns_errors_for_missing_datasource(monkeypatch):
 
     monkeypatch.setattr(query_runtime, "get_datasource_manager", lambda: FakeManager())
 
-    missing_id = asyncio.run(agent_tools._execute_sql_real("select 1", None))
-    missing_datasource = asyncio.run(agent_tools._execute_sql_real("select 1", "missing"))
+    missing_id = asyncio.run(execute_semantic_query_sql(sql="select 1", datasource_id=None))
+    missing_datasource = asyncio.run(execute_semantic_query_sql(sql="select 1", datasource_id="missing"))
 
     assert missing_id["error"] == "未指定数据源ID，无法执行查询"
     assert missing_datasource["error"] == "数据源不存在: missing"
@@ -456,14 +456,26 @@ def test_execute_sql_real_updates_task_success_and_failure(monkeypatch):
         _fake_runtime_execute_sql_for_member(fake_execute_sql_for_member_success),
     )
     success = asyncio.run(
-        agent_tools._execute_sql_real("select 1", "ds_group", ["member_a"], user_id="user_a", operator_name="测试用户")
+        execute_semantic_query_sql(
+            sql="select 1",
+            datasource_id="ds_group",
+            member_datasource_ids=["member_a"],
+            user_id="user_a",
+            operator_name="测试用户",
+        )
     )
 
     async def fake_runtime_execute_error(**_kwargs):
         raise ValueError("不支持的数据源类型")
 
     monkeypatch.setattr(query_runtime, "execute_sql_for_member", fake_runtime_execute_error)
-    failed = asyncio.run(agent_tools._execute_sql_real("select 1", "ds_group", ["member_a"]))
+    failed = asyncio.run(
+        execute_semantic_query_sql(
+            sql="select 1",
+            datasource_id="ds_group",
+            member_datasource_ids=["member_a"],
+        )
+    )
 
     assert success["status"] == "succeeded"
     assert updates[0]["status"] == "running"

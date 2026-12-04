@@ -227,12 +227,12 @@ def test_check_yaml_rejects_legacy_yaml_content():
         )
 
 
-def test_validate_data_analyzing_payload_rejects_unknown_action():
+def test_validate_query_action_payload_rejects_unknown_action():
     """未知 action → 明确报错（分发表 miss 分支）。"""
-    from apps.chat_data_app.schema import validate_data_analyzing_payload
+    from apps.chat_data_app.schema import validate_query_action_payload
 
     with pytest.raises(ValueError, match="不支持的 action"):
-        validate_data_analyzing_payload("no_such_action", {})
+        validate_query_action_payload("no_such_action", {})
 
 
 def test_normalize_json_object_rejects_invalid_json():

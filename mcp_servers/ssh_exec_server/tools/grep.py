@@ -1,6 +1,7 @@
 """搜索文件内容脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_path
+from ..ssh_client import get_ssh_client
+from ..validation import validate_path
+
 
 def execute(host: str, file_path: str, pattern: str, max_lines: int = 1000,
             before_lines: int = 0, after_lines: int = 0, timeout: int = 30) -> dict:

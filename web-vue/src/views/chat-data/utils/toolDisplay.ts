@@ -173,32 +173,6 @@ const calculatorDescription: DescriptionBuilder = (args) => {
   return calculations.length === 1 ? firstText : `${firstText} 等 ${calculations.length} 项`
 }
 
-/** data_analyzing_tool 的动作中文名；历史会话旧工具名不进此表。 */
-const DATA_ANALYZING_ACTION_NAMES: Record<string, string> = {
-  validate_dsl: '编译 SQL',
-  validate_dashboard: '校验看板',
-  execute_query: '查询数据',
-  check_yaml: '语义模型自检',
-}
-
-/** 数据分析合并工具的动作中文名；非数据分析工具或未知动作返回空串。 */
-export function getDataAnalyzingActionName(action?: string | null): string {
-  const key = String(action || '').trim()
-  return DATA_ANALYZING_ACTION_NAMES[key] || ''
-}
-
-/** 判断是否为数据分析合并工具（历史会话的旧工具名不算）。 */
-export function isDataAnalyzingTool(toolName?: string | null): boolean {
-  return String(toolName || '').trim() === 'data_analyzing_tool'
-}
-
-const dataAnalyzingDescription: DescriptionBuilder = (args) => {
-  const action = String(args.action || '').trim()
-  if (action === 'execute_query') return normalizeVisiblePath((args.action_payload as ToolArgs)?.save_as)
-  const payload = (args.action_payload || {}) as ToolArgs
-  return compactInlineText(payload.user_query || payload.semantic_config_id)
-}
-
 const TASK_ACTION_NAMES: Record<string, string> = {
   list: '查看子智能体任务',
   check: '查看子智能体任务',
@@ -297,7 +271,7 @@ const TOOL_DESCRIPTION_BUILDERS: Record<string, DescriptionBuilder> = {
   parse_document: transferDescription,
   read_image: filePathDescription,
   present_artifacts: presentArtifactsDescription,
-  data_analyzing_tool: dataAnalyzingDescription,
+  mcp_chatdata_query_execute: args => compactInlineText(args.semantic_config_id),
   calculator_tool: calculatorDescription,
   officecli_run: args => Array.isArray(args.command_args) ? compactInlineText(args.command_args.join(' ')) : '',
   bash_run: args => compactInlineText(args.command),
@@ -448,7 +422,7 @@ export function getToolTechnicalDescription(
 /**
  * 从工具入参中提取所有可能指向「被写入/产生」文件路径的原始值。
  * 覆盖：文件类工具的 file_path/target_path/destination_path/path、
- * data_analyzing_tool execute_query 的 action_payload.save_as、
+ * 插件工具通用的 action_payload.save_as、
  * present_artifacts 的 files[]（字符串数组）。
  * 间接写入（bash_run / officecli_run）改走 extractChangedFilePathsFromResult：
  * 服务端在命令执行后用工作区 manifest 前后对比产出 changed_files，是权威归因来源。

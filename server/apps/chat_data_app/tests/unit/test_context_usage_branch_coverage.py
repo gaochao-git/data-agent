@@ -8,8 +8,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.chat_data_app.agent.middleware import context_usage as cu
-from apps.chat_data_app.agent.middleware.context_usage import (
+from apps.agent_app.middleware import context_usage as cu
+from apps.agent_app.middleware.context_usage import (
     ModelResponse,
     _add_actual_input_usage,
     _add_cache_hit_rate,
@@ -257,10 +257,10 @@ def test_request_todos_validates_state_and_items():
 
 
 def test_build_agent_context_usage_appends_todo_status_and_counts_it(monkeypatch):
-    from apps.chat_data_app.agent.context.context_budget import ContextBudget
+    from apps.agent_app.context.context_budget import ContextBudget
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_model_context_budget",
+        "apps.agent_app.context.context_budget.get_model_context_budget",
         lambda *_args, **_kwargs: ContextBudget(
             context_window=100000,
             max_output_tokens=20000,
@@ -292,10 +292,10 @@ def test_build_agent_context_usage_neutralizes_stale_todo_tool_results(monkeypat
     """出站消息里历史 write_todos 快照被替换为占位文本，其余消息原样、tool_call 配对保留。"""
     from langchain_core.messages import ToolMessage
 
-    from apps.chat_data_app.agent.context.context_budget import ContextBudget
+    from apps.agent_app.context.context_budget import ContextBudget
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_model_context_budget",
+        "apps.agent_app.context.context_budget.get_model_context_budget",
         lambda *_args, **_kwargs: ContextBudget(
             context_window=100000,
             max_output_tokens=20000,

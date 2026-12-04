@@ -9,12 +9,12 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.agent import (
+from apps.agent_app import (
     agent_runtime,
     agent_state,  # noqa: F401  # 测试按模块属性引用 agent_state，属有意重导出
     tool_results,
 )
-from apps.chat_data_app.agent.tools import common
+from apps.agent_app.tools import common
 
 
 def test_internal_query_result_protocol_is_not_public_envelope():

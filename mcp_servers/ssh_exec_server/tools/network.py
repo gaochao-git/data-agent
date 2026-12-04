@@ -1,10 +1,11 @@
 """网络流量分析和诊断脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_host
-
 import re
 import time
 from datetime import datetime
+
+from ..ssh_client import get_ssh_client
+from ..validation import validate_host
+
 
 def _format_bytes(bytes_val: int) -> str:
     """格式化字节数为人类可读格式"""

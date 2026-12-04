@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.chat_data_app.agent.run.subagent_task_event_service import (
+from apps.agent_app.run.subagent_task_event_service import (
     SubagentTaskEventService,
     SubagentTaskStreamWriter,
 )

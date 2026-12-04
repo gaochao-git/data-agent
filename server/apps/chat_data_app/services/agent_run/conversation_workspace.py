@@ -1,6 +1,6 @@
 """ChatData 会话工作区编排层：会话文件列表/读取/预览 API 与 DAO 校验。
 
-路径解析、Runtime 门面、后端协议等核心已下沉 ``agent/workspace/runtime.py``；
+路径解析、Runtime 门面、后端协议等核心已下沉 ``agent_app/workspace/runtime.py``；
 本模块保留会话级编排（依赖 DAO 与 asyncio.to_thread），并 re-export 核心符号兼容旧导入。
 """
 
@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from apps.chat_data_app.agent.workspace.runtime import (  # noqa: F401
+from apps.agent_app.workspace.runtime import (  # noqa: F401
     OFFICE_PREVIEW_MAX_CHARS,
     WORKSPACE_DIR_NAMES,
     ConversationWorkspaceRuntime,
@@ -38,11 +38,11 @@ from apps.chat_data_app.agent.workspace.runtime import (  # noqa: F401
     to_visible_path,
     workspace_runtime_from_state,
 )
-from apps.chat_data_app.agent.workspace.workspace_local_backend import (
+from apps.agent_app.workspace.workspace_local_backend import (
     delete_local_workspace_file,
     write_local_workspace_text_file,
 )
-from apps.chat_data_app.agent.workspace.workspace_path_policy import (
+from apps.agent_app.workspace.workspace_path_policy import (
     USER_DATA_VIRTUAL_ROOT,
     WORKSPACE_PATH_POLICY,
 )
@@ -909,5 +909,5 @@ def __getattr__(name: str) -> Any:
     if name in {"LocalWorkspaceBackend", "SandboxWorkspaceBackend"}:
         import importlib
 
-        return getattr(importlib.import_module("apps.chat_data_app.agent.workspace.runtime"), name)
+        return getattr(importlib.import_module("apps.agent_app.workspace.runtime"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

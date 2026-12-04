@@ -5,9 +5,10 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import ToolMessage
 
-from apps.chat_data_app.agent.middleware.skill_prerequisite import SkillPrerequisiteMiddleware
-from apps.chat_data_app.agent.tools.skill import SKILL_TOOL_NAME, create_skill_tool
-from apps.chat_data_app.agent.workspace.runtime import ConversationWorkspaceRuntime
+from apps.agent_app.contracts.mcp_tools import MCP_TOOL_CALL_TOOL_NAME
+from apps.agent_app.middleware.skill_prerequisite import SkillPrerequisiteMiddleware, merged_tool_required_skills
+from apps.agent_app.tools.skill import SKILL_TOOL_NAME, create_skill_tool
+from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
 
 
 def _runtime(tmp_path) -> ConversationWorkspaceRuntime:
@@ -46,7 +47,7 @@ def test_loaded_skill_names_reads_explicit_state_only():
         ]
     }
     text_request = SimpleNamespace(tool_call={"id": "c2", "name": "officecli_run"}, state=textual_history)
-    assert middleware._missing_skills(text_request) == ("officecli_run", ["officecli"])
+    assert middleware._missing_skills(text_request) == ("officecli_run", "officecli_run", ["officecli"])
 
     state_request = SimpleNamespace(
         tool_call={"id": "c3", "name": "officecli_run"},
@@ -92,9 +93,7 @@ async def test_load_skill_error_does_not_write_loaded_skills_state():
 
 @pytest.mark.asyncio
 async def test_skill_prerequisite_blocks_unloaded_tool():
-    middleware = SkillPrerequisiteMiddleware(
-        {"officecli_run": ("officecli",), "data_analyzing_tool": ("data-analyzing",)}
-    )
+    middleware = SkillPrerequisiteMiddleware({"officecli_run": ("officecli",)})
     request = SimpleNamespace(tool_call={"id": "c1", "name": "officecli_run"}, state={"loaded_skills": []})
 
     async def _handler(_request):
@@ -108,16 +107,15 @@ async def test_skill_prerequisite_blocks_unloaded_tool():
 
 
 @pytest.mark.asyncio
-async def test_data_analyzing_tool_requires_its_own_skill_only():
-    """真实注册表口径：data_analyzing_tool 只认 data-analyzing。
-
-    加载别的技能不应放行——否则任一技能加载后全部工具都开了口子。
-    """
-    from apps.chat_data_app.agent.tools.registry import TOOL_REQUIRED_SKILLS
-
-    middleware = SkillPrerequisiteMiddleware(TOOL_REQUIRED_SKILLS)
+async def test_plugin_mcp_required_skill_blocks_direct_and_proxy_calls():
+    """MCP 工具元数据声明的技能前置同时约束直调和检索代理调用。"""
+    tool = SimpleNamespace(
+        name="mcp_chatdata_query_execute",
+        metadata={"required_skills": ("data-analyzing",)},
+    )
+    middleware = SkillPrerequisiteMiddleware(merged_tool_required_skills([tool]))
     blocked_request = SimpleNamespace(
-        tool_call={"id": "c2", "name": "data_analyzing_tool"},
+        tool_call={"id": "c2", "name": "mcp_chatdata_query_execute"},
         state={"loaded_skills": ["officecli"]},
     )
 
@@ -129,14 +127,27 @@ async def test_data_analyzing_tool_requires_its_own_skill_only():
     assert "data-analyzing" in str(blocked.content)
 
     allowed_request = SimpleNamespace(
-        tool_call={"id": "c4", "name": "data_analyzing_tool"},
+        tool_call={"id": "c4", "name": "mcp_chatdata_query_execute"},
         state={"loaded_skills": ["officecli", "data-analyzing"]},
     )
 
     async def _ok(_request):
-        return ToolMessage(content="ok", tool_call_id="c4", name="data_analyzing_tool")
+        return ToolMessage(content="ok", tool_call_id="c4", name="mcp_chatdata_query_execute")
 
     assert (await middleware.awrap_tool_call(allowed_request, _ok)).content == "ok"
+
+    proxy_request = SimpleNamespace(
+        tool_call={
+            "id": "c5",
+            "name": MCP_TOOL_CALL_TOOL_NAME,
+            "args": {"name": "mcp_chatdata_query_execute", "input": {}},
+        },
+        state={"loaded_skills": []},
+    )
+    blocked_proxy = await middleware.awrap_tool_call(proxy_request, _must_not_run)
+    assert blocked_proxy.status == "error"
+    assert blocked_proxy.name == MCP_TOOL_CALL_TOOL_NAME
+    assert "mcp_chatdata_query_execute" in str(blocked_proxy.content)
 
 
 @pytest.mark.asyncio
@@ -180,7 +191,7 @@ async def test_skill_gate_uses_state_through_real_agent_tool_node():
     from langchain_core.messages import AIMessage, HumanMessage
     from langchain_core.tools import tool as lc_tool
 
-    from apps.chat_data_app.agent.agent_state import merge_loaded_skill_names
+    from apps.agent_app.agent_state import merge_loaded_skill_names
 
     class _State(AgentState, total=False):
         loaded_skills: Annotated[list[str], merge_loaded_skill_names]
@@ -191,7 +202,7 @@ async def test_skill_gate_uses_state_through_real_agent_tool_node():
         return f'<skill_content name="{name}">body</skill_content>'
 
     @lc_tool
-    def data_analyzing_tool() -> str:
+    def mcp_chatdata_query_execute() -> str:
         """exec"""
         return "EXECUTED"
 
@@ -207,20 +218,20 @@ async def test_skill_gate_uses_state_through_real_agent_tool_node():
             ),
             AIMessage(
                 content="",
-                tool_calls=[{"name": "data_analyzing_tool", "args": {}, "id": "c2", "type": "tool_call"}],
+                tool_calls=[{"name": "mcp_chatdata_query_execute", "args": {}, "id": "c2", "type": "tool_call"}],
             ),
             AIMessage(content="done"),
         ]
     )
     agent = create_agent(
         model,
-        tools=[load_skill, data_analyzing_tool],
+        tools=[load_skill, mcp_chatdata_query_execute],
         system_prompt="s",
-        middleware=[SkillPrerequisiteMiddleware({"data_analyzing_tool": ("demo",)})],
+        middleware=[SkillPrerequisiteMiddleware({"mcp_chatdata_query_execute": ("demo",)})],
         state_schema=_State,
     )
     out = await agent.ainvoke({"messages": [HumanMessage("go")]})
     assert out["loaded_skills"] == ["demo"]
-    results = [m for m in out["messages"] if getattr(m, "name", "") == "data_analyzing_tool"]
+    results = [m for m in out["messages"] if getattr(m, "name", "") == "mcp_chatdata_query_execute"]
     assert results and results[-1].status == "success"
     assert results[-1].content == "EXECUTED"

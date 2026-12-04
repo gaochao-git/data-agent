@@ -11,8 +11,8 @@ from langchain_core.messages import (
     ToolMessageChunk,
 )
 
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app import agent_run_support, agent_stream, agent_stream_events
-from apps.chat_data_app.agent.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app.services.semantic.run.semantic_conversation_context import SemanticConversationContext
 
 
@@ -222,7 +222,7 @@ async def test_agent_sse_stream_adapter_emits_queued_and_custom_steer_events():
 
 @pytest.mark.asyncio
 async def test_stream_agent_turn_emits_question_and_skips_message_end():
-    from apps.chat_data_app.agent.run.conversation_runtime import (
+    from apps.agent_app.run.conversation_runtime import (
         TurnLifecycleHooks,
         TurnPersistenceHooks,
         TurnResourceOptions,
@@ -351,7 +351,7 @@ def test_handler_tool_state_helpers_cover_empty_and_fallback_branches():
         agent_stream._visible_tool_count(
             {
                 "hidden": "load_skill_tool",
-                "sql": "data_analyzing_tool",
+                "sql": "mcp_chatdata_query_execute",
                 "dsl": "calculator_tool",
             }
         )
@@ -394,14 +394,22 @@ async def test_agent_sse_stream_adapter_emits_shared_events_and_message_end():
             yield (
                 "messages",
                 (
-                    FakeChunk(additional_kwargs={"reasoning_content": "调用 data_analyzing_tool"}),
+                    FakeChunk(additional_kwargs={"reasoning_content": "调用 mcp_chatdata_query_execute"}),
                     {"langgraph_node": "model"},
                 ),
             )
             yield (
                 "messages",
                 (
-                    FakeChunk(tool_calls=[{"id": "tc1", "name": "data_analyzing_tool", "args": {"dsl": {}}}]),
+                    FakeChunk(
+                        tool_calls=[
+                            {
+                                "id": "tc1",
+                                "name": "mcp_chatdata_query_execute",
+                                "args": {"dsl": {"metrics": []}},
+                            }
+                        ]
+                    ),
                     {"langgraph_node": "model"},
                 ),
             )
@@ -432,9 +440,9 @@ async def test_agent_sse_stream_adapter_emits_shared_events_and_message_end():
 
     assert "event: token_usage" in text
     assert "event: context_compression" in text
-    assert "数据分析" in text
+    assert "执行数据查询" in text
     assert "event: tool" in text
-    assert "data_analyzing_tool" in text
+    assert "mcp_chatdata_query_execute" in text
     assert "event: message" in text
     assert end_payload["timestamp"] == "2026-07-15 09:00:00"
     assert end_payload["usage"]["total_tokens"] == 7

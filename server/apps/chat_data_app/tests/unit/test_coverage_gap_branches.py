@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 from redis.exceptions import ResponseError
 
-from apps.chat_data_app.agent import tool_results as tr
-from apps.chat_data_app.agent.middleware import tool_call_normalizer as tcn
-from apps.chat_data_app.agent.run import redis_event_bus as reb
+from apps.agent_app import tool_results as tr
+from apps.agent_app.middleware import tool_call_normalizer as tcn
+from apps.agent_app.run import redis_event_bus as reb
 from apps.chat_data_app.services.semantic.core import filter_normalization as fn
 
 # ============ filter_normalization ============

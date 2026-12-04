@@ -6,10 +6,10 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, RemoveMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from apps.chat_data_app.agent.middleware import subagent_report as subagent_report_module
-from apps.chat_data_app.agent.middleware import subagent_stream as subagent_stream_module
-from apps.chat_data_app.agent.middleware import subagents as subagents_module
-from apps.chat_data_app.agent.middleware.subagents import (
+from apps.agent_app.middleware import subagent_report as subagent_report_module
+from apps.agent_app.middleware import subagent_stream as subagent_stream_module
+from apps.agent_app.middleware import subagents as subagents_module
+from apps.agent_app.middleware.subagents import (
     SubagentSpec,
 )
 from apps.chat_data_app.tests.unit.subagent_test_support import build_subagent_tool, invoke_subagent_tool

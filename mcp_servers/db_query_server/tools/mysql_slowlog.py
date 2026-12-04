@@ -1,13 +1,14 @@
 """MySQL 慢查询日志分析脚本"""
-from mcp_servers.common.db_client import get_db_client
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.config import mcp_server_tmp_dir as LOCAL_TMP_DIR
-from mcp_servers.common.validation import validate_path
-
 import os
 import re
 import subprocess
 import time as time_module
+
+from ..config import mcp_server_tmp_dir as LOCAL_TMP_DIR
+from ..db_client import get_db_client
+from ..ssh_client import get_ssh_client
+from ..validation import validate_path
+
 
 def execute(db_host: str, port: int = 3306, since: str = None, until: str = None,
             min_time: float = 1.0, limit: int = 10, timeout: int = 60) -> dict:

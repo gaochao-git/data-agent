@@ -16,7 +16,12 @@ import type {
   SemanticParams,
   ThinkingSegment,
 } from '../types'
-import { extractSemanticParamsFromArgs, getQueryResultError, getRenderableQueryResultData } from '../utils/semanticTool'
+import {
+  extractSemanticParamsFromArgs,
+  getQueryResultError,
+  getRenderableQueryResultData,
+  isQueryResultRenderTool,
+} from '../utils/semanticTool'
 import { toGenerationStats } from '../utils/generationSpeed'
 import {
   parseDocumentAnnotationBlocks,
@@ -374,9 +379,7 @@ const withHistoryToolResult = (
   let renderType: ToolCallInfo['renderType']
   let semanticParams: SemanticParams | undefined
 
-  // 查询结果渲染：data_analyzing_tool 的 execute_query
-  const isQueryResultTool = toolCall.tool_name === 'data_analyzing_tool' &&
-    (toolCall.args || {})?.action === 'execute_query'
+  const isQueryResultTool = isQueryResultRenderTool({ ...toolCall, result })
 
   if (isQueryResultTool) {
     const queryResultData = getRenderableQueryResultData(result)

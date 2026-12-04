@@ -8,10 +8,10 @@ from langchain_core.messages import ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.chat_data_app.agent.middleware.steering import SteeringMessageTracker, create_steering_middleware
-from apps.chat_data_app.agent.middleware.tool_execution_fence import create_tool_execution_fence_middleware
-from apps.chat_data_app.agent.run import agent_inbox_service as inbox_module
-from apps.chat_data_app.agent.run.agent_inbox_service import (
+from apps.agent_app.middleware.steering import SteeringMessageTracker, create_steering_middleware
+from apps.agent_app.middleware.tool_execution_fence import create_tool_execution_fence_middleware
+from apps.agent_app.run import agent_inbox_service as inbox_module
+from apps.agent_app.run.agent_inbox_service import (
     AgentInboxService,
     AgentQuestionNotWaitingError,
     AgentRunConflictError,
@@ -962,7 +962,7 @@ async def test_steering_middleware_persists_and_admits_next_step(monkeypatch):
 
     stream_events = []
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.middleware.steering.get_stream_writer",
+        "apps.agent_app.middleware.steering.get_stream_writer",
         lambda: stream_events.append,
     )
     middleware = create_steering_middleware(
@@ -1011,7 +1011,7 @@ async def test_steering_middleware_does_not_inject_before_plain_model_call(monke
 
     stream_events = []
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.middleware.steering.get_stream_writer",
+        "apps.agent_app.middleware.steering.get_stream_writer",
         lambda: stream_events.append,
     )
     middleware = create_steering_middleware(
@@ -1074,7 +1074,7 @@ async def test_steering_middleware_does_not_ack_when_admission_persistence_fails
     stream_events = []
     tracker = SteeringMessageTracker()
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.middleware.steering.get_stream_writer",
+        "apps.agent_app.middleware.steering.get_stream_writer",
         lambda: stream_events.append,
     )
     middleware = create_steering_middleware(
@@ -1523,7 +1523,7 @@ async def test_agent_inbox_list_message_states_returns_meta(inbox_service):
 
 def test_load_inbox_meta_tolerates_bad_data():
     """meta 列坏数据（非 JSON / 非 dict / 空）一律回退空 dict，不影响构建消息。"""
-    from apps.chat_data_app.agent.run.agent_inbox_service import _load_inbox_meta
+    from apps.agent_app.run.agent_inbox_service import _load_inbox_meta
 
     assert _load_inbox_meta(None) == {}
     assert _load_inbox_meta("") == {}

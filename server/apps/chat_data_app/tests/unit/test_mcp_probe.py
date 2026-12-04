@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.mcp import probe
-from apps.chat_data_app.agent.plugins import installer
+from apps.agent_app.mcp import probe
+from apps.agent_app.plugins import installer
 
 
 def test_probe_mcp_server_tools_returns_summary(monkeypatch):

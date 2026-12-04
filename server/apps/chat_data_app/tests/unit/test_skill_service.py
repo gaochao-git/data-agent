@@ -12,11 +12,11 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.agent.plugins import loader as plugins_loader_module
-from apps.chat_data_app.agent.skills import clear_metadata_cache, parse_metadata
-from apps.chat_data_app.agent.skills import skill_service as skill_service_module
-from apps.chat_data_app.agent.skills.skill_service import SkillService, skill_service
-from utils.builtin_skills import DATA_ANALYZING_SKILL
+from apps.agent_app.plugins import loader as plugins_loader_module
+from apps.agent_app.skills import clear_metadata_cache, parse_metadata
+from apps.agent_app.skills import skill_service as skill_service_module
+from apps.agent_app.skills.skill_service import SkillService, skill_service
+from utils.builtin_skills import OFFICE_SKILL
 
 
 def _make_plugin_skill(tmp_path: Path, name: str) -> Path:
@@ -108,30 +108,26 @@ metadata:
 def test_skill_service_lists_and_filters_skills():
     clear_metadata_cache()
 
-    skills = asyncio.run(skill_service.list_skills_async(search="看板", category="data_analyzing"))
+    skills = asyncio.run(skill_service.list_skills_async(search="文档", category="office_document"))
 
-    analyzing_skill = next(item for item in skills if item["name"] == DATA_ANALYZING_SKILL)
-    assert analyzing_skill["title"] == "数据分析"
-    assert analyzing_skill["output_type"] == "mixed"
-    # 合并后不再暴露原看板技能的入参表单（input_schema 已随合并移除）
-    assert analyzing_skill["input_schema"] == {}
+    office_skill = next(item for item in skills if item["name"] == OFFICE_SKILL)
+    assert office_skill["title"] == "Office 文档处理"
+    assert office_skill["output_type"] == "file"
+    assert office_skill["input_schema"] == {}
 
 
 def test_skill_service_get_skill_returns_content_and_files():
     clear_metadata_cache()
 
-    skill = asyncio.run(skill_service.get_skill_async(DATA_ANALYZING_SKILL))
+    skill = asyncio.run(skill_service.get_skill_async(OFFICE_SKILL))
 
     assert skill is not None
-    assert skill["name"] == DATA_ANALYZING_SKILL
-    assert "# 数据分析" in skill["content"]
+    assert skill["name"] == OFFICE_SKILL
+    assert "# Office 文档处理" in skill["content"]
     assert isinstance(skill["references"], list)
     assert "scripts" not in skill
-    # references / assets 按能力分层，列表里带能力子目录
-    assert "dashboard/guide.md" in skill["references"]
-    assert "analysis/query.md" in skill["references"]
-    assert "governance/quality-check.md" in skill["references"]
-    assert "dashboard/examples/comprehensive-dashboard.json" in skill["assets"]
+    assert "standard-report.md" in skill["references"]
+    assert "standard-report-template.docx" in skill["assets"]
 
 
 def test_officecli_system_skill_includes_standard_report_template():
@@ -161,11 +157,11 @@ def test_skill_service_gets_skill_creator_system_skill():
 def test_skill_service_get_skill_metadata_does_not_return_content():
     clear_metadata_cache()
 
-    skill = asyncio.run(skill_service.resolve_skill_path_async(DATA_ANALYZING_SKILL))
+    skill = asyncio.run(skill_service.resolve_skill_path_async(OFFICE_SKILL))
 
     assert skill is not None
-    assert skill["name"] == DATA_ANALYZING_SKILL
-    assert skill["title"] == "数据分析"
+    assert skill["name"] == OFFICE_SKILL
+    assert skill["title"] == "Office 文档处理"
     assert skill["source"] == "system"
     assert "content" not in skill
     assert "path" in skill
@@ -1547,10 +1543,10 @@ def test_read_raw_and_office_preview_skill_files_async(tmp_path, monkeypatch):
         fake_service = FakePreviewService()
         fake_service._result = result
         monkeypatch.setattr(
-            "apps.chat_data_app.agent.workspace.workspace_special_services.workspace_office_preview_service",
+            "apps.agent_app.workspace.workspace_special_services.workspace_office_preview_service",
             fake_service,
         )
-        monkeypatch.setattr("apps.chat_data_app.agent.workspace.runtime.OFFICE_PREVIEW_MAX_CHARS", 12345)
+        monkeypatch.setattr("apps.agent_app.workspace.runtime.OFFICE_PREVIEW_MAX_CHARS", 12345)
 
     async def run_checks():
         raw, content_type = await service.read_skill_version_file_raw_async("skill-1", 1, "assets", "logo.png", "u1")
@@ -1860,11 +1856,11 @@ def test_system_skill_names_are_reserved_and_legacy_names_are_free(tmp_path, mon
         )
 
     with pytest.raises(ValueError, match="已被系统技能占用"):
-        asyncio.run(run_create(DATA_ANALYZING_SKILL))
+        asyncio.run(run_create(OFFICE_SKILL))
 
     for legacy in ("semantic-query", "dashboard-generation", "semantic-quality-check", "看板生成技能"):
         assert asyncio.run(service._get_system_skill_metadata_async(legacy)) is None
-    assert asyncio.run(service._get_system_skill_metadata_async(DATA_ANALYZING_SKILL))
+    assert asyncio.run(service._get_system_skill_metadata_async(OFFICE_SKILL))
 
 
 def test_create_user_skill_async_rejects_globally_occupied_name(tmp_path, monkeypatch):
@@ -2472,7 +2468,7 @@ def _install_plugin_skill(tmp_path, *, plugin_name="ops-readonly", skill_name="f
 
 
 def test_list_runtime_skill_sources_async_includes_enabled_plugin_skills(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.plugins import loader as plugin_loader
+    from apps.agent_app.plugins import loader as plugin_loader
 
     system_root = tmp_path / "system"
     skill_dir = system_root / "demo-sys"
@@ -2514,7 +2510,7 @@ def test_list_runtime_skill_sources_async_includes_enabled_plugin_skills(monkeyp
 
 def test_list_runtime_skill_sources_async_skips_conflicting_plugin_skill_name(monkeypatch, tmp_path):
     """插件技能与系统技能同名时跳过：快照是扁平 /mnt/skills/<name>，不允许重名。"""
-    from apps.chat_data_app.agent.plugins import loader as plugin_loader
+    from apps.agent_app.plugins import loader as plugin_loader
 
     system_root = tmp_path / "system"
     skill_dir = system_root / "demo-sys"

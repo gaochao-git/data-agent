@@ -9,7 +9,7 @@ import { ElMessage } from 'element-plus'
 import type { ExecutionTargetOption, ToolCallInfo } from '../types'
 import QueryResultPanel from './QueryResultPanel.vue'
 import SaveToPanelModal from './SaveToPanelModal.vue'
-import { extractGeneratedSqlFromToolCall, extractQueryResultPayload, extractSemanticDslFromArgs, getQueryResultError, parseQueryResultEnvelope } from '../utils/semanticTool'
+import { extractGeneratedSqlFromToolCall, extractQueryResultPayload, extractSemanticDslFromArgs, getQueryResultError, parseQueryResultEnvelope, QUERY_EXECUTE_TOOL_NAME } from '../utils/semanticTool'
 import { compactInlineText, getSubagentActionDisplayName, getSubagentDispatchArgs, getSubagentOperationArgs, getSubagentSendMessage, getToolDisplayName, getToolTechnicalDescription, formatToolTimingText, isSubagentDisplayToolName, parseFileDiffResult, isFileDiffOffloaded } from '../utils/toolDisplay'
 import { extractFileWritePreview, extractStreamingFileWritePreview } from '../utils/fileWritePreview'
 import FileDiffViewer from './FileDiffViewer.vue'
@@ -242,9 +242,7 @@ const compactDescription = computed(() => {
 const generatedSql = computed(() => extractGeneratedSqlFromToolCall(props.toolCall))
 const visibleError = computed(() => getQueryResultError(props.toolCall.result) || String(props.toolCall.result || '执行失败'))
 
-// 合并后的数据分析工具
-const isDataAnalyzingTool = computed(() => props.toolCall.tool_name === 'data_analyzing_tool')
-const executeQueryAction = computed(() => (props.toolCall.args || {})?.action === 'execute_query')
+const isQueryExecuteTool = computed(() => props.toolCall.tool_name === QUERY_EXECUTE_TOOL_NAME)
 
 // file_write / file_edit 流式生成时的实时行数显示（对标 WorkBuddy 的 "+N -M"）；
 // -M 为 file_edit 整段替换口径（old_content 行数），仅在大于 0 时展示
@@ -278,8 +276,7 @@ const removedLinesText = computed(() => {
 
 // 是否可以保存到看板（查询执行完成且查询结果包含内部生成的 SQL）
 const canSaveToPanel = computed(() => {
-  return isDataAnalyzingTool.value &&
-    executeQueryAction.value &&
+  return isQueryExecuteTool.value &&
     props.toolCall.status === 'completed' &&
     Boolean(generatedSql.value)
 })
@@ -322,13 +319,7 @@ function isEmptyParamValue(value: unknown): boolean {
 }
 
 function buildSemanticDslParam(args: Record<string, unknown>): Record<string, unknown> | null {
-  if (Object.prototype.hasOwnProperty.call(args, 'dsl')) return null
-  if (isDataAnalyzingTool.value) {
-    // 合并工具只有单条校验与执行查询展示查询 DSL；看板批量校验的 dsl 是完整规格，不展开
-    if (args.action !== 'validate_dsl' && args.action !== 'execute_query') return null
-  } else {
-    return null
-  }
+  if (!isQueryExecuteTool.value || Object.prototype.hasOwnProperty.call(args, 'dsl')) return null
   return extractSemanticDslFromArgs(args)
 }
 
@@ -363,7 +354,7 @@ const displayParams = computed<DisplayParam[]>(() => {
   })
   const semanticDsl = buildSemanticDslParam(args)
   if (semanticDsl && !isEmptyParamValue(semanticDsl)) entries.push(['dsl', semanticDsl])
-  if (isDataAnalyzingTool.value) {
+  if (isQueryExecuteTool.value) {
     const queryArgs = Object.fromEntries(entries)
     return Object.keys(queryArgs).length > 0 ? [['query_params', queryArgs]] : []
   }
@@ -445,7 +436,7 @@ function formatQueryResultJson(result: string): string {
 
 // 解析结果内容，将 SQL 代码块、JSON 与普通文本分离
 function parseResultContent(result: string): ResultPart[] {
-  const isQueryResultTool = isDataAnalyzingTool.value && executeQueryAction.value
+  const isQueryResultTool = isQueryExecuteTool.value
   if (isQueryResultTool && !props.renderQueryResultPreview) {
     const jsonText = formatQueryResultJson(result)
     if (jsonText) return [{ type: 'json', content: jsonText }]

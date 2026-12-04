@@ -238,20 +238,21 @@ describe('ToolCallCard', () => {
     expect(wrapper.find('[title="/mnt/user-data/workspace/reports/word.md"]').exists()).toBe(true)
   })
 
-  it('shows the compact description for the merged data-analyzing tool', () => {
+  it('shows the compact description for the query MCP tool', () => {
     const wrapper = mount(ToolCallCard, {
       props: {
         compact: true,
         toolCall: {
           tool_call_id: 'call-search',
-          tool_name: 'data_analyzing_tool',
-          args: { action: 'validate_dsl', action_payload: { semantic_config_id: 'sc_a' } },
+          tool_name: 'mcp_chatdata_query_execute',
+          display_name: '执行数据查询',
+          args: { semantic_config_id: 'sc_a' },
           status: 'completed',
         },
       },
     })
 
-    expect(wrapper.text()).toContain('数据分析')
+    expect(wrapper.text()).toContain('执行数据查询')
     expect(wrapper.text()).toContain('sc_a')
   })
 

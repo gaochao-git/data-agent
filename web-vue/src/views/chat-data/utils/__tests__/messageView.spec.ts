@@ -490,7 +490,7 @@ describe('子智能体过程投影', () => {
       subagentTrail: [
         { kind: 'message', id: 'msg-1', content: '先算一下' },
         { kind: 'tool', id: 'inner-1', tool_name: 'calculator_tool', args: { expression: '1 + 1' }, status: 'completed', result: '2' },
-        { kind: 'tool', id: 'inner-2', tool_name: 'data_analyzing_tool', args: { action: 'execute_query' }, status: 'running' },
+        { kind: 'tool', id: 'inner-2', tool_name: 'mcp_chatdata_query_execute', args: { action: 'execute_query' }, status: 'running' },
         { kind: 'message', id: 'msg-2', content: '结论是 2。', truncated: true },
       ],
     })
@@ -588,7 +588,7 @@ describe('子智能体过程投影', () => {
         {
           kind: 'tool',
           id: 'inner-query',
-          tool_name: 'data_analyzing_tool',
+          tool_name: 'mcp_chatdata_query_execute',
           args: { action: 'execute_query' },
           status: 'completed',
           result: envelope,

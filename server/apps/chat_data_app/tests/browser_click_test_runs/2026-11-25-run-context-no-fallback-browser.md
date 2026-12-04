@@ -47,7 +47,7 @@
 
 - 现象：TC-04 同步任务实际 10:25:56 正常返回报告，但「子智能体管理」面板显示 `执行节点失联 / 57.0s / 结束 10:24`。
 - 日志：`10:24:53 后台子智能体任务租约过期回收: task_id=e2f8e8ba… old_status=running new_status=lost`，而同步执行体继续跑到 10:25:56 才把报告回给父对话。
-- 代码定位：`agent/run/subagent_recovery.py:54` `recovery_candidate()` 仅认 `execution_mode == "background"`；`subagent_task_service.reap_expired_tasks` 对非候选直接 `_mark_expired_terminal`。同步任务 `start_task` 后没有心跳续租（watcher 只在 `_run_background_task` 内），租约（`CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS`）到期即被判 lost。
+- 代码定位：`agent_app/run/subagent_recovery.py:54` `recovery_candidate()` 仅认 `execution_mode == "background"`；`subagent_task_service.reap_expired_tasks` 对非候选直接 `_mark_expired_terminal`。同步任务 `start_task` 后没有心跳续租（watcher 只在 `_run_background_task` 内），租约（`CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS`）到期即被判 lost。
 - 影响：账本状态与面板展示（状态、结束时间、耗时）错误，不影响父 Run 拿到的报告；会误导用户与后续 `subagent manage` 查询。
 - 建议：reaper 过滤 `execution_mode == "sync"`，或在同步执行路径续租。
 

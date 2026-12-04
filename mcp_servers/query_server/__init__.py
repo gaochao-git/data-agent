@@ -1,0 +1,1 @@
+"""ChatData Query MCP server."""

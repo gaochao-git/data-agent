@@ -1,7 +1,7 @@
 """子智能体生命周期事件 outbox 数据访问。
 
 只负责任务事件行的写入、待投递扫描与投递状态更新；通知内容生成、
-唤醒 Run 与重试编排在 ``agent/run/subagent_event_service.py``。
+唤醒 Run 与重试编排在 ``agent_app/run/subagent_event_service.py``。
 """
 
 from __future__ import annotations

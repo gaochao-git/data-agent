@@ -1,5 +1,6 @@
 """MySQL 长事务检查脚本"""
-from mcp_servers.common.db_client import get_db_client
+from ..db_client import get_db_client
+
 
 def execute(db_host: str, port: int = 3306, min_seconds: int = 1) -> dict:
     """检查 MySQL 长时间运行的事务

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.contracts.subagent_capabilities import resolve_task_capabilities
-from apps.chat_data_app.agent.contracts.subagent_task import (
+from apps.agent_app.contracts.subagent_capabilities import resolve_task_capabilities
+from apps.agent_app.contracts.subagent_task import (
     SESSION_STATUS_CLOSED,
     TASK_STATUS_CANCELLED,
     TASK_STATUS_CANCELLING,

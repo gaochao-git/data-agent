@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from apps.chat_data_app.agent.middleware import context_compression
+from apps.agent_app.middleware import context_compression
 
 # ---------------------------------------------------------------------------
 # 摘要 LLM 调用

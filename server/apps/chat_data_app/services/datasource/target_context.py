@@ -44,8 +44,7 @@ def get_execution_target_org_code(target: dict[str, Any]) -> str:
 def source_type_to_dialect(source_type: Any) -> str:
     """数据源 source_type → SQL 方言展示名（mysql→MySQL，其余一律按 Hive 处理）。
 
-    方言映射的唯一权威入口：data_analyzing_tool 的 list_execution_targets
-    返回与 SQL 助手链路共用，避免两套映射口径漂移。
+    方言映射的唯一权威入口：查询能力与 SQL 助手链路共用，避免两套映射口径漂移。
     """
     normalized = str(source_type or "").strip().lower()
     return "MySQL" if normalized == "mysql" else "Hive"

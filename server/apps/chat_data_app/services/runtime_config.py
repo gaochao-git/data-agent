@@ -6,7 +6,6 @@ import math
 import os
 from typing import Literal, cast
 
-from utils.builtin_skills import DATA_ANALYZING_SKILL
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -88,7 +87,7 @@ SUBAGENT_RESULT_PREVIEW_MAX_CHARS = TOOL_RESULT_OFFLOAD_SIZE
 # langgraph 未显式设置时默认仅 25 个 super-step（约 12 轮工具循环），复杂分析
 # 任务会抛 GraphRecursionError，故显式抬到 40。
 AGENT_RECURSION_LIMIT = read_positive_int_env("CHAT_DATA_AGENT_RECURSION_LIMIT", 40)
-# 子图调用配置的兜底口径（agent/middleware/subagents.py::build_subagent_invocation_config）；
+# 子图调用配置的兜底口径（agent_app/middleware/subagents.py::build_subagent_invocation_config）；
 # 主图装配已改为运行期经后台配置变量表读取（CHAT_DATA_AGENT_RECURSION_LIMIT），见 agent_stream。
 FILE_READ_MAX_CHARS = max(4096, read_positive_int_env("CHAT_DATA_FILE_READ_MAX_CHARS", 25000))
 # SQL 查询缓存开关/过期时间已迁移到后台配置变量表（CHAT_DATA_QUERY_CACHE_ENABLED / _TTL_SECONDS），
@@ -106,7 +105,7 @@ DEFAULT_CONTEXT_WINDOW = 128000
 
 # ---- 单一 ChatData Agent 运行配置 ----
 # ``workspace_backend``（隔离模式：本地/沙箱）只决定文件与执行环境；工具启停由
-# ``agent/tools/registry.py`` 的 ``ToolDefinition.enabled`` 单一控制。
+# ``agent_app/tools/registry.py`` 的 ``ToolDefinition.enabled`` 单一控制。
 _raw_workspace_backend = str(os.getenv("CHAT_DATA_DEFAULT_WORKSPACE_BACKEND") or "local").strip().lower() or "local"
 if _raw_workspace_backend not in ("local", "sandbox"):
     logger.warning(
@@ -121,9 +120,8 @@ CHAT_DATA_DEFAULT_EXPLORE_SUBAGENT_ENABLED = read_bool_env("CHAT_DATA_DEFAULT_EX
 # 是否注册 general 子智能体（可读写执行：整理文件、查询分析、产出交付物）。
 CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED = read_bool_env("CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED", False)
 # 语义模型发现引导语（工具缺 semantic_config_id 的错误文案共用）：
-# 检索用法的单一维护点是「数据分析」技能（SKILL.md → references/analysis/query.md），错误提示统一
-# 指向该技能，不随工具开关切换文案，也不在此重复检索步骤。
-SEMANTIC_MODEL_DISCOVERY_HINT = f"按 {DATA_ANALYZING_SKILL} 技能检索并确认语义模型"
+# 具体检索步骤由当前启用的查询插件技能维护，服务端错误提示不绑定插件名。
+SEMANTIC_MODEL_DISCOVERY_HINT = "按当前查询技能的说明检索并确认语义模型"
 
 CONTEXT_COMPRESSION_ENABLED = read_bool_env("CHAT_DATA_CONTEXT_COMPRESSION_ENABLED", True)
 CONTEXT_COMPRESSION_DEFAULT_TRIGGER_RATIO = 0.70
@@ -161,7 +159,7 @@ CONTEXT_USAGE_SHOW_SYSTEM_PROMPT = read_bool_env("CHAT_DATA_CONTEXT_USAGE_SHOW_S
 LLM_FIRST_TOKEN_TIMEOUT_SECONDS = read_positive_int_env("CHAT_DATA_LLM_FIRST_TOKEN_TIMEOUT_SECONDS", 60)
 # 单会话工具调用频率告警（合规要求）：同一个会话在统计窗口内的工具调用数超过阈值
 # 即写一条 alarm 日志，不阻断工具执行。已迁移到后台配置变量表（运行期读取），见
-# agent/middleware/tool_call_rate_alert.py。计数在**单个 worker 进程内**按会话聚合
+# agent_app/middleware/tool_call_rate_alert.py。计数在**单个 worker 进程内**按会话聚合
 # （GUNICORN_WORKERS 默认 4）：同一会话单次运行（一次 SSE 长连接由同一 worker 处理）
 # 计数精确；若同一会话在多进程间并发运行，计数会被拆分而只可能低估（漏报，不会误报）。
 

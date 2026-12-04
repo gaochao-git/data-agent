@@ -13,7 +13,7 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from langchain_core.messages import BaseMessage
 
-from apps.chat_data_app.agent.middleware.context_usage import (
+from apps.agent_app.middleware.context_usage import (
     SYSTEM_PROMPT_PLACEHOLDER,
     _merge_response_usage,
     _request_model_name,
@@ -42,7 +42,7 @@ def _build_request_messages(request):
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from apps.chat_data_app.agent.context.context_budget import (
+from apps.agent_app.context.context_budget import (
     ContextBudget,
     ContextInputLimitExceededError,
     ContextRequestBudget,
@@ -187,7 +187,7 @@ def test_sanitize_context_usage_keeps_system_prompt_when_debug_enabled(monkeypat
     }
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.is_context_usage_system_prompt_visible",
+        "apps.agent_app.context.context_budget.is_context_usage_system_prompt_visible",
         lambda: True,
     )
 
@@ -223,7 +223,7 @@ def test_count_tools_tokens_falls_back_when_tool_conversion_fails(monkeypatch):
             return "bad tool schema"
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.middleware.context_usage.convert_to_openai_tool",
+        "apps.agent_app.middleware.context_usage.convert_to_openai_tool",
         lambda _tool: (_ for _ in ()).throw(RuntimeError("bad tool")),
     )
 
@@ -309,7 +309,7 @@ def test_model_context_budget_never_delays_compression_past_output_reserve(monke
     monkeypatch.setenv("CHAT_DATA_MODELS_FILE", str(registry))
     monkeypatch.setenv("CHAT_DATA_OUTPUT_MAX_TOKENS", "30000")
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_context_compression_config",
+        "apps.agent_app.context.context_budget.get_context_compression_config",
         lambda: {"enabled": True, "trigger_ratio": 0.80},
     )
 
@@ -321,20 +321,20 @@ def test_model_context_budget_never_delays_compression_past_output_reserve(monke
 
 def test_context_budget_startup_validation_rejects_output_reserve_without_input_space(monkeypatch):
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_chat_data_model_configs",
+        "apps.agent_app.context.context_budget.get_chat_data_model_configs",
         lambda: [{"id": "tiny", "context_window": 1000}],
     )
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_chat_data_output_max_tokens",
+        "apps.agent_app.context.context_budget.get_chat_data_output_max_tokens",
         lambda: 1000,
     )
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_context_compression_summary_output_max_tokens",
+        "apps.agent_app.context.context_budget.get_context_compression_summary_output_max_tokens",
         lambda: 200,
     )
     # 压缩目标自洽校验按窗口 1000 的同口径桩掉（trigger 700 → target 210 > 200，不触发该断言）
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_model_context_budget",
+        "apps.agent_app.context.context_budget.get_model_context_budget",
         lambda *_args, **_kwargs: SimpleNamespace(compression_target_tokens=210),
     )
 
@@ -351,7 +351,7 @@ def test_context_budget_startup_validation_rejects_trigger_ratio_above_guard(mon
 
 def test_context_request_budget_rejects_dynamic_static_input_above_guard(monkeypatch):
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.context.context_budget.get_model_context_budget",
+        "apps.agent_app.context.context_budget.get_model_context_budget",
         lambda *_args, **_kwargs: ContextBudget(
             context_window=100,
             max_output_tokens=20,
@@ -581,7 +581,7 @@ def test_build_request_breakdown_can_return_only_tool_schema():
 
 
 def test_build_tools_breakdown_fallback_payload(monkeypatch):
-    from apps.chat_data_app.agent.middleware import context_usage as module
+    from apps.agent_app.middleware import context_usage as module
 
     class BadTool:
         def __str__(self):
@@ -959,7 +959,7 @@ def test_compact_token_usage_for_state_removes_large_details_without_mutation():
 
 def test_create_request_context_usage_middleware_keeps_tool_results(monkeypatch):
     async def run():
-        from apps.chat_data_app.agent.middleware import context_usage
+        from apps.agent_app.middleware import context_usage
 
         monkeypatch.setattr(
             context_usage.ContextRequestBudget,

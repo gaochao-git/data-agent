@@ -76,7 +76,7 @@ def test_free_form_passphrase_is_derived(monkeypatch):
 
 
 def test_runtime_materializes_upload_for_local_tools(tmp_path):
-    from apps.chat_data_app.agent.workspace.runtime import resolve_workspace_path, to_visible_path
+    from apps.agent_app.workspace.runtime import resolve_workspace_path, to_visible_path
 
     uploads = tmp_path / "uploads"
     uploads.mkdir()
@@ -88,7 +88,7 @@ def test_runtime_materializes_upload_for_local_tools(tmp_path):
 
 
 def test_resolver_can_skip_upload_decryption_for_listing(tmp_path):
-    from apps.chat_data_app.agent.workspace.runtime import resolve_workspace_path
+    from apps.agent_app.workspace.runtime import resolve_workspace_path
 
     uploads = tmp_path / "uploads"
     uploads.mkdir()
@@ -104,8 +104,8 @@ def test_resolver_can_skip_upload_decryption_for_listing(tmp_path):
 
 @pytest.mark.asyncio
 async def test_parse_document_accepts_materialized_upload(tmp_path):
-    from apps.chat_data_app.agent.tools.parse_document import create_parse_document_tool
-    from apps.chat_data_app.agent.workspace.runtime import ConversationWorkspaceRuntime
+    from apps.agent_app.tools.parse_document import create_parse_document_tool
+    from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
 
     (tmp_path / "workspace").mkdir()
     (tmp_path / "uploads").mkdir()
@@ -124,7 +124,7 @@ async def test_parse_document_accepts_materialized_upload(tmp_path):
 
 
 def test_writable_resolve_returns_encrypted_original(tmp_path):
-    from apps.chat_data_app.agent.workspace.runtime import resolve_workspace_path
+    from apps.agent_app.workspace.runtime import resolve_workspace_path
 
     uploads = tmp_path / "uploads"
     uploads.mkdir()

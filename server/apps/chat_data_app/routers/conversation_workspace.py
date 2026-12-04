@@ -11,11 +11,11 @@ from fastapi import status as http_status
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
+from apps.agent_app.skills.skill_service import skill_service
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response
 
-from ..agent.skills.skill_service import skill_service
 from ..schema import ConversationWorkspaceFileSaveRequest, SkillImportFromWorkspaceRequest
 from ..services.agent_run.conversation_workspace import (
     WorkspaceArchiveTooLargeError,

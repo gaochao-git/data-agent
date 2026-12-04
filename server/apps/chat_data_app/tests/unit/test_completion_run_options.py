@@ -14,7 +14,7 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.agent.run.completion_options import parse_completion_run_options  # noqa: E402
+from apps.agent_app.run.completion_options import parse_completion_run_options  # noqa: E402
 from apps.chat_data_app.evaluate.accuracy.runner import AccuracyRunConfig, build_completion_options  # noqa: E402
 
 

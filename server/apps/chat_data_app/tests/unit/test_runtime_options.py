@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.chat_data_app.agent import runtime_options as ro
+from apps.agent_app import runtime_options as ro
 from apps.chat_data_app.services import runtime_config as rc
 
 

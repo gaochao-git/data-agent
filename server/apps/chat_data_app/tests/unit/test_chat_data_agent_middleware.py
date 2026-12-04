@@ -15,26 +15,26 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from langchain.agents.middleware import ToolErrorMiddleware
 
-from apps.chat_data_app.agent import agent_runtime, data_agent
-from apps.chat_data_app.agent.agent_runtime import normalize_response_tool_call_names
-from apps.chat_data_app.agent.context.context_budget import (
+from apps.agent_app import agent_runtime, data_agent
+from apps.agent_app.agent_runtime import normalize_response_tool_call_names
+from apps.agent_app.context.context_budget import (
     ContextBudget,
     build_runtime_context_summary_message,
     count_messages_tokens,
 )
-from apps.chat_data_app.agent.middleware import (
+from apps.agent_app.middleware import (
     context_compression,
     context_usage,
     message_integrity,
     tool_call_history_repair,
 )
-from apps.chat_data_app.agent.middleware.context_compression import (
+from apps.agent_app.middleware.context_compression import (
     build_context_compression_update,
     compress_messages_for_state,
 )
-from apps.chat_data_app.agent.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
-from apps.chat_data_app.agent.prompts.context_compression import build_context_compression_summary_prompt
-from apps.chat_data_app.agent.tool_results import build_tool_result_recovery, merge_tool_result_recovery_artifact
+from apps.agent_app.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
+from apps.agent_app.prompts.context_compression import build_context_compression_summary_prompt
+from apps.agent_app.tool_results import build_tool_result_recovery, merge_tool_result_recovery_artifact
 
 
 class FakeChatModel:
@@ -157,7 +157,7 @@ async def test_context_compression_compresses_completed_old_rounds_and_logs_toke
     logs = []
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.middleware.context_compression.logger.info", lambda *args, **kwargs: logs.append(args)
+        "apps.agent_app.middleware.context_compression.logger.info", lambda *args, **kwargs: logs.append(args)
     )
     messages = []
     for index in range(6):
@@ -225,7 +225,7 @@ async def test_context_compression_update_replaces_persisted_messages():
 async def test_context_compression_replaces_history_even_when_summary_does_not_reduce_tokens(monkeypatch):
     logs = []
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.middleware.context_compression.logger.info",
+        "apps.agent_app.middleware.context_compression.logger.info",
         lambda *args, **kwargs: logs.append(args),
     )
     messages = [
@@ -303,7 +303,7 @@ async def test_context_compression_references_parallel_tool_results_without_brea
         limit=200,
     )
     recovery_b = build_tool_result_recovery(
-        source_tool="data_analyzing_tool",
+        source_tool="mcp_chatdata_query_execute",
         result_path="/mnt/user-data/workspace/.system/tool-offload/result-b.json",
         result_size_chars=6000,
         result_id="result-b",
@@ -315,7 +315,7 @@ async def test_context_compression_references_parallel_tool_results_without_brea
             id="assistant-parallel",
             tool_calls=[
                 {"id": "call-a", "name": "file_read", "args": {}},
-                {"id": "call-b", "name": "data_analyzing_tool", "args": {}},
+                {"id": "call-b", "name": "mcp_chatdata_query_execute", "args": {}},
             ],
         ),
         ToolMessage(
@@ -328,7 +328,7 @@ async def test_context_compression_references_parallel_tool_results_without_brea
         ToolMessage(
             content="乙" * 6000,
             id="tool-b",
-            name="data_analyzing_tool",
+            name="mcp_chatdata_query_execute",
             tool_call_id="call-b",
             artifact=merge_tool_result_recovery_artifact(None, recovery_b),
         ),
@@ -700,14 +700,14 @@ async def test_context_compression_counts_runtime_summary_wrapper_in_trigger_bud
 async def test_context_compression_preserves_all_completed_content_when_summary_input_is_within_budget():
     tool_call = {
         "id": "call-1",
-        "name": "data_analyzing_tool",
+        "name": "mcp_chatdata_query_execute",
         "args": {"dsl": {"filter": "条件" * 3000}},
     }
     complete_tool_result = "完整工具结果 " * 10000
     messages = [
         HumanMessage(content="历史问题"),
         AIMessage(content="", tool_calls=[tool_call]),
-        ToolMessage(content=complete_tool_result, tool_call_id="call-1", name="data_analyzing_tool"),
+        ToolMessage(content=complete_tool_result, tool_call_id="call-1", name="mcp_chatdata_query_execute"),
         AIMessage(content="历史结论"),
         HumanMessage(content="当前问题"),
     ]
@@ -743,8 +743,8 @@ async def test_context_compression_compacts_summary_input_without_mutating_runti
     large_tool_result = "完整工具结果" * 5000
     messages = [
         HumanMessage(content="历史问题"),
-        AIMessage(content="", tool_calls=[{"id": "call-1", "name": "data_analyzing_tool", "args": {}}]),
-        ToolMessage(content=large_tool_result, tool_call_id="call-1", name="data_analyzing_tool"),
+        AIMessage(content="", tool_calls=[{"id": "call-1", "name": "mcp_chatdata_query_execute", "args": {}}]),
+        ToolMessage(content=large_tool_result, tool_call_id="call-1", name="mcp_chatdata_query_execute"),
         AIMessage(content="历史结论"),
         HumanMessage(content="当前问题"),
     ]
@@ -785,8 +785,8 @@ def test_summary_input_compacts_only_the_largest_tool_result_until_budget_is_met
     smaller_tool_result = "较小工具结果" * 800
     messages = [
         HumanMessage(content="第一轮问题"),
-        AIMessage(content="", tool_calls=[{"id": "call-large", "name": "data_analyzing_tool", "args": {}}]),
-        ToolMessage(content=large_tool_result, tool_call_id="call-large", name="data_analyzing_tool"),
+        AIMessage(content="", tool_calls=[{"id": "call-large", "name": "mcp_chatdata_query_execute", "args": {}}]),
+        ToolMessage(content=large_tool_result, tool_call_id="call-large", name="mcp_chatdata_query_execute"),
         AIMessage(content="第一轮结论"),
         HumanMessage(content="第二轮问题"),
         AIMessage(content="", tool_calls=[{"id": "call-small", "name": "file_read", "args": {}}]),
@@ -883,16 +883,16 @@ async def _fake_summary(text: str) -> str:
 
 @pytest.mark.asyncio
 async def test_chat_data_context_usage_middleware_keeps_tool_messages(monkeypatch):
-    from apps.chat_data_app.agent.middleware import context_usage
+    from apps.agent_app.middleware import context_usage
 
     original_tool_content = "订单 " * 5000
     recent_tool_content = "结果 " * 1000
     messages = [
         HumanMessage(content="历史问题"),
-        ToolMessage(content=original_tool_content, tool_call_id="call_old", name="data_analyzing_tool"),
+        ToolMessage(content=original_tool_content, tool_call_id="call_old", name="mcp_chatdata_query_execute"),
         AIMessage(content="历史回答"),
         HumanMessage(content="历史问题2"),
-        ToolMessage(content=recent_tool_content, tool_call_id="call_recent", name="data_analyzing_tool"),
+        ToolMessage(content=recent_tool_content, tool_call_id="call_recent", name="mcp_chatdata_query_execute"),
         HumanMessage(content="当前问题"),
     ]
     monkeypatch.setattr(
@@ -938,7 +938,7 @@ async def test_chat_data_context_usage_middleware_keeps_tool_messages(monkeypatc
 
 @pytest.mark.asyncio
 async def test_chat_data_context_usage_middleware_merges_persisted_compression_summary(monkeypatch):
-    from apps.chat_data_app.agent.middleware import context_usage
+    from apps.agent_app.middleware import context_usage
 
     messages = []
     messages.append(
@@ -1099,7 +1099,7 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", fake_create_streaming_chat_model)
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
 
-    from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
+    from apps.agent_app.runtime_options import AgentRuntimeOptions
 
     agent = data_agent.create_data_agent(
         checkpointer="ckpt",
@@ -1136,7 +1136,6 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
         "present_artifacts",
         "get_current_time",
         "load_skill",
-        "data_analyzing_tool",
         "calculator_tool",
         "ask_user_question",
         "officecli_run",
@@ -1172,11 +1171,11 @@ async def test_tool_error_middleware_returns_error_tool_message(monkeypatch):
     async def handler(_request):
         raise RuntimeError("tool down")
 
-    request = SimpleNamespace(tool=None, tool_call={"id": "call_1", "name": "data_analyzing_tool"})
+    request = SimpleNamespace(tool=None, tool_call={"id": "call_1", "name": "mcp_chatdata_query_execute"})
     message = await middleware.awrap_tool_call(request, handler)
 
     assert message.content == "工具执行失败: tool down"
-    assert message.name == "data_analyzing_tool"
+    assert message.name == "mcp_chatdata_query_execute"
     assert message.tool_call_id == "call_1"
     assert message.status == "error"
 
@@ -1223,7 +1222,7 @@ def test_message_integrity_removes_interrupted_single_tool_call_tail():
         AIMessage(
             content="",
             id="assistant-tool",
-            tool_calls=[{"id": "call-pending", "name": "data_analyzing_tool", "args": {}}],
+            tool_calls=[{"id": "call-pending", "name": "mcp_chatdata_query_execute", "args": {}}],
         ),
     ]
 

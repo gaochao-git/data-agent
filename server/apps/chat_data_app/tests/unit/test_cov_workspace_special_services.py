@@ -12,12 +12,12 @@ from types import SimpleNamespace
 import fitz
 import pytest
 
-from apps.chat_data_app.agent.workspace import scanned_pdf
-from apps.chat_data_app.agent.workspace.scanned_pdf import (
+from apps.agent_app.workspace import scanned_pdf
+from apps.agent_app.workspace.scanned_pdf import (
     is_likely_scanned_pdf,
     transcribe_scanned_pdf,
 )
-from apps.chat_data_app.agent.workspace.workspace_special_services import (
+from apps.agent_app.workspace.workspace_special_services import (
     SemanticModelWorkspaceService,
     WorkspaceOfficePreviewService,
     stabilize_office_preview_html,

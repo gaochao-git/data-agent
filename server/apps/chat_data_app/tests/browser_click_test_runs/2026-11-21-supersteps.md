@@ -4,7 +4,7 @@
 
 工作区未提交改动（分支 `feature/async-subagent`）：新增「本轮图推进次数」统计，主图与子图同源。
 
-- 后端：`sse_protocol.py`（`run_steps` / `subagent_steps` 事件）、`agent_stream.py`（主图 values 计数 + finish 持久化）、`agent/middleware/subagent_stream.py`（子图 values 计数 + progress/result_meta）、`conversation_event_service.py`（历史回放 artifacts）
+- 后端：`sse_protocol.py`（`run_steps` / `subagent_steps` 事件）、`agent_stream.py`（主图 values 计数 + finish 持久化）、`agent_app/middleware/subagent_stream.py`（子图 values 计数 + progress/result_meta）、`conversation_event_service.py`（历史回放 artifacts）
 - 前端：`MessageFooter.vue` / `SubagentTrail.vue` / `StreamingStatus.vue` / `generationSpeed.ts`（`formatSuperstepsLabel`：`N / limit 步`）
 - 配置项 `CHAT_DATA_AGENT_RECURSION_LIMIT`：env=1000，代码默认 40；`get_runtime_setting` 读「表覆盖行 > env > default」，`effect=EFFECT_NEXT_RUN`（新会话装配时读），缓存 TTL 30s。
 

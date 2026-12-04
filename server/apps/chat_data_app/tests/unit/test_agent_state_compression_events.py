@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from apps.chat_data_app.agent.agent_state import merge_context_compression_events
+from apps.agent_app.agent_state import merge_context_compression_events
 
 
 def test_merges_events_in_order():

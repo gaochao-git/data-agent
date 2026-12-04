@@ -7,10 +7,11 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.chat_data_app.agent.prompts.chat_data import build_unified_system_prompt
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
-from apps.chat_data_app.agent.skills.loader import format_skills_prompt
-from utils.builtin_skills import DATA_ANALYZING_SKILL
+from apps.agent_app.prompts.chat_data import build_unified_system_prompt
+from apps.agent_app.runtime_options import AgentRuntimeOptions
+from apps.agent_app.skills.loader import format_skills_prompt
+
+QUERY_SKILL = "query-skill"
 
 
 def test_system_prompt_routes_queries_to_skill_without_gate_blocks():
@@ -20,7 +21,7 @@ def test_system_prompt_routes_queries_to_skill_without_gate_blocks():
         available_skills_xml=format_skills_prompt(
             [
                 {
-                    "name": DATA_ANALYZING_SKILL,
+                    "name": QUERY_SKILL,
                     "title": "数据分析技能",
                     "description": "基于语义模型完成数据查询",
                 }
@@ -38,7 +39,7 @@ def test_system_prompt_routes_queries_to_skill_without_gate_blocks():
 
     # 技能使用规则仍在：意图命中读取技能 + 显式指定技能直接读取
     assert "## 技能使用" in prompt
-    assert f"<name>{DATA_ANALYZING_SKILL}</name>" in prompt
+    assert f"<name>{QUERY_SKILL}</name>" in prompt
 
     # DSL 细节、查询专属回答规则不进系统提示词
     assert "**DSL 模式**和**SQL 模式**" not in prompt
@@ -83,7 +84,7 @@ def test_system_prompt_keeps_detailed_semantic_rules_in_skill():
         available_skills_xml=format_skills_prompt(
             [
                 {
-                    "name": DATA_ANALYZING_SKILL,
+                    "name": QUERY_SKILL,
                     "title": "数据分析技能",
                     "description": "基于语义模型完成数据查询",
                 }

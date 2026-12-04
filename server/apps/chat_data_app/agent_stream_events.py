@@ -19,10 +19,10 @@ import openai
 from langchain_core.callbacks import AsyncCallbackHandler
 from langgraph.errors import GraphRecursionError
 
+from apps.agent_app.mcp.manager import get_mcp_tool_display_name
 from utils.logger import get_logger
 from utils.tool_call_args import coerce_tool_call_args
 
-from .agent.mcp.manager import get_mcp_tool_display_name
 from .agent_run_support import _get_timestamp
 from .sse_protocol import (
     SSE_EVENT_THINKING,
@@ -43,7 +43,7 @@ from .tool_stream_progress import (
 logger = get_logger(__name__)
 
 REASONING_TOOL_DISPLAY_NAMES = {
-    "data_analyzing_tool": "数据分析",
+    "mcp_chatdata_query_execute": "执行数据查询",
     "calculator_tool": "精确计算",
     "file_read": "读取文件",
     "file_edit": "修改文件",

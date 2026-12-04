@@ -10,16 +10,16 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from apps.chat_data_app.agent.contracts.subagent_task import (
+from apps.agent_app.contracts.subagent_task import (
     SESSION_STATUS_CLOSED,
     SubagentSessionActiveError,
     SubagentSessionClosedError,
     SubagentTaskCapacityError,
 )
-from apps.chat_data_app.agent.run import subagent_event_service as event_service_module
-from apps.chat_data_app.agent.run import subagent_task_service as service_module
-from apps.chat_data_app.agent.run.agent_inbox_service import AgentRunConflictError, agent_inbox_service
-from apps.chat_data_app.agent.run.subagent_task_service import subagent_task_service
+from apps.agent_app.run import subagent_event_service as event_service_module
+from apps.agent_app.run import subagent_task_service as service_module
+from apps.agent_app.run.agent_inbox_service import AgentRunConflictError, agent_inbox_service
+from apps.agent_app.run.subagent_task_service import subagent_task_service
 from apps.chat_data_app.daos.subagent_session_dao import subagent_session_dao
 from utils.models import Base, ChatDataSubagentSession, UserThread
 

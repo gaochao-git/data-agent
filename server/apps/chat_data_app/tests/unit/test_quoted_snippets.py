@@ -5,7 +5,7 @@
 _build_user_message 的正文注入与 additional_kwargs 留痕——历史回放据此渲染 chip。
 """
 
-from apps.chat_data_app.agent.run.completion_options import parse_file_selections, parse_quoted_snippets
+from apps.agent_app.run.completion_options import parse_file_selections, parse_quoted_snippets
 from apps.chat_data_app.agent_stream import (
     _build_user_message,
     _file_selection_mention_suffix,
@@ -84,7 +84,7 @@ def test_build_user_message_quoted_snippets_trace():
 
 
 def test_parse_document_annotations_normalizes_and_filters():
-    from apps.chat_data_app.agent.run.completion_options import parse_document_annotations
+    from apps.agent_app.run.completion_options import parse_document_annotations
 
     assert parse_document_annotations(None) == []
     assert parse_document_annotations("x") == []
@@ -172,7 +172,7 @@ def test_document_annotation_quote_is_flattened_for_line_based_block():
 
 
 def test_completion_run_options_reads_document_annotations():
-    from apps.chat_data_app.agent.run.completion_options import parse_completion_run_options
+    from apps.agent_app.run.completion_options import parse_completion_run_options
 
     options = parse_completion_run_options(
         {

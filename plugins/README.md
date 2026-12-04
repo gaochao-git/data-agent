@@ -1,6 +1,6 @@
-# 插件示例包
+# 插件包
 
-仓库内置的资源型插件示例，源码目录结构即打包结构：
+仓库内置的资源型插件，源码目录结构即打包结构：
 
 ```text
 plugins/<plugin-name>/
@@ -8,6 +8,19 @@ plugins/<plugin-name>/
 └── skills/<skill-name>/
     └── SKILL.md             # 技能入口（可带 references/ 子文档）
 ```
+
+## chatdata-query 查询插件
+
+`chatdata-query/plugin.json` 提供 `data-analyzing` 技能，并声明必需的 Query MCP
+（server id 为 `chatdata`，对应工具 `mcp_chatdata_*`）。插件通过以下环境变量连接：
+
+```text
+CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL=http://127.0.0.1:3003/mcp
+CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一致>
+```
+
+该 MCP 声明为 `required=true`：未安装/未启用插件时 Agent 没有查询能力；插件启用后，
+配置缺失、连接失败、鉴权失败或工具不可用都会阻断 Agent 装配，不静默降级。
 
 ## fault-analysis 示例的 MCP 接入
 
@@ -21,9 +34,9 @@ plugins/<plugin-name>/
 
 注意事项：
 
-- server 未启动时 agent 装配 fail-soft（告警跳过该 server，不影响其他工具）；
-- `tool_labels`（可选）：原始工具名 → 用户可见中文友好名的映射，作用于前端工具卡片
-  标题与 MCP 工具检索目录（展示名进检索域、随检索摘要下发）；未配置的工具回退展示限定名；
+- 该示例插件未声明 `required=true`，server 未启动时 agent 装配 fail-soft（告警跳过该 server）；
+- `tools.<工具名>.label`（可选）：原始工具名 → 用户可见中文友好名，作用于前端工具卡片
+  标题与 MCP 工具检索目录；`approval` 控制审批档位，`required_skills` 声明调用前必须加载的技能；
 - `fault-ssh` 上游按 `mcp_servers/common/config.py` 使用宿主 SSH 私钥连接目标机
   （`ip` 由模型在工具调用时指定）；目标机 22 端口不可达时返回结构化错误，由 agent 如实转述；
 - 本机访问 `127.0.0.1` 若被系统代理劫持（httpx 502），启动后端时设置
@@ -43,5 +56,5 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 安装后经 `PUT /admin/plugins/<name>/enabled` 启停、`DELETE /admin/plugins/<name>` 卸载；
 插件技能对新会话生效（进入会话 runtime-skills 快照），声明了 `mcp_servers` 的插件
 同时参与 agent 装配的 MCP 工具枚举（工具名 `mcp_<id>_<tool>`）。校验规则与生效
-链路见 `server/apps/chat_data_app/agent/plugins/README.md`。
+链路见 `server/apps/agent_app/plugins/README.md`。
 

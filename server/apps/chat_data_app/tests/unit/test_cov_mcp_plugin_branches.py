@@ -16,9 +16,9 @@ import pytest
 from langchain_core.tools import StructuredTool, ToolException
 from pydantic import BaseModel
 
-from apps.chat_data_app.agent.mcp import config as config_module
-from apps.chat_data_app.agent.mcp import manager as manager_module
-from apps.chat_data_app.agent.mcp.catalog import (
+from apps.agent_app.mcp import config as config_module
+from apps.agent_app.mcp import manager as manager_module
+from apps.agent_app.mcp.catalog import (
     MCP_TOOL_SEARCH_TOOL_NAME,
     MCPToolSearchService,
     _BM25Index,
@@ -26,14 +26,14 @@ from apps.chat_data_app.agent.mcp.catalog import (
     create_mcp_tool_call_tool,
     create_mcp_tool_search_tool,
 )
-from apps.chat_data_app.agent.mcp.config import (
+from apps.agent_app.mcp.config import (
     MCPServerConfig,
     MCPServerConfigError,
     _admit_config,
     load_mcp_server_configs,
     parse_mcp_server_config,
 )
-from apps.chat_data_app.agent.mcp.manager import (
+from apps.agent_app.mcp.manager import (
     MCPToolInfo,
     MCPToolManager,
     _extract_call_result_text,
@@ -41,8 +41,8 @@ from apps.chat_data_app.agent.mcp.manager import (
     load_mcp_tools,
     open_mcp_session,
 )
-from apps.chat_data_app.agent.plugins import installer as installer_module
-from apps.chat_data_app.agent.plugins.installer import PluginInstallError, install_plugin_from_zip_bytes
+from apps.agent_app.plugins import installer as installer_module
+from apps.agent_app.plugins.installer import PluginInstallError, install_plugin_from_zip_bytes
 
 # ---------------------------------------------------------------------------
 # mcp/config.py
@@ -53,7 +53,7 @@ def test_legacy_mcp_env_var_warns_on_module_execution(monkeypatch):
     """模块级兼容告警只在旧环境变量存在时触发；用独立命名空间执行，避免污染已导入模块。"""
     monkeypatch.setenv("CHAT_DATA_MCP_SERVERS", "legacy")
     probe = types.ModuleType("cov_branch_probe_mcp_config")
-    probe.__package__ = "apps.chat_data_app.agent.mcp"
+    probe.__package__ = "apps.agent_app.mcp"
     with open(config_module.__file__, encoding="utf-8") as source_file:
         source = source_file.read()
     sys.modules[probe.__name__] = probe
@@ -96,7 +96,7 @@ def test_load_configs_skips_server_rejected_by_admission(monkeypatch):
     entry = {"id": "srv", "transport": "streamable_http", "url": "https://mcp"}
     monkeypatch.setattr(config_module, "_admit_config", lambda _config, _source: False)
     monkeypatch.setattr(
-        "apps.chat_data_app.agent.plugins.loader.enabled_plugin_mcp_servers",
+        "apps.agent_app.plugins.loader.enabled_plugin_mcp_servers",
         lambda username=None: [entry],
     )
     assert load_mcp_server_configs() == []

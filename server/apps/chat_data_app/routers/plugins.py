@@ -13,14 +13,14 @@ from fastapi import APIRouter, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from apps.agent_app.mcp.template import build_mcp_server_template_zip
+from apps.agent_app.plugins.installer import PluginInstallError, PluginNotFoundError
+from apps.agent_app.plugins.manifest import PluginManifestError
+from apps.agent_app.plugins.template import build_plugin_template_zip
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response
 
-from ..agent.mcp.template import build_mcp_server_template_zip
-from ..agent.plugins.installer import PluginInstallError, PluginNotFoundError
-from ..agent.plugins.manifest import PluginManifestError
-from ..agent.plugins.template import build_plugin_template_zip
 from ..services import plugin_service
 from . import BINARY_RESPONSES, JSON_API_RESPONSES
 from .dependencies import _get_current_user

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 from langchain_core.messages import ToolMessage
 
-from apps.chat_data_app.agent.middleware import tool_approval
-from apps.chat_data_app.agent.middleware.tool_approval import (
+from apps.agent_app.middleware import tool_approval
+from apps.agent_app.middleware.tool_approval import (
     ToolApprovalMiddleware,
     _approval_target,
     _has_proxy_target,

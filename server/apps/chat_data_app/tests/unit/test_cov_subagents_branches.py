@@ -6,10 +6,10 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from apps.chat_data_app.agent.context import context_budget as cb
-from apps.chat_data_app.agent.middleware import subagent_assembly as sa
-from apps.chat_data_app.agent.middleware import subagents as sm
-from apps.chat_data_app.agent.middleware.subagents import (
+from apps.agent_app.context import context_budget as cb
+from apps.agent_app.middleware import subagent_assembly as sa
+from apps.agent_app.middleware import subagents as sm
+from apps.agent_app.middleware.subagents import (
     SubagentSpec,
     _StreamingToolCallMarkupFilter,
     _subagent_report_token_limit,

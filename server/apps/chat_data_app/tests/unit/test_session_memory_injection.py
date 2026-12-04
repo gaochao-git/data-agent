@@ -14,12 +14,12 @@ from types import SimpleNamespace  # noqa: F401  # 测试按模块属性引用 S
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from apps.chat_data_app.agent import data_agent
-from apps.chat_data_app.agent.middleware import context_compression
-from apps.chat_data_app.agent.middleware import subagents as subagents_module
-from apps.chat_data_app.agent.middleware.subagents import SubagentSpec
-from apps.chat_data_app.agent.prompts import chat_data
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
+from apps.agent_app import data_agent
+from apps.agent_app.middleware import context_compression
+from apps.agent_app.middleware import subagents as subagents_module
+from apps.agent_app.middleware.subagents import SubagentSpec
+from apps.agent_app.prompts import chat_data
+from apps.agent_app.runtime_options import AgentRuntimeOptions
 
 # ---------------------------------------------------------------------------
 # 主图 system prompt 注入

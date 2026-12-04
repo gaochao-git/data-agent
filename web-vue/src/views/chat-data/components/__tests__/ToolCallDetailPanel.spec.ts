@@ -38,49 +38,18 @@ describe('ToolCallDetailPanel', () => {
       props: {
         toolCall: {
           tool_call_id: 'call-search',
-          tool_name: 'data_analyzing_tool',
-          args: {
-            action: 'execute_query',
-            action_payload: { semantic_config_id: 'sc_a' },
-          },
+          tool_name: 'mcp_chatdata_query_execute',
+          display_name: '执行数据查询',
+          args: { semantic_config_id: 'sc_a' },
           status: 'completed',
           result: '{"success": true}',
         },
       },
     })
 
-    expect(wrapper.text()).toContain('数据分析 · 查询数据')
+    expect(wrapper.text()).toContain('执行数据查询')
     expect(wrapper.text()).toContain('sc_a')
-    expect(wrapper.text()).not.toContain('data_analyzing_tool')
-  })
-
-  it('appends the Chinese action name for merged data-analyzing tools only', () => {
-    const analyzing = mount(ToolCallDetailPanel, {
-      props: {
-        toolCall: {
-          tool_call_id: 'call-check',
-          tool_name: 'data_analyzing_tool',
-          args: { action: 'check_yaml', action_payload: { file_path: '/mnt/user-data/workspace/m.yaml' } },
-          status: 'completed',
-          result: '{"success": true}',
-        },
-      },
-    })
-    expect(analyzing.text()).toContain('数据分析 · 语义模型自检')
-
-    const plain = mount(ToolCallDetailPanel, {
-      props: {
-        toolCall: {
-          tool_call_id: 'call-read',
-          tool_name: 'file_read',
-          args: { file_path: '/mnt/user-data/workspace/m.txt' },
-          status: 'completed',
-          result: 'ok',
-        },
-      },
-    })
-    expect(plain.text()).toContain('读取文件')
-    expect(plain.text()).not.toContain(' · ')
+    expect(wrapper.text()).not.toContain('mcp_chatdata_query_execute')
   })
 
   it('pretty-prints the result when it is a JSON object/array string', () => {

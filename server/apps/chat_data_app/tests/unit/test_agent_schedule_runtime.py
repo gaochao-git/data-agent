@@ -9,14 +9,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.chat_data_app.agent.run import agent_inbox_service as inbox_module
-from apps.chat_data_app.agent.run import agent_schedule_runtime as runtime_module
-from apps.chat_data_app.agent.run.agent_inbox_service import (
+from apps.agent_app.run import agent_inbox_service as inbox_module
+from apps.agent_app.run import agent_schedule_runtime as runtime_module
+from apps.agent_app.run.agent_inbox_service import (
     AgentInboxService,
     AgentRunConflictError,
     AgentRunNotActiveError,
 )
-from apps.chat_data_app.agent.run.agent_schedule_runtime import AgentScheduleRuntime
+from apps.agent_app.run.agent_schedule_runtime import AgentScheduleRuntime
 from apps.chat_data_app.daos.agent_schedule_dao import AgentScheduleDao
 from utils.models import (
     Base,

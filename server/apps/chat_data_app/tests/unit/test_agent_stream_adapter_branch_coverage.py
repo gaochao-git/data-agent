@@ -19,8 +19,8 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app import agent_run_support, agent_stream
-from apps.chat_data_app.agent.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app.agent_stream import AgentRunStreamFailedError
 
 
@@ -613,7 +613,7 @@ def test_heartbeat_stops_without_cancel_on_normal_transition(monkeypatch):
 
 
 def test_heartbeat_cancels_owner_on_lease_lost(monkeypatch):
-    from apps.chat_data_app.agent.run.agent_run_runtime import AgentRunLeaseLostError
+    from apps.agent_app.run.agent_run_runtime import AgentRunLeaseLostError
 
     task, _ = _run_heartbeat(monkeypatch, [AgentRunLeaseLostError("租约被接管")])
     assert task.cancelled_with == ["agent_run_lease_lost"]

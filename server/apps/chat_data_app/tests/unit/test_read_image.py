@@ -14,9 +14,9 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.chat_data_app.agent.middleware import image_injection
-from apps.chat_data_app.agent.tools import read_image as read_image_module
-from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
+from apps.agent_app.middleware import image_injection
+from apps.agent_app.tools import read_image as read_image_module
+from apps.agent_app.workspace import runtime as workspace_runtime_module
 from apps.chat_data_app.services.agent_run import conversation_workspace
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 64

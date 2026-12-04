@@ -1,8 +1,9 @@
 """目录列表脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_path
-
 import shlex
+
+from ..ssh_client import get_ssh_client
+from ..validation import validate_path
+
 
 def execute(
     host: str,

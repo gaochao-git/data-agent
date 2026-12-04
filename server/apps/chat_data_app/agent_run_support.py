@@ -22,19 +22,19 @@ from fastapi import Request
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 
-from utils.logger import get_logger
-
-from .agent import AgentRuntimeOptions
-from .agent.context.context_budget import compact_context_usage_for_history, sanitize_context_usage_for_response
-from .agent.middleware.steering import SteeringMessageTracker
-from .agent.run.agent_inbox_service import agent_inbox_service
-from .agent.run.agent_run_event_service import agent_run_event_service
-from .agent.run.conversation_event_service import conversation_event_service
-from .agent.skills import format_skills_prompt
-from .agent.workspace.runtime_skill_snapshot import (
+from apps.agent_app import AgentRuntimeOptions
+from apps.agent_app.context.context_budget import compact_context_usage_for_history, sanitize_context_usage_for_response
+from apps.agent_app.middleware.steering import SteeringMessageTracker
+from apps.agent_app.run.agent_inbox_service import agent_inbox_service
+from apps.agent_app.run.agent_run_event_service import agent_run_event_service
+from apps.agent_app.run.conversation_event_service import conversation_event_service
+from apps.agent_app.skills import format_skills_prompt
+from apps.agent_app.workspace.runtime_skill_snapshot import (
     list_snapshot_skill_metadata,
 )
-from .agent.workspace.workspace_project_mount import prepare_project_mount
+from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
+from utils.logger import get_logger
+
 from .services import conversation_service as conversation
 from .services.agent_run.conversation_workspace import (
     ConversationWorkspaceRuntime,

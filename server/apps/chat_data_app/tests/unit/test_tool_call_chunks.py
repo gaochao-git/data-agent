@@ -1,6 +1,6 @@
 """主图与子图共用的工具分片身份索引。"""
 
-from apps.chat_data_app.agent.middleware.subagent_stream import _SubagentStreamState
+from apps.agent_app.middleware.subagent_stream import _SubagentStreamState
 from apps.chat_data_app.agent_stream_events import _ToolStreamState
 from apps.chat_data_app.tool_call_chunks import ToolCallChunkIndex
 

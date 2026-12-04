@@ -59,7 +59,7 @@ evs: { heartbeat:1, run_steps:6, token_usage:3, thinking:603,
 ## 3. 缺陷清单（给他人修，本轮未改代码）
 
 ### DEF-1（确定，MED）：完成通知残留旧嵌套工具语法，与同段扁平语法自相矛盾
-- 位置：`server/apps/chat_data_app/agent/run/subagent_notification_text.py:134`（本次新增 untracked 文件，`terminal_notification_text` 非取消分支）
+- 位置：`server/apps/agent_app/run/subagent_notification_text.py:134`（本次新增 untracked 文件，`terminal_notification_text` 非取消分支）
 - 现状实跑输出：
   ```
   请根据报告向用户简要汇报结论…；需要完整报告或最新状态时调用

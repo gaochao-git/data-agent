@@ -34,7 +34,6 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage
 
-from apps.chat_data_app.agent.prompts.memory_extraction import build_memory_extraction_prompt
 from apps.chat_data_app.services.llm_config import get_chat_data_llm
 from apps.chat_data_app.services.runtime_config import read_bool_env, read_positive_int_env
 from utils.llm_json import parse_llm_json
@@ -239,6 +238,8 @@ async def extract_memory_items(
     existing_items: Iterable[MemoryItem] = (),
 ) -> MemoryExtraction:
     """调用 LLM 从消息快照抽取记忆更新；无候选或失败时返回空结果（不抛出）。"""
+    from apps.agent_app.prompts.memory_extraction import build_memory_extraction_prompt
+
     prompt = build_memory_extraction_prompt(messages, existing_items=existing_items)
     try:
         llm = get_chat_data_llm(

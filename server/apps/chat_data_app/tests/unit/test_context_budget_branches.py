@@ -1,6 +1,6 @@
 """context_budget 分支补测。
 
-覆盖目标：`agent/context/context_budget.py` 中未被触达的分支（原 11 条缺失分支弧）。
+覆盖目标：`agent_app/context/context_budget.py` 中未被触达的分支（原 11 条缺失分支弧）。
 
 模块本身是纯函数 + 少量配置读取，因此只需要 monkeypatch 三个配置读取函数
 （`get_chat_data_model_configs` / `get_chat_data_output_max_tokens` /
@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from apps.chat_data_app.agent.context import context_budget as cb
+from apps.agent_app.context import context_budget as cb
 
 # ---------------------------------------------------------------------------
 # extract_legacy_context_summary（108->110 无前缀 / 110->112 空摘要）

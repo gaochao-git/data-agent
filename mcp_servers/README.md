@@ -1,13 +1,18 @@
-# mcp_servers — data-agent 自维护的 MCP server 集合
+# mcp_servers - data-agent 自维护的 MCP server 集合
 
 故障分析插件（`plugins/fault-analysis/plugin.json`）声明的诊断类 MCP server，
 从 fullstack-langgraph 平移至本仓库自维护，基于官方 `mcp==2.2.0` 的
 `MCPServer`（MCP 协议 2026-07-28 世代 SDK）实现，streamable-http 传输。
 
+每个 server 都是独立部署单元：代码、`.env`、`.env.example`、依赖清单和运行日志
+全部位于各自目录，不互相引用，也不存在根级公共代码或公共配置。根目录只作为集合
+目录和文档入口。
+
 | server | 端口（默认） | 工具 | 职责 |
 | --- | --- | --- | --- |
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
+| `query_server` | `QUERY_MCP_PORT`（3003） | 5 个查询工具 | `plugins/chatdata-query` 的查询边界 |
 
 单工具命令模型：
 
@@ -33,12 +38,12 @@ ChatData 调用 MCP 工具时，会在 `tools/call` 请求的 `_meta` 中注入�
 }
 ```
 
-两个 server 的工具都接收 MCP `Context`，并通过公共 helper 读取：
+每个 server 都自带同目录的 `request_context.py`，工具只从本 server 内读取：
 
 ```python
 from mcp.server.mcpserver import Context
 
-from mcp_servers.common.request_context import read_caller_context
+from mcp_servers.db_query_server.request_context import read_caller_context
 
 
 async def tool(action: str, ctx: Context) -> str:
@@ -47,48 +52,77 @@ async def tool(action: str, ctx: Context) -> str:
     ...
 ```
 
-`read_caller_context()` 返回 `CallerContext(user_id, user_name, request_time)`。没有 ChatData 注入时字段为空，便于本地调试和第三方 MCP 客户端兼容。
+`read_caller_context()` 返回 `CallerContext(user_id, user_name, request_time)`。
+没有 ChatData 注入时字段为空，便于本地调试和第三方 MCP 客户端兼容。
 
-调用者信息会同时写入标准日志和诊断日志文件：
+调用者信息会同时写入标准日志和本 server 的诊断日志文件：
 
 ```text
-${CHAT_DATA_HOME}/logs/mcp_servers/YYYY-MM-DD.log
+${CHAT_DATA_HOME}/logs/mcp_servers/<server_name>/YYYY-MM-DD.log
 ```
 
 当前开发配置下对应：
 
 ```text
-/Users/gaochao/work/git_repo/data-agent/chat_data/logs/mcp_servers/YYYY-MM-DD.log
+/Users/gaochao/work/git_repo/data-agent/chat_data/logs/mcp_servers/db_query_server/YYYY-MM-DD.log
+/Users/gaochao/work/git_repo/data-agent/chat_data/logs/mcp_servers/ssh_exec_server/YYYY-MM-DD.log
 ```
 
-## 启动（需与主应用同一环境：CHAT_DATA_HOME 必填，依赖见 requirements.txt）
+## 启动
+
+每个 server 先在本目录安装依赖并创建自己的 `.env`：
 
 ```bash
-# 仓库根目录执行（CHAT_DATA_HOME 见 server/.env.example）
+cd mcp_servers/db_query_server
+cp .env.example .env
+python -m pip install -r requirements.txt
+cd ../..
+
+cd mcp_servers/ssh_exec_server
+cp .env.example .env
+python -m pip install -r requirements.txt
+cd ../..
+
+cd mcp_servers/query_server
+cp .env.example .env
+python -m pip install -r requirements.txt
+cd ../..
+```
+
+之后从仓库根目录启动：
+
+```bash
 CHAT_DATA_HOME=<数据根> python -m mcp_servers.db_query_server
 CHAT_DATA_HOME=<数据根> python -m mcp_servers.ssh_exec_server
+python -m mcp_servers.query_server
 ```
 
 ## 配置
 
-- `__main__` 启动时自动加载 **`mcp_servers/.env`**（本文件不入库；真实凭据在此维护，
-  占位样例见 `server/.env.example`）。`CHAT_DATA_HOME` 仍来自运行环境（与主应用一致）。
-- 端口：`MCP_DB_QUERY_PORT` / `MCP_SSH_EXEC_PORT`
-- 目标库只读账号：`MCP_DIAG_DB_USER` / `MCP_DIAG_DB_PASSWORD`
-- SSH 默认连接：`MCP_DIAG_SSH_PORT` / `MCP_DIAG_SSH_USERNAME` / `MCP_DIAG_SSH_KEY_FILE`
+- 每个 `__main__` 只加载自己目录内的 `.env`，不读取根目录或其他 server 的配置。
+- `db_query_server/.env`：`CHAT_DATA_HOME`、`MCP_DB_QUERY_PORT`、
+  `MCP_DIAG_DB_USER`、`MCP_DIAG_DB_PASSWORD`、`MCP_DIAG_SSH_*`。
+- `ssh_exec_server/.env`：`CHAT_DATA_HOME`、`MCP_SSH_EXEC_PORT`、`MCP_DIAG_SSH_*`。
+- `query_server/.env`：`QUERY_MCP_PORT`、`MCP_AUTH_TOKEN`、
+  `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
 
 ## 目录
 
 ```
 mcp_servers/
-├── common/               # 配置、输出截断、参数校验、SSH/DB 客户端（两 server 共享）
-├── db_query_server/      # server.py（MCPServer + db_query 单工具）+ tools/（诊断实现）
-└── ssh_exec_server/      # server.py（MCPServer + ssh_exec 单工具）+ tools/（巡检实现）
+├── db_query_server/      # 独立代码、配置、依赖、日志与 MySQL 诊断工具
+├── ssh_exec_server/      # 独立代码、配置、依赖、日志与 Linux 巡检工具
+├── query_server/         # 独立代码、配置、依赖与 ChatData 查询边界
+└── data_profiling_server/# 独立数据剖析 server
 ```
 
 ## 注意
 
-- 本机系统代理会劫持 localhost 请求（表现为 502）：开发机联调需设置
-  `NO_PROXY=127.0.0.1,localhost`，生产部署同理。
-- 客户端为 `apps/chat_data_app/agent/mcp/`（SDK 2.x 门面 `mode=auto`），
+- 本机系统代理会劫持 localhost 请求（表现为 502）：Query MCP 联调时在自己的
+  `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
+- Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；主应用配置
+  `CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 和
+  `CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN` 后生效。连接失败、鉴权失败或
+  五个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
+- 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
   对 2.x server 与旧协议 server 均兼容。

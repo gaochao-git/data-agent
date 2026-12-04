@@ -13,18 +13,18 @@ import json
 import shutil
 from typing import Any
 
-from utils.logger import get_logger
-from utils.models import ChatDataPlugin
-
-from ..agent.mcp.manager import reset_mcp_tool_manager
-from ..agent.plugins import installer
-from ..agent.plugins.loader import (
+from apps.agent_app.mcp.manager import reset_mcp_tool_manager
+from apps.agent_app.plugins import installer
+from apps.agent_app.plugins.loader import (
     clear_metadata_cache,
     load_plugins_metadata,
     plugin_dir,
     refresh_plugin_state,
 )
-from ..agent.plugins.manifest import PLUGIN_NAME_PATTERN, PluginManifest, PluginManifestError
+from apps.agent_app.plugins.manifest import PLUGIN_NAME_PATTERN, PluginManifest, PluginManifestError
+from utils.logger import get_logger
+from utils.models import ChatDataPlugin
+
 from ..daos.plugin_dao import PluginDao
 
 logger = get_logger(__name__)

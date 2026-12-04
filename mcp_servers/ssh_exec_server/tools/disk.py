@@ -1,6 +1,7 @@
 """磁盘使用分析脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_path
+from ..ssh_client import get_ssh_client
+from ..validation import validate_path
+
 
 def execute(host: str, path: str = "/", detail: bool = False, io: bool = False, timeout: int = 30) -> dict:
     """分析磁盘使用情况

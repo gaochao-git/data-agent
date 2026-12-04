@@ -9,8 +9,8 @@
 
 from __future__ import annotations
 
-from apps.chat_data_app.agent.prompts import chat_data
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
+from apps.agent_app.prompts import chat_data
+from apps.agent_app.runtime_options import AgentRuntimeOptions
 
 # ---------------------------------------------------------------------------
 # _format_conversation_context

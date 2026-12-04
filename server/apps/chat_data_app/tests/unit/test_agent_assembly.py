@@ -12,8 +12,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..
 
 import pytest  # noqa: E402
 
-from apps.chat_data_app.agent.contracts.business_context import BusinessContext  # noqa: E402
-from apps.chat_data_app.agent.data_agent import (  # noqa: E402
+from apps.agent_app.contracts.business_context import BusinessContext  # noqa: E402
+from apps.agent_app.data_agent import (  # noqa: E402
     CHAT_DATA_AGENT_SPEC,
     AgentAssemblySpec,
     AgentRunControls,
@@ -21,7 +21,7 @@ from apps.chat_data_app.agent.data_agent import (  # noqa: E402
     assemble_tools,
     validate_agent_assembly_spec,
 )
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions  # noqa: E402
+from apps.agent_app.runtime_options import AgentRuntimeOptions  # noqa: E402
 from apps.chat_data_app.services.agent_run.conversation_workspace import (  # noqa: E402
     ConversationWorkspaceRuntime,
 )
@@ -144,13 +144,21 @@ def test_spec_validation_rejects_invalid_mcp_options(overrides, match):
 
 def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
     """server 白名单在 MCPToolInfo 层过滤：白名单外 server 的工具不返回。"""
-    from apps.chat_data_app.agent.data_agent import _load_spec_mcp_tools
-    from apps.chat_data_app.agent.mcp import manager as mcp_manager
+    from apps.agent_app.data_agent import _load_spec_mcp_tools
+    from apps.agent_app.mcp import manager as mcp_manager
 
     calls = []
 
-    def fake_load(server_ids=None, *, username=None, user_id=None):
-        calls.append((server_ids, username, user_id))
+    def fake_load(
+        server_ids=None,
+        *,
+        username=None,
+        user_id=None,
+        datasource_id=None,
+        conversation_id=None,
+        query_text=None,
+    ):
+        calls.append((server_ids, username, user_id, datasource_id, conversation_id, query_text))
         infos = [
             SimpleNamespace(server_id="ssh", name="a", qualified_name="mcp_ssh_a", description="d", input_schema={}),
             SimpleNamespace(server_id="db", name="b", qualified_name="mcp_db_b", description="d", input_schema={}),
@@ -165,9 +173,16 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         build_system_prompt=lambda _o, _r: "p",
         mcp_server_ids=frozenset({"ssh"}),
     )
-    tools = _load_spec_mcp_tools(spec, username="张三", user_id="10001")
+    tools = _load_spec_mcp_tools(
+        spec,
+        username="张三",
+        user_id="10001",
+        datasource_id="ds_a",
+        conversation_id="conv_a",
+        query_text="查询订单",
+    )
     assert tools == ["mcp_ssh_a"]
-    assert calls[-1] == (frozenset({"ssh"}), "张三", "10001")
+    assert calls[-1] == (frozenset({"ssh"}), "张三", "10001", "ds_a", "conv_a", "查询订单")
     # None 白名单 = 全部允许
     spec_all = AgentAssemblySpec(
         agent_id="x",
@@ -175,11 +190,29 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
         build_system_prompt=lambda _o, _r: "p",
     )
     assert len(_load_spec_mcp_tools(spec_all, username="李四", user_id="10002")) == 2
-    assert calls[-1] == (None, "李四", "10002")
+    assert calls[-1] == (None, "李四", "10002", None, None, None)
+
+
+def test_query_mcp_load_failure_is_fatal(monkeypatch):
+    from apps.agent_app.data_agent import _load_spec_mcp_tools
+    from apps.agent_app.mcp import manager as mcp_manager
+
+    def fail_load(**_kwargs):
+        raise mcp_manager.MCPRequiredServerError("authentication failed")
+
+    monkeypatch.setattr(mcp_manager, "load_mcp_tools", fail_load)
+    spec = AgentAssemblySpec(
+        agent_id="x",
+        agent_name="x_agent",
+        build_system_prompt=lambda _o, _r: "p",
+    )
+
+    with pytest.raises(mcp_manager.MCPRequiredServerError, match="authentication failed"):
+        _load_spec_mcp_tools(spec, username="张三", user_id="10001")
 
 
 def test_resolve_search_service_off_and_auto_below_threshold():
-    from apps.chat_data_app.agent.data_agent import _resolve_mcp_tool_search_service
+    from apps.agent_app.data_agent import _resolve_mcp_tool_search_service
 
     spec = AgentAssemblySpec(
         agent_id="x",
@@ -198,9 +231,9 @@ def test_resolve_search_service_off_and_auto_below_threshold():
 
 
 def test_resolve_search_service_auto_above_threshold_creates_service():
-    from apps.chat_data_app.agent.context.context_budget import get_model_context_budget
-    from apps.chat_data_app.agent.data_agent import _resolve_mcp_tool_search_service
-    from apps.chat_data_app.agent.mcp.catalog import MCPToolSearchService
+    from apps.agent_app.context.context_budget import get_model_context_budget
+    from apps.agent_app.data_agent import _resolve_mcp_tool_search_service
+    from apps.agent_app.mcp.catalog import MCPToolSearchService
 
     spec_auto = AgentAssemblySpec(
         agent_id="x",
@@ -217,8 +250,8 @@ def test_resolve_search_service_auto_above_threshold_creates_service():
 
 
 def test_resolve_search_service_forced_always_enabled():
-    from apps.chat_data_app.agent.data_agent import _resolve_mcp_tool_search_service
-    from apps.chat_data_app.agent.mcp.catalog import MCPToolSearchService
+    from apps.agent_app.data_agent import _resolve_mcp_tool_search_service
+    from apps.agent_app.mcp.catalog import MCPToolSearchService
 
     spec_forced = AgentAssemblySpec(
         agent_id="x",
@@ -238,7 +271,7 @@ def test_resolve_search_service_forced_always_enabled():
 
 def test_env_mcp_tool_search_mode(monkeypatch):
     """chat_data 规格从环境变量读取检索模式：缺省 auto、合法值透传、非法值告警降级 auto。"""
-    from apps.chat_data_app.agent.data_agent import (
+    from apps.agent_app.data_agent import (
         MCP_TOOL_SEARCH_ENV,
         _env_mcp_tool_search_mode,
     )
@@ -260,7 +293,7 @@ def test_chat_data_agent_spec_applies_env_mode(monkeypatch):
     """环境变量应在模块导入时固化为 CHAT_DATA_AGENT_SPEC 的 mcp_tool_search。"""
     import importlib
 
-    from apps.chat_data_app.agent import data_agent
+    from apps.agent_app import data_agent
 
     monkeypatch.setenv(data_agent.MCP_TOOL_SEARCH_ENV, "forced")
     reloaded = importlib.reload(data_agent)
@@ -273,7 +306,7 @@ def test_chat_data_agent_spec_applies_env_mode(monkeypatch):
 
 def test_approval_middleware_mounted_for_interactive_runs_only():
     """交互会话始终挂载审批中间件；无人值守不挂载（ask 工具已 fail-closed 剔除）。"""
-    from apps.chat_data_app.agent.data_agent import _build_tool_approval_middleware
+    from apps.agent_app.data_agent import _build_tool_approval_middleware
 
     assert _build_tool_approval_middleware(None) is None
     assert _build_tool_approval_middleware(AgentRunControls()) is not None
@@ -282,7 +315,7 @@ def test_approval_middleware_mounted_for_interactive_runs_only():
 
 def test_unattended_excludes_every_user_interaction_tool(tmp_path):
     """无人值守必须不挂载任何 requires_user_interaction 工具（注册表全量校验）。"""
-    from apps.chat_data_app.agent.tools.registry import TOOL_DEFINITIONS
+    from apps.agent_app.tools.registry import TOOL_DEFINITIONS
 
     interactive = {name for name, declaration in TOOL_DEFINITIONS.items() if declaration.requires_user_interaction}
     attended = set(_tool_names(tmp_path))
@@ -295,7 +328,7 @@ def test_unattended_excludes_every_user_interaction_tool(tmp_path):
 def test_unattended_filter_excludes_ask_tools_and_builtin_approval():
     from types import SimpleNamespace
 
-    from apps.chat_data_app.agent.data_agent import _filter_tools_for_unattended
+    from apps.agent_app.data_agent import _filter_tools_for_unattended
 
     builtin = [SimpleNamespace(name="file_read"), SimpleNamespace(name="file_delete")]
     mcp = [
@@ -313,7 +346,7 @@ def test_write_todos_middleware_uses_compact_chinese_prompt():
     """write_todos 是常驻注入工具：描述与系统提示必须是中文短文本，避免官方长英文占上下文。"""
     from langchain.agents.middleware import TodoListMiddleware
 
-    from apps.chat_data_app.agent.agent_runtime import build_standard_agent_middleware
+    from apps.agent_app.agent_runtime import build_standard_agent_middleware
 
     middleware = build_standard_agent_middleware([])
     todo = next(item for item in middleware if isinstance(item, TodoListMiddleware))
@@ -334,7 +367,7 @@ def test_sandbox_renewal_callback_only_for_sandbox_backend():
     """local 模式返回 None（零续期开销）；sandbox 返回绑定的续期方法。"""
     from types import SimpleNamespace
 
-    from apps.chat_data_app.agent.data_agent import _sandbox_renewal_callback
+    from apps.agent_app.data_agent import _sandbox_renewal_callback
 
     async def _renew():
         return None

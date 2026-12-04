@@ -6,16 +6,16 @@ from uuid import uuid4
 
 import pytest
 
-from apps.chat_data_app.agent.tools.officecli_run import (
+from apps.agent_app.tools.officecli_run import (
     _validate_args,
     create_officecli_run_tool,
     run_officecli_command,
 )
-from apps.chat_data_app.agent.workspace import runtime as cw_runtime_module
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.workspace import runtime as cw_runtime_module
+from apps.agent_app.workspace import (
     workspace_sandbox_backend as sandbox_backend_module,
 )
-from apps.chat_data_app.agent.workspace.officecli_adapter import command_path_values, parse_officecli_args
+from apps.agent_app.workspace.officecli_adapter import command_path_values, parse_officecli_args
 from apps.chat_data_app.services.agent_run import (
     conversation_workspace as cw,  # noqa: F401  # 测试按模块属性引用 conversation_workspace，属有意重导出
 )

@@ -5,7 +5,7 @@
 
 设计约束：
 - 只做确定性检查（结构/覆盖度/可执行性/一致性/来源/文档六类），规则与
-  agent/skills/data-analyzing/references/governance/quality-rules.md 保持同一套
+  plugins/chatdata-query/skills/data-analyzing/references/governance/quality-rules.md 保持同一套
   编码与口径；会话内技能按该清单分析，导入 preview 按本模块机器把关；
 - structure 域是阻断级硬门槛：判定逻辑与错误文案单点复用 core/config_validator
   的编排函数，check_config 把它们并入同一份报告；保存链路的

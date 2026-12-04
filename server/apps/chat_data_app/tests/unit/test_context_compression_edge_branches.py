@@ -17,8 +17,8 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from apps.chat_data_app.agent.middleware import context_compression
-from apps.chat_data_app.agent.middleware.context_compression import (
+from apps.agent_app.middleware import context_compression
+from apps.agent_app.middleware.context_compression import (
     ContextInputLimitExceededError,
     _build_edge_excerpt,
     _build_referenced_tool_message,
@@ -541,7 +541,7 @@ def test_neutralize_stale_todo_tool_messages_replaces_only_write_todos():
 
 
 def test_summary_prompt_includes_todo_snapshot_section():
-    from apps.chat_data_app.agent.prompts.context_compression import CONTEXT_COMPRESSION_SUMMARY_PROMPT
+    from apps.agent_app.prompts.context_compression import CONTEXT_COMPRESSION_SUMMARY_PROMPT
 
     messages = [HumanMessage(content="历史消息")]
     without = context_compression.build_context_compression_summary_prompt(messages)

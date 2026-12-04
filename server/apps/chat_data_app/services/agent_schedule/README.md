@@ -10,7 +10,7 @@
 | `trigger_time.py` | 任务定义字段校验与 `next_trigger_time` 换算的纯函数入口，管理 service 与调度 runtime 共用 |
 | `schedule_service.py` | 任务 CRUD / 执行历史 / 后台全局管理（routers -> services -> daos 分层的 service 层） |
 | `../../daos/agent_schedule_dao.py` | 任务、触发实例与全局控制表的事务内读写 |
-| `../../agent/run/agent_schedule_runtime.py` | 常驻调度循环：终态收口 ->（未暂停时）计划推进 + 抢占派发 |
+| `../../agent_app/run/agent_schedule_runtime.py` | 常驻调度循环：终态收口 ->（未暂停时）计划推进 + 抢占派发 |
 | `../../routers/agent_schedules.py` | 用户侧接口：`/api/chatdata/agent-schedules` |
 | `../../routers/agent_schedule_admin.py` | 后台管理接口：`/api/chatdata/admin/agent-schedules*` |
 

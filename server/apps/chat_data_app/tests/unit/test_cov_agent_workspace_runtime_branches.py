@@ -1,4 +1,4 @@
-"""agent/workspace/runtime.py 与 artifact_registry.py 剩余分支。"""
+"""agent_app/workspace/runtime.py 与 artifact_registry.py 剩余分支。"""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from apps.chat_data_app.agent.workspace import artifact_registry
-from apps.chat_data_app.agent.workspace import runtime as workspace_runtime
-from apps.chat_data_app.agent.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
+from apps.agent_app.workspace import artifact_registry
+from apps.agent_app.workspace import runtime as workspace_runtime
+from apps.agent_app.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
 
 
 def _make_workspace_root(root: Path) -> Path:

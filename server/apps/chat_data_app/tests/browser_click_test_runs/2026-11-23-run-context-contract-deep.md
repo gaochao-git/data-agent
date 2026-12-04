@@ -10,13 +10,13 @@
 
 | 文件 | 改动 |
 |---|---|
-| `agent/run/run_context.py`（新增） | `RunSource` 枚举(user/schedule/subagent)、`RunContext` TypedDict、`build_run_context`/`inherit_run_context`/`validate_run_context` |
+| `agent_app/run/run_context.py`（新增） | `RunSource` 枚举(user/schedule/subagent)、`RunContext` TypedDict、`build_run_context`/`inherit_run_context`/`validate_run_context` |
 | `agent_stream.py` | 用户入口 `sql_completion_handler` 改用 `build_run_context(USER)` |
-| `agent/run/agent_schedule_runtime.py` | 定时入口 `_build_runtime_context` 改用 `build_run_context(SCHEDULE)`，显式 `include_annotations=False` 保留历史口径 |
-| `agent/run/subagent_event_service.py` | 通知入口 `_runtime_context` 改用 `inherit_run_context(SUBAGENT)` |
-| `agent/run/agent_inbox_service.py` | `start_run` 对带 `task_source` 的上下文做必填校验；旧裸 dict 兼容 |
-| `agent/run/completion_options.py` | 仅注释更新（disable_user_interaction 来源口径） |
-| `agent/run/README.md` | 补任务入口契约 + 三入口冲突策略表 |
+| `agent_app/run/agent_schedule_runtime.py` | 定时入口 `_build_runtime_context` 改用 `build_run_context(SCHEDULE)`，显式 `include_annotations=False` 保留历史口径 |
+| `agent_app/run/subagent_event_service.py` | 通知入口 `_runtime_context` 改用 `inherit_run_context(SUBAGENT)` |
+| `agent_app/run/agent_inbox_service.py` | `start_run` 对带 `task_source` 的上下文做必填校验；旧裸 dict 兼容 |
+| `agent_app/run/completion_options.py` | 仅注释更新（disable_user_interaction 来源口径） |
+| `agent_app/run/README.md` | 补任务入口契约 + 三入口冲突策略表 |
 | `tests/unit/test_run_context.py`（新增） | 4 个契约测试 |
 
 契约要点：`RUN_CONTEXT_REQUIRED_KEYS = (task_source, query, disable_user_interaction)`；校验仅检查 key 存在（`query=""` 为合法空值）。覆盖顺序固定「父上下文 → overrides → task_source」。

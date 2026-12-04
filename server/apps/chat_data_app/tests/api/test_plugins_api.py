@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.plugins import installer as plugin_installer
-from apps.chat_data_app.agent.plugins import loader as plugin_loader
-from apps.chat_data_app.agent.plugins.loader import clear_metadata_cache
+from apps.agent_app.plugins import installer as plugin_installer
+from apps.agent_app.plugins import loader as plugin_loader
+from apps.agent_app.plugins.loader import clear_metadata_cache
 from apps.chat_data_app.services import plugin_service
 from utils.error_codes import ErrorCode
 
@@ -260,7 +260,7 @@ def test_selected_plugin_skill_permission_end_to_end(
     plugin_root,
     monkeypatch,
 ):
-    from apps.chat_data_app.agent.skills import skill_service as skill_service_module
+    from apps.agent_app.skills import skill_service as skill_service_module
 
     installed = client.post(
         "/api/chatdata/admin/plugins/install",
@@ -333,7 +333,7 @@ def test_plugin_changes_invalidate_mcp_tool_cache(client, auth_headers, plugin_r
 
 
 def test_plugin_template_download_returns_installable_zip(client, auth_headers):
-    from apps.chat_data_app.agent.plugins.manifest import parse_plugin_manifest
+    from apps.agent_app.plugins.manifest import parse_plugin_manifest
 
     response = client.get("/api/chatdata/admin/plugins/template", headers=auth_headers)
     assert response.status_code == 200

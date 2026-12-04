@@ -17,7 +17,7 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.agent.tools import filesystem as fs
+from apps.agent_app.tools import filesystem as fs
 
 
 class StubRuntime:

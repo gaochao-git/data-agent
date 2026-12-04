@@ -12,16 +12,10 @@ from fastapi import status as http_status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from auth import AuthenticatedUser, AuthenticationError, get_forwarded_user
-from utils.error_codes import ErrorCode
-from utils.logger import get_logger
-from utils.response import business_response
-
-from .. import AGENT_ID
-from ..agent.context.context_budget import strip_context_usage_content_for_history
-from ..agent.contracts.subagent_task import CANCEL_ORIGIN_USER, SubagentSessionActiveError
-from ..agent.middleware.subagent_trail_snapshot import load_live_trail_snapshot
-from ..agent.run.agent_inbox_service import (
+from apps.agent_app.context.context_budget import strip_context_usage_content_for_history
+from apps.agent_app.contracts.subagent_task import CANCEL_ORIGIN_USER, SubagentSessionActiveError
+from apps.agent_app.middleware.subagent_trail_snapshot import load_live_trail_snapshot
+from apps.agent_app.run.agent_inbox_service import (
     AgentQuestionNotFoundError,
     AgentQuestionNotWaitingError,
     AgentRunConflictError,
@@ -30,21 +24,27 @@ from ..agent.run.agent_inbox_service import (
     SteerMessageNotPendingError,
     agent_inbox_service,
 )
-from ..agent.run.agent_run_event_service import agent_run_event_service
-from ..agent.run.agent_run_runtime import agent_run_runtime
-from ..agent.run.completion_options import parse_file_selections, parse_quoted_snippets
-from ..agent.run.conversation_event_service import conversation_event_service
-from ..agent.run.subagent_task_event_service import subagent_task_event_service
-from ..agent.run.subagent_task_service import (
+from apps.agent_app.run.agent_run_event_service import agent_run_event_service
+from apps.agent_app.run.agent_run_runtime import agent_run_runtime
+from apps.agent_app.run.completion_options import parse_file_selections, parse_quoted_snippets
+from apps.agent_app.run.conversation_event_service import conversation_event_service
+from apps.agent_app.run.subagent_task_event_service import subagent_task_event_service
+from apps.agent_app.run.subagent_task_service import (
     TASK_STATUS_LABELS,
     TERMINAL_TASK_STATUSES,
     parse_task_status_filter,
     subagent_task_service,
 )
-from ..agent.workspace.runtime_skill_snapshot import build_runtime_skill_snapshot_async
-from ..agent_run_support import (
+from apps.agent_app.workspace.runtime_skill_snapshot import build_runtime_skill_snapshot_async
+from apps.chat_data_app.agent_run_support import (
     materialize_conversation_semantic_models,
 )
+from auth import AuthenticatedUser, AuthenticationError, get_forwarded_user
+from utils.error_codes import ErrorCode
+from utils.logger import get_logger
+from utils.response import business_response
+
+from .. import AGENT_ID
 from ..services import conversation_service as conversation
 from ..services import project_service
 
@@ -983,7 +983,7 @@ async def _resume_question(
         answer,
     )
     # 延迟导入用于打破 agent_stream -> routers 注册链的循环依赖。
-    from ..agent_stream import resume_chat_data_question_handler
+    from apps.chat_data_app.agent_stream import resume_chat_data_question_handler
 
     return await resume_chat_data_question_handler(
         conversation_id=conversation_id,
@@ -1357,7 +1357,7 @@ async def stream_subagent_task_events(conversation_id: str, task_id: str, req: R
             return current is None or current.is_terminal
 
         async def event_stream() -> AsyncIterator[str]:
-            from ..agent.run.sse_heartbeat import stream_sse_with_heartbeat
+            from apps.agent_app.run.sse_heartbeat import stream_sse_with_heartbeat
 
             async for frame in stream_sse_with_heartbeat(
                 subagent_task_event_service.stream(
@@ -1418,7 +1418,7 @@ async def stream_run_events(
         last_event_id = req.headers.get("Last-Event-ID") or "0-0"
 
         async def event_stream() -> AsyncIterator[str]:
-            from ..agent.run.sse_heartbeat import stream_sse_with_heartbeat
+            from apps.agent_app.run.sse_heartbeat import stream_sse_with_heartbeat
 
             async for frame in stream_sse_with_heartbeat(
                 agent_run_event_service.stream(

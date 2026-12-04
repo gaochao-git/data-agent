@@ -1,5 +1,6 @@
 """MySQL 基本信息脚本"""
-from mcp_servers.common.db_client import get_db_client
+from ..db_client import get_db_client
+
 
 def execute(db_host: str, port: int = 3306) -> dict:
     """获取 MySQL 基本信息

@@ -10,16 +10,16 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 import pytest
 from langchain_core.messages import AIMessage
 
-from apps.chat_data_app.agent import data_agent
-from apps.chat_data_app.agent.agent_state import ChatDataAgentState
-from apps.chat_data_app.agent.contracts.business_context import BusinessContext
-from apps.chat_data_app.agent.data_agent import (
+from apps.agent_app import data_agent
+from apps.agent_app.agent_state import ChatDataAgentState
+from apps.agent_app.contracts.business_context import BusinessContext
+from apps.agent_app.data_agent import (
     IdentityContext,
     ModelInvocationConfig,
     assemble_tools,
 )
-from apps.chat_data_app.agent.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
+from apps.agent_app.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
+from apps.agent_app.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app.services.agent_run.conversation_workspace import ConversationWorkspaceRuntime
 from apps.chat_data_app.services.project_types import ProjectRuntimeContext
 
@@ -85,7 +85,6 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
         "present_artifacts",
         "get_current_time",
         "load_skill",
-        "data_analyzing_tool",
         "calculator_tool",
         "ask_user_question",
         "officecli_run",
@@ -211,7 +210,7 @@ def test_create_data_agent_registers_subagent_middleware_when_enabled(monkeypatc
 
 
 def test_build_subagent_middleware_disabled_by_default(tmp_path):
-    from apps.chat_data_app.agent.data_agent import build_subagent_middleware
+    from apps.agent_app.data_agent import build_subagent_middleware
 
     runtime, options = _runtime(tmp_path)
     assert build_subagent_middleware(options, [], model=object()) is None
@@ -222,8 +221,8 @@ def _subagent_spec_names(middleware) -> list[str]:
 
 
 def test_build_subagent_middleware_explore_excludes_write_tools(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.data_agent import build_subagent_middleware
-    from apps.chat_data_app.agent.middleware import subagents as subagents_module
+    from apps.agent_app.data_agent import build_subagent_middleware
+    from apps.agent_app.middleware import subagents as subagents_module
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     # 伪工具对象无法走真实 create_agent 编译，桩掉子图编译步骤
@@ -252,8 +251,8 @@ def test_build_subagent_middleware_explore_excludes_write_tools(monkeypatch, tmp
 
 
 def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.data_agent import build_subagent_middleware
-    from apps.chat_data_app.agent.middleware import subagents as subagents_module
+    from apps.agent_app.data_agent import build_subagent_middleware
+    from apps.agent_app.middleware import subagents as subagents_module
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
@@ -280,8 +279,8 @@ def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, t
 
 
 def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.data_agent import build_subagent_middleware
-    from apps.chat_data_app.agent.middleware import subagents as subagents_module
+    from apps.agent_app.data_agent import build_subagent_middleware
+    from apps.agent_app.middleware import subagents as subagents_module
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
@@ -303,8 +302,8 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
 
 
 def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.data_agent import build_subagent_middleware
-    from apps.chat_data_app.agent.middleware import subagents as subagents_module
+    from apps.agent_app.data_agent import build_subagent_middleware
+    from apps.agent_app.middleware import subagents as subagents_module
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
@@ -328,12 +327,12 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
 
 def test_subagent_type_descriptions_explain_mcp_boundary():
     """主智能体选型依据：general 可调用 MCP，explore 不挂 MCP。"""
-    from apps.chat_data_app.agent.data_agent import (
+    from apps.agent_app.data_agent import (
         EXPLORE_SUBAGENT_DESCRIPTION,
         GENERAL_SUBAGENT_DESCRIPTION,
     )
-    from apps.chat_data_app.agent.middleware.subagents import _default_system_prompt
-    from apps.chat_data_app.agent.prompts.chat_data import (
+    from apps.agent_app.middleware.subagents import _default_system_prompt
+    from apps.agent_app.prompts.chat_data import (
         EXPLORE_SUBAGENT_PROMPT,
         GENERAL_SUBAGENT_PROMPT,
     )
@@ -349,8 +348,8 @@ def test_subagent_type_descriptions_explain_mcp_boundary():
 
 
 def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.data_agent import build_subagent_middleware
-    from apps.chat_data_app.agent.middleware import subagents as subagents_module
+    from apps.agent_app.data_agent import build_subagent_middleware
+    from apps.agent_app.middleware import subagents as subagents_module
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
@@ -493,7 +492,7 @@ def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path)
     monkeypatch.setattr(
         data_agent,
         "_load_spec_mcp_tools",
-        lambda _spec, username="", user_id="", server_ids=None: [fake_tool],
+        lambda _spec, **_kwargs: [fake_tool],
     )
     monkeypatch.setattr(data_agent, "count_tools_tokens", lambda _tools: 100)
     monkeypatch.setattr(data_agent, "_resolve_mcp_tool_search_service", lambda *_args, **_kwargs: object())
@@ -521,7 +520,7 @@ def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path)
 
 
 def test_create_data_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_path):
-    from apps.chat_data_app.agent.data_agent import AgentRunControls
+    from apps.agent_app.data_agent import AgentRunControls
 
     captured: dict = {}
     runtime, options = _runtime(tmp_path)

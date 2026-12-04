@@ -2,7 +2,7 @@
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from apps.chat_data_app.agent.middleware import message_integrity as mi
+from apps.agent_app.middleware import message_integrity as mi
 
 
 def _ai(tool_calls, message_id=None):

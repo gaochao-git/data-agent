@@ -19,12 +19,7 @@ from langchain_core.messages import (
     ToolMessageChunk,
 )
 
-from utils.alarm import emit_llm_connection_alarm_if_needed, emit_llm_first_token_timeout_alarm
-from utils.logger import get_logger
-from utils.tool_call_markup import sanitize_message_payload
-from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
-
-from .agent import (
+from apps.agent_app import (
     AgentRunControls,
     BusinessContext,
     IdentityContext,
@@ -35,44 +30,48 @@ from .agent import (
     get_subagent_hot_defaults,
     resolve_agent_runtime_options,
 )
-from .agent.context.context_budget import (
+from apps.agent_app.context.context_budget import (
     ContextInputLimitExceededError,
     sanitize_context_usage_for_response,
 )
-from .agent.middleware.context_usage import _usage_aux_stats
-from .agent.middleware.steering import SteeringMessageTracker
-from .agent.plugins.loader import refresh_plugin_state
-from .agent.run.agent_inbox_service import AgentRunLeaseLostError, agent_inbox_service
-from .agent.run.agent_run_event_service import agent_run_event_service
-from .agent.run.agent_run_runtime import agent_run_runtime
-from .agent.run.chat_data_stream_request import ChatDataStreamRequest
-from .agent.run.completion_options import (
+from apps.agent_app.middleware.context_usage import _usage_aux_stats
+from apps.agent_app.middleware.steering import SteeringMessageTracker
+from apps.agent_app.plugins.loader import refresh_plugin_state
+from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError, agent_inbox_service
+from apps.agent_app.run.agent_run_event_service import agent_run_event_service
+from apps.agent_app.run.agent_run_runtime import agent_run_runtime
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.completion_options import (
     parse_completion_run_options,
     parse_document_annotations,
     parse_file_selections,
     parse_quoted_snippets,
 )
-from .agent.run.conversation_event_service import conversation_event_service
-from .agent.run.conversation_runtime import (
+from apps.agent_app.run.conversation_event_service import conversation_event_service
+from apps.agent_app.run.conversation_runtime import (
     TurnLifecycleHooks,
     TurnPersistenceHooks,
     TurnResourceOptions,
     stream_agent_turn,
 )
-from .agent.run.run_context import RunSource, build_run_context
-from .agent.run.sse_heartbeat import stream_sse_with_heartbeat
-from .agent.run.user_message_suffixes import (
+from apps.agent_app.run.run_context import RunSource, build_run_context
+from apps.agent_app.run.sse_heartbeat import stream_sse_with_heartbeat
+from apps.agent_app.run.user_message_suffixes import (
     document_annotations_suffix as _document_annotations_suffix,
 )
-from .agent.run.user_message_suffixes import (
+from apps.agent_app.run.user_message_suffixes import (
     file_selection_mention_suffix as _file_selection_mention_suffix,
 )
-from .agent.run.user_message_suffixes import (
+from apps.agent_app.run.user_message_suffixes import (
     quote_snippets_suffix as _quote_snippets_suffix,
 )
-from .agent.workspace.runtime import is_system_result_workspace_path, resolve_workspace_path
-from .agent.workspace.uploaded_file_parser import get_image_size_limit
-from .agent.workspace.workspace_path_policy import USER_DATA_VIRTUAL_ROOT, WORKSPACE_PATH_POLICY
+from apps.agent_app.workspace.runtime import is_system_result_workspace_path, resolve_workspace_path
+from apps.agent_app.workspace.uploaded_file_parser import get_image_size_limit
+from apps.agent_app.workspace.workspace_path_policy import USER_DATA_VIRTUAL_ROOT, WORKSPACE_PATH_POLICY
+from utils.alarm import emit_llm_connection_alarm_if_needed, emit_llm_first_token_timeout_alarm
+from utils.logger import get_logger
+from utils.tool_call_markup import sanitize_message_payload
+from utils.workspace_system_paths import PROJECT_VIRTUAL_ROOT
 
 # 运行准备与历史持久化层（源模块：agent_run_support），以下均为 handlers 内部直接使用的符号。
 from .agent_run_support import (
@@ -1759,6 +1758,7 @@ async def _run_chat_data_agent_stream(
                         "datasource_id": datasource_id,
                         "source_type": str((semantic_context.datasource_meta or {}).get("source_type") or ""),
                         "project": project_context,
+                        "query_text": user_query,
                     }
                 ),
                 model_invocation=ModelInvocationConfig(

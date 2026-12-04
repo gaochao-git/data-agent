@@ -490,7 +490,7 @@ def test_render_session_memory_block_trims_by_budget_from_newest(monkeypatch, wo
 def test_extraction_prompt_prioritizes_user_text_and_trims_tool_results():
     from langchain_core.messages import ToolMessage
 
-    from apps.chat_data_app.agent.prompts.memory_extraction import (
+    from apps.agent_app.prompts.memory_extraction import (
         MEMORY_TOOL_RESULT_MAX_CHARS,
         build_memory_extraction_prompt,
     )
@@ -498,7 +498,7 @@ def test_extraction_prompt_prioritizes_user_text_and_trims_tool_results():
     prompt = build_memory_extraction_prompt(
         [
             HumanMessage("以后销售额按含税口径"),
-            ToolMessage(content="工" * 5000, name="data_analyzing_tool", tool_call_id="call-1"),
+            ToolMessage(content="工" * 5000, name="mcp_chatdata_query_execute", tool_call_id="call-1"),
             AIMessage("好的，已记录"),
         ],
         existing_items=[MemoryItem(category="偏好", content="报告默认用表格")],
@@ -507,7 +507,7 @@ def test_extraction_prompt_prioritizes_user_text_and_trims_tool_results():
     assert "以后销售额按含税口径" in prompt
     assert "报告默认用表格" in prompt
     assert "工" * (MEMORY_TOOL_RESULT_MAX_CHARS + 1) not in prompt
-    assert "工具(data_analyzing_tool)结果摘要" in prompt
+    assert "工具(mcp_chatdata_query_execute)结果摘要" in prompt
 
 
 @pytest.mark.asyncio

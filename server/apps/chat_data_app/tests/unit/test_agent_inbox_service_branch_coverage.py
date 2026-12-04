@@ -15,8 +15,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from apps.chat_data_app.agent.run import agent_inbox_service as inbox_module
-from apps.chat_data_app.agent.run.agent_inbox_service import (
+from apps.agent_app.run import agent_inbox_service as inbox_module
+from apps.agent_app.run.agent_inbox_service import (
     AgentInboxService,
     AgentQuestionNotFoundError,
     AgentRunLeaseLostError,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getQueryResultError, getRenderableQueryResultData } from '../semanticTool'
+import { getQueryResultError, getRenderableQueryResultData, isQueryResultRenderTool } from '../semanticTool'
 
 describe('semanticTool query result delivery', () => {
   it('exposes structured query delivery failures without rendering a result panel', () => {
@@ -27,5 +27,27 @@ describe('semanticTool query result delivery', () => {
 
     expect(getQueryResultError(result)).toBe('')
     expect(getRenderableQueryResultData(result)).toBe(result)
+  })
+
+  it('normalizes the internal query MCP result envelope', () => {
+    const result = JSON.stringify({
+      type: 'chatdata_internal_tool_result',
+      version: 1,
+      kind: 'query_result',
+      payload: {
+        status: 'succeeded',
+        sql: 'select 1',
+        results: [{ status: 'succeeded', data: [{ value: 1 }] }],
+      },
+      meta: { query_mode: 'sql' },
+    })
+
+    expect(getQueryResultError(result)).toBe('')
+    expect(getRenderableQueryResultData(result)).toContain('"value":1')
+    expect(isQueryResultRenderTool({
+      tool_name: 'mcp_chatdata_query_execute',
+      args: { sql: 'select 1' },
+      result,
+    })).toBe(true)
   })
 })

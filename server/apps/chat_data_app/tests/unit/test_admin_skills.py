@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from apps.chat_data_app.agent.skills import skill_service as service_module
-from apps.chat_data_app.agent.skills.skill_service import SkillService
+from apps.agent_app.skills import skill_service as service_module
+from apps.agent_app.skills.skill_service import SkillService
 from apps.chat_data_app.daos import skill_dao as dao_module
 from apps.chat_data_app.daos.skill_dao import SkillDao
 from apps.chat_data_app.routers import skills as skills_routes
@@ -117,7 +117,7 @@ async def test_get_skill_owner_for_admin_async_skips_system_and_tolerates_db_err
 
 def test_plugin_name_by_skill_maps_plugin_and_tolerates_failure(monkeypatch):
     """目录树按插件分组依赖技能名 → 插件名映射；插件清单不可用时降级为空映射。"""
-    from apps.chat_data_app.agent.plugins import loader as plugin_loader
+    from apps.agent_app.plugins import loader as plugin_loader
 
     plugin = SimpleNamespace(manifest=SimpleNamespace(name="ops-readonly", skills=["fault-analysis"]))
     monkeypatch.setattr(plugin_loader, "enabled_plugins", lambda: [plugin])

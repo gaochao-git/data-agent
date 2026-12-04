@@ -11,8 +11,8 @@ import json
 
 from langchain_core.messages import AIMessage, AIMessageChunk
 
+from apps.agent_app.middleware.subagent_stream import _SubagentStreamState
 from apps.chat_data_app import agent_stream, tool_args_preview
-from apps.chat_data_app.agent.middleware.subagent_stream import _SubagentStreamState
 
 
 def sse_event_name(event: str) -> str:

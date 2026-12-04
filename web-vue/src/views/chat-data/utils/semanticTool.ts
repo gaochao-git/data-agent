@@ -1,6 +1,7 @@
 import type { SemanticParams, ToolCallInfo } from '../types'
 
 const SEMANTIC_DSL_KEYS = ['metrics', 'dimensions', 'filters', 'having', 'order_by', 'limit', 'offset'] as const
+export const QUERY_EXECUTE_TOOL_NAME = 'mcp_chatdata_query_execute'
 
 type QueryToolPayload = {
   sql?: unknown
@@ -29,26 +30,45 @@ export const parseJsonObject = (value: string): Record<string, unknown> | null =
   }
 }
 
-/** 查询结果文本前缀。 */
-const QUERY_RESULT_PREFIX = /^\[data_analyzing_tool\]\s*/
+/** 通用工具结果前缀；查询结果本体是其后 JSON。 */
+const TOOL_RESULT_PREFIX = /^\[[A-Za-z0-9_-]+\]\s*/
+
+const normalizeQueryResultEnvelope = (parsed: Record<string, unknown>): QueryToolResultEnvelope | null => {
+  if (parsed.type === 'query_result') return parsed as QueryToolResultEnvelope
+  if (
+    parsed.type === 'chatdata_internal_tool_result' &&
+    parsed.kind === 'query_result' &&
+    isRecord(parsed.payload)
+  ) {
+    const payload = parsed.payload
+    return {
+      type: 'query_result',
+      status: typeof payload.status === 'string' ? payload.status : undefined,
+      data: payload,
+      error: typeof payload.error === 'string' ? payload.error : null,
+      meta: isRecord(parsed.meta) ? parsed.meta : {},
+    }
+  }
+  return null
+}
 
 export const extractQueryResultPayload = (result?: string): QueryToolPayload | null => {
   const text = String(result || '').trim()
   if (!text) return null
 
-  const semanticToolText = text.replace(QUERY_RESULT_PREFIX, '').trim()
+  const semanticToolText = text.replace(TOOL_RESULT_PREFIX, '').trim()
   const parsed = parseJsonObject(semanticToolText)
   if (!parsed) return null
-  if (parsed.type !== 'query_result') return parsed
-  return isRecord(parsed.data) ? parsed.data : parsed
+  const envelope = normalizeQueryResultEnvelope(parsed)
+  if (!envelope) return parsed
+  return isRecord(envelope.data) ? envelope.data : parsed
 }
 
 export const parseQueryResultEnvelope = (result?: string): QueryToolResultEnvelope | null => {
-  const text = String(result || '').replace(QUERY_RESULT_PREFIX, '').trim()
+  const text = String(result || '').replace(TOOL_RESULT_PREFIX, '').trim()
   if (!text) return null
   const parsed = parseJsonObject(text)
-  if (!parsed || parsed.type !== 'query_result') return null
-  return parsed as QueryToolResultEnvelope
+  return parsed ? normalizeQueryResultEnvelope(parsed) : null
 }
 
 export const getQueryResultError = (result?: string): string => {
@@ -73,8 +93,6 @@ export const extractGeneratedSqlFromToolCall = (toolCall?: Pick<ToolCallInfo, 'r
 
 export const extractSemanticDslFromArgs = (args?: Record<string, unknown>): Record<string, unknown> | null => {
   if (!args) return null
-  // 合并工具的 DSL 在 action_payload 里
-  if (isRecord(args.action_payload)) args = args.action_payload
   if (isRecord(args.dsl)) return args.dsl
 
   const hasDslField = SEMANTIC_DSL_KEYS.some(key => Object.prototype.hasOwnProperty.call(args, key))
@@ -110,10 +128,12 @@ export const extractSemanticParamsFromArgs = (args?: Record<string, unknown>): S
 
 // ---- 查询结果工具显示口径（主对话 / 子智能体过程共用）----
 
-/** 查询结果渲染工具：data_analyzing_tool 的 execute_query。 */
-export const isQueryResultRenderTool = (toolInfo?: Pick<ToolCallInfo, 'tool_name' | 'args'> | null): boolean => {
+/** 查询结果渲染工具：查询插件入口，或任意已返回 query_result 信封的 MCP 工具。 */
+export const isQueryResultRenderTool = (toolInfo?: Partial<ToolCallInfo> | null): boolean => {
   if (!toolInfo) return false
-  return toolInfo.tool_name === 'data_analyzing_tool' && (toolInfo.args || {})?.action === 'execute_query'
+  return toolInfo.tool_name === QUERY_EXECUTE_TOOL_NAME ||
+    toolInfo.renderType === 'queryResult' ||
+    Boolean(parseQueryResultEnvelope(toolInfo.result))
 }
 
 /** 从工具结果里的 query_result 信封派生 renderId / renderType / semanticParams。 */

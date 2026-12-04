@@ -10,13 +10,13 @@ from typing import Any, cast
 
 from langchain_core.messages import HumanMessage
 
+from apps.agent_app.prompts.history_learning import build_history_learning_prompt
 from utils.alarm import emit_llm_connection_alarm_if_needed
 from utils.database import get_session
 from utils.llm_json import parse_llm_json
 from utils.logger import get_logger
 
 from .... import AGENT_ID
-from ....agent.prompts.history_learning import build_history_learning_prompt
 from ....daos.semantic_history_learning_dao import SemanticHistoryLearningDao
 from ... import conversation_service as conversation
 from ...llm_config import get_chat_data_llm

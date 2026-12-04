@@ -14,10 +14,10 @@ os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
 from PIL import Image
 
-from apps.chat_data_app.agent.tools import data2image as data2image_module
-from apps.chat_data_app.agent.workspace import chart_render as chart_render_module
-from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
-from apps.chat_data_app.agent.workspace.chart_render import _parse_x, load_series_from_text, render_line_charts
+from apps.agent_app.tools import data2image as data2image_module
+from apps.agent_app.workspace import chart_render as chart_render_module
+from apps.agent_app.workspace import runtime as workspace_runtime_module
+from apps.agent_app.workspace.chart_render import _parse_x, load_series_from_text, render_line_charts
 from apps.chat_data_app.services.agent_run import conversation_workspace
 
 

@@ -14,8 +14,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.chat_data_app.agent.mcp import manager as manager_module  # noqa: E402
-from apps.chat_data_app.agent.mcp.config import (  # noqa: E402
+from apps.agent_app.mcp import manager as manager_module  # noqa: E402
+from apps.agent_app.mcp.config import (  # noqa: E402
     MCPServerConfig,
     MCPServerConfigError,
     MCPToolPolicy,
@@ -23,7 +23,8 @@ from apps.chat_data_app.agent.mcp.config import (  # noqa: E402
     load_mcp_server_configs,
     parse_mcp_server_config,
 )
-from apps.chat_data_app.agent.mcp.manager import (  # noqa: E402
+from apps.agent_app.mcp.manager import (  # noqa: E402
+    MCPRequiredServerError,
     MCPToolInfo,
     MCPToolManager,
     build_langchain_tools,
@@ -246,7 +247,7 @@ def test_parse_mcp_server_config_rejects_invalid(raw):
 
 def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeypatch):
     """MCP server 唯一来源为插件声明：禁用/未通过准入的条目被跳过。"""
-    from apps.chat_data_app.agent.plugins import loader as plugin_loader
+    from apps.agent_app.plugins import loader as plugin_loader
 
     entries = [
         {"id": "off", "transport": "streamable_http", "url": "https://off.example.com/mcp", "enabled": False},
@@ -259,6 +260,70 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
     configs = load_mcp_server_configs()
 
     assert [config.server_id for config in configs] == ["on"]
+
+
+def test_load_required_plugin_mcp_server_resolves_env_placeholders(monkeypatch):
+    from apps.agent_app.plugins import loader as plugin_loader
+
+    entries = [
+        {
+            "id": "chatdata",
+            "transport": "streamable_http",
+            "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
+            "required": True,
+            "headers": {"Authorization": "Bearer ${CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN}"},
+            "tools": {"query_execute": {"approval": "allow"}},
+        }
+    ]
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3003/mcp")
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", "mcp-token")
+
+    configs = load_mcp_server_configs()
+
+    assert [config.server_id for config in configs] == ["chatdata"]
+    query_config = configs[0]
+    assert query_config.url == "http://127.0.0.1:3003/mcp"
+    assert query_config.headers == {"Authorization": "Bearer mcp-token"}
+    assert query_config.required is True
+    assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
+
+
+def test_load_required_plugin_mcp_server_requires_token(monkeypatch):
+    from apps.agent_app.plugins import loader as plugin_loader
+
+    entries = [
+        {
+            "id": "chatdata",
+            "transport": "streamable_http",
+            "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
+            "required": True,
+            "headers": {"Authorization": "Bearer ${CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN}"},
+        }
+    ]
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3003/mcp")
+    monkeypatch.delenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", raising=False)
+
+    with pytest.raises(MCPServerConfigError, match="CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN"):
+        load_mcp_server_configs()
+
+
+def test_load_required_plugin_mcp_server_rejects_invalid_config(monkeypatch):
+    from apps.agent_app.plugins import loader as plugin_loader
+
+    entries = [
+        {
+            "id": "chatdata",
+            "transport": "streamable_http",
+            "url": "not-a-url",
+            "required": True,
+        }
+    ]
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
+
+    with pytest.raises(MCPServerConfigError, match="http"):
+        load_mcp_server_configs()
 
 
 # ============ 工具名 ============
@@ -311,6 +376,31 @@ async def test_list_tools_async_fail_soft_on_bad_server():
     manager, _opens = _make_manager(config_loader=config_loader)
     tools = await manager.list_tools_async()
     assert {t.server_id for t in tools} == {"srv"}
+
+
+@pytest.mark.asyncio
+async def test_list_tools_async_fails_closed_for_required_server():
+    @asynccontextmanager
+    async def factory(_config):
+        raise RuntimeError("query mcp unavailable")
+        yield
+
+    manager = MCPToolManager(
+        tool_timeout_seconds=10,
+        cache_ttl_seconds=60,
+        session_factory=factory,
+        config_loader=lambda _username: [
+            MCPServerConfig(
+                server_id="required",
+                transport="streamable_http",
+                url="https://query.example.com/mcp",
+                required=True,
+            )
+        ],
+    )
+
+    with pytest.raises(MCPRequiredServerError, match="query mcp unavailable"):
+        await manager.list_tools_async()
 
 
 @pytest.mark.asyncio
@@ -391,7 +481,7 @@ def test_session_timeout_covers_longest_tool_timeout():
 
 
 def test_dedupe_qualified_names_preserves_timeout_and_configured():
-    from apps.chat_data_app.agent.mcp.manager import _dedupe_qualified_names
+    from apps.agent_app.mcp.manager import _dedupe_qualified_names
 
     infos = [
         MCPToolInfo(
@@ -464,6 +554,9 @@ async def test_call_tool_async_injects_trusted_caller_meta():
         user_id="10001",
         user_name="测试用户",
         request_time="2026-12-03 18:00:00",
+        datasource_id="ds_a",
+        conversation_id="conv_a",
+        query_text="查交易",
     )
 
     assert result == "ok"
@@ -472,6 +565,9 @@ async def test_call_tool_async_injects_trusted_caller_meta():
         "user_id": "10001",
         "user_name": "测试用户",
         "request_time": "2026-12-03 18:00:00",
+        "datasource_id": "ds_a",
+        "conversation_id": "conv_a",
+        "query_text": "查交易",
     }
 
 
@@ -669,8 +765,8 @@ def test_get_mcp_tool_display_name_reads_singleton_cache():
 
 
 def test_load_mcp_tools_empty_without_config(monkeypatch):
-    from apps.chat_data_app.agent.mcp import manager as mcp_manager
-    from apps.chat_data_app.agent.plugins import loader as plugin_loader
+    from apps.agent_app.mcp import manager as mcp_manager
+    from apps.agent_app.plugins import loader as plugin_loader
 
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: [])
     assert mcp_manager.load_mcp_tools() == []
@@ -678,7 +774,7 @@ def test_load_mcp_tools_empty_without_config(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monkeypatch):
-    from apps.chat_data_app.agent.mcp import manager as mcp_manager
+    from apps.agent_app.mcp import manager as mcp_manager
 
     calls: list[tuple[str, str | None, str | None, str | None]] = []
     info = MCPToolInfo(
@@ -704,6 +800,9 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
             user_id=None,
             user_name=None,
             request_time=None,
+            datasource_id=None,
+            conversation_id=None,
+            query_text=None,
         ):
             calls.append(("call", username, user_id, user_name))
             return f"{server_id}/{tool_name}:{arguments['text']}"
@@ -733,8 +832,8 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
     """
     from types import SimpleNamespace
 
-    from apps.chat_data_app.agent.mcp import config as mcp_config
-    from apps.chat_data_app.agent.plugins import loader as plugin_loader
+    from apps.agent_app.mcp import config as mcp_config
+    from apps.agent_app.plugins import loader as plugin_loader
 
     records: list[str] = []
     monkeypatch.setattr(
@@ -755,7 +854,7 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
 
     assert [config.server_id for config in configs] == ["docs"]
     assert configs[0].url == "https://docs.example.com/mcp"
-    assert any("插件 MCP server id 重复" in message for message in records)
+    assert any("MCP server id 重复" in message for message in records)
     assert any("transport 只支持" in message for message in records)
 
 
@@ -779,7 +878,7 @@ async def test_list_tools_async_keeps_ask_allow_approval_policy():
 
 
 def test_dedupe_qualified_names_preserves_approval():
-    from apps.chat_data_app.agent.mcp.manager import _dedupe_qualified_names
+    from apps.agent_app.mcp.manager import _dedupe_qualified_names
 
     infos = [
         MCPToolInfo(

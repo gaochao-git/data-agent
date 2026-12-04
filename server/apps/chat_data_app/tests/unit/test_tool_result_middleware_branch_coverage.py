@@ -15,9 +15,9 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from apps.chat_data_app.agent import tool_results
-from apps.chat_data_app.agent.middleware import tool_result
-from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
+from apps.agent_app import tool_results
+from apps.agent_app.middleware import tool_result
+from apps.agent_app.workspace import runtime as workspace_runtime_module
 from apps.chat_data_app.services.agent_run import conversation_workspace
 
 

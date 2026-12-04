@@ -5,11 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from apps.agent_app.tools.registry import tool_display_names
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response
 
-from ..agent.tools.registry import tool_display_names
 from ..services.runtime_config import get_chat_data_runtime_config
 from . import JSON_API_RESPONSES
 

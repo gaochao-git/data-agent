@@ -13,10 +13,10 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.chat_data_app.agent import tool_results
-from apps.chat_data_app.agent.mcp.manager import MCPToolInfo, build_langchain_tools
-from apps.chat_data_app.agent.middleware import tool_result
-from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
+from apps.agent_app import tool_results
+from apps.agent_app.mcp.manager import MCPToolInfo, build_langchain_tools
+from apps.agent_app.middleware import tool_result
+from apps.agent_app.workspace import runtime as workspace_runtime_module
 from apps.chat_data_app.services.agent_run import conversation_workspace
 from apps.chat_data_app.services.runtime_config import TOOL_RESULT_OFFLOAD_SIZE
 
@@ -47,13 +47,13 @@ def _workspace_request(monkeypatch, tmp_path):
     return _request(workspace_root=paths["root"]), paths
 
 
-def _query_tool_message(query_result: dict) -> ToolMessage:
+def _query_tool_message(query_result: dict, *, name: str = "mcp_chatdata_query_execute") -> ToolMessage:
     return ToolMessage(
         content=tool_results.build_internal_query_result(
             query_result,
             query_mode="dsl2sql",
         ),
-        name="semantic_query_tool",
+        name=name,
         tool_call_id="call_query",
     )
 
@@ -78,9 +78,28 @@ async def test_query_result_is_saved_as_reference_only(monkeypatch, tmp_path):
     assert payload["data"] is None
     result_id = payload["meta"]["result_id"]
     assert payload["meta"]["result_path"] == f"/mnt/user-data/workspace/.system/query_result/{result_id}.json"
+    assert result.artifact["chatdata_tool_result_recovery"]["source_tool"] == "mcp_chatdata_query_execute"
     assert json.loads(
         (Path(paths["workspace"]) / ".system" / "query_result" / f"{result_id}.json").read_text(encoding="utf-8")
     )["results"][0]["data"] == [{"value": 1}]
+
+
+@pytest.mark.asyncio
+async def test_query_result_recovery_uses_legacy_tool_name_during_fallback(monkeypatch, tmp_path):
+    request, _paths = _workspace_request(monkeypatch, tmp_path)
+    message = _query_tool_message(
+        {
+            "status": "succeeded",
+            "sql": "select 1",
+            "results": [{"status": "succeeded", "data": [{"value": 1}]}],
+            "total_count": 1,
+        },
+        name="mcp_chatdata_query_execute",
+    )
+
+    result = await tool_result._finalize_tool_message(message, request)
+
+    assert result.artifact["chatdata_tool_result_recovery"]["source_tool"] == "mcp_chatdata_query_execute"
 
 
 @pytest.mark.asyncio

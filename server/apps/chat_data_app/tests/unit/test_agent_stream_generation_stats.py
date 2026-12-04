@@ -215,7 +215,7 @@ def test_emit_context_usage_payload_carries_model_name():
         def __call__(self, payload):
             emitted.append(payload)
 
-    from apps.chat_data_app.agent.middleware import context_usage as context_usage_module
+    from apps.agent_app.middleware import context_usage as context_usage_module
 
     usage = {
         "output_tokens": 30,

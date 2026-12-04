@@ -65,5 +65,5 @@
 
 - 续跑的**来源保留**由直调 + 2 个单测精确锁定，`schedule`/`subagent` 父的续跑未在浏览器逐一触发（只需父来源存在即可继承，逻辑同一分支）。
 - 测试产生的 continuation Run 在执行排队的子智能体盘点任务（后台、超时 3600s），已尝试停止；属测试副作用，非缺陷。
-- **工作区有另一智能体的并行未提交改动**：`agent/middleware/subagent_stream.py`、`agent_stream_events.py`、新增 `tool_call_chunks.py` / `test_tool_call_chunks.py`。这些**不在本 commit 范围**，本次未测试、未触碰；复杂度扫描行号偏移（701→712）即由该并行改动引起。
+- **工作区有另一智能体的并行未提交改动**：`agent_app/middleware/subagent_stream.py`、`agent_stream_events.py`、新增 `tool_call_chunks.py` / `test_tool_call_chunks.py`。这些**不在本 commit 范围**，本次未测试、未触碰；复杂度扫描行号偏移（701→712）即由该并行改动引起。
 - 未改任何产品代码、未提交；本次仅新增本测试记录文件。

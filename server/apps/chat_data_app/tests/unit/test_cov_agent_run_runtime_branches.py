@@ -1,4 +1,4 @@
-"""agent/run/agent_run_runtime.py 剩余分支：重复提交、调度空槽与收口兜底。"""
+"""agent_app/run/agent_run_runtime.py 剩余分支：重复提交、调度空槽与收口兜底。"""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from contextlib import suppress
 
 import pytest
 
-from apps.chat_data_app.agent.run import agent_run_runtime as rt
-from apps.chat_data_app.agent.run import executor_gate
-from apps.chat_data_app.agent.run.agent_run_runtime import AgentRunRuntime, _RunExecutionState
+from apps.agent_app.run import agent_run_runtime as rt
+from apps.agent_app.run import executor_gate
+from apps.agent_app.run.agent_run_runtime import AgentRunRuntime, _RunExecutionState
 
 
 class _Bus:

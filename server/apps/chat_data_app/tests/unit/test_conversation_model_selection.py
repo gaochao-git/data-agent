@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.run import conversation_event_service as service_module
-from apps.chat_data_app.agent.run.conversation_event_service import ConversationEventService
+from apps.agent_app.run import conversation_event_service as service_module
+from apps.agent_app.run.conversation_event_service import ConversationEventService
 
 
 def _model_registry(monkeypatch):

@@ -2,9 +2,9 @@
 
 from types import SimpleNamespace
 
-from apps.chat_data_app.agent.tools import catalog as catalog_module
-from apps.chat_data_app.agent.tools.catalog import build_tool_catalog
-from apps.chat_data_app.agent.tools.registry import SYSTEM_TOOL_APPROVALS
+from apps.agent_app.tools import catalog as catalog_module
+from apps.agent_app.tools.catalog import build_tool_catalog
+from apps.agent_app.tools.registry import SYSTEM_TOOL_APPROVALS
 
 
 def test_tool_catalog_covers_builtin_and_middleware_tools():
@@ -17,7 +17,7 @@ def test_tool_catalog_covers_builtin_and_middleware_tools():
     assert by_name["subagent"].source == "middleware"
     assert by_name["file_read"].approval == "allow"
     assert by_name["file_read"].display_name == "读取文件"
-    assert by_name["data_analyzing_tool"].required_skills
+    assert by_name["officecli_run"].required_skills
     assert by_name["ask_user_question"].requires_user_interaction is True
     assert by_name["bash_run"].enabled is False
     assert catalog.to_dicts()[0]["display_name"]

@@ -14,8 +14,8 @@ import pytest
 from langchain_core.messages import HumanMessage
 from sqlalchemy.exc import OperationalError
 
-from apps.chat_data_app.agent.run.agent_inbox_service import AgentRunLeaseLostError
-from apps.chat_data_app.agent.run.conversation_event_service import ConversationEventService
+from apps.agent_app.run.agent_inbox_service import AgentRunLeaseLostError
+from apps.agent_app.run.conversation_event_service import ConversationEventService
 from apps.chat_data_app.daos.agent_inbox_dao import AgentInboxDao
 from apps.chat_data_app.daos.conversation_event_dao import ConversationEventDao
 
@@ -104,7 +104,7 @@ async def _persist(service, *, stream_id="5-0", **overrides):
 
 @pytest.fixture
 def no_retry_delay(monkeypatch):
-    import apps.chat_data_app.agent.run.conversation_event_service as module
+    import apps.agent_app.run.conversation_event_service as module
 
     async def skip(_delay):
         return None
@@ -146,7 +146,7 @@ async def test_persist_turn_skips_unchanged_events_with_ledger():
 
 
 def test_select_changed_events_keeps_changed_payload():
-    from apps.chat_data_app.agent.run.conversation_event_service import _event_signature, _select_changed_events
+    from apps.agent_app.run.conversation_event_service import _event_signature, _select_changed_events
 
     original = {"event_key": "assistant:a1", "event_type": "assistant_message", "payload": '{"content": "a"}'}
     changed = {**original, "payload": '{"content": "b"}'}

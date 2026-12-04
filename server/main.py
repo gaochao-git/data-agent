@@ -22,10 +22,11 @@ _RUNTIME_ENV = load_runtime_env(_SERVER_DIR)
 # 必须在导入应用模块前合并：部分模块导入期就会创建 HTTP 客户端/读取代理配置。
 merge_no_proxy()
 
-from apps.chat_data_app import router as chat_data_router  # noqa: E402
-from apps.chat_data_app.agent.context.context_budget import validate_context_budget_startup_config  # noqa: E402
-from apps.chat_data_app.agent.run.agent_run_runtime import agent_run_runtime  # noqa: E402
-from apps.chat_data_app.agent.run.agent_schedule_runtime import agent_schedule_runtime  # noqa: E402
+from apps.agent_app.context.context_budget import validate_context_budget_startup_config  # noqa: E402
+from apps.agent_app.run.agent_run_runtime import agent_run_runtime  # noqa: E402
+from apps.agent_app.run.agent_schedule_runtime import agent_schedule_runtime  # noqa: E402
+from apps.chat_data_app.bootstrap import initialize_chat_data_app  # noqa: E402
+from apps.chat_data_app.routers.query_internal import router as chat_data_internal_router  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware
 from utils.checkpoint import probe_checkpoint_health, setup_checkpointer
 from utils.database import get_engine  # noqa: E402
@@ -37,6 +38,7 @@ from utils.sqlite_compat import apply_sqlite_compat  # noqa: E402
 apply_sqlite_compat()
 
 logger = get_logger(__name__)
+chat_data_router = initialize_chat_data_app()
 
 
 @asynccontextmanager
@@ -125,6 +127,7 @@ app.add_middleware(
     expose_headers=["X-ChatData-Run-Id"],
 )
 app.include_router(chat_data_router)
+app.include_router(chat_data_internal_router)
 
 
 @app.get("/health", include_in_schema=False)

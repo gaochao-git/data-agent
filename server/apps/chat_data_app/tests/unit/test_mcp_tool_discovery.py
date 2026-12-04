@@ -1,4 +1,4 @@
-"""``agent/middleware/mcp_tool_discovery`` 单测：发现纯函数与过滤/捕获分支。"""
+"""``agent_app/middleware/mcp_tool_discovery`` 单测：发现纯函数与过滤/捕获分支。"""
 
 import json
 from types import SimpleNamespace
@@ -7,8 +7,8 @@ import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from apps.chat_data_app.agent.mcp.catalog import MCP_TOOL_SEARCH_TOOL_NAME
-from apps.chat_data_app.agent.middleware.mcp_tool_discovery import (
+from apps.agent_app.mcp.catalog import MCP_TOOL_SEARCH_TOOL_NAME
+from apps.agent_app.middleware.mcp_tool_discovery import (
     MCPToolDiscoveryMiddleware,
     _discovered_from_history,
     _discovered_from_state,
@@ -176,7 +176,7 @@ def test_capture_discovery_ignores_empty_names():
 
 
 def test_search_result_parser_handles_command_without_message_and_plain_result():
-    from apps.chat_data_app.agent.middleware.mcp_tool_discovery import _names_from_tool_result
+    from apps.agent_app.middleware.mcp_tool_discovery import _names_from_tool_result
 
     assert _names_from_tool_result(Command(update={"messages": []})) == []
     assert _names_from_tool_result("plain") == []

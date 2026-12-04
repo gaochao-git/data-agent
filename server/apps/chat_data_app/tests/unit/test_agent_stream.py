@@ -13,10 +13,9 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
+from apps.agent_app.context.context_budget import ContextInputLimitExceededError
+from apps.agent_app.run.completion_options import normalize_enable_thinking
 from apps.chat_data_app import agent_stream as agent_stream_module
-from apps.chat_data_app.agent.context.context_budget import ContextInputLimitExceededError
-from apps.chat_data_app.agent.run.completion_options import normalize_enable_thinking
-from apps.chat_data_app.agent.tools import data_analyzing as agent_sql_tools
 from apps.chat_data_app.agent_run_support import (
     _prepare_conversation_workspace_sync,
     prepare_conversation_workspace,
@@ -39,6 +38,7 @@ from apps.chat_data_app.agent_stream import (
     _validate_workspace_file_selections,
     sql_completion_handler,
 )
+from apps.chat_data_app.services.semantic.run.semantic_query_service import normalize_member_datasource_ids
 from apps.chat_data_app.tests.unit.agent_stream_stubs import (
     _collect_async_iter,
     _collect_async_iter_until_failure,
@@ -49,7 +49,6 @@ from apps.chat_data_app.tests.unit.agent_stream_stubs import (
     # noqa 下行：autouse fixture，导入即对本模块生效
     _stub_semantic_conversation_context,  # noqa: F401
 )
-from utils.builtin_skills import DATA_ANALYZING_SKILL
 
 
 def _tool_event_contents(events: list[str]) -> list[str]:
@@ -130,7 +129,7 @@ def test_format_sse_serializes_dict_as_event_payload():
 
 def test_format_tool_event_uses_result_as_content():
     text = _format_tool_event(
-        tool_name="data_analyzing_tool",
+        tool_name="mcp_chatdata_query_execute",
         tool_call_id="call_1",
         status="completed",
         args={"dsl": {"metrics": ["订单数"]}},
@@ -139,7 +138,7 @@ def test_format_tool_event_uses_result_as_content():
     )
 
     assert "event: tool" in text
-    assert '"tool_name": "data_analyzing_tool"' in text
+    assert '"tool_name": "mcp_chatdata_query_execute"' in text
     assert '"content": "执行完成"' in text
     assert '"timestamp": "2026-06-02 10:00:00"' in text
 
@@ -167,11 +166,11 @@ def test_reasoning_and_thinking_helper_branches():
     assert thinking_event.startswith("event: thinking")
     assert "正在分析" in thinking_event
     tool_thinking_event = _format_thinking_event(
-        SimpleNamespace(additional_kwargs={"reasoning_content": "调用 data_analyzing_tool"})
+        SimpleNamespace(additional_kwargs={"reasoning_content": "调用 mcp_chatdata_query_execute"})
     )
-    assert "数据分析" in tool_thinking_event
-    assert "data_analyzing_tool" not in tool_thinking_event
-    assert _format_reasoning_for_display("调用 data_analyzing_tool") == "调用 数据分析"
+    assert "执行数据查询" in tool_thinking_event
+    assert "mcp_chatdata_query_execute" not in tool_thinking_event
+    assert _format_reasoning_for_display("调用 mcp_chatdata_query_execute") == "调用 执行数据查询"
     assert _format_reasoning_for_display("调用 get_current_time") == "调用 获取当前时间"
     # 工具名只按词边界替换，不能命中 subtask / task_id / tasks 等长词的子串
     assert _format_reasoning_for_display("派发 subagent 处理") == "派发 子智能体 处理"
@@ -186,10 +185,10 @@ def test_reasoning_and_thinking_helper_branches():
     _append_reasoning_segment(segments, "a", 0)
     _append_reasoning_segment(segments, "b", 0)
     _append_reasoning_segment(segments, "c", 1)
-    _append_reasoning_segment(segments, "调用 data_analyzing_tool", 1)
+    _append_reasoning_segment(segments, "调用 mcp_chatdata_query_execute", 1)
     assert segments == [
         {"id": "reasoning-0", "content": "ab", "tool_call_count": 0},
-        {"id": "reasoning-1", "content": "c调用 数据分析", "tool_call_count": 1},
+        {"id": "reasoning-1", "content": "c调用 执行数据查询", "tool_call_count": 1},
     ]
 
 
@@ -515,7 +514,7 @@ def test_prepare_conversation_workspace_sync_and_async(monkeypatch):
 
 
 def test_agent_sql_normalize_member_datasource_ids_dedupes_and_strips():
-    assert agent_sql_tools.normalize_member_datasource_ids([" m1 ", "", None, "m1", "m2"]) == ["m1", "m2"]
+    assert normalize_member_datasource_ids([" m1 ", "", None, "m1", "m2"]) == ["m1", "m2"]
 
 
 def test_run_chat_data_agent_stream_forwards_unattended_flag(monkeypatch):
@@ -595,9 +594,10 @@ def test_generate_chat_data_stream_enters_agent_when_semantic_config_not_selecte
     assert "5+5=10" in joined
     # 语义模型段已整体退出系统提示词（未选中/选中都不再注入；选中走 @ 引用短句）
     assert "## 当前语义模型" not in captured_agent_kwargs["model_invocation"].system_prompt
-    # 系统提示词不再枚举模型目录、不重复检索步骤，指向数据分析技能
+    # 系统提示词不再枚举模型目录、不重复检索步骤，也不绑定插件技能名
     assert "当前可见指标集目录" not in captured_agent_kwargs["model_invocation"].system_prompt
-    assert DATA_ANALYZING_SKILL in captured_agent_kwargs["model_invocation"].system_prompt
+    assert "## 技能使用" in captured_agent_kwargs["model_invocation"].system_prompt
+    assert "data-analyzing" not in captured_agent_kwargs["model_invocation"].system_prompt
     human_message = fake_graph.initial_state["messages"][0]
     assert "skill_names" not in human_message.additional_kwargs
 
@@ -1298,14 +1298,14 @@ def test_generate_chat_data_stream_emits_tool_message_usage_and_done(monkeypatch
     fake_graph = _FakeGraph(
         events=[
             (
-                _FakeMessageChunk(content="", tool_calls=[{"id": "call_1", "name": "data_analyzing_tool"}]),
+                _FakeMessageChunk(content="", tool_calls=[{"id": "call_1", "name": "mcp_chatdata_query_execute"}]),
                 {"langgraph_node": "model"},
             ),
             (
                 _FakeMessageChunk(
                     content="",
                     tool_call_chunks=[
-                        {"id": "call_1", "name": "data_analyzing_tool", "args": '{"dsl":{"metrics":["订单数"]}}'}
+                        {"id": "call_1", "name": "mcp_chatdata_query_execute", "args": '{"dsl":{"metrics":["订单数"]}}'}
                     ],
                 ),
                 {"langgraph_node": "model"},
@@ -1540,7 +1540,7 @@ def test_generate_chat_data_stream_handles_state_lookup_failure_and_chunk_withou
         events=[
             (
                 _FakeMessageChunk(
-                    content="", tool_call_chunks=[{"id": "call_1", "name": "data_analyzing_tool", "args": ""}]
+                    content="", tool_call_chunks=[{"id": "call_1", "name": "mcp_chatdata_query_execute", "args": ""}]
                 ),
                 {"langgraph_node": "model"},
             ),
@@ -1642,8 +1642,8 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
 
 # ---- 图片附件准入（vision_attachments 路径标记，base64 由 middleware 请求层装载） ----
 
-from apps.chat_data_app.agent.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.chat_data_app.agent.run.conversation_event_service import _extract_text_content
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.conversation_event_service import _extract_text_content
 from apps.chat_data_app.services.agent_run.message_compose import (
     is_image_attachment as _is_image_attachment,
 )

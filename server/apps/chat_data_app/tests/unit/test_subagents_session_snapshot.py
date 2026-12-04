@@ -14,10 +14,10 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from apps.chat_data_app.agent.run import subagent_event_service as event_service_module
-from apps.chat_data_app.agent.run import subagent_task_service as service_module
-from apps.chat_data_app.agent.run.agent_inbox_service import AgentRunConflictError, agent_inbox_service
-from apps.chat_data_app.agent.run.subagent_task_service import subagent_task_service
+from apps.agent_app.run import subagent_event_service as event_service_module
+from apps.agent_app.run import subagent_task_service as service_module
+from apps.agent_app.run.agent_inbox_service import AgentRunConflictError, agent_inbox_service
+from apps.agent_app.run.subagent_task_service import subagent_task_service
 from utils.models import Base, UserThread
 
 CONV = "conv-bg-test"

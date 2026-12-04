@@ -6,6 +6,7 @@
 import { ref, watch } from 'vue'
 import ToolCallCard from './ToolCallCard.vue'
 import type { ExecutionTargetOption, ToolCallInfo } from '../types'
+import { isQueryResultRenderTool } from '../utils/semanticTool'
 
 interface Props {
   toolCalls: ToolCallInfo[]
@@ -62,9 +63,8 @@ const toggleExpand = (id: string) => {
   expandedIds.value = newSet
 }
 
-// 查询分析入口：data_analyzing_tool 的 execute_query
 const isQueryAnalysisTool = (tc: ToolCallInfo): boolean => {
-  return tc.tool_name === 'data_analyzing_tool' && (tc.args || {})?.action === 'execute_query'
+  return isQueryResultRenderTool(tc)
 }
 </script>
 

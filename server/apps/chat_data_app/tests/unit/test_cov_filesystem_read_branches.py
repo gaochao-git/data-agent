@@ -2,8 +2,8 @@
 
 import pytest
 
-from apps.chat_data_app.agent.tools import filesystem as fs
-from apps.chat_data_app.agent.tools.filesystem import (
+from apps.agent_app.tools import filesystem as fs
+from apps.agent_app.tools.filesystem import (
     _fetch_full_read_page,
     _file_read_impl,
     _file_read_offset_error,

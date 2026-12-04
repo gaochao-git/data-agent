@@ -86,13 +86,13 @@ describe('ChatDataAdminManager 分组导航', () => {
     expect(navButton(wrapper, '数据血缘').find('i.fa-lock').exists()).toBe(true)
   })
 
-  it('默认激活数据源管理，其余面板隐藏；新建按钮属于数据源面板而非弹窗头部', () => {
+  it('默认激活数据源管理，其余面板隐藏；管理头部提供新建入口', () => {
     const wrapper = mountManager()
     expect(isPanelVisible(wrapper, 'datasource')).toBe(true)
     for (const panel of ['semantic', 'enum', 'sqlHistory', 'schedule', 'plugins', 'skills', 'models', 'setting']) {
       expect(isPanelVisible(wrapper, panel)).toBe(false)
     }
-    expect(wrapper.findAll('button').some(b => b.text().includes('新建'))).toBe(false)
+    expect(wrapper.findAll('button').some(b => b.text().includes('新建'))).toBe(true)
   })
 
   it('点击大模型管理切换面板并触发懒加载', async () => {

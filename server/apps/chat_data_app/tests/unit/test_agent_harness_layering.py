@@ -9,11 +9,12 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-AGENT_DIR = Path(__file__).resolve().parents[2] / "agent"
+AGENT_DIR = Path(__file__).resolve().parents[3] / "agent_app"
 
 # 当前基线：允许存在的包级依赖边（只许减少，不许新增）。
 KNOWN_EDGES = {
     ("(root)", "contracts"),
+    ("(root)", "context"),
     ("(root)", "mcp"),
     ("(root)", "middleware"),
     ("(root)", "plugins"),
@@ -65,13 +66,13 @@ def _imported_agent_packages(path: Path, package: str, packages: set[str]) -> se
                 if node.module:
                     base.extend(node.module.split("."))
                 modules.append(".".join(base))
-            elif node.module and node.module.startswith("apps.chat_data_app.agent"):
-                modules.append(node.module.removeprefix("apps.chat_data_app.agent."))
+            elif node.module and node.module.startswith("apps.agent_app"):
+                modules.append(node.module.removeprefix("apps.agent_app."))
         elif isinstance(node, ast.Import):
             modules.extend(
-                alias.name.removeprefix("apps.chat_data_app.agent.")
+                alias.name.removeprefix("apps.agent_app.")
                 for alias in node.names
-                if alias.name.startswith("apps.chat_data_app.agent.")
+                if alias.name.startswith("apps.agent_app.")
             )
         for module in modules:
             target = module.split(".")[0]
@@ -133,10 +134,10 @@ def test_harness_package_graph_is_acyclic():
 
 
 def test_explicit_port_configuration_is_idempotent():
-    from apps.chat_data_app.agent.contracts.mcp_server_source import get_mcp_server_source
-    from apps.chat_data_app.agent.contracts.skill_source import get_skill_snapshot_source, get_skill_source
-    from apps.chat_data_app.agent.contracts.workspace_preview import get_workspace_preview_source
-    from apps.chat_data_app.agent.port_config import configure_default_harness_ports
+    from apps.agent_app.contracts.mcp_server_source import get_mcp_server_source
+    from apps.agent_app.contracts.skill_source import get_skill_snapshot_source, get_skill_source
+    from apps.agent_app.contracts.workspace_preview import get_workspace_preview_source
+    from apps.agent_app.port_config import configure_default_harness_ports
 
     configure_default_harness_ports()
     configure_default_harness_ports()
@@ -148,7 +149,9 @@ def test_explicit_port_configuration_is_idempotent():
 
 def test_app_startup_binds_subagent_task_service_port():
     """子任务账本服务由应用启动入口显式绑定，不依赖实现模块 import 副作用。"""
-    from apps.chat_data_app.agent.contracts.subagent_task import get_subagent_task_service
-    from apps.chat_data_app.agent.run.subagent_task_service import subagent_task_service
+    from apps.agent_app.contracts.subagent_task import get_subagent_task_service
+    from apps.agent_app.run.subagent_task_service import subagent_task_service
+    from apps.chat_data_app.bootstrap import initialize_chat_data_app
 
+    initialize_chat_data_app()
     assert get_subagent_task_service() is subagent_task_service

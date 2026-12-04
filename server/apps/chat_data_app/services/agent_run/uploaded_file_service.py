@@ -27,13 +27,13 @@ logger = get_logger(__name__)
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 # 多模态图片附件限制：作为 content blocks 直接进入模型消息的准入条件
-from apps.chat_data_app.agent.workspace.uploaded_file_parser import IMAGE_EXTENSIONS  # noqa: F401
+from apps.agent_app.workspace.uploaded_file_parser import IMAGE_EXTENSIONS  # noqa: F401
 
 MAX_IMAGES_PER_MESSAGE = 4
 
 # 允许上传的文件类型白名单（唯一来源；与前端 AnalysisConversation.vue 的 ACCEPTED_FILE_TYPES
 # 保持一致）。图片类型（png/jpg/jpeg/webp/gif）不进入文档解析，作为 vision 输入直接使用。
-# 主对话上传（routers/uploaded_files.py）与技能文件上传（agent/skills/skill_service.py）共用本口径。
+# 主对话上传（routers/uploaded_files.py）与技能文件上传（agent_app/skills/skill_service.py）共用本口径。
 ALLOWED_FILE_EXTENSIONS = {
     "txt",
     "md",

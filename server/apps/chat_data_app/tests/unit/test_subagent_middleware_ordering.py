@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.middleware.assembly import assemble_middleware
-from apps.chat_data_app.agent.middleware.subagent_assembly import (
+from apps.agent_app.middleware.assembly import assemble_middleware
+from apps.agent_app.middleware.subagent_assembly import (
     SUBAGENT_MIDDLEWARE_CANONICAL_ORDER,
     assemble_subagent_middleware,
 )

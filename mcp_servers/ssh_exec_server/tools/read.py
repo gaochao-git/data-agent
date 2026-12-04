@@ -1,8 +1,9 @@
 """读取文件内容脚本"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_path
-
 from datetime import datetime, timezone
+
+from ..ssh_client import get_ssh_client
+from ..validation import validate_path
+
 
 def _format_size_human(size_bytes: int) -> str:
     units = ["B", "KB", "MB", "GB", "TB"]

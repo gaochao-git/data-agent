@@ -1,22 +1,47 @@
 """mcp_servers 内置 server 的调用者上下文读取回归。"""
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from mcp_servers.common.request_context import read_caller_context  # noqa: E402
+from mcp_servers.db_query_server.request_context import read_caller_context as read_db_context  # noqa: E402
+from mcp_servers.query_server.request_context import read_caller_context as read_query_context  # noqa: E402
+from mcp_servers.ssh_exec_server.request_context import read_caller_context as read_ssh_context  # noqa: E402
+
+_MCP_ROOT = _REPO_ROOT / "mcp_servers"
+_INDEPENDENT_SERVERS = ("db_query_server", "query_server", "ssh_exec_server")
 
 
 def _context(meta):
     return SimpleNamespace(request_context=SimpleNamespace(meta=meta))
 
 
-def test_read_caller_context_extracts_trusted_meta():
+def test_mcp_servers_have_no_shared_or_cross_server_code():
+    assert not (_MCP_ROOT / "common").exists()
+
+    for server_name in _INDEPENDENT_SERVERS:
+        server_dir = _MCP_ROOT / server_name
+        assert (server_dir / ".env.example").is_file()
+        assert (server_dir / "requirements.txt").is_file()
+        for python_file in server_dir.rglob("*.py"):
+            source = python_file.read_text(encoding="utf-8")
+            assert "mcp_servers." not in source, f"{python_file} 引用了共享代码或其他 MCP server"
+
+
+@pytest.mark.parametrize(
+    "read_caller_context",
+    [read_db_context, read_query_context, read_ssh_context],
+    ids=["db_query_server", "query_server", "ssh_exec_server"],
+)
+def test_read_caller_context_extracts_trusted_meta(read_caller_context):
     caller = read_caller_context(
         _context(
             {
@@ -33,7 +58,12 @@ def test_read_caller_context_extracts_trusted_meta():
     assert caller.authenticated is True
 
 
-def test_read_caller_context_tolerates_missing_meta():
+@pytest.mark.parametrize(
+    "read_caller_context",
+    [read_db_context, read_query_context, read_ssh_context],
+    ids=["db_query_server", "query_server", "ssh_exec_server"],
+)
+def test_read_caller_context_tolerates_missing_meta(read_caller_context):
     caller = read_caller_context(_context(None))
 
     assert caller.user_id == ""
@@ -74,6 +104,57 @@ def test_db_query_reads_caller_context_without_exposing_it(monkeypatch):
     assert "user_name=测试用户" in debug_messages[0]
     assert "10001" not in result
     assert "测试用户" not in result
+
+
+def test_query_mcp_builds_trusted_internal_request(monkeypatch):
+    from mcp_servers.query_server import server as query_server
+
+    monkeypatch.setenv("CHAT_DATA_INTERNAL_SERVICE_TOKEN", "service-token")
+    headers, body = query_server._request_context(
+        _context(
+            {
+                "user_id": "10001",
+                "user_name": "测试用户",
+                "datasource_id": "ds_a",
+                "conversation_id": "conv_a",
+                "query_text": "查交易",
+            }
+        )
+    )
+
+    assert headers == {
+        "X-Service-Token": "service-token",
+        "X-User-Id": "10001",
+        "X-Username": "测试用户",
+    }
+    assert body == {
+        "datasource_id": "ds_a",
+        "conversation_id": "conv_a",
+        "query_text": "查交易",
+    }
+
+
+def test_query_mcp_execute_preserves_internal_query_protocol(monkeypatch):
+    from mcp_servers.query_server import server as query_server
+
+    async def fake_call_internal(_ctx, *, action, action_payload):
+        assert action == "execute_query"
+        assert action_payload["sql"] == "select 1"
+        return {"payload": {"success": True, "data": [{"v": 1}]}, "query_mode": "sql"}
+
+    monkeypatch.setattr(query_server, "_call_internal", fake_call_internal)
+    result = asyncio.run(
+        query_server.query_execute(
+            ctx=_context({"user_id": "10001", "datasource_id": "ds_a"}),
+            sql="select 1",
+        )
+    )
+    payload = json.loads(result)
+
+    assert payload["type"] == "chatdata_internal_tool_result"
+    assert payload["kind"] == "query_result"
+    assert payload["payload"]["success"] is True
+    assert payload["meta"]["query_mode"] == "sql"
 
 
 def test_ssh_exec_reads_caller_context_without_exposing_it(monkeypatch):

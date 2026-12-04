@@ -12,13 +12,13 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.agent.contracts.business_context import BusinessContext  # noqa: E402
-from apps.chat_data_app.agent.data_agent import (  # noqa: E402
+from apps.agent_app.contracts.business_context import BusinessContext  # noqa: E402
+from apps.agent_app.data_agent import (  # noqa: E402
     IdentityContext,
     assemble_tools,
 )
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions  # noqa: E402
-from apps.chat_data_app.agent.tools.registry import (  # noqa: E402
+from apps.agent_app.runtime_options import AgentRuntimeOptions  # noqa: E402
+from apps.agent_app.tools.registry import (  # noqa: E402
     TOOL_BUILD_GROUPS,
     provided_tool_names,
 )
@@ -46,7 +46,6 @@ EXPECTED_WITHOUT_BASH = [
     "present_artifacts",
     "get_current_time",
     "load_skill",
-    "data_analyzing_tool",
     "calculator_tool",
     "ask_user_question",
     "officecli_run",
@@ -79,7 +78,7 @@ def test_assembled_tools_match_registry_order(tmp_path):
 
 
 def test_bash_run_is_disabled_by_declaration(tmp_path):
-    from apps.chat_data_app.agent.tools.registry import TOOL_DEFINITIONS
+    from apps.agent_app.tools.registry import TOOL_DEFINITIONS
 
     assert TOOL_DEFINITIONS["bash_run"].enabled is False
     assert "bash_run" not in _tool_names(tmp_path)
@@ -87,11 +86,11 @@ def test_bash_run_is_disabled_by_declaration(tmp_path):
 
 def test_subagent_tool_selection_is_explicit_and_registered():
     """explore 用只读白名单 fail-closed；general 默认继承并显式剔除不可承载工具。"""
-    from apps.chat_data_app.agent.data_agent import (
+    from apps.agent_app.data_agent import (
         SUBAGENT_TOOL_ALLOWLISTS,
         SUBAGENT_TOOL_DENYLISTS,
     )
-    from apps.chat_data_app.agent.tools.registry import MIDDLEWARE_INJECTED_APPROVAL_TOOLS
+    from apps.agent_app.tools.registry import MIDDLEWARE_INJECTED_APPROVAL_TOOLS
 
     registered = provided_tool_names() | set(MIDDLEWARE_INJECTED_APPROVAL_TOOLS)
     assert set(SUBAGENT_TOOL_ALLOWLISTS) == {"explore"}
@@ -135,7 +134,7 @@ def test_registry_names_are_unique_and_non_empty():
 def test_user_interaction_tools_are_marked():
     """ask_user_question 必须登记 requires_user_interaction：无人值守装配
     （定时轮）据此剔除，标记丢失 = 定时轮提问悬挂回归。"""
-    from apps.chat_data_app.agent.tools.registry import TOOL_DEFINITIONS
+    from apps.agent_app.tools.registry import TOOL_DEFINITIONS
 
     assert TOOL_DEFINITIONS["ask_user_question"].requires_user_interaction, (
         "ask_user_question 丢失 requires_user_interaction 标记"
@@ -144,7 +143,7 @@ def test_user_interaction_tools_are_marked():
 
 def test_system_tools_use_same_ask_allow_map_as_mcp():
     """系统工具与 MCP 同一套 tool -> ask/allow 口径；当前统一为 allow。"""
-    from apps.chat_data_app.agent.tools.registry import (
+    from apps.agent_app.tools.registry import (
         MIDDLEWARE_INJECTED_APPROVAL_TOOLS,
         SYSTEM_TOOL_APPROVALS,
         provided_tool_names,
@@ -166,21 +165,18 @@ def test_required_skills_target_builtin_skills_only():
     写错名字的后果是静默且致命的：``load_skill`` 永远返回失败 →
     该工具被门禁永久拒绝，而错误信息只说「请先加载技能」，没有人能看出是名字写错了。
     """
-    from apps.chat_data_app.agent.tools.registry import TOOL_REQUIRED_SKILLS
-    from utils.builtin_skills import DATA_ANALYZING_SKILL, OFFICE_SKILL, SKILL_CREATOR_SKILL
+    from apps.agent_app.tools.registry import TOOL_REQUIRED_SKILLS
+    from utils.builtin_skills import OFFICE_SKILL, SKILL_CREATOR_SKILL
 
-    assert TOOL_REQUIRED_SKILLS == {
-        "officecli_run": (OFFICE_SKILL,),
-        "data_analyzing_tool": (DATA_ANALYZING_SKILL,),
-    }
-    known = {DATA_ANALYZING_SKILL, OFFICE_SKILL, SKILL_CREATOR_SKILL}
+    assert TOOL_REQUIRED_SKILLS == {"officecli_run": (OFFICE_SKILL,)}
+    known = {OFFICE_SKILL, SKILL_CREATOR_SKILL}
     for tool_name, skills in TOOL_REQUIRED_SKILLS.items():
         unknown = set(skills) - known
         assert not unknown, f"{tool_name} 声明了未登记的技能名: {sorted(unknown)}"
 
 
 def test_system_tool_approval_is_configurable_and_fail_closed(monkeypatch):
-    from apps.chat_data_app.agent.tools.registry import (
+    from apps.agent_app.tools.registry import (
         SYSTEM_TOOL_APPROVALS,
         system_approval_required_tools,
         system_tool_approval,
@@ -195,7 +191,7 @@ def test_system_tool_approval_is_configurable_and_fail_closed(monkeypatch):
 
 def test_tool_declarations_are_per_tool_and_complete():
     """审批/风险必须逐工具声明；ToolBuildGroup 只负责构建分组。"""
-    from apps.chat_data_app.agent.tools.registry import (
+    from apps.agent_app.tools.registry import (
         MIDDLEWARE_INJECTED_APPROVAL_TOOLS,
         TOOL_BUILD_GROUPS,
         TOOL_DEFINITIONS,
@@ -210,7 +206,7 @@ def test_tool_declarations_are_per_tool_and_complete():
     assert not any(hasattr(spec, "risk_overrides") for spec in TOOL_BUILD_GROUPS)
     assert not any(hasattr(spec, "required_skills") for spec in TOOL_BUILD_GROUPS)
     assert not any(hasattr(spec, "requires_user_interaction") for spec in TOOL_BUILD_GROUPS)
-    from apps.chat_data_app.agent.tools.registry import tool_display_names
+    from apps.agent_app.tools.registry import tool_display_names
 
     names = tool_display_names()
     assert set(names) == expected
@@ -221,7 +217,7 @@ def test_disabled_definition_only_filters_that_tool(tmp_path, monkeypatch):
     """单工具禁用不能把整个构建组一起跳过（文件工具组是 1:N 的关系）。"""
     from dataclasses import replace
 
-    from apps.chat_data_app.agent.tools.registry import TOOL_DEFINITIONS
+    from apps.agent_app.tools.registry import TOOL_DEFINITIONS
 
     monkeypatch.setitem(
         TOOL_DEFINITIONS,

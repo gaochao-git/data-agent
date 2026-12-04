@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from apps.chat_data_app.agent.tools import ask_user_question as auq_module
-from apps.chat_data_app.agent.tools.ask_user_question import (
+from apps.agent_app.tools import ask_user_question as auq_module
+from apps.agent_app.tools.ask_user_question import (
     UserQuestion,
     ask_user_question_tool,
 )

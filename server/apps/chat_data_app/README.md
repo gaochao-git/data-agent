@@ -89,7 +89,7 @@ SQL 查询（人工写 SQL）──────────────┐
 
 数据智能体是唯一的 `chat_data` Agent，共用会话 SSE 入口，不直接走 SQL 查询页面的提交按钮。运行时始终提供会话工作区和文件工具；`workspace_backend`（运行环境）只决定工作区跑在受限本地目录还是 OpenSandbox；工具是否注册由 `tools/registry.py` 的 `ToolDefinition.enabled` 单一控制（`bash_run` 默认关闭）。
 
-ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯一数据根，禁止回退到其它变量推导）：会话路径为 `threads/{user_id}/{创建日期YYYY-MM-DD}/{conversation_id}/user-data/`（按会话创建日期归档，路径统一由 `utils.storage_paths.conversation_thread_dir` 拼装），其中固定创建 `workspace/`、`outputs/`、`uploads/`，查询结果统一保存到 `workspace/.system/query_result/<id>.json`，普通工具大结果保存到 `workspace/.system/tool-offload/<id>.json|txt`。查询工具只返回简短元数据和受会话约束的 `result_id`、`result_path=/mnt/user-data/workspace/.system/query_result/<id>.json`；前端按 `result_id` 回放完整结果，Agent 后续分析按 `result_path` 使用 `file_read` 或 Bash 读取。两个系统目录均不出现在工作区文件列表，`file_edit`、`file_copy`、`file_move`、`file_delete`、`present_artifacts` 与技能导入均拒绝它们，因此不作为用户产物。前端请求时携带会话 ID，服务端完成用户归属校验后按固定路径读取。系统技能直接读代码包 `apps/chat_data_app/agent/skills/`（不落数据根），用户技能位于 `CHAT_DATA_HOME/skills/user/{user_id}/<skill-name>/versions/vN/`；管理域不直接暴露给模型，按用户共享技能快照 `threads/{user_id}/runtime/skills/`（系统技能 + 自己已发布 + 他人 global 已发布，指纹一致则复用、变更时原子重建，单轮执行期间保持稳定），通过 Files API 上传到 sandbox 的扁平 `/mnt/skills/<技能名>/`；sandbox 也通过 Files API 上传 `/mnt/user-data`，操作完成后下载 `workspace/`、`outputs/` 变更回应用侧，不使用宿主机目录挂载。系统技能直读代码包 `agent/skills/`，发布流程不再复制到 `skills/system/`，运行时只读且不依赖技能数据库。
+ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯一数据根，禁止回退到其它变量推导）：会话路径为 `threads/{user_id}/{创建日期YYYY-MM-DD}/{conversation_id}/user-data/`（按会话创建日期归档，路径统一由 `utils.storage_paths.conversation_thread_dir` 拼装），其中固定创建 `workspace/`、`outputs/`、`uploads/`，查询结果统一保存到 `workspace/.system/query_result/<id>.json`，普通工具大结果保存到 `workspace/.system/tool-offload/<id>.json|txt`。查询工具只返回简短元数据和受会话约束的 `result_id`、`result_path=/mnt/user-data/workspace/.system/query_result/<id>.json`；前端按 `result_id` 回放完整结果，Agent 后续分析按 `result_path` 使用 `file_read` 或 Bash 读取。两个系统目录均不出现在工作区文件列表，`file_edit`、`file_copy`、`file_move`、`file_delete`、`present_artifacts` 与技能导入均拒绝它们，因此不作为用户产物。前端请求时携带会话 ID，服务端完成用户归属校验后按固定路径读取。系统技能直接读代码包 `apps/agent_app/skills/`（不落数据根），用户技能位于 `CHAT_DATA_HOME/skills/user/{user_id}/<skill-name>/versions/vN/`；管理域不直接暴露给模型，按用户共享技能快照 `threads/{user_id}/runtime/skills/`（系统技能 + 自己已发布 + 他人 global 已发布，指纹一致则复用、变更时原子重建，单轮执行期间保持稳定），通过 Files API 上传到 sandbox 的扁平 `/mnt/skills/<技能名>/`；sandbox 也通过 Files API 上传 `/mnt/user-data`，操作完成后下载 `workspace/`、`outputs/` 变更回应用侧，不使用宿主机目录挂载。系统技能直读代码包 `apps/agent_app/skills/`，发布流程不再复制到 `skills/system/`，运行时只读且不依赖技能数据库。
 
 应用多实例的持久化存储和并发协调由部署层负责，代码不实现跨节点文件同步。生产 checkpoint 必须使用 MySQL，不使用共享目录上的 SQLite。
 
@@ -98,8 +98,8 @@ ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯�
 运行环境后端（`workspace_backend`）与工具启停（`ToolDefinition.enabled`）职责不同：
 
 - **`workspace_backend` 是「运行环境标准化」，不是安全设备。** 选 `sandbox`（OpenSandbox）的目的只是把代码执行场所钉死为统一的 Python 版本、预装依赖、可复现环境，且不让 `pip install` / 临时进程 / 环境变量污染宿主生产服务。它的容器隔离（FS/网络/进程边界）只是顺带能力，本职是给代码一个一致的运行场所。
-- **`ToolDefinition.enabled` 是唯一的工具启停开关。** `bash_run` 默认禁用；注册后对命令做黑名单（`nohup` / `setsid` / `su` / `sudo` / ...）+ 路径词法校验（`agent/tools/bash_run.py` 的 `_validate_command` / `_validate_command_paths`）。安全意图全部表达在这一层。
-- **代码级总闸（2026-09-18）：`agent/tools/bash_run.py` 的 `BASH_RUN_DISABLED = True`。** 产品决定生产环境不开放 bash：即使 `ToolDefinition.enabled` 被误改为开启，`bash_run` 执行时也直接返回「功能已禁用」的结构化结论，命令不触达运行时。这是刻意「下线而非删除」——恢复 bash 须同时把该常量改回 `False` 并重启进程。
+- **`ToolDefinition.enabled` 是唯一的工具启停开关。** `bash_run` 默认禁用；注册后对命令做黑名单（`nohup` / `setsid` / `su` / `sudo` / ...）+ 路径词法校验（`agent_app/tools/bash_run.py` 的 `_validate_command` / `_validate_command_paths`）。安全意图全部表达在这一层。
+- **代码级总闸（2026-09-18）：`agent_app/tools/bash_run.py` 的 `BASH_RUN_DISABLED = True`。** 产品决定生产环境不开放 bash：即使 `ToolDefinition.enabled` 被误改为开启，`bash_run` 执行时也直接返回「功能已禁用」的结构化结论，命令不触达运行时。这是刻意「下线而非删除」——恢复 bash 须同时把该常量改回 `False` 并重启进程。
 
 **但 Bash 工具的校验是「策略轨道」而非「执行之墙」：** agent 可先用 `file_edit` 把任意脚本写到 `workspace/`，再 `bash evil.sh` 执行——脚本内容完全不被检查；local 模式下子进程以宿主权限运行，校验是唯一闸门且可被引号/进程替换绕过。因此 Bash 工具的开关是 policy（是否允许代码执行），**enforcement（真正把越界代码关住）要由沙箱容器兜底**。
 
@@ -114,7 +114,7 @@ ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯�
 
 - **文件工具（`file_read` / `file_edit` / `file_write` / `file_move` / `file_copy` / `file_delete` / `file_glob` / `file_grep` / `dir_create` / `dir_list` / `dir_delete` / `present_artifacts`）始终可用且始终严格路径管控**。工具只调用 `ConversationWorkspaceRuntime`；运行时将读写、目录遍历和产物解析委托给 `WorkspaceBackend`。会话开始前构建可见技能快照，模型通过 `file_read` 只读访问 `/mnt/skills/<name>/SKILL.md` 及其在技能入口中声明的资源。`local` 直接访问受控会话目录，`sandbox` 经 OpenSandbox Files API 访问一次性沙箱副本，不允许工具层按 backend 分支或直接读宿主路径。Bash 工具默认由 `ToolDefinition.enabled=false` 关闭。
 - **隔离模式属于部署能力**：只由 `CHAT_DATA_DEFAULT_WORKSPACE_BACKEND` 决定，**不再接受前端动态传参**；工具启停由 `ToolDefinition.enabled` 控制。
-- **工具审批（B 端固定策略）**：系统工具通过 `SYSTEM_TOOL_APPROVALS` 映射配置，当前统一 allow，MCP 动态工具默认需审批（插件 `mcp_servers[].tools.<name>.approval=allow` 豁免，`mcp_tool_search` 只读检索除外）；每个工具档位固定为 `ask/allow`，用户不可切换。审批卡只提供「允许 / 拒绝」，并行工具调用合并为一张卡逐条选择，不产生本轮/本会话持久授权。无人值守运行（定时任务/评测）不装配审批中间件，ask 工具在装配层 fail-closed 剔除；explore 子智能体不继承 MCP 动态工具，general 继承 MCP 实体工具但 ask 档仍剔除、检索网关仍只属于主图。中间件实现见 `agent/middleware/tool_approval.py`。
+- **工具审批（B 端固定策略）**：系统工具通过 `SYSTEM_TOOL_APPROVALS` 映射配置，当前统一 allow，MCP 动态工具默认需审批（插件 `mcp_servers[].tools.<name>.approval=allow` 豁免，`mcp_tool_search` 只读检索除外）；每个工具档位固定为 `ask/allow`，用户不可切换。审批卡只提供「允许 / 拒绝」，并行工具调用合并为一张卡逐条选择，不产生本轮/本会话持久授权。无人值守运行（定时任务/评测）不装配审批中间件，ask 工具在装配层 fail-closed 剔除；explore 子智能体不继承 MCP 动态工具，general 继承 MCP 实体工具但 ask 档仍剔除、检索网关仍只属于主图。中间件实现见 `agent_app/middleware/tool_approval.py`。
 
 ```text
 index.vue
@@ -124,24 +124,33 @@ index.vue
   -> POST /agents/api/chatdata/conversations/{conversation_id}/completion
   -> routers/conversations.py: completion()
   -> agent_stream.py: sql_completion_handler()
-  -> agent/data_agent.py
-  -> data_analyzing_tool（execute_query）
+  -> agent_app/data_agent.py
+  -> Query MCP（mcp_chatdata_query_compile / mcp_chatdata_query_execute）
+  -> mcp_servers/query_server
+  -> POST /internal/query/actions
+  -> services/query/actions.py
   -> services/semantic/run/semantic_query_service.py
   -> services/sql_run/runtime.py: execute_agent_sql()
   -> execute_sql_for_member()
   -> services/sql_run/executor.py
 ```
 
-查询支持 DSL 模式和 SQL 模式，统一由合并工具 `data_analyzing_tool` 承载（`dsl2sql_tool` / `semantic_query_tool` / `semantic_yaml_check_tool` 已于 2026-09-18 合并，按 `action` 分派）。DSL 模式为默认主链路：`NL -> DSL -> SQL -> execute_query`；只有 DSL 模式无法表达查询结构时，智能体才允许使用 SQL 模式，通过 `execute_query` 的 `action_payload.sql` 直接执行只读 SQL。两种模式通过 `action_payload` 的 `dsl` / `sql` 参数二选一表达，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
+查询能力整体由 `plugins/chatdata-query` 提供：插件声明 `data-analyzing` 技能和必需的 Query MCP，
+工具为 `query_list_targets`、`query_compile`、`query_execute`、`dashboard_validate`、
+`semantic_model_check`。MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
+`services/query/actions.py`。插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
+不存在内建查询工具或静默降级。
+
+DSL 模式为默认主链路：`NL -> DSL -> query_compile -> query_execute`；只有 DSL 无法表达查询结构时，才允许 `query_execute` 直接执行只读 SQL。两种模式通过 `dsl` / `sql` 参数二选一表达，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
 
 执行模式：
 
 - 前端只发起 `streamCompletion()` SSE，不拿 `task_id` 轮询。
-- `data_analyzing_tool` 的 `execute_query` 内部调用 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
+- Query MCP 的 `query_execute` 通过内部接口调用同一套 query action，内部执行 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
 - SQL 执行在当前工具调用内等待完成，结果通过结构化 JSON 工具结果回到智能体和 SSE 流。
 - 如果任务记录或执行明细创建失败，当前 SQL 工具调用直接失败，不再绕过任务审计降级查询；智能问数的用户交互主口径仍是“对话流内同步等待工具结果”。
 
-`data_analyzing_tool` 的 `execute_query` 查询结果返回协议固定为 JSON 字符串，不再使用 XML 标签：
+查询结果进入模型前由 `ToolResultMiddleware` 统一转换成固定 JSON 协议，不再使用 XML 标签：
 
 ```json
 {
@@ -160,7 +169,9 @@ index.vue
 }
 ```
 
-前端先根据 SSE `tool` 事件的 `tool_name=data_analyzing_tool` 判断工具来源，再解析 `content.type=query_result` 判断内容类型。后续扩展图表、大结果卸载、分页和审计字段时，只扩展 `data` 或 `meta`，不要再增加字符串标签协议。
+前端解析 SSE `tool` 事件中的 `content.type=query_result` 判断内容类型；工具来源由 `tool_name`
+保留，查询执行入口为 `mcp_chatdata_query_execute`。后续扩展图表、大结果卸载、分页和审计字段时，
+只扩展 `data` 或 `meta`，不要再增加字符串标签协议。
 
 ### 2. 可视化查询
 
@@ -233,7 +244,7 @@ SQL 页面会把选中 SQL 或编辑器 SQL 按分号拆成 `sql: string[]` 一�
 - `sql_batch` 内部按 SQL 语句顺序执行；同一条 SQL 选择的多个执行对象仍并发执行。
 - 前端轮询 `GET /query-tasks/{task_id}` 获取任务状态；单条 SQL 返回 `results[]`，多条 SQL 返回 `statement_results[]`，每个语句节点内继续使用统一 `results[]` 成员结果。
 - 任务取消走 `POST /query-tasks/{task_id}/cancel`；HTTP Hive 通过远端 `remote_task_id` 停止，MySQL direct 通过连接 ID `KILL QUERY`，Hive direct 当前没有真实 kill 能力。
-- SQL 查询页面不消费智能体 `data_analyzing_tool` 工具结果，也不直接调用 `execute_agent_sql()`。
+- SQL 查询页面不消费智能体 Query MCP 结果，也不直接调用 `execute_agent_sql()`。
 
 ### 4. 看板查询
 
@@ -468,25 +479,21 @@ dsl = {
 ### 文件结构
 
 ```
-chat_data_app/
-├── agent/
-│   ├── chat_data_agent.py # 智能问数 create_agent 组装和状态定义
-│   ├── analyze_data_agent.py # 智能分析 create_agent 组装和状态定义
+server/apps/
+├── agent_app/
+│   ├── data_agent.py      # Agent 声明式装配入口
 │   ├── agent_runtime.py   # 问数和分析共用运行时工具
 │   ├── middleware/        # create_agent middleware、上下文编辑和 token usage
 │   ├── tools/             # 工具包
 │   ├── config.py          # 模式配置
 │   ├── prompts/           # 提示词模板和 system prompt builder
 │   └── skills/            # 系统技能源目录；运行时直读，不再复制到数据根
-├── services/
-│   ├── datasource_manager.py          # 数据源管理
-│   └── datasource_metadata.py         # MySQL/Hive 物理元数据实现、适配器与注册表
-├── evaluate/
-│   └── accuracy/                      # 页面/API 准确率评测执行器
-├── tests/
-│   ├── unit/                          # 默认单元测试
-│   └── api/                           # 开发阶段手动执行的 API 契约测试
-└── agent_stream.py                    # SSE 流式响应
+└── chat_data_app/
+    ├── services/                      # 语义、查询、数据源、Agent Run 等领域服务
+    ├── routers/                       # /api/chatdata/** 与 /internal/query/**
+    ├── evaluate/accuracy/             # 页面/API 准确率评测执行器
+    ├── tests/
+    └── agent_stream.py                # SSE 流式响应
 ```
 
 ### 关键组件说明
@@ -503,7 +510,7 @@ chat_data_app/
 ```
 create_agent
   ├─ model 节点：构造动态 system prompt、执行上下文裁剪、调用模型、写入 token_usage
-  └─ tools 节点：执行 file_read、data_analyzing_tool 等工具
+  └─ tools 节点：执行 file_read、Query MCP 查询工具等
 
 model → tools → model，直到模型不再发起工具调用后结束。
 ```
@@ -513,7 +520,7 @@ model → tools → model，直到模型不再发起工具调用后结束。
 | 工具 | 说明 |
 |-----|------|
 | `file_read` | 读取受控会话文件，或读取运行时技能快照中的 `SKILL.md` 与其声明资源 |
-| `data_analyzing_tool` | 数据分析合并工具：按 `action` 分派——`validate_dsl` 根据语义参数校验并生成 SQL、`execute_query` 执行语义查询、`validate_dashboard` 批量校验看板规格、`check_yaml` 语义模型 YAML 自检、`list_execution_targets` 实时获取当前用户可用执行对象清单 |
+| Query MCP `mcp_chatdata_*` | 查询首选工具组：执行对象清单、DSL 编译、DSL/SQL 执行、看板校验、语义模型 YAML 校验 |
 
 ### 智能问数上下文边界
 
@@ -535,8 +542,8 @@ model → tools → model，直到模型不再发起工具调用后结束。
 
 ```text
 判断是否查数
- -> 第一步 file_read 读取 data-analyzing 技能的 SKILL.md
--> 按 data-analyzing 技能检索语义模型（清单优先、换词规则、无命中判定与精读口径确认的唯一维护点都在该技能，此处不展开）
+-> 第一步 load_skill 加载插件提供的查询技能
+-> 按查询技能检索语义模型（清单优先、换词规则、无命中判定与精读口径确认的唯一维护点都在插件技能，此处不展开）
 -> 只对命中的候选模型 file_read 精读 YAML，确认指标/维度/关系与口径后选定模型
 -> 生成 DSL
 -> DSL2SQL
@@ -544,7 +551,7 @@ model → tools → model，直到模型不再发起工具调用后结束。
 -> 回答
 ```
 
-系统技能、当前用户已发布技能及他人 global 已发布技能会在会话创建或首次运行时构建为冻结的运行时快照；模型只可通过 `file_read` 访问快照中的 `/mnt/skills/<name>/SKILL.md` 与技能入口明确声明的只读资源。脚本是否能执行只由 `ToolDefinition.enabled` 决定。但 Bash 工具自身校验可被「写脚本再执行」绕过，开启 Bash 时必须配合 `sandbox` 后端做隔离兜底（见「运行环境后端与 Bash 安全模型」）。技能不替代当前指标集，业务背景优先通过指标集配置维护；可用执行对象清单、方言与智能问数说明通过 `data_analyzing_tool` 的 `list_execution_targets` 实时获取（静态注入系统提示词的链路已于 2026-09-24 整体下线删除）。
+系统技能、当前用户已发布技能及他人 global 已发布技能会在会话创建或首次运行时构建为冻结的运行时快照；模型只可通过 `file_read` 访问快照中的 `/mnt/skills/<name>/SKILL.md` 与技能入口明确声明的只读资源。脚本是否能执行只由 `ToolDefinition.enabled` 决定。但 Bash 工具自身校验可被「写脚本再执行」绕过，开启 Bash 时必须配合 `sandbox` 后端做隔离兜底（见「运行环境后端与 Bash 安全模型」）。技能不替代当前指标集，业务背景优先通过指标集配置维护；可用执行对象清单、方言与智能问数说明通过 Query MCP `query_list_targets` 实时获取（静态注入系统提示词的链路已于 2026-09-24 整体下线删除）。
 
 指标集检索分两层：
 
@@ -634,7 +641,7 @@ AGENTS.md 的复杂度红线「单函数 ≤15」权威口径是 SonarQube 的 C
 python apps/chat_data_app/tests/scan_cognitive_complexity.py            # 全量扫 apps/chat_data_app
 python apps/chat_data_app/tests/scan_cognitive_complexity.py --top 20   # 只看前 20
 python apps/chat_data_app/tests/scan_cognitive_complexity.py \
-    --target apps/chat_data_app/agent/middleware                        # 扫子目录
+    --target apps/agent_app/middleware                        # 扫子目录
 ```
 
 输出按分数倒序列出超阈值函数。降认知复杂度的手法与降 radon 圈复杂度不同：核心是**压平嵌套**（早返回守卫、内层循环体抽成独立函数、tool 工厂按工具拆分）；合并 `and/or` 只降 radon 分，对认知复杂度无效。算法 vendored 自 cognitive-complexity 1.3.0（MIT），与 SonarQube 实际值可能有 ±1~2 差异，最终以内网 Sonar 为准。

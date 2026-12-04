@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.middleware import project_permission
+from apps.agent_app.middleware import project_permission
 
 
 def _request(tool_name: str, *, project_id: str = "project-1", args=None):

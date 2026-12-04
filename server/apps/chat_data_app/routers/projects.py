@@ -5,11 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
+from apps.agent_app.workspace.skill_office_preview import render_skill_office_preview
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response
 
-from ..agent.workspace.skill_office_preview import render_skill_office_preview
 from ..schema import (
     ProjectCreateRequest,
     ProjectFileWriteRequest,

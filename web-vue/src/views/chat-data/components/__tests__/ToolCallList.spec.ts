@@ -65,10 +65,10 @@ describe('ToolCallList', () => {
     expect(wrapper.text()).not.toContain('子智能体执行过程')
   })
 
-  it('查询分析入口只在 execute_query 工具时透传 onViewAnalysis', () => {
+  it('查询分析入口只在有结果的查询 MCP 工具时透传 onViewAnalysis', () => {
     const wrapper = mountList([
-      toolCall({ tool_call_id: 'q-1', tool_name: 'data_analyzing_tool', args: { action: 'execute_query' }, renderId: 'r1' }),
-      toolCall({ tool_call_id: 'q-2', tool_name: 'data_analyzing_tool', args: { action: 'check' } }),
+      toolCall({ tool_call_id: 'q-1', tool_name: 'mcp_chatdata_query_execute', args: { semantic_config_id: 'sc_a' }, renderId: 'r1' }),
+      toolCall({ tool_call_id: 'q-2', tool_name: 'mcp_chatdata_query_execute', args: { semantic_config_id: 'sc_a' } }),
     ], { onViewAnalysis: () => {}, isAnalysisActive: true })
 
     const cards = wrapper.findAllComponents(ToolCallCardStub)

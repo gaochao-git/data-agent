@@ -14,10 +14,10 @@ from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from mcp_servers.common.config import MCP_SSH_EXEC_PORT
-from mcp_servers.common.output import debug_log, truncate_output
-from mcp_servers.common.request_context import read_caller_context
-from mcp_servers.ssh_exec_server.tools import (
+from .config import MCP_SSH_EXEC_PORT
+from .output import debug_log, truncate_output
+from .request_context import read_caller_context
+from .tools import (
     disk,
     grep,
     info,
@@ -27,7 +27,7 @@ from mcp_servers.ssh_exec_server.tools import (
     read,
     snapshot,
 )
-from mcp_servers.ssh_exec_server.tools import (
+from .tools import (
     list as list_module,
 )
 

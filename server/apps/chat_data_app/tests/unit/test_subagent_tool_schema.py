@@ -3,8 +3,8 @@
 import pytest
 from pydantic import ValidationError
 
-from apps.chat_data_app.agent.middleware import subagents as subagents_module
-from apps.chat_data_app.agent.middleware.subagents import (
+from apps.agent_app.middleware import subagents as subagents_module
+from apps.agent_app.middleware.subagents import (
     DispatchArgs,
     ManageArgs,
     SendArgs,

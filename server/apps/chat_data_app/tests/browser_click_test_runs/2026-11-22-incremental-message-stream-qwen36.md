@@ -4,7 +4,7 @@
 增量消息流 = 工具参数逐增量预览（`tool_args_delta`）+ 子智能体 token 级增量转发
 （`subagent_message_delta` / `subagent_thinking_delta`）+ 前端「生成参数中 → 结构化」收口。
 改动文件：`tool_args_preview.py`(新)、`agent_stream_events.py`、`sse_protocol.py`、
-`agent/middleware/subagent_stream.py`、`web-vue .../ToolCallCard.vue`、`partialJson.ts`(新) 等。
+`agent_app/middleware/subagent_stream.py`、`web-vue .../ToolCallCard.vue`、`partialJson.ts`(新) 等。
 模型：`local/Qwen3.6-35B-A3B-4bit`（本地，符合用户指定）。服务 worker 21:21 启动，
 后端改动时间 20:04–20:36 均早于启动，已加载最新代码；前端 Vite HMR 自动更新。
 

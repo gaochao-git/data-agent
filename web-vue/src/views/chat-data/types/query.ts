@@ -60,7 +60,7 @@ export interface QueryResult {
 
 /**
  * 智能问数工具结果在成员级之上扩展的字段，由 agent 语义查询工具注入
- * （见后端 agent/tools/semantic_query.py），SQL 任务 API（query-tasks）不返回。
+ * （见后端 Query MCP query_execute），SQL 任务 API（query-tasks）不返回。
  * 工具结果 JSON 由组件宽松解析（失败成员可能缺列数据），故
  * MemberQueryResult 的必填字段在此统一放宽为可选。
  */

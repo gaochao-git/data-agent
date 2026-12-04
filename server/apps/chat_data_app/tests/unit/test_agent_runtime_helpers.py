@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage
 
-from apps.chat_data_app.agent import agent_runtime as ar
+from apps.agent_app import agent_runtime as ar
 
 
 def test_format_current_time_for_prompt_includes_weekday():

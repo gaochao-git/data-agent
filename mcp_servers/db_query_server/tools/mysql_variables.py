@@ -1,7 +1,7 @@
 """MySQL 变量查看脚本"""
-from mcp_servers.common.db_client import get_db_client
-
 import re
+
+from ..db_client import get_db_client
 
 # 白名单：只允许字母、数字、下划线、减号
 SAFE_PATTERN = re.compile(r'^[a-zA-Z0-9_-]*$')

@@ -16,10 +16,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.agent.skills import skill_service as skill_service_module
-from apps.chat_data_app.agent.workspace import runtime_skill_snapshot as snapshot_module
-from apps.chat_data_app.agent.workspace import workspace_ops as we_ops
-from apps.chat_data_app.agent.workspace.workspace_sandbox_api import (
+from apps.agent_app.skills import skill_service as skill_service_module
+from apps.agent_app.workspace import runtime_skill_snapshot as snapshot_module
+from apps.agent_app.workspace import workspace_ops as we_ops
+from apps.agent_app.workspace.workspace_sandbox_api import (
     SandboxExecutionSession,
     SandboxExecutionSessionRef,
 )

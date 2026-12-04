@@ -1,8 +1,8 @@
 """使用 journalctl 查询系统日志"""
-from mcp_servers.common.ssh_client import get_ssh_client
-from mcp_servers.common.validation import validate_filter
-
 import re
+
+from ..ssh_client import get_ssh_client
+from ..validation import validate_filter
 
 # since/until 时间参数验证：只允许字母、数字、空格、冒号、点、横线
 SAFE_TIME_PATTERN = re.compile(r'^[a-zA-Z0-9 :.\-]+$')

@@ -194,9 +194,10 @@ def parse_tool_content(content: str) -> dict[str, Any]:
 def strip_tool_content_prefix(content: str) -> str:
     """移除工具返回内容中的内部前缀。"""
     text = str(content or "").strip()
-    prefix = "[data_analyzing_tool]"
-    if text.startswith(prefix):
-        return text.replace(prefix, "", 1).strip()
+    if text.startswith("["):
+        closing = text.find("]")
+        if 0 < closing < 128:
+            return text[closing + 1 :].strip()
     return text
 
 
@@ -217,11 +218,9 @@ def extract_sql_from_tool_content(content: str) -> str:
 
 
 def build_dsl_from_tool_args(args: dict[str, Any]) -> dict[str, Any]:
-    """将智能问数语义工具参数还原为评测 DSL（兼容合并后的 action_payload 包装）。"""
+    """将查询 MCP 工具参数还原为评测 DSL。"""
     if not isinstance(args, dict):
         return {}
-    if isinstance(args.get("action_payload"), dict):
-        args = args["action_payload"]
     nested_dsl = args.get("dsl")
     if isinstance(nested_dsl, dict):
         return normalize_pagination_values(nested_dsl)
@@ -343,7 +342,7 @@ def choose_final_dsl2sql_trace(tool_traces: list[ToolTrace]) -> tuple[ToolTrace 
     selected_trace = None
     selected_payload: dict[str, Any] = {}
     for trace in tool_traces:
-        if trace.name != "data_analyzing_tool":
+        if trace.name != "mcp_chatdata_query_execute":
             continue
         payload = build_dsl2sql_payload(trace)
         if payload:
@@ -356,7 +355,7 @@ def summarize_execution_success(tool_traces: list[ToolTrace]) -> bool | None:
     execute_payloads = [
         parse_tool_content(trace.content)
         for trace in tool_traces
-        if trace.name == "data_analyzing_tool" and trace.content
+        if trace.name == "mcp_chatdata_query_execute" and trace.content
     ]
     # 只统计执行查询结果（query_result envelope / 带 status）；validate 的 success 仅代表编译通过
     execute_payloads = [
@@ -503,7 +502,7 @@ def resolve_live_case_error(
     compile_result: dict[str, Any],
 ) -> str:
     if not dsl_trace:
-        return stream_error or "未捕获到 data_analyzing_tool 校验调用"
+        return stream_error or "未捕获到查询 MCP 工具调用"
     if not compile_success:
         return stream_error or str(compile_result.get("error") or "DSL2SQL 编译失败")
     return stream_error

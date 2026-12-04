@@ -2,8 +2,8 @@
 
 import pytest
 
-from apps.chat_data_app.agent.run.completion_options import parse_completion_run_options
-from apps.chat_data_app.agent.run.run_context import (
+from apps.agent_app.run.completion_options import parse_completion_run_options
+from apps.agent_app.run.run_context import (
     RunSource,
     build_run_context,
     inherit_run_context,

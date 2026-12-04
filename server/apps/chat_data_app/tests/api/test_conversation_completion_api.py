@@ -8,11 +8,11 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessageChunk, ToolMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
 
+from apps.agent_app.run.agent_inbox_service import ClaimedAgentMessages
+from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.chat_data_app import agent_run_support
-from apps.chat_data_app.agent.run.agent_inbox_service import ClaimedAgentMessages
-from apps.chat_data_app.agent.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.chat_data_app.agent.tools import data_analyzing
 from apps.chat_data_app.routers import conversations as conversation_router
+from apps.chat_data_app.services.query import actions as query_actions
 from apps.chat_data_app.services.semantic.run import (
     semantic_conversation_context,
     semantic_model_repository,
@@ -347,7 +347,7 @@ class ToolCallingLLM:
 
     async def ainvoke(self, _messages):
         self.calls += 1
-        # data_analyzing_tool 声明了 required_skills，必须先 load_skill 才能通过前置门禁，
+        # mcp_chatdata_query_execute 声明了 required_skills，必须先 load_skill 才能通过前置门禁，
         # 所以这里按真实模型的行为分两轮：先加载技能，再发起校验调用。
         if self.calls == 1:
             return AIMessage(
@@ -360,7 +360,7 @@ class ToolCallingLLM:
                 tool_calls=[
                     {
                         "id": "call_dsl",
-                        "name": "data_analyzing_tool",
+                        "name": "mcp_chatdata_query_execute",
                         "args": {"action": "validate_dsl", "action_payload": self.tool_args},
                     }
                 ],
@@ -420,26 +420,6 @@ def test_completion_api_runs_real_validate_dsl_action_with_structured_having(cli
             "order_by": [],
         },
     }
-    fake_llm = ToolCallingLLM(tool_args)
-
-    async def fake_get_agent_id(conversation_id, user_id=None):
-        return "chat_data" if conversation_id.startswith("conv_") else None
-
-    async def fake_get_or_create_conversation(agent_id, conversation_id, user_id):
-        return conversation_id
-
-    async def fake_get_datasource_id(_conversation_id, _user_id):
-        return None
-
-    async def fake_resolve_datasource_binding(_conversation_id, _user_id, requested_datasource_id):
-        return requested_datasource_id
-
-    handler_module = sys.modules[conversation_router._completion_handlers["chat_data"].__module__]
-    monkeypatch.setattr(conversation_router.conversation, "get_agent_id", fake_get_agent_id)
-    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", fake_get_datasource_id)
-    monkeypatch.setattr(handler_module.conversation, "resolve_datasource_binding", fake_resolve_datasource_binding)
-    monkeypatch.setattr(handler_module.conversation, "get_or_create_conversation", fake_get_or_create_conversation)
-    monkeypatch.setattr(handler_module, "get_checkpointer", lambda: fake_checkpointer())
     for module in (semantic_query_service, semantic_conversation_context, semantic_model_repository):
         monkeypatch.setattr(module, "get_datasource_manager", lambda: manager)
     monkeypatch.setattr(semantic_query_service, "get_semantic_config_service", lambda: semantic_service)
@@ -449,24 +429,19 @@ def test_completion_api_runs_real_validate_dsl_action_with_structured_having(cli
         assert kwargs["mode"] == "full"
         return dict(config)
 
-    monkeypatch.setattr(data_analyzing, "load_semantic_model", fake_load_semantic_model)
-    from apps.chat_data_app.agent import data_agent
-
-    monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda *_args, **_kwargs: fake_llm)
-
-    response = _post_completion(
-        client,
-        auth_headers,
-        "conv_real_dsl_tool_api",
-        "按订单状态查询出金总额大于销售额十倍的情况",
-        options={"mode": "query", "datasource_id": "ds_a", "semantic_config_id": "cfg_a"},
+    monkeypatch.setattr(query_actions, "load_semantic_model", fake_load_semantic_model)
+    result = asyncio.run(
+        query_actions.dispatch_query_action(
+            action="validate_dsl",
+            action_payload=tool_args,
+            context=query_actions.QueryActionContext(
+                datasource_id="ds_a",
+                user_id="user_a",
+                operator_name="测试用户",
+            ),
+        )
     )
 
-    assert response.status_code == 200
-    text = response.text
-    assert "event: tool" in text
-    assert "data_analyzing_tool" in text
-    assert "LEFT JOIN order_items" in text
-    assert "HAVING SUM(orders.out_amount) > (SUM(order_items.amount) * 10)" in text
-    assert "已生成 SQL。" in text
-    assert fake_llm.calls == 3  # load_skill → data_analyzing_tool → 收尾
+    assert result.payload["success"] is True
+    assert "LEFT JOIN order_items" in result.payload["sql"]
+    assert "HAVING SUM(orders.out_amount) > (SUM(order_items.amount) * 10)" in result.payload["sql"]

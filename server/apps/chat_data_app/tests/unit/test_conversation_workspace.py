@@ -18,33 +18,33 @@ from pathlib import Path
 import pytest
 from langchain_core.messages import HumanMessage
 
-from apps.chat_data_app.agent.contracts.business_context import BusinessContext
-from apps.chat_data_app.agent.data_agent import assemble_tools
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
-from apps.chat_data_app.agent.tools.common import normalize_json_like_payload
-from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.contracts.business_context import BusinessContext
+from apps.agent_app.data_agent import assemble_tools
+from apps.agent_app.runtime_options import AgentRuntimeOptions
+from apps.agent_app.tools.common import normalize_json_like_payload
+from apps.agent_app.workspace import runtime as workspace_runtime_module
+from apps.agent_app.workspace import (
     workspace_local_backend as workspace_local_backend_module,
 )
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.workspace import (
     workspace_ops as we_ops,  # noqa: F401  # 测试按模块属性引用 workspace_ops，属有意重导出
 )
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.workspace import (
     workspace_sandbox_api as we_api,  # noqa: F401  # 测试按模块属性引用 workspace_sandbox_api，属有意重导出
 )
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.workspace import (
     workspace_sandbox_backend as workspace_sandbox_backend_module,
 )
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.workspace import (
     workspace_sandbox_paths as we_paths,  # noqa: F401  # 测试按模块属性引用 workspace_sandbox_paths，属有意重导出
 )
-from apps.chat_data_app.agent.workspace import (
+from apps.agent_app.workspace import (
     workspace_search as we_search,  # noqa: F401  # 测试按模块属性引用 workspace_search，属有意重导出
 )
-from apps.chat_data_app.agent.workspace.runtime_skill_snapshot import runtime_skills_snapshot_dir_from_workspace
-from apps.chat_data_app.agent.workspace.workspace_ops import _artifact_payload_from_bytes
-from apps.chat_data_app.agent.workspace.workspace_project_mount import prepare_project_mount
-from apps.chat_data_app.agent.workspace.workspace_special_services import (
+from apps.agent_app.workspace.runtime_skill_snapshot import runtime_skills_snapshot_dir_from_workspace
+from apps.agent_app.workspace.workspace_ops import _artifact_payload_from_bytes
+from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
+from apps.agent_app.workspace.workspace_special_services import (
     WorkspaceOfficePreviewService,
     stabilize_office_preview_html,
 )
@@ -62,6 +62,7 @@ from apps.chat_data_app.services.agent_run.conversation_workspace import (
     to_visible_path,
     workspace_runtime_from_state,
 )
+from apps.chat_data_app.services.query import actions as query_actions
 from apps.chat_data_app.services.semantic.run import semantic_query_service
 from utils import tool_result_store
 from utils.storage_paths import (
@@ -70,9 +71,8 @@ from utils.storage_paths import (
     semantic_cache_dir,
 )
 
-sql_tool_module = importlib.import_module("apps.chat_data_app.agent.tools.data_analyzing")
-present_artifacts_tool_module = importlib.import_module("apps.chat_data_app.agent.tools.present_artifacts")
-filesystem_tool_module = importlib.import_module("apps.chat_data_app.agent.tools.filesystem")
+present_artifacts_tool_module = importlib.import_module("apps.agent_app.tools.present_artifacts")
+filesystem_tool_module = importlib.import_module("apps.agent_app.tools.filesystem")
 uploaded_file_service_module = importlib.import_module("apps.chat_data_app.services.agent_run.uploaded_file_service")
 
 
@@ -203,15 +203,54 @@ def _create_local_workspace_tools(_monkeypatch, paths, **kwargs):
         user_id="system",
         backend="local",
     )
-    return {
+    datasource_id = kwargs.pop("datasource_id", None)
+    tools = {
         tool.name: tool
         for tool in assemble_tools(
             AgentRuntimeOptions(),
             runtime,
-            business_context=BusinessContext(values={"datasource_id": kwargs.pop("datasource_id", None)}),
+            business_context=BusinessContext(values={"datasource_id": datasource_id}),
             **kwargs,
         )
     }
+    tools["mcp_chatdata_query_execute"] = _query_action_tool(datasource_id)
+    return tools
+
+
+class _QueryActionTool:
+    """测试适配器：直接调用权威 query actions，不经过已下线的内置工具。"""
+
+    def __init__(self, datasource_id: str | None) -> None:
+        self.datasource_id = str(datasource_id or "")
+
+    async def ainvoke(self, args: dict) -> str:
+        state = args.get("state") or {}
+        result = await query_actions.dispatch_query_action(
+            action=str(args.get("action") or ""),
+            action_payload=dict(args.get("action_payload") or {}),
+            context=query_actions.QueryActionContext(
+                datasource_id=self.datasource_id,
+                user_id=str(state.get("user_id") or "system"),
+                operator_name=str(state.get("operator_name") or "") or None,
+                conversation_id=state.get("conversation_id"),
+                query_text=" ".join(
+                    str(getattr(message, "content", "") or "") for message in state.get("messages") or []
+                ),
+            ),
+        )
+        return json.dumps(
+            {
+                "type": "chatdata_internal_tool_result",
+                "kind": "query_result",
+                "payload": result.payload,
+                "meta": {"query_mode": result.query_mode or ""},
+            },
+            ensure_ascii=False,
+        )
+
+
+def _query_action_tool(datasource_id: str | None) -> _QueryActionTool:
+    return _QueryActionTool(datasource_id)
 
 
 def _analysis_query_state(
@@ -1952,9 +1991,9 @@ async def test_semantic_query_tool_returns_internal_result_envelope(monkeypatch)
             "execution_time_ms": 12,
         }
 
-    monkeypatch.setattr(sql_tool_module, "load_runtime_semantic_config", fake_get_config)
+    monkeypatch.setattr(query_actions, "load_runtime_semantic_config", fake_get_config)
     monkeypatch.setattr(semantic_query_service, "SemanticAIQueryAdapter", FakeGenerator)
-    monkeypatch.setattr(sql_tool_module, "_execute_sql_real", fake_execute_sql_real)
+    monkeypatch.setattr(query_actions, "execute_semantic_query_sql", fake_execute_sql_real)
     tools = _create_local_workspace_tools(
         monkeypatch,
         paths,
@@ -1962,7 +2001,7 @@ async def test_semantic_query_tool_returns_internal_result_envelope(monkeypatch)
     )
     state = _analysis_query_state(paths, user_query="统计销售额")
 
-    result = await tools["data_analyzing_tool"].ainvoke(
+    result = await tools["mcp_chatdata_query_execute"].ainvoke(
         {
             "action": "execute_query",
             "action_payload": {"semantic_config_id": "sc_1", "member_datasource_ids": ["m1"], "dsl": input_dsl},
@@ -2015,9 +2054,9 @@ async def test_semantic_query_tool_keeps_full_result(monkeypatch):
             "total_count": 1,
         }
 
-    monkeypatch.setattr(sql_tool_module, "load_runtime_semantic_config", fake_get_config)
+    monkeypatch.setattr(query_actions, "load_runtime_semantic_config", fake_get_config)
     monkeypatch.setattr(semantic_query_service, "SemanticAIQueryAdapter", FakeGenerator)
-    monkeypatch.setattr(sql_tool_module, "_execute_sql_real", fake_execute_sql_real)
+    monkeypatch.setattr(query_actions, "execute_semantic_query_sql", fake_execute_sql_real)
     tools = _create_local_workspace_tools(
         monkeypatch,
         paths,
@@ -2025,7 +2064,7 @@ async def test_semantic_query_tool_keeps_full_result(monkeypatch):
     )
     state = _analysis_query_state(paths, user_query="查询订单数")
 
-    result = await tools["data_analyzing_tool"].ainvoke(
+    result = await tools["mcp_chatdata_query_execute"].ainvoke(
         {
             "action": "execute_query",
             "action_payload": {"semantic_config_id": "sc_1", "member_datasource_ids": ["m1"], "dsl": input_dsl},
@@ -2070,9 +2109,9 @@ async def test_semantic_query_tool_leaves_large_result_for_middleware(monkeypatc
             "total_count": 1,
         }
 
-    monkeypatch.setattr(sql_tool_module, "load_runtime_semantic_config", fake_get_config)
+    monkeypatch.setattr(query_actions, "load_runtime_semantic_config", fake_get_config)
     monkeypatch.setattr(semantic_query_service, "SemanticAIQueryAdapter", FakeGenerator)
-    monkeypatch.setattr(sql_tool_module, "_execute_sql_real", fake_execute_sql_real)
+    monkeypatch.setattr(query_actions, "execute_semantic_query_sql", fake_execute_sql_real)
     tools = _create_local_workspace_tools(
         monkeypatch,
         paths,
@@ -2080,7 +2119,7 @@ async def test_semantic_query_tool_leaves_large_result_for_middleware(monkeypatc
     )
     state = _analysis_query_state(paths, conversation_id="conv_large")
 
-    result = await tools["data_analyzing_tool"].ainvoke(
+    result = await tools["mcp_chatdata_query_execute"].ainvoke(
         {
             "action": "execute_query",
             "action_payload": {
@@ -2104,7 +2143,7 @@ async def test_semantic_query_tool_rejects_missing_datasource_and_invalid_reques
     state_without_datasource = _analysis_query_state(paths)
 
     with pytest.raises(ValueError, match="当前会话未绑定数据源"):
-        await tools_without_datasource["data_analyzing_tool"].ainvoke(
+        await tools_without_datasource["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {
@@ -2123,7 +2162,7 @@ async def test_semantic_query_tool_rejects_missing_datasource_and_invalid_reques
     )
     state = _analysis_query_state(paths)
     with pytest.raises(ValueError, match="sql 必须放在顶层 sql 参数中"):
-        await tools["data_analyzing_tool"].ainvoke(
+        await tools["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {
@@ -2136,7 +2175,7 @@ async def test_semantic_query_tool_rejects_missing_datasource_and_invalid_reques
         )
 
     with pytest.raises(ValueError, match="semantic_config_id"):
-        await sql_tool_module.create_data_analyzing_tool("ds_1").ainvoke(
+        await _query_action_tool("ds_1").ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {
@@ -2148,7 +2187,7 @@ async def test_semantic_query_tool_rejects_missing_datasource_and_invalid_reques
             }
         )
     with pytest.raises(ValueError, match="dsl"):
-        await tools["data_analyzing_tool"].ainvoke(
+        await tools["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {
@@ -2160,7 +2199,7 @@ async def test_semantic_query_tool_rejects_missing_datasource_and_invalid_reques
             }
         )
     with pytest.raises(ValueError, match="dsl 必须是单个查询对象"):
-        await tools["data_analyzing_tool"].ainvoke(
+        await tools["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {"semantic_config_id": "sc_1", "member_datasource_ids": ["m1"], "dsl": {"cards": []}},
@@ -2191,9 +2230,9 @@ async def test_semantic_query_tool_returns_compile_errors(monkeypatch):
     async def fake_execute_sql_real(sql, *_args, **_kwargs):
         return {"success": True, "columns": ["ok"], "data": [{"ok": 1}], "total_count": 1}
 
-    monkeypatch.setattr(sql_tool_module, "load_runtime_semantic_config", fake_get_config)
+    monkeypatch.setattr(query_actions, "load_runtime_semantic_config", fake_get_config)
     monkeypatch.setattr(semantic_query_service, "SemanticAIQueryAdapter", FakeGenerator)
-    monkeypatch.setattr(sql_tool_module, "_execute_sql_real", fake_execute_sql_real)
+    monkeypatch.setattr(query_actions, "execute_semantic_query_sql", fake_execute_sql_real)
     tools = _create_local_workspace_tools(
         monkeypatch,
         paths,
@@ -2203,7 +2242,7 @@ async def test_semantic_query_tool_returns_compile_errors(monkeypatch):
 
     args = {"semantic_config_id": "sc_1", "member_datasource_ids": ["m1"]}
     with pytest.raises(ValueError, match="指标不存在"):
-        await tools["data_analyzing_tool"].ainvoke(
+        await tools["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {**args, "dsl": {"metrics": ["bad"]}},
@@ -2211,7 +2250,7 @@ async def test_semantic_query_tool_returns_compile_errors(monkeypatch):
             }
         )
     with pytest.raises(ValueError, match="DSL2SQL 未生成 SQL"):
-        await tools["data_analyzing_tool"].ainvoke(
+        await tools["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {**args, "dsl": {"metrics": ["empty"]}},
@@ -2237,9 +2276,9 @@ async def test_semantic_query_tool_returns_dependency_error(monkeypatch):
     async def fake_execute_sql_real(*_args, **_kwargs):
         raise RuntimeError("执行失败")
 
-    monkeypatch.setattr(sql_tool_module, "load_runtime_semantic_config", fake_get_config)
+    monkeypatch.setattr(query_actions, "load_runtime_semantic_config", fake_get_config)
     monkeypatch.setattr(semantic_query_service, "SemanticAIQueryAdapter", FakeGenerator)
-    monkeypatch.setattr(sql_tool_module, "_execute_sql_real", fake_execute_sql_real)
+    monkeypatch.setattr(query_actions, "execute_semantic_query_sql", fake_execute_sql_real)
     tools = _create_local_workspace_tools(
         monkeypatch,
         paths,
@@ -2248,7 +2287,7 @@ async def test_semantic_query_tool_returns_dependency_error(monkeypatch):
     state = _analysis_query_state(paths)
 
     with pytest.raises(RuntimeError, match="执行失败"):
-        await tools["data_analyzing_tool"].ainvoke(
+        await tools["mcp_chatdata_query_execute"].ainvoke(
             {
                 "action": "execute_query",
                 "action_payload": {

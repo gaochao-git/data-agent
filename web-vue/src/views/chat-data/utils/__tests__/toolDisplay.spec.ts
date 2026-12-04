@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { extractChangedFilePathsFromResult, extractWrittenFilePathCandidates, getDataAnalyzingActionName, getSubagentDispatchArgs, getToolCompactDescription, getToolDisplayName, getToolTechnicalDescription, isFileDiffOffloaded, isSubagentDisplayToolName, isSubagentToolName, setToolDisplayNames, splitFileDiffLines } from '../toolDisplay'
+import { extractChangedFilePathsFromResult, extractWrittenFilePathCandidates, getSubagentDispatchArgs, getToolCompactDescription, getToolDisplayName, getToolTechnicalDescription, isFileDiffOffloaded, isSubagentDisplayToolName, isSubagentToolName, setToolDisplayNames, splitFileDiffLines } from '../toolDisplay'
 
 describe('toolDisplay', () => {
   it('maps every current ChatData tool to a user-facing name', () => {
@@ -20,7 +20,6 @@ describe('toolDisplay', () => {
       dir_delete: '删除目录',
       present_artifacts: '展示文件',
       get_current_time: '获取当前时间',
-      data_analyzing_tool: '数据分析',
       calculator_tool: '精确计算',
       bash_run: '运行脚本',
       officecli_run: '运行 OfficeCLI',
@@ -124,10 +123,9 @@ describe('toolDisplay', () => {
     expect(getToolCompactDescription('present_artifacts', {
       files: ['/mnt/user-data/outputs/报告.md', '/mnt/user-data/outputs/明细.xlsx'],
     })).toBe('/mnt/user-data/outputs/报告.md 等 2 个文件')
-    expect(getToolCompactDescription('data_analyzing_tool', {
-      action: 'execute_query',
-      action_payload: { save_as: 'outputs/结果.json' },
-    })).toBe('outputs/结果.json')
+    expect(getToolCompactDescription('mcp_chatdata_query_execute', {
+      semantic_config_id: 'sc_a',
+    })).toBe('sc_a')
     expect(getToolCompactDescription('calculator_tool', {
       calculations: [
         { name: '已支付占比', expression: '205/235*100' },
@@ -243,12 +241,6 @@ describe('toolDisplay', () => {
     expect(getToolTechnicalDescription('unknown_tool', { intent: 'x' })).toBe('')
   })
 
-  it('maps data_analyzing actions to Chinese names and leaves others empty', () => {
-    expect(getDataAnalyzingActionName('check_yaml')).toBe('语义模型自检')
-    expect(getDataAnalyzingActionName('execute_query')).toBe('查询数据')
-    expect(getDataAnalyzingActionName('unknown_action')).toBe('')
-    expect(getDataAnalyzingActionName(null)).toBe('')
-  })
 })
 
 describe('splitFileDiffLines', () => {

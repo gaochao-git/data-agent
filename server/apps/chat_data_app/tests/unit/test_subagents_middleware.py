@@ -7,12 +7,12 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 
-from apps.chat_data_app.agent.middleware import subagent_report as subagent_report_module
-from apps.chat_data_app.agent.middleware import subagents as subagents_module
-from apps.chat_data_app.agent.middleware.subagent_async import (
+from apps.agent_app.middleware import subagent_report as subagent_report_module
+from apps.agent_app.middleware import subagents as subagents_module
+from apps.agent_app.middleware.subagent_async import (
     _list_async_tasks,
 )
-from apps.chat_data_app.agent.middleware.subagents import (
+from apps.agent_app.middleware.subagents import (
     SUBAGENT_STATE_PASSTHROUGH_KEYS,
     SubagentMiddleware,
     SubagentSpec,
@@ -69,7 +69,7 @@ def test_subagent_system_prompt_injects_skills_catalog():
 def test_subagent_system_prompt_never_injects_datasource_section():
     """静态注入下线固化：数据上下文段（执行对象清单/方言）不再进子图 prompt。
 
-    执行对象清单与方言改为 data_analyzing_tool 的 list_execution_targets 按需
+    执行对象清单与方言改为 mcp_chatdata_query_execute 的 list_execution_targets 按需
     实时获取，子智能体与主智能体共用同一工具通道，无需提示词镜像。
     """
     xml = (
@@ -93,7 +93,7 @@ def test_subagent_system_prompt_keeps_original_when_catalog_empty():
 
 def test_build_subagent_middleware_passes_skills_catalog_to_specs():
     """data_agent.build_subagent_middleware 把技能清单透传给每个子智能体 spec。"""
-    from apps.chat_data_app.agent.data_agent import AgentRuntimeOptions, build_subagent_middleware
+    from apps.agent_app.data_agent import AgentRuntimeOptions, build_subagent_middleware
 
     options = AgentRuntimeOptions(
         explore_subagent_enabled=True,
@@ -195,9 +195,9 @@ async def test_control_middleware_injects_steer_messages(monkeypatch):
     from langchain.agents import create_agent
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 
-    from apps.chat_data_app.agent.middleware import subagent_control as control_module
-    from apps.chat_data_app.agent.middleware.subagent_control import SubagentControlMiddleware
-    from apps.chat_data_app.agent.middleware.subagents import ChatDataSubAgentState
+    from apps.agent_app.middleware import subagent_control as control_module
+    from apps.agent_app.middleware.subagent_control import SubagentControlMiddleware
+    from apps.agent_app.middleware.subagents import ChatDataSubAgentState
 
     class _ControlService:
         async def claim_steer_messages(self, _task_id: str, _owner: str) -> list[str]:
@@ -247,8 +247,8 @@ async def test_subgraph_approval_interrupt_and_resume_with_injected_checkpointer
     from langgraph.checkpoint.memory import MemorySaver
     from langgraph.types import Command
 
-    from apps.chat_data_app.agent.middleware.subagents import ChatDataSubAgentState
-    from apps.chat_data_app.agent.middleware.tool_approval import create_tool_approval_middleware
+    from apps.agent_app.middleware.subagents import ChatDataSubAgentState
+    from apps.agent_app.middleware.tool_approval import create_tool_approval_middleware
 
     executed: list[str] = []
 
@@ -452,7 +452,7 @@ def test_iter_subagent_stream_events_truncates_long_results():
     events = subagents_module._iter_subagent_stream_events(
         [
             ToolMessage(content=long_text, tool_call_id="inner-1", name="file_read"),
-            ToolMessage(content="失败原因", tool_call_id="inner-2", name="data_analyzing_tool", status="error"),
+            ToolMessage(content="失败原因", tool_call_id="inner-2", name="mcp_chatdata_query_execute", status="error"),
         ],
         parent_tool_call_id="call_1",
     )
@@ -474,8 +474,10 @@ def test_iter_subagent_stream_events_fills_missing_tool_timing():
     tool_started_at: dict[str, int] = {}
     events = subagents_module._iter_subagent_stream_events(
         [
-            AIMessage(content="", tool_calls=[{"id": "inner-1", "name": "data_analyzing_tool", "args": {}}]),
-            ToolMessage(content="请先加载技能", tool_call_id="inner-1", name="data_analyzing_tool", status="error"),
+            AIMessage(content="", tool_calls=[{"id": "inner-1", "name": "mcp_chatdata_query_execute", "args": {}}]),
+            ToolMessage(
+                content="请先加载技能", tool_call_id="inner-1", name="mcp_chatdata_query_execute", status="error"
+            ),
         ],
         parent_tool_call_id="call_1",
         tool_started_at=tool_started_at,
@@ -648,7 +650,7 @@ def test_subagent_generation_speed_frame_is_registered_on_both_streams():
 )
 def test_forward_subagent_compression_started_ignores_other_custom_chunks(payload):
     """子图 custom 流里只有「压缩中」占位会被转发，其余一律忽略。"""
-    from apps.chat_data_app.agent.middleware import subagent_stream as stream_module
+    from apps.agent_app.middleware import subagent_stream as stream_module
 
     written = []
     stream_module._forward_subagent_compression_started(payload, written.append, "call_1")
@@ -657,7 +659,7 @@ def test_forward_subagent_compression_started_ignores_other_custom_chunks(payloa
 
 def test_forward_subagent_compression_started_emits_phase_started_frame():
     """「压缩中」占位不带 token 明细，前端据此渲染 spinner 分隔卡。"""
-    from apps.chat_data_app.agent.middleware import subagent_stream as stream_module
+    from apps.agent_app.middleware import subagent_stream as stream_module
     from apps.chat_data_app.sse_protocol import SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION
 
     state = subagents_module._SubagentStreamState("call-1")
@@ -688,7 +690,7 @@ def test_forward_subagent_compression_started_emits_phase_started_frame():
 
 def test_process_subagent_chunk_routes_custom_chunk(monkeypatch):
     """custom chunk 只喂压缩占位转发，不触发 updates 模式的用量快照。"""
-    from apps.chat_data_app.agent.middleware import subagent_stream as stream_module
+    from apps.agent_app.middleware import subagent_stream as stream_module
 
     seen = []
     monkeypatch.setattr(
@@ -1155,7 +1157,7 @@ def test_passthrough_keys_cover_subagent_state_schema_fields():
     context_compression_events）与 token_usage 是子图自有状态（子图压缩/用量
     中间件写入，生命周期属于本次派发），有意不从主图透传，也不得出现在白名单里。
     """
-    from apps.chat_data_app.agent.middleware.subagents import ChatDataSubAgentState
+    from apps.agent_app.middleware.subagents import ChatDataSubAgentState
 
     framework_keys = {"messages", "jump_to", "structured_response"}
     subgraph_owned_keys = {
@@ -1180,7 +1182,7 @@ def test_passthrough_keys_cover_subagent_state_schema_fields():
 
 def test_subagent_state_declares_token_usage_channel():
     """子图必须声明 token_usage channel，用量中间件的明细更新才不会被丢弃。"""
-    from apps.chat_data_app.agent.middleware.subagents import ChatDataSubAgentState
+    from apps.agent_app.middleware.subagents import ChatDataSubAgentState
 
     assert "token_usage" in ChatDataSubAgentState.__annotations__
 
@@ -1815,8 +1817,8 @@ async def test_compiled_subagent_mounts_tool_result_middleware(monkeypatch, tmp_
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
     from langchain_core.tools import tool as lc_tool
 
-    from apps.chat_data_app.agent import tool_results
-    from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
+    from apps.agent_app import tool_results
+    from apps.agent_app.workspace import runtime as workspace_runtime_module
     from apps.chat_data_app.services.agent_run import conversation_workspace
 
     monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))
@@ -1900,7 +1902,7 @@ async def test_compiled_subagent_survives_raising_tool(monkeypatch, tmp_path):
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
     from langchain_core.tools import tool as lc_tool
 
-    from apps.chat_data_app.agent.workspace import runtime as workspace_runtime_module
+    from apps.agent_app.workspace import runtime as workspace_runtime_module
     from apps.chat_data_app.services.agent_run import conversation_workspace
 
     monkeypatch.setattr(workspace_runtime_module, "CHAT_DATA_HOME", str(tmp_path))

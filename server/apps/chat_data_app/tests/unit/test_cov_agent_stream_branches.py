@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
+from apps.agent_app.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app import agent_stream
-from apps.chat_data_app.agent.runtime_options import AgentRuntimeOptions
 from apps.chat_data_app.agent_stream import (
     TurnResumeContext,
     TurnRuntimeContext,
