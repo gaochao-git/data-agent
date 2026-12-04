@@ -3,6 +3,12 @@
 数据剖析 MCP server。该目录独立维护 `.env`、目标配置和生命周期脚本，
 不引用其他 MCP server 的代码或配置。
 
+首次使用先基于示例创建本地配置，真实 Token 只保存在 `.env`：
+
+```bash
+cp .env.example .env
+```
+
 ## Lifecycle
 
 ```bash
