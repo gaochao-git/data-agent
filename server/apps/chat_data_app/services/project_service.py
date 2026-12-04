@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import io
 import json
 import os
 import re
 import shutil
 import uuid
+import zipfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -381,6 +383,33 @@ def _read_project_file_content_sync(target: Path, relative_path: str) -> dict[st
     else:
         content = PROJECT_FILE_BINARY_PREFIX + base64.b64encode(data).decode("ascii")
     return {"path": relative_path, "content": content, "size": len(data)}
+
+
+def _build_project_zip_sync(root: Path) -> bytes:
+    """按完整目录结构打包项目文件，保留空目录，跳过符号链接。"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        base = root.resolve()
+        if not base.is_dir():
+            return buffer.getvalue()
+        for current, dir_names, file_names in os.walk(base):
+            dir_names.sort()
+            file_names.sort()
+            current_path = Path(current)
+            relative_dir = current_path.relative_to(base).as_posix()
+            # 不跟随符号链接目录，避免把项目外文件打进压缩包
+            dir_names[:] = [name for name in dir_names if not (current_path / name).is_symlink()]
+            if relative_dir != ".":
+                archive.writestr(f"{relative_dir}/", "")
+            for name in file_names:
+                file_path = current_path / name
+                if file_path.is_symlink():
+                    continue
+                archive.write(
+                    file_path,
+                    arcname=f"{relative_dir}/{name}" if relative_dir != "." else name,
+                )
+    return buffer.getvalue()
 
 
 @asynccontextmanager
@@ -845,6 +874,29 @@ async def read_project_file_content(project_id: str, *, file_path: str, user_id:
     if not target.is_file():
         raise ProjectValidationError(f"项目文件不存在: {normalized}")
     return await asyncio.to_thread(_read_project_file_content_sync, target, normalized)
+
+
+def _safe_project_export_name(name: str) -> str:
+    """导出文件名：保留中文，替换路径分隔符与非法字符。"""
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", str(name or "").strip())
+    return cleaned[:80].strip() or "project"
+
+
+async def export_project_zip(project_id: str, *, user_id: str) -> tuple[bytes, str]:
+    """导出项目文件为 zip；保留完整目录结构与空目录，读取角色即可导出。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_project_role(
+        project_id,
+        await project_dao.get_member(project_id, user_id),
+        PROJECT_FILE_READ_ROLES,
+        action="导出项目",
+    )
+    async with _project_write_lock(project_id):
+        data = await asyncio.to_thread(_build_project_zip_sync, project_dir(project_id))
+    filename = f"{_safe_project_export_name(project.project_name)}-{datetime.now():%Y%m%d}.zip"
+    return data, filename
 
 
 async def write_project_file(

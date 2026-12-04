@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import io
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -859,3 +861,43 @@ async def test_delete_project_soft_deletes_metadata_and_removes_files(project_db
         await project_service.get_project_detail(project_id, user_id="u1")
     with pytest.raises(project_service.ProjectNotFoundError):
         await project_service.list_project_members(project_id)
+
+
+@pytest.mark.asyncio
+async def test_export_project_zip_keeps_full_directory_structure(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="导出项目",
+            project_files={"docs/guide.md": "指南", "docs/sub/data.csv": "a,b\n1,2"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+    await project_service.create_project_directory(project_id, directory_path="empty", user_id="u1")
+
+    data, filename = await project_service.export_project_zip(project_id, user_id="u1")
+
+    assert filename.startswith("导出项目-")
+    assert filename.endswith(".zip")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = set(archive.namelist())
+        assert {"docs/", "docs/sub/", "docs/guide.md", "docs/sub/data.csv", "empty/"} <= names
+        assert archive.read("docs/sub/data.csv").decode("utf-8") == "a,b\n1,2"
+
+
+@pytest.mark.asyncio
+async def test_export_project_zip_requires_membership(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="权限项目", project_files={"a.md": "A"}),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.export_project_zip(created["project_id"], user_id="stranger")
+
+
+def test_safe_project_export_name_replaces_illegal_characters():
+    assert project_service._safe_project_export_name('a/b:c*?"<>|') == "a_b_c_"
+    assert project_service._safe_project_export_name("  ") == "project"

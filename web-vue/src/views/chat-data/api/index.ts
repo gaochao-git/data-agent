@@ -168,6 +168,15 @@ export function deleteProject(projectId: string): Promise<ApiResponse<null>> {
   })
 }
 
+/** 导出项目文件为 zip（保留完整目录结构）。 */
+export function exportProjectZip(projectId: string): Promise<Blob> {
+  return request({
+    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/export`,
+    method: 'get',
+    responseType: 'blob'
+  }) as unknown as Promise<Blob>
+}
+
 export function getProjectMembers(
   projectId: string
 ): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {

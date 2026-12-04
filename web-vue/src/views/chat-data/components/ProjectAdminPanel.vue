@@ -4,7 +4,7 @@
  * 左侧展示全部项目与快捷操作，右侧维护项目文件、插件和成员。
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Delete, EditPen, MoreFilled, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, Download, EditPen, MoreFilled, Plus, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectEditorDialog from './ProjectEditorDialog.vue'
 import CodeFilePreview from './conversation/CodeFilePreview.vue'
@@ -15,6 +15,7 @@ import {
   deleteProject,
   deleteProjectDirectory,
   deleteProjectFileContent,
+  exportProjectZip,
   getProject,
   getProjectFileContent,
   getProjectFiles,
@@ -80,6 +81,7 @@ const memberRows = ref<ChatDataProjectMemberPayload[]>([])
 const membersDirty = ref(false)
 const savingMembers = ref(false)
 const deletingProject = ref(false)
+const exportingProject = ref(false)
 const memberDialogVisible = ref(false)
 const editingMemberIndex = ref<number | null>(null)
 const memberForm = reactive<ChatDataProjectMemberPayload>({
@@ -496,6 +498,42 @@ const deleteCurrentProject = async () => {
     console.error('删除项目失败:', err)
   } finally {
     deletingProject.value = false
+  }
+}
+
+const exportCurrentProject = async (
+  projectId: string = project.value?.project_id || '',
+  projectName: string = project.value?.project_name || ''
+) => {
+  if (!projectId) return
+  exportingProject.value = true
+  try {
+    const blob = await exportProjectZip(projectId)
+    // 业务失败时后端返回 JSON（HTTP 200），blob 请求不会走统一错误提示，这里补一次判断
+    if (blob.type.includes('application/json')) {
+      const text = await blob.text()
+      let message = '导出项目失败，请稍后重试'
+      try {
+        message = JSON.parse(text).msg || message
+      } catch {
+        // 非 JSON 正文保持默认提示
+      }
+      ElMessage.error(message)
+      return
+    }
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${projectName || 'project'}-${new Date().toISOString().slice(0, 10)}.zip`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } catch (err) {
+    console.error('导出项目失败:', err)
+    ElMessage.error('导出项目失败，请稍后重试')
+  } finally {
+    exportingProject.value = false
   }
 }
 
@@ -1145,6 +1183,15 @@ defineExpose({ ensureLoaded })
                   :icon="EditPen"
                   title="编辑项目"
                   @click.stop="openEditProject"
+                />
+                <el-button
+                  size="small"
+                  circle
+                  class="!m-0 !h-6 !w-6 !p-0"
+                  :icon="Download"
+                  :loading="exportingProject"
+                  title="导出项目 ZIP"
+                  @click.stop="exportCurrentProject(item.project_id, item.project_name)"
                 />
               </div>
             </div>

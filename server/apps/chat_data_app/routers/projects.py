@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request, status
-from fastapi.responses import JSONResponse
+import io
+from urllib.parse import quote
+
+from fastapi import APIRouter, Request, Response, status
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from apps.agent_app.workspace.skill_office_preview import render_skill_office_preview
 from utils.error_codes import ErrorCode
@@ -19,7 +22,7 @@ from ..schema import (
     ProjectUpdateRequest,
 )
 from ..services import project_service
-from . import JSON_API_RESPONSES
+from . import BINARY_RESPONSES, JSON_API_RESPONSES
 from .dependencies import _get_current_user
 
 logger = get_logger(__name__)
@@ -440,6 +443,31 @@ async def render_project_office_preview(
             data={"available": False, "reason": "preview_failed"},
             msg="Office 预览暂不可用",
         )
+
+
+@router.get("/{project_id}/export", responses=BINARY_RESPONSES)
+async def export_project(project_id: str, request: Request) -> Response:
+    """导出项目文件为 zip，保留完整目录结构与空目录。"""
+    try:
+        user_id, _ = _operator(request)
+        data, filename = await project_service.export_project_zip(project_id, user_id=user_id)
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        logger.error("导出项目失败: project_id=%s error=%s", project_id, exc, exc_info=True)
+        return business_response(
+            msg="导出项目失败，请稍后重试",
+            code=ErrorCode.CHATDATA_PROJECT_OPERATION_FAILED,
+            status="error",
+        )
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+            "Content-Length": str(len(data)),
+        },
+    )
 
 
 __all__ = ["router"]
