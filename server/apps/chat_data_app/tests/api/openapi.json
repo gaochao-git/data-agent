@@ -1708,6 +1708,51 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InternalQueryActionRequest": {
+        "description": "Trusted action request forwarded by the Query MCP server.",
+        "properties": {
+          "action": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "action_payload": {
+            "additionalProperties": true,
+            "title": "Action Payload",
+            "type": "object"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "datasource_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Datasource Id",
+            "type": "string"
+          },
+          "query_text": {
+            "default": "",
+            "title": "Query Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "datasource_id"
+        ],
+        "title": "InternalQueryActionRequest",
+        "type": "object"
+      },
       "LayoutUpdateRequest": {
         "description": "批量更新布局请求",
         "properties": {
@@ -2244,6 +2289,23 @@
         "title": "ProjectCreateRequest",
         "type": "object"
       },
+      "ProjectDirectoryCreateRequest": {
+        "description": "单个项目目录创建请求。",
+        "properties": {
+          "path": {
+            "description": "项目内目录相对路径",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ProjectDirectoryCreateRequest",
+        "type": "object"
+      },
       "ProjectFileChangeRequest": {
         "description": "项目配置保存时附带的一次性文件变更。",
         "properties": {
@@ -2361,6 +2423,31 @@
           }
         },
         "title": "ProjectMembersReplaceRequest",
+        "type": "object"
+      },
+      "ProjectNodeMoveRequest": {
+        "description": "项目文件或目录移动、重命名请求。",
+        "properties": {
+          "source_path": {
+            "description": "源文件或目录相对路径",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Source Path",
+            "type": "string"
+          },
+          "target_path": {
+            "description": "目标文件或目录相对路径",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Target Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_path",
+          "target_path"
+        ],
+        "title": "ProjectNodeMoveRequest",
         "type": "object"
       },
       "ProjectUpdateRequest": {
@@ -13310,7 +13397,7 @@
     },
     "/api/chatdata/projects/{project_id}/files": {
       "get": {
-        "description": "项目文件清单：只给路径、大小与更新时间，正文按文件单独拉取。",
+        "description": "项目文件与目录清单：文件只给元信息，正文按文件单独拉取。",
         "operationId": "list_project_files_api_chatdata_projects__project_id__files_get",
         "parameters": [
           {
@@ -13519,6 +13606,177 @@
           }
         ],
         "summary": "Write Project File",
+        "tags": [
+          "ChatData 通用智能体项目"
+        ]
+      }
+    },
+    "/api/chatdata/projects/{project_id}/files/directories": {
+      "delete": {
+        "description": "递归删除项目目录。",
+        "operationId": "delete_project_directory_api_chatdata_projects__project_id__files_directories_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory_path",
+            "required": true,
+            "schema": {
+              "title": "Directory Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Project Directory",
+        "tags": [
+          "ChatData 通用智能体项目"
+        ]
+      },
+      "post": {
+        "description": "创建项目目录。",
+        "operationId": "create_project_directory_api_chatdata_projects__project_id__files_directories_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectDirectoryCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Create Project Directory",
+        "tags": [
+          "ChatData 通用智能体项目"
+        ]
+      }
+    },
+    "/api/chatdata/projects/{project_id}/files/node": {
+      "put": {
+        "description": "移动或重命名项目文件、目录。",
+        "operationId": "move_project_node_api_chatdata_projects__project_id__files_node_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectNodeMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Move Project Node",
         "tags": [
           "ChatData 通用智能体项目"
         ]
@@ -15697,6 +15955,51 @@
         "summary": "Get File Content Api",
         "tags": [
           "ChatData 上传文件"
+        ]
+      }
+    },
+    "/internal/query/actions": {
+      "post": {
+        "description": "Execute one trusted ChatData query action for the Query MCP server.",
+        "operationId": "execute_query_action_internal_query_actions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InternalQueryActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Execute Query Action",
+        "tags": [
+          "ChatData Internal Query"
         ]
       }
     }

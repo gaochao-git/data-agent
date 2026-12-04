@@ -53,6 +53,24 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 - `query_execute` 未指定成员时，自动使用当前用户允许的全部成员。
 - 后续接入真实权限接口时，只替换 `permissions.py` 中的 provider 工厂。
 
+## 安全边界（部署约束）
+
+- `tools/call` 的 `_meta.user_id` / `user_name` 是**可信通道**：本 server 不校验身份来源，
+  直接把它作为调用者身份转发给 ChatData；第三方客户端不注入时字段为空，调用会因
+  「缺少可信调用者身份」被拒绝。
+- ChatData 内部接口 `POST /internal/query/actions` 只校验
+  `CHAT_DATA_INTERNAL_SERVICE_TOKEN`，并**以传入的 `user_id` 作为已认证用户**做后续
+  授权（`list_authorized_execution_targets_async`、语义模型校验、结果归属等都使用该值）。
+  因此伪造 `user_id` 等价于冒用他人身份获得其数据源组与执行成员权限。
+- 入口鉴权是静态 `MCP_AUTH_TOKEN`（Bearer），成员可见性过滤是 `permissions.py` 的
+  mock provider（未配置时沿用后端授权结果），两者都不构成对调用者身份的二次校验。
+- 所以本 server **必须只在可信网络内可达**：同机部署把 `QUERY_MCP_HOST` 设为
+  `127.0.0.1`；跨机部署用防火墙/安全组限制来源，禁止公网暴露。
+  `MCP_AUTH_TOKEN` 与 `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 按 `SERVICE_AUTH_TOKEN`
+  同等级保密，不得下发到浏览器或终端用户。
+- `.env.example` 中 `QUERY_MCP_HOST=0.0.0.0` 是便于容器/跨机联调的默认值，
+  生产部署需按上述口径显式收紧监听范围。
+
 ## Lifecycle
 
 ```bash
