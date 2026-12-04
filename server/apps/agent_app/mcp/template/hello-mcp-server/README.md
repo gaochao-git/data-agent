@@ -8,6 +8,8 @@
 - `caller_context()`：在服务端读取验签后的调用者上下文，不把用户 ID/用户名回传给模型。
 
 `mcp_auth.py` 单独承载 JWT 验签，`server.py` 只负责组装与启动。
+正常接入不需要修改 `mcp_auth.py`，只需配置 `.env` 并在 `server.py` 中注册工具；
+只有更换认证方式或 MCP 框架时才需要调整，且必须保留 RS256、`aud` 校验和只信任验签 claims 的约束。
 公钥统一放在项目固定位置 `server/conf/public.pem`。私钥只由 ChatData 项目持有。
 模板不携带任何密钥文件。
 
@@ -93,8 +95,9 @@ ChatData 会在每次 `tools/list`、`tools/call` 和健康探测前签发新的
 - `sub` → `user_id`：权限判断、数据过滤和审计的唯一依据，缺失时直接拒绝；
 - `user_name`：只用于展示和审计；调用下游内部接口时应一并透传（如审计日志、操作人字段），不能用于权限判断；
 - `jti`：调用审计标识；
+- `iat`：签名时间，审计应使用它（或 server 自身时钟）；
 - `ctx`：可信业务上下文的扩展位（当前为 `project_id` / `conversation_id`）；未来新增需要防篡改的字段放这里；
-- `request_time`：来自请求 `_meta`，由 ChatData 在调用时生成。
+- `request_time`：来自请求 `_meta`，未签名，只用于展示。
 
 工具实现示例：
 
@@ -114,6 +117,7 @@ def caller_context(ctx):
         "authenticated": True,
         "user_id_received": bool(user_id),
         "user_name_received": bool(user_name),
+        "issued_at_received": bool(claims.get("iat")),
         "request_time_received": bool((ctx.request_context.meta or {}).get("request_time")),
     }
 ```

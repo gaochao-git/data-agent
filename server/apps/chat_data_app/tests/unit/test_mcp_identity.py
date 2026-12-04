@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import time
 from pathlib import Path
@@ -144,6 +145,38 @@ def test_chatdata_requires_exactly_one_private_key_source(monkeypatch, rsa_keys)
         ChatDataMcpIdentity().issue_access_token(
             McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
+def test_private_key_file_rejects_group_or_other_permissions(monkeypatch, tmp_path, rsa_keys):
+    private_key, _public_key = rsa_keys
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o644)
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
+
+    with pytest.raises(RuntimeError, match="permissions are too open"):
+        ChatDataMcpIdentity().issue_access_token(
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+        )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
+def test_private_key_file_accepts_owner_only_permissions(monkeypatch, tmp_path, rsa_keys):
+    private_key, _public_key = rsa_keys
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o600)
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
+
+    issued = ChatDataMcpIdentity().issue_access_token(
+        McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+    )
+
+    assert issued.token
+    assert issued.expires_at > int(time.time())
 
 
 def test_identity_registry_fails_closed_before_registration(monkeypatch):

@@ -65,8 +65,10 @@ async def tool(action: str, ctx: Context) -> str:
 ```
 
 `read_caller_context()` 返回 `CallerContext`，包含 `user_id`、`user_name`、
-`request_time`、`jti`、`project_id`、`conversation_id`。每个 server 自己维护
-`mcp_auth.py` 和 `request_context.py`，不引用根目录公共代码。
+`request_time`、`issued_at`、`jti`、`project_id`、`conversation_id`。其中
+`request_time` 来自未签名的 `_meta`，只用于展示；审计请使用签名 claims 推导的
+`issued_at`。每个 server 自己维护 `mcp_auth.py` 和 `request_context.py`，
+不引用根目录公共代码。
 
 调用者信息会同时写入标准日志和本 server 的诊断日志文件：
 

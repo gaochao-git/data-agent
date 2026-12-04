@@ -100,11 +100,11 @@ def _audit(ctx: Context, action: str) -> CallerContext:
     if not caller.user_id:
         raise ToolError("缺少可信调用者身份")
     logger.info(
-        "tool=data_profiling action=%s user_id=%s user_name=%s request_time=%s jti=%s",
+        "tool=data_profiling action=%s user_id=%s user_name=%s issued_at=%s jti=%s",
         action,
         caller.user_id,
         caller.user_name,
-        caller.request_time,
+        caller.issued_at,
         caller.jti,
     )
     return caller

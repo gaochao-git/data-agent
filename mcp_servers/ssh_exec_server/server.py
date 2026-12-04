@@ -376,15 +376,15 @@ async def ssh_exec(
     if not caller.user_id:
         raise ToolError("缺少可信调用者身份")
     logger.info(
-        "ssh_exec caller: user_id=%s user_name=%s request_time=%s action=%s",
+        "ssh_exec caller: user_id=%s user_name=%s issued_at=%s action=%s",
         caller.user_id,
         caller.user_name,
-        caller.request_time,
+        caller.issued_at,
         action,
     )
     debug_log(
         f"ssh_exec caller: user_id={caller.user_id} user_name={caller.user_name} "
-        f"request_time={caller.request_time} action={action}"
+        f"issued_at={caller.issued_at} action={action}"
     )
     if action == "help":
         return json_dumps({"status": "ok", "data": _help_payload()}, indent=2)

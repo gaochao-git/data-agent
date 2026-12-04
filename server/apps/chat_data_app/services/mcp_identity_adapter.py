@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -49,8 +50,18 @@ def _private_key() -> str:
         return inline.replace("\\n", "\n")
     if not key_file:
         raise RuntimeError(f"{MCP_IDENTITY_PRIVATE_KEY_ENV} or {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} is required")
+    path = Path(key_file)
+    if os.name != "nt":
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except OSError as exc:
+            raise RuntimeError(f"Failed to stat {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV}: {exc}") from exc
+        if mode & 0o077:
+            raise RuntimeError(
+                f"{MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} permissions are too open: {mode:o}, expected 600"
+            )
     try:
-        return Path(key_file).read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8")
     except OSError as exc:
         raise RuntimeError(f"Failed to read {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV}: {exc}") from exc
 

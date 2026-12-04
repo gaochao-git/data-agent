@@ -53,6 +53,7 @@ def caller_context(ctx: Context) -> dict[str, str | bool]:
         "authenticated": True,
         "user_id_received": bool(user_id),
         "user_name_received": bool(user_name),
+        "issued_at_received": bool(claims.get("iat")),
         "request_time_received": bool(str(meta.get("request_time") or "").strip()),
     }
 

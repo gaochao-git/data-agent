@@ -130,8 +130,9 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 - server 调用下游内部接口时，`user_id` 用于权限判断，`user_name` 用于展示/审计，二者一并透传。
 - `datasource_id` 属于 Query/Dashboard MCP 自身的部署配置，不由 Agent 或项目传入。
 
-查询插件场景还会在 `_meta` 附加可信的 `conversation_id`、`query_text`。`request_time`
-在每次实际调用时由系统生成。模型只能生成工具业务入参，不能覆盖这些上下文字段。
+查询插件场景还会在 `_meta` 附加 `conversation_id`、`query_text`。`request_time`
+在每次实际调用时由系统生成，但 `_meta` 未签名，只能用于展示；审计时间应使用
+JWT 中已签名的 `iat`。模型只能生成工具业务入参，不能覆盖这些上下文字段。
 这些字段不会自动进入模型上下文；server 不应把 `user_id/user_name` 原样作为工具结果返回。
 
 插件可在 `tools.<工具名>.required_skills` 声明技能前置。该声明进入 LangChain 工具

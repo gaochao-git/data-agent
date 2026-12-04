@@ -64,7 +64,7 @@ def _audit(tool: str, ctx: Context, **details: Any) -> CallerContext:
         raise ToolError("缺少可信调用者身份")
     suffix = " ".join(f"{key}={value}" for key, value in details.items())
     message = (
-        f"tool={tool} user_id={caller.user_id} user_name={caller.user_name} request_time={caller.request_time} {suffix}"
+        f"tool={tool} user_id={caller.user_id} user_name={caller.user_name} issued_at={caller.issued_at} {suffix}"
     ).strip()
     logger.info(message)
     diagnostic_log(message)

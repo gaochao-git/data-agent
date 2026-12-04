@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -91,6 +92,7 @@ def test_read_caller_context_has_no_identity_without_verified_token(read_caller_
     assert caller.user_id == ""
     assert caller.user_name == ""
     assert caller.request_time == ""
+    assert caller.issued_at == ""
     assert caller.authenticated is False
 
 
@@ -114,6 +116,7 @@ def test_read_caller_context_uses_claims_only(monkeypatch, request_context_modul
         claims={
             "sub": "u_10001",
             "user_name": "测试用户",
+            "iat": 1764820800,
             "jti": "jti-1",
             "ctx": {"project_id": "p_1", "conversation_id": "c_1"},
         },
@@ -136,6 +139,7 @@ def test_read_caller_context_uses_claims_only(monkeypatch, request_context_modul
     assert caller.project_id == "p_1"
     assert caller.conversation_id == "c_1"
     assert caller.request_time == "2026-12-04 12:00:00"
+    assert caller.issued_at == time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1764820800))
 
 
 def test_percent_encoded_username_header_round_trips():
