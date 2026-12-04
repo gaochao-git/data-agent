@@ -4,8 +4,9 @@
 （见 ``agent/plugins/``）。环境变量独立挂载 MCP server 暂不启用（
 独立挂载/管理页面后续提供），届时在此恢复多来源合并即可。
 
-插件可声明 ``required=true``：这种 MCP 是能力主链路的一部分，配置解析失败、
-鉴权缺失、未通过准入或运行期枚举失败都必须直接报错。非必需 MCP 仍按单条配置隔离。
+插件可在安装时声明 ``required=true``，用于表达该 MCP 属于插件的核心能力；
+管理端安装校验会严格失败。运行期任一 MCP 的配置、准入或连接失败都只跳过该 server，
+不能中断智能体基础问答和其它工具装配。
 """
 
 from __future__ import annotations
@@ -285,23 +286,16 @@ def load_mcp_server_configs(
         plugin_entries = []
     for index, entry in enumerate(plugin_entries):
         entry_source = f"plugin mcp_servers[{index}]"
-        entry_required = bool(entry.get("required")) if isinstance(entry, dict) else False
         try:
             config = parse_mcp_server_config(entry, source=entry_source)
         except MCPServerConfigError as err:
-            if entry_required:
-                raise
             logger.warning("忽略非法 MCP 配置: %s", err)
             continue
         if not config.enabled:
             continue
         if not _admit_config(config, entry_source):
-            if config.required:
-                raise MCPServerConfigError(f"{entry_source}: 必需 MCP server 未通过准入")
             continue
         if config.server_id in seen_ids:
-            if config.required:
-                raise MCPServerConfigError(f"{entry_source}: 必需 MCP server id 重复: {config.server_id}")
             logger.warning("MCP server id 重复，忽略: %s", config.server_id)
             continue
         seen_ids.add(config.server_id)

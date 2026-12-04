@@ -519,11 +519,9 @@ def _load_spec_mcp_tools(
     query_text: str | None = None,
     project_id: str | None = None,
 ) -> list:
-    """装配规格允许时枚举 MCP/插件工具；必需 MCP 失败必须中断装配。"""
+    """装配规格允许时枚举 MCP/插件工具；单个 MCP 失败只降级为无该 server 工具。"""
     if not spec.enable_mcp_tools:
         return []
-    from .mcp.config import MCPServerConfigError
-    from .mcp.manager import MCPRequiredServerError
 
     effective_server_ids = spec.mcp_server_ids if server_ids is None else server_ids
     try:
@@ -543,10 +541,8 @@ def _load_spec_mcp_tools(
         warn_long_mcp_descriptions(tools)
         return tools
 
-    except (MCPRequiredServerError, MCPServerConfigError):
-        raise
     except Exception as err:
-        logger.warning("[data_agent] MCP 工具加载失败，跳过: %s", err)
+        logger.warning("[data_agent] MCP 工具加载失败，跳过 MCP 能力并继续基础问答: %s", err)
         return []
 
 

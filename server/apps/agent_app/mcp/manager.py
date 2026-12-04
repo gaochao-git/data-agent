@@ -9,7 +9,8 @@
 - 工具枚举结果按 TTL + 配置指纹缓存（``CHAT_DATA_MCP_TOOLS_CACHE_TTL_SECONDS``），
   装配 agent 时同步读取缓存，未命中才真正连接；manifest/工具策略一变即失效，
   不需要重启，也不依赖跨 worker 广播。
-- 插件声明的必需 MCP 枚举失败必须中断装配；可选 MCP 仍按单 server 隔离并跳过。
+- 任一 MCP 枚举失败都只跳过该 server；``required=true`` 仅在插件安装/管理阶段严格校验，
+  运行期不阻断智能体基础问答和其它工具装配。
 - 挂到 LangChain 的工具名统一加 ``mcp_`` 前缀并拼接 server id
   （``mcp_<server_id>_<tool>``），与内置注册表名空间隔离，杜绝撞名。
 - ``ping`` 已随 2026-07-28 移除：健康检查改为 initialize/discover + 一次
@@ -66,10 +67,6 @@ _JSON_TYPE_MAP: dict[str, Any] = {
     "array": list,
     "object": dict,
 }
-
-
-class MCPRequiredServerError(RuntimeError):
-    """插件声明为必需的 MCP server 在运行期不可用。"""
 
 
 def _contains_timeout_error(error: BaseException) -> bool:
@@ -403,18 +400,11 @@ class MCPToolManager:
                 if ttl_ms is not None:
                     server_ttls.append(ttl_ms)
             except Exception as err:
-                if config.required:
-                    logger.error(
-                        "必需 MCP server 工具枚举失败: id=%s transport=%s err=%s",
-                        config.server_id,
-                        config.transport,
-                        err,
-                    )
-                    raise MCPRequiredServerError(f"必需 MCP server {config.server_id} 工具枚举失败: {err}") from err
                 logger.warning(
-                    "MCP server 工具枚举失败（跳过该 server）: id=%s transport=%s err=%s",
+                    "MCP server 工具枚举失败（跳过该 server）: id=%s transport=%s required=%s err=%s",
                     config.server_id,
                     config.transport,
+                    config.required,
                     err,
                 )
         tools = _dedupe_qualified_names(tools)
@@ -767,7 +757,6 @@ def load_mcp_tools(
 
 
 __all__ = [
-    "MCPRequiredServerError",
     "MCPToolInfo",
     "MCPToolManager",
     "authorize_mcp_server_config",

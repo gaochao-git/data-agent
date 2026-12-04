@@ -11,7 +11,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `config.py` | server 配置解析与校验：当前来源为**当前用户可见的已启用插件 `mcp_servers` 声明**（独立挂载后续提供）；可选 server 非法/未通过准入时告警跳过，`required=true` 的 server 配置失败直接阻断装配 |
+| `config.py` | server 配置解析与校验：当前来源为**当前用户可见的已启用插件 `mcp_servers` 声明**（独立挂载后续提供）；任一 server 非法、未通过准入或重复时告警跳过，`required=true` 只在插件安装/管理阶段严格校验，运行期不阻断基础问答 |
 | `manager.py` | 按可信用户与项目上下文枚举和调用、会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹与调用者身份提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
 | `catalog.py` | 工具检索目录（手写 BM25，零新增依赖）+ `mcp_tool_search` 按需检索工具；两级加载的第二级，见下文 |
 

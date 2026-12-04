@@ -193,12 +193,12 @@ def test_spec_mcp_server_ids_pass_through_to_load(monkeypatch):
     assert calls[-1] == (None, "李四", "10002", None, None, None)
 
 
-def test_query_mcp_load_failure_is_fatal(monkeypatch):
+def test_query_mcp_load_failure_is_fail_soft(monkeypatch):
     from apps.agent_app.data_agent import _load_spec_mcp_tools
     from apps.agent_app.mcp import manager as mcp_manager
 
     def fail_load(**_kwargs):
-        raise mcp_manager.MCPRequiredServerError("authentication failed")
+        raise RuntimeError("authentication failed")
 
     monkeypatch.setattr(mcp_manager, "load_mcp_tools", fail_load)
     spec = AgentAssemblySpec(
@@ -207,8 +207,7 @@ def test_query_mcp_load_failure_is_fatal(monkeypatch):
         build_system_prompt=lambda _o, _r: "p",
     )
 
-    with pytest.raises(mcp_manager.MCPRequiredServerError, match="authentication failed"):
-        _load_spec_mcp_tools(spec, username="张三", user_id="10001")
+    assert _load_spec_mcp_tools(spec, username="张三", user_id="10001") == []
 
 
 def test_resolve_search_service_off_and_auto_below_threshold():

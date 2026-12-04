@@ -39,8 +39,8 @@ Query MCP 侧配置对应公钥和 audience。JWT `iss` 固定为 `chatdata`，�
 
 语义模型治理在项目文件侧完成；Agent 侧不再提供治理技能或 YAML 自检 MCP 工具。
 
-该 MCP 声明为 `required=true`：未安装/未启用插件时 Agent 没有查询能力；插件启用后，
-配置缺失、连接失败、鉴权失败或工具不可用都会阻断 Agent 装配，不静默降级。
+该 MCP 声明为 `required=true`：插件安装时会严格校验 MCP 配置。运行期连接、鉴权或
+工具枚举失败只跳过该 MCP，Agent 仍可进行基础问答和其它可用工具调用。
 
 ## dashboard-builder 看板插件
 
@@ -66,7 +66,7 @@ Query MCP 侧配置对应公钥和 audience。JWT `iss` 固定为 `chatdata`，�
 
 注意事项：
 
-- 该示例插件未声明 `required=true`，server 未启动时 agent 装配 fail-soft（告警跳过该 server）；
+- server 未启动或鉴权失败时 agent 装配 fail-soft（告警跳过该 server）；
 - `tools.<工具名>.label`（可选）：原始工具名 → 用户可见中文友好名，作用于前端工具卡片
   标题与 MCP 工具检索目录；`approval` 控制审批档位，`required_skills` 声明调用前必须加载的技能；
 - `fault-ssh` 上游按 `mcp_servers/ssh_exec_server/config.py` 使用本 server 的 SSH 私钥配置连接目标机

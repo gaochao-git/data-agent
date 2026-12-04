@@ -19,6 +19,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from mcp_servers.dashboard_server import mcp_auth as dashboard_auth
+from mcp_servers.data_profiling_server import mcp_auth as data_profiling_auth
+from mcp_servers.data_profiling_server import request_context as data_profiling_request_context
 from mcp_servers.db_query_server import mcp_auth as db_auth
 from mcp_servers.ontology_query_server import mcp_auth as ontology_auth
 from mcp_servers.query_server import mcp_auth
@@ -294,6 +296,36 @@ def test_read_caller_context_does_not_read_identity_from_meta(monkeypatch):
     assert caller.jti == ""
 
 
+def test_data_profiling_context_ignores_spoofed_identity_meta(monkeypatch):
+    token = AccessToken(
+        token="signed",
+        client_id="chatdata-data-profiling",
+        scopes=[],
+        subject="u_10001",
+        claims=_claims(aud="chatdata-data-profiling"),
+    )
+    monkeypatch.setattr(data_profiling_request_context, "get_access_token", lambda: token)
+    ctx = SimpleNamespace(
+        request_context=SimpleNamespace(
+            meta={
+                "user_id": "attacker",
+                "user_name": "伪造用户",
+                "request_time": "2026-12-04 12:00:00",
+                "conversation_id": "meta-conv",
+            }
+        )
+    )
+
+    caller = data_profiling_request_context.read_caller_context(ctx)
+
+    assert caller.user_id == "u_10001"
+    assert caller.user_name == "测试用户"
+    assert caller.jti == "jti-1"
+    assert caller.project_id == "p_1"
+    assert caller.conversation_id == "c_1"
+    assert caller.request_time == "2026-12-04 12:00:00"
+
+
 @pytest.mark.asyncio
 async def test_member_permission_never_uses_user_name():
     provider = MockMemberPermissionProvider(permissions={"测试用户": frozenset({"m1"}), "*": frozenset()})
@@ -324,12 +356,20 @@ def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
     "auth_module,audience",
     [
         (dashboard_auth, "chatdata-dashboard"),
+        (data_profiling_auth, "chatdata-data-profiling"),
         (db_auth, "chatdata-db-query"),
         (ontology_auth, "chatdata-ontology"),
         (mcp_auth, "chatdata-query"),
         (ssh_auth, "chatdata-ssh"),
     ],
-    ids=["dashboard_server", "db_query_server", "ontology_query_server", "query_server", "ssh_exec_server"],
+    ids=[
+        "dashboard_server",
+        "data_profiling_server",
+        "db_query_server",
+        "ontology_query_server",
+        "query_server",
+        "ssh_exec_server",
+    ],
 )
 async def test_every_mcp_server_supports_jwt_verification(monkeypatch, rsa_keys, auth_module, audience):
     private_key, public_key = rsa_keys

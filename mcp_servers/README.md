@@ -12,6 +12,7 @@
 | --- | --- | --- | --- |
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
+| `data_profiling_server` | `MCP_PORT`（3003） | `data_profiling` | 单物理库 MySQL/Hive 只读剖析 |
 | `query_server` | `QUERY_MCP_PORT`（3004） | 3 个查询工具 | `plugins/chatdata-query` 的查询边界 |
 | `ontology_query_server` | `ONTOLOGY_MCP_PORT`（3005） | 4 个本体工具 | `plugins/ontology-query` 的独立本体只读查询边界 |
 | `dashboard_server` | `DASHBOARD_MCP_PORT`（3006） | `validate` | `plugins/dashboard-builder` 的独立 SQL 看板校验边界 |
@@ -131,6 +132,8 @@ mcp_servers/ontology_query_server/start.sh
   `CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
 - `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、JWT 公钥/audience、
   `ONTOLOGY_DB_*`、查询超时与行数上限。
+- `data_profiling_server/.env`：`MCP_HOST`、`MCP_PORT`、JWT 公钥/audience，
+  以及当前实例唯一物理库的 `MCP_DATA_PROFILING_*` 连接、超时与行数配置。
 - `db_query_server/.env` 与 `ssh_exec_server/.env`：端口、JWT 公钥约束，以及各自的目标系统只读凭据。
 
 JWT `iss` 在 ChatData 和所有 MCP Server 中固定为 `chatdata`，不再通过环境变量配置。
@@ -168,8 +171,8 @@ mcp_servers/
 - 本机系统代理会劫持 localhost 请求（表现为 502）：Query MCP 联调时在自己的
   `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
 - Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；MCP 地址和插件
-  `identity` 都来自插件 manifest。连接失败、鉴权失败或
-  三个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
+  `identity` 都来自插件 manifest。运行期连接、鉴权或工具枚举失败只跳过 Query MCP，
+  智能体仍可完成基础问答和其它可用工具调用。
 - Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；MCP 地址由插件
   manifest 声明。看板卡片使用直接 SQL，
   不接受语义模型 ID。

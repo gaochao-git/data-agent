@@ -27,7 +27,6 @@ from apps.agent_app.mcp.config import (  # noqa: E402
     parse_mcp_server_config,
 )
 from apps.agent_app.mcp.manager import (  # noqa: E402
-    MCPRequiredServerError,
     MCPToolInfo,
     MCPToolManager,
     build_langchain_tools,
@@ -347,7 +346,7 @@ def test_load_required_plugin_mcp_server_uses_manifest_url(monkeypatch):
     assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
 
 
-def test_load_required_plugin_mcp_server_rejects_env_placeholder(monkeypatch):
+def test_load_required_plugin_mcp_server_skips_env_placeholder(monkeypatch):
     from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
@@ -361,11 +360,10 @@ def test_load_required_plugin_mcp_server_rejects_env_placeholder(monkeypatch):
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
 
-    with pytest.raises(MCPServerConfigError, match="http"):
-        load_mcp_server_configs()
+    assert load_mcp_server_configs() == []
 
 
-def test_load_required_plugin_mcp_server_requires_identity(monkeypatch):
+def test_load_required_plugin_mcp_server_skips_missing_identity(monkeypatch):
     from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
@@ -378,11 +376,10 @@ def test_load_required_plugin_mcp_server_requires_identity(monkeypatch):
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
 
-    with pytest.raises(MCPServerConfigError, match="identity"):
-        load_mcp_server_configs()
+    assert load_mcp_server_configs() == []
 
 
-def test_load_required_plugin_mcp_server_rejects_invalid_config(monkeypatch):
+def test_load_required_plugin_mcp_server_skips_invalid_config(monkeypatch):
     from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
@@ -396,8 +393,7 @@ def test_load_required_plugin_mcp_server_rejects_invalid_config(monkeypatch):
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
 
-    with pytest.raises(MCPServerConfigError, match="http"):
-        load_mcp_server_configs()
+    assert load_mcp_server_configs() == []
 
 
 # ============ 工具名 ============
@@ -463,7 +459,7 @@ async def test_list_tools_async_fail_soft_on_bad_server():
 
 
 @pytest.mark.asyncio
-async def test_list_tools_async_fails_closed_for_required_server():
+async def test_list_tools_async_skips_failed_required_server():
     @asynccontextmanager
     async def factory(_config):
         raise RuntimeError("query mcp unavailable")
@@ -485,8 +481,7 @@ async def test_list_tools_async_fails_closed_for_required_server():
         ],
     )
 
-    with pytest.raises(MCPRequiredServerError, match="query mcp unavailable"):
-        await manager.list_tools_async(user_id="10001")
+    assert await manager.list_tools_async(user_id="10001") == []
 
 
 @pytest.mark.asyncio

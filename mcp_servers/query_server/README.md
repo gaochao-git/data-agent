@@ -102,5 +102,5 @@ Runtime PID and logs live in `.run/`.
 并配置 ChatData 侧 `MCP_IDENTITY_PRIVATE_KEY_FILE`。
 `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 必须是 ChatData `SERVICE_AUTH_TOKEN` 解密后的明文。
 
-插件将本 MCP 声明为必需依赖，不做故障静默降级：连接失败、鉴权失败或工具不完整会
-直接阻断 Agent 装配，不存在内建兼容工具。
+插件安装时会严格校验本 MCP 的配置。运行期连接失败、鉴权失败或工具不完整只会让本轮
+缺少 Query 工具，不阻断智能体基础问答和其它工具调用。
