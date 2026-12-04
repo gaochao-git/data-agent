@@ -276,14 +276,14 @@ def test_load_required_plugin_mcp_server_resolves_env_placeholders(monkeypatch):
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3003/mcp")
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
     monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", "mcp-token")
 
     configs = load_mcp_server_configs()
 
     assert [config.server_id for config in configs] == ["chatdata"]
     query_config = configs[0]
-    assert query_config.url == "http://127.0.0.1:3003/mcp"
+    assert query_config.url == "http://127.0.0.1:3004/mcp"
     assert query_config.headers == {"Authorization": "Bearer mcp-token"}
     assert query_config.required is True
     assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
@@ -302,7 +302,7 @@ def test_load_required_plugin_mcp_server_requires_token(monkeypatch):
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3003/mcp")
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
     monkeypatch.delenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", raising=False)
 
     with pytest.raises(MCPServerConfigError, match="CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN"):

@@ -141,20 +141,22 @@ async def open_mcp_session(
     """
     if config.transport != "streamable_http":
         raise ValueError(f"只支持 streamable_http，当前: {config.transport}")
-    if config.headers:
-        # 2.x 的 streamable_http_client 不再接受 headers 参数，
-        # 以携带默认 headers 的 httpx2 客户端注入（生命周期随连接关闭）。
-        import httpx2
-
-        http_client = httpx2.AsyncClient(headers=dict(config.headers))
-        server: Any = streamable_http_client(config.url, http_client=http_client)
-    else:
-        server = config.url
 
     connect_timeout = (
         connect_timeout_seconds if connect_timeout_seconds is not None else default_mcp_connect_timeout_seconds()
     )
+    # 2.x 的 streamable_http_client 不再接受 headers 参数。始终注入自己的
+    # httpx2 客户端，既承载插件 headers，也让传输层 read timeout 与工具级超时一致；
+    # SDK 内部的默认客户端只有 5 秒，会提前截断正常的长查询。
+    import httpx2
+
+    http_client = httpx2.AsyncClient(
+        headers=dict(config.headers),
+        timeout=httpx2.Timeout(timeout_seconds, connect=connect_timeout),
+    )
+    server: Any = streamable_http_client(config.url, http_client=http_client)
     async with AsyncExitStack() as stack:
+        await stack.enter_async_context(http_client)
         client = Client(server, mode="auto", read_timeout_seconds=float(timeout_seconds))
         # 只把握手包在 connect timeout 内；进入后仍用工具级 read timeout。
         async with asyncio.timeout(connect_timeout):

@@ -16,7 +16,7 @@ def test_data_analyzing_is_not_a_system_skill():
 
 
 def test_query_plugin_manifest_declares_required_mcp_and_five_tools(monkeypatch):
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3003/mcp")
+    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
     monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN", "test-token")
 
     manifest = load_plugin_manifest(QUERY_PLUGIN_DIR)

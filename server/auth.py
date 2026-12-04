@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 from fastapi import Request, status
 from fastapi.security import APIKeyHeader
@@ -35,9 +36,10 @@ def _normalize_header_text(value: str | None) -> str:
     if not value:
         return ""
     try:
-        return value.encode("latin-1").decode("utf-8").strip()
+        normalized = value.encode("latin-1").decode("utf-8")
     except UnicodeError:
-        return value.strip()
+        normalized = value
+    return unquote(normalized).strip()
 
 
 def validate_service_token(token: str | None) -> None:

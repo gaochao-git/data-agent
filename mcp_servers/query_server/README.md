@@ -29,15 +29,26 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 - `CHAT_DATA_INTERNAL_SERVICE_TOKEN`
 - `CHAT_DATA_INTERNAL_TIMEOUT_SECONDS`
 
-启动：
+## Lifecycle
 
 ```bash
 cd mcp_servers/query_server
 cp .env.example .env
 python -m pip install -r requirements.txt
-cd ../..
-python -m mcp_servers.query_server
+./start.sh
+./status.sh
+./restart.sh
+./stop.sh
 ```
+
+`start.sh` and `restart.sh` default to `python3`. Set `PYTHON_BIN` when the MCP SDK is
+installed in a different interpreter:
+
+```bash
+PYTHON_BIN=/path/to/python ./start.sh
+```
+
+Runtime PID and logs live in `.run/`.
 
 启动时只加载 `mcp_servers/query_server/.env`。
 

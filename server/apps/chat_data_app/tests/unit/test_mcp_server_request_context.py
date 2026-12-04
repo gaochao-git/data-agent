@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 
@@ -15,6 +16,8 @@ if str(_REPO_ROOT) not in sys.path:
 from mcp_servers.db_query_server.request_context import read_caller_context as read_db_context  # noqa: E402
 from mcp_servers.query_server.request_context import read_caller_context as read_query_context  # noqa: E402
 from mcp_servers.ssh_exec_server.request_context import read_caller_context as read_ssh_context  # noqa: E402
+
+from auth import _normalize_header_text  # noqa: E402
 
 _MCP_ROOT = _REPO_ROOT / "mcp_servers"
 _INDEPENDENT_SERVERS = ("db_query_server", "query_server", "ssh_exec_server")
@@ -72,6 +75,11 @@ def test_read_caller_context_tolerates_missing_meta(read_caller_context):
     assert caller.authenticated is False
 
 
+def test_percent_encoded_username_header_round_trips():
+    assert _normalize_header_text(quote("测试用户", safe="")) == "测试用户"
+    assert _normalize_header_text(quote("A%B", safe="")) == "A%B"
+
+
 def test_db_query_reads_caller_context_without_exposing_it(monkeypatch):
     from mcp_servers.db_query_server import server as db_server
 
@@ -125,7 +133,7 @@ def test_query_mcp_builds_trusted_internal_request(monkeypatch):
     assert headers == {
         "X-Service-Token": "service-token",
         "X-User-Id": "10001",
-        "X-Username": "测试用户",
+        "X-Username": quote("测试用户", safe=""),
     }
     assert body == {
         "datasource_id": "ds_a",
@@ -140,6 +148,8 @@ def test_query_mcp_execute_preserves_internal_query_protocol(monkeypatch):
     async def fake_call_internal(_ctx, *, action, action_payload):
         assert action == "execute_query"
         assert action_payload["sql"] == "select 1"
+        assert "dsl" not in action_payload
+        assert "semantic_config_id" not in action_payload
         return {"payload": {"success": True, "data": [{"v": 1}]}, "query_mode": "sql"}
 
     monkeypatch.setattr(query_server, "_call_internal", fake_call_internal)

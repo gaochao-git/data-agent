@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from mcp.server.mcpserver import Context, MCPServer
@@ -41,6 +42,11 @@ def _meta_value(ctx: Context, name: str) -> str:
     return str((ctx.request_context.meta or {}).get(name) or "").strip()
 
 
+def _http_header_text(value: str) -> str:
+    """Carry arbitrary text through ASCII-only HTTP header values."""
+    return quote(value, safe="")
+
+
 def _request_context(ctx: Context) -> tuple[dict[str, str], dict[str, Any]]:
     caller = read_caller_context(ctx)
     if not caller.user_id:
@@ -56,7 +62,7 @@ def _request_context(ctx: Context) -> tuple[dict[str, str], dict[str, Any]]:
     headers = {
         "X-Service-Token": _internal_service_token(),
         "X-User-Id": caller.user_id,
-        "X-Username": caller.user_name,
+        "X-Username": _http_header_text(caller.user_name),
     }
     return headers, request_body
 
@@ -125,15 +131,19 @@ async def query_execute(
     member_datasource_ids: list[str] | None = None,
 ) -> str:
     """Execute a semantic DSL or read-only SQL query. Pass exactly one of dsl/sql."""
+    action_payload: dict[str, Any] = {
+        "member_datasource_ids": member_datasource_ids or [],
+    }
+    if dsl is not None:
+        action_payload["dsl"] = dsl
+    if sql is not None:
+        action_payload["sql"] = sql
+    if semantic_config_id is not None:
+        action_payload["semantic_config_id"] = semantic_config_id
     result = await _call_internal(
         ctx,
         action="execute_query",
-        action_payload={
-            "dsl": dsl,
-            "sql": sql,
-            "semantic_config_id": semantic_config_id,
-            "member_datasource_ids": member_datasource_ids or [],
-        },
+        action_payload=action_payload,
     )
     return _json(
         {
@@ -177,7 +187,7 @@ def main() -> None:
     if not token:
         raise RuntimeError("MCP_AUTH_TOKEN is required; clients must send Authorization: Bearer <token>")
     host = os.getenv("QUERY_MCP_HOST", "0.0.0.0")
-    port = int(os.getenv("QUERY_MCP_PORT", "3003"))
+    port = int(os.getenv("QUERY_MCP_PORT", "3004"))
     mcp.run(transport="streamable-http", host=host, port=port, streamable_http_path="/mcp")
 
 

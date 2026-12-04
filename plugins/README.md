@@ -15,7 +15,7 @@ plugins/<plugin-name>/
 （server id 为 `chatdata`，对应工具 `mcp_chatdata_*`）。插件通过以下环境变量连接：
 
 ```text
-CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL=http://127.0.0.1:3003/mcp
+CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL=http://127.0.0.1:3004/mcp
 CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一致>
 ```
 
@@ -37,7 +37,7 @@ CHAT_DATA_PLUGIN_CHATDATA_QUERY_AUTH_TOKEN=<与 Query MCP 的 MCP_AUTH_TOKEN 一
 - 该示例插件未声明 `required=true`，server 未启动时 agent 装配 fail-soft（告警跳过该 server）；
 - `tools.<工具名>.label`（可选）：原始工具名 → 用户可见中文友好名，作用于前端工具卡片
   标题与 MCP 工具检索目录；`approval` 控制审批档位，`required_skills` 声明调用前必须加载的技能；
-- `fault-ssh` 上游按 `mcp_servers/common/config.py` 使用宿主 SSH 私钥连接目标机
+- `fault-ssh` 上游按 `mcp_servers/ssh_exec_server/config.py` 使用本 server 的 SSH 私钥配置连接目标机
   （`ip` 由模型在工具调用时指定）；目标机 22 端口不可达时返回结构化错误，由 agent 如实转述；
 - 本机访问 `127.0.0.1` 若被系统代理劫持（httpx 502），启动后端时设置
   `NO_PROXY=127.0.0.1,localhost`；

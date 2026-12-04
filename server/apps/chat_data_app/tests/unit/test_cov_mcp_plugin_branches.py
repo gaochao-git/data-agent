@@ -203,7 +203,7 @@ async def test_open_session_rejects_non_streamable_transport():
 
 
 @pytest.mark.asyncio
-async def test_open_session_injects_headers_client_and_plain_url(monkeypatch):
+async def test_open_session_uses_configured_http_client_for_all_servers(monkeypatch):
     entered: list[object] = []
 
     class _Client:
@@ -230,7 +230,7 @@ async def test_open_session_injects_headers_client_and_plain_url(monkeypatch):
     async with open_mcp_session(MCPServerConfig(server_id="srv2", transport="streamable_http", url="https://mcp2")):
         pass
     assert entered[0][0] == "wrapped"
-    assert entered[1] == "https://mcp2"
+    assert entered[1][0] == "wrapped"
 
 
 def test_schema_to_args_model_treats_non_dict_property_as_empty_object():

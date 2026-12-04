@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
-| `query_server` | `QUERY_MCP_PORT`（3003） | 5 个查询工具 | `plugins/chatdata-query` 的查询边界 |
+| `query_server` | `QUERY_MCP_PORT`（3004） | 5 个查询工具 | `plugins/chatdata-query` 的查询边界 |
 
 单工具命令模型：
 
@@ -70,32 +70,35 @@ ${CHAT_DATA_HOME}/logs/mcp_servers/<server_name>/YYYY-MM-DD.log
 
 ## 启动
 
-每个 server 先在本目录安装依赖并创建自己的 `.env`：
+每个 server 先在本目录安装依赖并创建自己的 `.env`，再通过本目录脚本管理：
 
 ```bash
-cd mcp_servers/db_query_server
-cp .env.example .env
-python -m pip install -r requirements.txt
-cd ../..
-
-cd mcp_servers/ssh_exec_server
-cp .env.example .env
-python -m pip install -r requirements.txt
-cd ../..
-
-cd mcp_servers/query_server
-cp .env.example .env
-python -m pip install -r requirements.txt
-cd ../..
+mcp_servers/db_query_server/start.sh
+mcp_servers/ssh_exec_server/start.sh
+mcp_servers/query_server/start.sh
+mcp_servers/data_profiling_server/start.sh
 ```
 
-之后从仓库根目录启动：
+每个 server 都提供：
 
 ```bash
-CHAT_DATA_HOME=<数据根> python -m mcp_servers.db_query_server
-CHAT_DATA_HOME=<数据根> python -m mcp_servers.ssh_exec_server
-python -m mcp_servers.query_server
+./manage.sh start
+./manage.sh stop
+./manage.sh status
+./manage.sh restart
 ```
+
+同时保留四个快捷入口：
+
+```bash
+./start.sh
+./stop.sh
+./status.sh
+./restart.sh
+```
+
+`start.sh` / `restart.sh` 默认使用 `python3`。MCP SDK 不在默认解释器时设置
+`PYTHON_BIN=/path/to/python`。PID 和进程日志位于各 server 的 `.run/` 目录。
 
 ## 配置
 

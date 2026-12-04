@@ -102,6 +102,7 @@ server/logs/
 # mcp_servers 本地配置
 mcp_servers/.env
 mcp_servers/*/.env
+mcp_servers/*/.run/
 /.tmp-chrome-profile/
 /.deepseek/
 /chat_data-cache/
