@@ -20,6 +20,8 @@ from mcp_servers.ontology_query_server.sql_guard import (  # noqa: E402
     validate_readonly_sql,
 )
 
+from apps.agent_app import tool_results  # noqa: E402
+
 
 def _context():
     return SimpleNamespace(
@@ -35,7 +37,7 @@ def _context():
 
 @pytest.fixture(autouse=True)
 def _ontology_env(monkeypatch):
-    monkeypatch.setenv("CHAT_DATA_HOME", "/tmp/fxcjg_ontology_query_test")
+    monkeypatch.setenv("ONTOLOGY_LOG_DIR", "/tmp/fxcjg_ontology_query_test/logs")
     monkeypatch.setenv("ONTOLOGY_DB_TYPE", "hive")
     monkeypatch.setenv("ONTOLOGY_DB_HOST", "127.0.0.1")
     monkeypatch.setenv("ONTOLOGY_DB_PORT", "10000")
@@ -137,14 +139,22 @@ def test_query_clamps_max_rows_and_returns_result(monkeypatch):
 
     monkeypatch.setattr(ontology_server, "_run_db", fake_run_db)
 
-    payload = json.loads(
-        asyncio.run(ontology_server.ontology_query("SELECT COUNT(*) AS row_count FROM t", _context(), 9999))
-    )
+    raw = asyncio.run(ontology_server.ontology_query("SELECT COUNT(*) AS row_count FROM t", _context(), 9999))
+    payload = json.loads(raw)
 
     assert captured == {"method": "query", "sql": "SELECT COUNT(*) AS row_count FROM t", "max_rows": 100}
-    assert payload["status"] == "success"
-    assert payload["rows"] == [{"row_count": 1}]
-    assert payload["database"] == {"type": "hive", "name": "poc_test"}
+    assert tool_results.parse_internal_tool_result(raw) is not None
+    assert payload["type"] == "chatdata_internal_tool_result"
+    assert payload["kind"] == "query_result"
+    assert payload["meta"]["query_mode"] == "ontology"
+    query_result = payload["payload"]
+    assert query_result["status"] == "succeeded"
+    assert query_result["query_mode"] == "ontology"
+    assert query_result["sql"] == "SELECT COUNT(*) AS row_count FROM t"
+    assert query_result["total_count"] == 1
+    assert query_result["results"][0]["columns"] == ["row_count"]
+    assert query_result["results"][0]["data"] == [{"row_count": 1}]
+    assert query_result["results"][0]["member_datasource_id"] == "ontology"
 
 
 def test_query_rejects_unsafe_sql_before_database_call(monkeypatch):
@@ -155,5 +165,10 @@ def test_query_rejects_unsafe_sql_before_database_call(monkeypatch):
 
     payload = json.loads(asyncio.run(ontology_server.ontology_query("DELETE FROM t", _context())))
 
-    assert payload["status"] == "error"
-    assert "SELECT" in payload["hint"]
+    assert payload["type"] == "chatdata_internal_tool_result"
+    assert payload["kind"] == "query_result"
+    assert payload["payload"]["status"] == "failed"
+    assert payload["payload"]["error_source"] == "service"
+    assert payload["payload"]["results"][0]["status"] == "failed"
+    assert payload["payload"]["results"][0]["error_source"] == "service"
+    assert "SELECT" in payload["payload"]["hint"]

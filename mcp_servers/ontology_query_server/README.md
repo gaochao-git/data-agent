@@ -15,6 +15,23 @@
 `ontology_query` 一次只接受一条 SQL；拒绝 DML、DDL、多语句、`INTO OUTFILE`、
 `FOR UPDATE` 和 MySQL 可执行注释。真正的最小权限边界仍应是数据库只读账号。
 
+查询结果使用 ChatData 统一工具结果协议：
+
+```json
+{
+  "type": "chatdata_internal_tool_result",
+  "kind": "query_result",
+  "payload": {
+    "status": "succeeded",
+    "query_mode": "ontology",
+    "results": [{"member_datasource_id": "ontology", "columns": [], "data": []}]
+  }
+}
+```
+
+`ToolResultMiddleware` 会将其转换为 `result_set` 信封并外置完整结果；前端使用共享
+`QueryResultPanel` 渲染表格、文本和图表视图。元数据工具仍返回普通 JSON。
+
 ## 配置
 
 ```bash
@@ -43,7 +60,7 @@ PYTHON_BIN=/Users/gaochao/work/miniconda3/envs/fxcjg/bin/python ./start.sh
 审计日志：
 
 ```text
-${CHAT_DATA_HOME}/logs/mcp_servers/ontology_query_server/YYYY-MM-DD.log
+mcp_servers/ontology_query_server/.run/logs/YYYY-MM-DD.log
 ```
 
 PID 与标准输出：

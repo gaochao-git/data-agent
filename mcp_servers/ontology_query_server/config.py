@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SUPPORTED_DATABASE_TYPES = frozenset({"mysql", "hive"})
+SERVER_DIR = Path(__file__).resolve().parent
 
 
 def _env_str(name: str, default: str = "") -> str:
@@ -21,6 +22,11 @@ def _env_int(name: str, default: int) -> int:
         return int(raw)
     except ValueError as exc:
         raise RuntimeError(f"{name} 必须是整数") from exc
+
+
+def _server_path(raw: str, default: str) -> Path:
+    value = Path(raw or default).expanduser()
+    return value if value.is_absolute() else SERVER_DIR / value
 
 
 @dataclass(frozen=True)
@@ -39,7 +45,7 @@ class Settings:
     query_timeout_seconds: int
     query_max_rows: int
     metadata_max_tables: int
-    chat_data_home: Path
+    log_dir: Path
 
     @property
     def target_label(self) -> str:
@@ -87,7 +93,7 @@ def get_settings() -> Settings:
         query_timeout_seconds=_env_int("ONTOLOGY_QUERY_TIMEOUT_SECONDS", 60),
         query_max_rows=_env_int("ONTOLOGY_QUERY_MAX_ROWS", 1000),
         metadata_max_tables=_env_int("ONTOLOGY_METADATA_MAX_TABLES", 1000),
-        chat_data_home=Path(_env_str("CHAT_DATA_HOME", "chat_data")).expanduser(),
+        log_dir=_server_path(_env_str("ONTOLOGY_LOG_DIR", ".run/logs"), ".run/logs"),
     )
     settings.validate()
     return settings

@@ -14,7 +14,7 @@ def diagnostic_log(message: str) -> None:
     """Append one audit line under this server's private log directory."""
     now = datetime.now()
     settings = get_settings()
-    log_dir = settings.chat_data_home / "logs" / "mcp_servers" / "ontology_query_server"
+    log_dir = settings.log_dir
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"{now:%Y-%m-%d}.log"
     line = f"{now:%Y-%m-%d %H:%M:%S} {message}\n"

@@ -122,6 +122,26 @@ describe('AsyncQueryResult', () => {
     expect(wrapper.find('[data-testid="copy-query-sql"]').exists()).toBe(true)
   })
 
+  it('本体查询展示 ONTOLOGY 徽标并可查看实际 SQL', async () => {
+    const wrapper = mountResult({
+      status: 'succeeded',
+      query_mode: 'ontology',
+      sql: 'select org_code, count(*) as cnt from obj_payment_institution_view group by org_code',
+      columns: ['org_code', 'cnt'],
+      data: [{ org_code: 'ORG1', cnt: 10 }],
+      total_count: 1,
+    })
+
+    const badge = wrapper.get('[data-testid="query-mode-badge"]')
+    expect(badge.text()).toBe('ONTOLOGY')
+    expect(badge.attributes('title')).toContain('本体查询模式（只读 SQL）')
+    await badge.trigger('click')
+
+    expect(wrapper.text()).toContain('SELECT')
+    expect(wrapper.text()).not.toContain('DSL（语义层查询条件）')
+    expect(wrapper.find('[data-testid="copy-query-sql"]').exists()).toBe(true)
+  })
+
   it('无 SQL 且无 DSL 内容时徽标保持纯展示不可点击', () => {
     const wrapper = mountResult({
       status: 'failed',

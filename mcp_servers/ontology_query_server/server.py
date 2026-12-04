@@ -27,6 +27,13 @@ from .sql_guard import SQLValidationError, validate_readonly_sql
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+_QUERY_RESULT_KIND = "query_result"
+_QUERY_RESULT_TYPE = "chatdata_internal_tool_result"
+_QUERY_RESULT_VERSION = 1
+_QUERY_MODE = "ontology"
+_ONTOLOGY_MEMBER_ID = "ontology"
+_ONTOLOGY_MEMBER_NAME = "本体库"
+
 auth_settings, token_verifier = build_bearer_auth()
 mcp = MCPServer(
     "Ontology Query Server",
@@ -82,6 +89,62 @@ def _error(tool: str, exc: Exception, *, hint: str = "") -> str:
     if hint:
         payload["hint"] = hint
     return _json(payload)
+
+
+def _query_result_envelope(
+    *,
+    status: str,
+    sql: str,
+    columns: list[str] | None = None,
+    rows: list[dict[str, Any]] | None = None,
+    total_count: int = 0,
+    execution_time_ms: int | None = None,
+    error: str | None = None,
+    error_source: str | None = None,
+    truncated: bool = False,
+    hint: str = "",
+) -> str:
+    """Return the shared ChatData query protocol consumed by ToolResultMiddleware."""
+    member: dict[str, Any] = {
+        "member_datasource_id": _ONTOLOGY_MEMBER_ID,
+        "member_name": _ONTOLOGY_MEMBER_NAME,
+        "status": status,
+        "sql": sql,
+        "columns": columns or [],
+        "data": rows or [],
+        "total_count": total_count,
+        "execution_time_ms": execution_time_ms,
+        "error": error,
+    }
+    if error_source:
+        member["error_source"] = error_source
+    if truncated:
+        member["truncated"] = True
+
+    payload: dict[str, Any] = {
+        "status": status,
+        "sql": sql,
+        "total_count": total_count,
+        "execution_time_ms": execution_time_ms,
+        "error": error,
+        "results": [member],
+        "query_mode": _QUERY_MODE,
+    }
+    if error_source:
+        payload["error_source"] = error_source
+    if truncated:
+        payload["truncated"] = True
+    if hint:
+        payload["hint"] = hint
+    return _json(
+        {
+            "type": _QUERY_RESULT_TYPE,
+            "version": _QUERY_RESULT_VERSION,
+            "kind": _QUERY_RESULT_KIND,
+            "payload": payload,
+            "meta": {"query_mode": _QUERY_MODE},
+        }
+    )
 
 
 def _help_payload() -> dict[str, Any]:
@@ -184,30 +247,38 @@ async def ontology_query(
     """执行一条只读 SELECT/WITH 查询，结果按配置行数截断。"""
     _audit("ontology_query", ctx, sql=str(sql or "")[:500], max_rows=max_rows)
     started = time.perf_counter()
+    raw_sql = str(sql or "")
     try:
-        safe_sql = validate_readonly_sql(sql)
+        safe_sql = validate_readonly_sql(raw_sql)
         settings = get_settings()
         effective_max_rows = max(1, min(int(max_rows or settings.query_max_rows), settings.query_max_rows))
         result = await _run_db("query", sql=safe_sql, max_rows=effective_max_rows)
-        result["elapsed_ms"] = round((time.perf_counter() - started) * 1000)
-        return _json(
-            {
-                "status": "success",
-                "database": {"type": settings.db_type, "name": settings.db_name},
-                "sql": safe_sql,
-                **result,
-            }
+        rows = list(result.get("rows") or [])
+        return _query_result_envelope(
+            status="succeeded",
+            sql=safe_sql,
+            columns=[str(item) for item in result.get("columns") or []],
+            rows=rows,
+            total_count=len(rows),
+            execution_time_ms=round((time.perf_counter() - started) * 1000),
+            truncated=bool(result.get("truncated")),
         )
     except SQLValidationError as exc:
-        return _error(
-            "ontology_query",
-            exc,
+        return _query_result_envelope(
+            status="failed",
+            sql=raw_sql,
+            execution_time_ms=round((time.perf_counter() - started) * 1000),
+            error=str(exc),
+            error_source="service",
             hint="只允许单条 SELECT 或 WITH ... SELECT，不允许 DML/DDL、OUTFILE 或加锁查询",
         )
     except Exception as exc:  # noqa: BLE001 - MCP boundary returns model-readable errors
-        return _error(
-            "ontology_query",
-            exc,
+        return _query_result_envelope(
+            status="failed",
+            sql=raw_sql,
+            execution_time_ms=round((time.perf_counter() - started) * 1000),
+            error=str(exc),
+            error_source="datasource",
             hint="检查 SQL、表字段、数据库网络和只读账号权限；大表查询请加过滤条件和 LIMIT",
         )
 
