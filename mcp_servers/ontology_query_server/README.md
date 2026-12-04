@@ -1,0 +1,60 @@
+# Ontology Query MCP Server
+
+独立本体查询 MCP。目录内的代码、`.env`、依赖、日志和生命周期脚本都属于本 server，
+不读取主项目业务库配置，也不引用其他 MCP server 或 `mcp_servers` 根目录公共代码。
+
+## 能力
+
+| 工具 | 作用 |
+|---|---|
+| `ontology_help` | 返回数据库类型、只读策略和推荐调用顺序 |
+| `ontology_list_tables` | 列出当前本体库中的表和视图 |
+| `ontology_describe_table` | 读取字段、类型、注释、主键与分区 |
+| `ontology_query` | 执行单条 `SELECT` / `WITH ... SELECT` |
+
+`ontology_query` 一次只接受一条 SQL；拒绝 DML、DDL、多语句、`INTO OUTFILE`、
+`FOR UPDATE` 和 MySQL 可执行注释。真正的最小权限边界仍应是数据库只读账号。
+
+## 配置
+
+```bash
+cd mcp_servers/ontology_query_server
+cp .env.example .env
+chmod 600 .env
+```
+
+支持 `ONTOLOGY_DB_TYPE=mysql` 和 `ONTOLOGY_DB_TYPE=hive`。所有连接信息只写在本目录
+`.env`，不会进入项目文件、插件 manifest、Agent 上下文或工具结果。
+
+`MCP_AUTH_TOKEN` 必须与插件安装环境中的
+`CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_AUTH_TOKEN` 一致。
+
+## 启动
+
+```bash
+PYTHON_BIN=/Users/gaochao/work/miniconda3/envs/fxcjg/bin/python ./start.sh
+./status.sh
+./restart.sh
+./stop.sh
+```
+
+默认地址：`http://127.0.0.1:3005/mcp`。
+
+审计日志：
+
+```text
+${CHAT_DATA_HOME}/logs/mcp_servers/ontology_query_server/YYYY-MM-DD.log
+```
+
+PID 与标准输出：
+
+```text
+mcp_servers/ontology_query_server/.run/server.pid
+mcp_servers/ontology_query_server/.run/server.log
+```
+
+## 与项目的关系
+
+项目只保存本体名称、对象/关系语义和查询口径，并绑定 `ontology-query` 插件。
+数据库地址、用户名、密码、SQL 执行和只读校验全部留在本 MCP。替换成外部本体平台时，
+只需替换 MCP 实现或插件声明的地址。

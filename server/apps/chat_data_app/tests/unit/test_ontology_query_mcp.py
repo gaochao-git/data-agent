@@ -1,0 +1,159 @@
+"""Independent ontology query MCP regression tests."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parents[5]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from mcp_servers.ontology_query_server import server as ontology_server  # noqa: E402
+from mcp_servers.ontology_query_server.sql_guard import (  # noqa: E402
+    SQLValidationError,
+    validate_readonly_sql,
+)
+
+
+def _context():
+    return SimpleNamespace(
+        request_context=SimpleNamespace(
+            meta={
+                "user_id": "10001",
+                "user_name": "测试用户",
+                "request_time": "2026-12-04 16:00:00",
+            }
+        )
+    )
+
+
+@pytest.fixture(autouse=True)
+def _ontology_env(monkeypatch):
+    monkeypatch.setenv("CHAT_DATA_HOME", "/tmp/fxcjg_ontology_query_test")
+    monkeypatch.setenv("ONTOLOGY_DB_TYPE", "hive")
+    monkeypatch.setenv("ONTOLOGY_DB_HOST", "127.0.0.1")
+    monkeypatch.setenv("ONTOLOGY_DB_PORT", "10000")
+    monkeypatch.setenv("ONTOLOGY_DB_NAME", "poc_test")
+    monkeypatch.setenv("ONTOLOGY_DB_USER", "hive")
+    monkeypatch.setenv("ONTOLOGY_DB_PASSWORD", "test")
+    monkeypatch.setenv("ONTOLOGY_QUERY_MAX_ROWS", "100")
+    monkeypatch.setenv("ONTOLOGY_QUERY_TIMEOUT_SECONDS", "10")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select 1",
+        "WITH x AS (SELECT 1 AS value) SELECT value FROM x",
+        "-- comment\nSELECT 1",
+        "SELECT 1;",
+    ],
+)
+def test_validate_readonly_sql_accepts_select(sql):
+    assert validate_readonly_sql(sql) == sql
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "",
+        "update t set value = 1",
+        "select 1; drop table t",
+        "WITH x AS (DELETE FROM t RETURNING id) SELECT id FROM x",
+        "select * into outfile '/tmp/result' from t",
+        "select * from t for update",
+        "/*!50000 select 1 */",
+    ],
+)
+def test_validate_readonly_sql_rejects_unsafe_sql(sql):
+    with pytest.raises(SQLValidationError):
+        validate_readonly_sql(sql)
+
+
+def test_help_returns_policy_without_caller_identity(monkeypatch):
+    audit = []
+    monkeypatch.setattr(ontology_server, "_audit", lambda *args, **kwargs: audit.append((args, kwargs)))
+
+    payload = json.loads(asyncio.run(ontology_server.ontology_help(_context())))
+
+    assert payload["status"] == "success"
+    assert payload["database"] == {"type": "hive", "name": "poc_test"}
+    assert payload["query_policy"]["max_rows"] == 100
+    assert "10001" not in json.dumps(payload)
+    assert "测试用户" not in json.dumps(payload)
+
+
+def test_list_tables_calls_bound_database(monkeypatch):
+    captured = {}
+
+    async def fake_run_db(method_name, **kwargs):
+        captured.update(method=method_name, **kwargs)
+        return [{"table_name": "obj_customer_view", "table_type": "TABLE", "table_comment": ""}]
+
+    monkeypatch.setattr(ontology_server, "_run_db", fake_run_db)
+
+    payload = json.loads(asyncio.run(ontology_server.ontology_list_tables(_context(), keyword="customer", limit=20)))
+
+    assert captured == {"method": "list_tables", "keyword": "customer", "limit": 20}
+    assert payload["count"] == 1
+    assert payload["tables"][0]["table_name"] == "obj_customer_view"
+
+
+def test_describe_table_returns_metadata(monkeypatch):
+    async def fake_run_db(method_name, **kwargs):
+        assert method_name == "describe_table"
+        assert kwargs == {"table_name": "obj_customer_view"}
+        return {
+            "table_name": "obj_customer_view",
+            "columns": [{"name": "customer_key", "data_type": "string"}],
+        }
+
+    monkeypatch.setattr(ontology_server, "_run_db", fake_run_db)
+
+    payload = json.loads(asyncio.run(ontology_server.ontology_describe_table("obj_customer_view", _context())))
+
+    assert payload["status"] == "success"
+    assert payload["table"]["columns"][0]["name"] == "customer_key"
+
+
+def test_query_clamps_max_rows_and_returns_result(monkeypatch):
+    captured = {}
+
+    async def fake_run_db(method_name, **kwargs):
+        captured.update(method=method_name, **kwargs)
+        return {
+            "columns": ["row_count"],
+            "rows": [{"row_count": 1}],
+            "row_count": 1,
+            "truncated": False,
+            "elapsed_ms": 3,
+        }
+
+    monkeypatch.setattr(ontology_server, "_run_db", fake_run_db)
+
+    payload = json.loads(
+        asyncio.run(ontology_server.ontology_query("SELECT COUNT(*) AS row_count FROM t", _context(), 9999))
+    )
+
+    assert captured == {"method": "query", "sql": "SELECT COUNT(*) AS row_count FROM t", "max_rows": 100}
+    assert payload["status"] == "success"
+    assert payload["rows"] == [{"row_count": 1}]
+    assert payload["database"] == {"type": "hive", "name": "poc_test"}
+
+
+def test_query_rejects_unsafe_sql_before_database_call(monkeypatch):
+    async def fail_if_called(*args, **kwargs):
+        raise AssertionError("database must not be called")
+
+    monkeypatch.setattr(ontology_server, "_run_db", fail_if_called)
+
+    payload = json.loads(asyncio.run(ontology_server.ontology_query("DELETE FROM t", _context())))
+
+    assert payload["status"] == "error"
+    assert "SELECT" in payload["hint"]

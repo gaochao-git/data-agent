@@ -1,0 +1,8 @@
+mcp==2.2.0
+pymysql==1.1.2
+pyhive==0.7.0
+thrift==0.22.0
+thrift-sasl==0.4.3
+pure-sasl==0.6.2
+python-dotenv==1.2.1
+sqlparse==0.5.5

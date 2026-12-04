@@ -13,6 +13,7 @@
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
 | `query_server` | `QUERY_MCP_PORT`（3004） | 5 个查询工具 | `plugins/chatdata-query` 的查询边界 |
+| `ontology_query_server` | `ONTOLOGY_MCP_PORT`（3005） | 4 个本体工具 | `plugins/ontology-query` 的独立本体只读查询边界 |
 
 单工具命令模型：
 
@@ -77,6 +78,7 @@ mcp_servers/db_query_server/start.sh
 mcp_servers/ssh_exec_server/start.sh
 mcp_servers/query_server/start.sh
 mcp_servers/data_profiling_server/start.sh
+mcp_servers/ontology_query_server/start.sh
 ```
 
 每个 server 都提供：
@@ -109,6 +111,8 @@ mcp_servers/data_profiling_server/start.sh
 - `query_server/.env`：`QUERY_MCP_PORT`、`MCP_AUTH_TOKEN`、`QUERY_DATASOURCE_ID`、
   `MOCK_MEMBER_PERMISSIONS_JSON`、
   `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
+- `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、`MCP_AUTH_TOKEN`、
+  `ONTOLOGY_DB_*`、查询超时与行数上限。数据库只在本 server 内绑定。
 
 ## 目录
 
@@ -117,7 +121,8 @@ mcp_servers/
 ├── db_query_server/      # 独立代码、配置、依赖、日志与 MySQL 诊断工具
 ├── ssh_exec_server/      # 独立代码、配置、依赖、日志与 Linux 巡检工具
 ├── query_server/         # 独立代码、配置、依赖与 ChatData 查询边界
-└── data_profiling_server/# 独立数据剖析 server
+├── data_profiling_server/# 独立数据剖析 server
+└── ontology_query_server/# 独立 MySQL/Hive 本体元数据与只读查询 server
 ```
 
 ## 注意

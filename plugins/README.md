@@ -62,3 +62,15 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 同时参与 agent 装配的 MCP 工具枚举（工具名 `mcp_<id>_<tool>`）。校验规则与生效
 链路见 `server/apps/agent_app/plugins/README.md`。
 
+## ontology-query 本体查询插件
+
+`ontology-query/plugin.json` 提供 `ontology-query` 技能，并声明独立的只读本体 MCP。
+运行时连接由以下环境变量注入，数据库连接信息只保存在 MCP 自己的 `.env`：
+
+```text
+CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_MCP_URL=http://127.0.0.1:3005/mcp
+CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_AUTH_TOKEN=<与 Ontology Query MCP 的 MCP_AUTH_TOKEN 一致>
+```
+
+项目只保存本体对象、关系和查询口径，并绑定该插件；主项目不维护本体数据库账号。
+
