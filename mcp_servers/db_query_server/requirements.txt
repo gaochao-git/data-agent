@@ -1,0 +1,4 @@
+mcp==2.2.0
+pymysql==1.1.2
+paramiko==5.0.0
+python-dotenv
