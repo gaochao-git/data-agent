@@ -247,7 +247,7 @@ const loadProjectData = async (projectId: string) => {
       return
     }
     project.value = detailRes.data
-    selectedProjectFilePath.value = project.value.project_files?.[0]?.path || ''
+    selectedProjectFilePath.value = ''
     projectFileViewMode.value = 'preview'
     members.value =
       membersRes.status === 'success' ? membersRes.data.members || [] : []
