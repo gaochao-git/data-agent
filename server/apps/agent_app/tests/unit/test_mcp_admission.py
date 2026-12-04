@@ -246,7 +246,7 @@ def _make_manager_with_tools(tools):
                 server_id="srv",
                 transport="streamable_http",
                 url="https://x/mcp",
-                identity=MCPIdentityConfig(audience="chatdata-test", scope="test:read"),
+                identity=MCPIdentityConfig(audience="chatdata-test"),
             )
         ],
     )

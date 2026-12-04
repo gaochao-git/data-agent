@@ -44,9 +44,7 @@ _INDEPENDENT_SERVERS = (
 def _jwt_server_import_env(monkeypatch):
     monkeypatch.setenv("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
     monkeypatch.delenv("MCP_IDENTITY_PUBLIC_KEY_FILE", raising=False)
-    monkeypatch.setenv("MCP_IDENTITY_ISSUER", "chatdata")
     monkeypatch.setenv("MCP_IDENTITY_AUDIENCE", "chatdata-test")
-    monkeypatch.setenv("MCP_IDENTITY_SCOPE", "test:read")
 
 
 def _context(meta):
@@ -57,13 +55,12 @@ def _access_token(user_id: str = "10001", user_name: str = "测试用户") -> Ac
     return AccessToken(
         token="signed",
         client_id="chatdata",
-        scopes=["query:read"],
+        scopes=[],
         subject=user_id,
         claims={
             "sub": user_id,
             "name": user_name,
             "jti": "jti-1",
-            "scope": "query:read",
             "ctx": {"project_id": "p_1", "conversation_id": "conv_a"},
         },
     )
@@ -112,13 +109,12 @@ def test_read_caller_context_uses_claims_only(monkeypatch, request_context_modul
     token = AccessToken(
         token="signed",
         client_id="chatdata",
-        scopes=["query:read"],
+        scopes=[],
         subject="u_10001",
         claims={
             "sub": "u_10001",
             "name": "测试用户",
             "jti": "jti-1",
-            "scope": "query:read",
             "ctx": {"project_id": "p_1", "conversation_id": "c_1"},
         },
     )

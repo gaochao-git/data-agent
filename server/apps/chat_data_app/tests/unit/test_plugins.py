@@ -44,7 +44,7 @@ VALID_MANIFEST = {
     "description": "提供故障分析技能",
     "skills": ["fault-analysis"],
 }
-MCP_IDENTITY = {"audience": "chatdata-test", "scope": "test:read"}
+MCP_IDENTITY = {"audience": "chatdata-test"}
 
 
 @pytest.fixture(autouse=True)

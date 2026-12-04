@@ -11,7 +11,7 @@ import jwt
 
 from apps.agent_app.contracts.mcp_identity import McpAccessToken, McpIdentityPort, McpIdentityRequest
 
-MCP_IDENTITY_ISSUER_ENV = "MCP_IDENTITY_ISSUER"
+MCP_IDENTITY_ISSUER = "chatdata"
 MCP_IDENTITY_PRIVATE_KEY_ENV = "MCP_IDENTITY_PRIVATE_KEY"
 MCP_IDENTITY_PRIVATE_KEY_FILE_ENV = "MCP_IDENTITY_PRIVATE_KEY_FILE"
 MCP_IDENTITY_TTL_SECONDS_ENV = "MCP_IDENTITY_TTL_SECONDS"
@@ -69,8 +69,6 @@ class ChatDataMcpIdentity(McpIdentityPort):
     def issue_access_token(self, request: McpIdentityRequest) -> McpAccessToken:
         user_id = _required_text("user_id", request.user_id)
         audience = _required_text("audience", request.audience)
-        scope = _required_text("scope", request.scope)
-        issuer = str(os.getenv(MCP_IDENTITY_ISSUER_ENV) or "chatdata").strip()
         now = int(time.time())
         expires_at = now + _token_ttl_seconds()
         jti = uuid.uuid4().hex
@@ -83,14 +81,13 @@ class ChatDataMcpIdentity(McpIdentityPort):
             if value
         }
         claims: dict[str, object] = {
-            "iss": issuer,
+            "iss": MCP_IDENTITY_ISSUER,
             "sub": user_id,
             "name": str(request.user_name or "").strip() or user_id,
             "aud": audience,
             "iat": now,
             "exp": expires_at,
             "jti": jti,
-            "scope": scope,
         }
         if context:
             claims["ctx"] = context
@@ -100,7 +97,7 @@ class ChatDataMcpIdentity(McpIdentityPort):
 
 __all__ = [
     "ChatDataMcpIdentity",
-    "MCP_IDENTITY_ISSUER_ENV",
+    "MCP_IDENTITY_ISSUER",
     "MCP_IDENTITY_MAX_TTL_SECONDS",
     "MCP_IDENTITY_PRIVATE_KEY_ENV",
     "MCP_IDENTITY_PRIVATE_KEY_FILE_ENV",

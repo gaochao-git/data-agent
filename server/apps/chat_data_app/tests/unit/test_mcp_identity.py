@@ -35,18 +35,15 @@ from apps.chat_data_app.services.mcp_identity_adapter import (
     ChatDataMcpIdentity,
 )
 
-_ISSUER = "chatdata"
+_ISSUER = mcp_auth.MCP_IDENTITY_ISSUER
 _AUDIENCE = "chatdata-query"
-_SCOPE = "query:read"
 
 
 @pytest.fixture(autouse=True)
 def _jwt_server_import_env(monkeypatch):
     monkeypatch.setenv("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
     monkeypatch.delenv("MCP_IDENTITY_PUBLIC_KEY_FILE", raising=False)
-    monkeypatch.setenv("MCP_IDENTITY_ISSUER", "chatdata")
     monkeypatch.setenv("MCP_IDENTITY_AUDIENCE", "chatdata-query")
-    monkeypatch.setenv("MCP_IDENTITY_SCOPE", "query:read")
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +75,6 @@ def _claims(**overrides):
         "iat": now,
         "exp": now + 300,
         "jti": "jti-1",
-        "scope": _SCOPE,
         "ctx": {"project_id": "p_1", "conversation_id": "c_1"},
     }
     claims.update(overrides)
@@ -90,7 +86,6 @@ def _verifier(public_key: str) -> JwtAccessTokenVerifier:
         public_key=public_key,
         issuer=_ISSUER,
         audience=_AUDIENCE,
-        required_scope=_SCOPE,
     )
 
 
@@ -98,7 +93,7 @@ def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_
     private_key, public_key = rsa_keys
     monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_ENV, private_key)
     monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, raising=False)
-    monkeypatch.setenv("MCP_IDENTITY_ISSUER", _ISSUER)
+    monkeypatch.setenv("MCP_IDENTITY_ISSUER", "ignored-issuer")
     monkeypatch.setenv("MCP_IDENTITY_TTL_SECONDS", "120")
 
     issued = ChatDataMcpIdentity().issue_access_token(
@@ -106,7 +101,6 @@ def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_
             user_id="u_10001",
             user_name="",
             audience=_AUDIENCE,
-            scope=_SCOPE,
             project_id="p_1",
             conversation_id="c_1",
         )
@@ -121,7 +115,7 @@ def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_
 
     assert claims["sub"] == "u_10001"
     assert claims["name"] == "u_10001"
-    assert claims["scope"] == _SCOPE
+    assert "scope" not in claims
     assert claims["ctx"] == {"project_id": "p_1", "conversation_id": "c_1"}
     assert claims["jti"] == issued.jti
     assert 0 < issued.expires_at - int(time.time()) <= 120
@@ -135,7 +129,7 @@ def test_chatdata_rejects_invalid_ttl(monkeypatch, rsa_keys, ttl):
 
     with pytest.raises(RuntimeError, match="MCP_IDENTITY_TTL_SECONDS"):
         ChatDataMcpIdentity().issue_access_token(
-            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE, scope=_SCOPE)
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         )
 
 
@@ -146,7 +140,7 @@ def test_chatdata_requires_exactly_one_private_key_source(monkeypatch, rsa_keys)
 
     with pytest.raises(RuntimeError, match="mutually exclusive"):
         ChatDataMcpIdentity().issue_access_token(
-            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE, scope=_SCOPE)
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         )
 
 
@@ -155,9 +149,7 @@ def test_identity_registry_fails_closed_before_registration(monkeypatch):
 
     monkeypatch.setattr(mcp_identity, "_provider", None)
     with pytest.raises(RuntimeError, match="尚未装配"):
-        mcp_identity.issue_mcp_access_token(
-            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE, scope=_SCOPE)
-        )
+        mcp_identity.issue_mcp_access_token(McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE))
 
     class _Provider:
         def issue_access_token(self, request):
@@ -167,7 +159,7 @@ def test_identity_registry_fails_closed_before_registration(monkeypatch):
     register_mcp_identity(_Provider())
     assert (
         mcp_identity.issue_mcp_access_token(
-            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE, scope=_SCOPE)
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         ).token
         == "token"
     )
@@ -185,7 +177,7 @@ async def test_jwt_verifier_extracts_only_signed_claims(rsa_keys):
     assert access_token.claims["name"] == "测试用户"
     assert access_token.claims["jti"] == "jti-1"
     assert access_token.expires_at == access_token.claims["exp"]
-    assert access_token.scopes == [_SCOPE]
+    assert access_token.scopes == []
 
 
 @pytest.mark.asyncio
@@ -196,8 +188,6 @@ async def test_jwt_verifier_extracts_only_signed_claims(rsa_keys):
         {"iss": "other-issuer"},
         {"aud": "other-audience"},
         {"sub": ""},
-        {"scope": "query:write"},
-        {"scope": ""},
     ],
 )
 async def test_jwt_verifier_rejects_untrusted_claims(rsa_keys, claims_override):
@@ -218,6 +208,14 @@ async def test_jwt_verifier_rejects_missing_jti(rsa_keys):
 
 
 @pytest.mark.asyncio
+async def test_jwt_verifier_ignores_legacy_scope_claim(rsa_keys):
+    private_key, public_key = rsa_keys
+    token = jwt.encode(_claims(scope="legacy:write"), private_key, algorithm="RS256")
+
+    assert await _verifier(public_key).verify_token(token) is not None
+
+
+@pytest.mark.asyncio
 async def test_jwt_verifier_rejects_empty_bad_signature_and_wrong_algorithm(rsa_keys):
     private_key, public_key = rsa_keys
     bad_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -231,7 +229,7 @@ def test_read_caller_context_ignores_spoofed_meta(monkeypatch):
     token = AccessToken(
         token="signed",
         client_id="chatdata",
-        scopes=[_SCOPE],
+        scopes=[],
         subject="u_10001",
         claims=_claims(),
     )
@@ -261,7 +259,7 @@ def test_read_caller_context_falls_back_to_user_id_and_fails_closed(monkeypatch)
     token = AccessToken(
         token="signed",
         client_id="chatdata",
-        scopes=[_SCOPE],
+        scopes=[],
         subject="u_10001",
         claims={**_claims(), "name": ""},
     )
@@ -312,12 +310,10 @@ async def test_member_permission_never_uses_user_name():
 def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
     private_key, public_key = rsa_keys
     monkeypatch.setenv(mcp_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_ISSUER_ENV, _ISSUER)
     monkeypatch.setenv(mcp_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_SCOPE_ENV, _SCOPE)
 
     jwt_auth, jwt_verifier = mcp_auth.build_bearer_auth()
-    assert jwt_auth.required_scopes == [_SCOPE]
+    assert jwt_auth.required_scopes == []
     assert isinstance(jwt_verifier, JwtAccessTokenVerifier)
     token = jwt.encode(_claims(), private_key, algorithm="RS256")
     assert asyncio.run(jwt_verifier.verify_token(token)) is not None
@@ -325,33 +321,29 @@ def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "auth_module,audience,scope",
+    "auth_module,audience",
     [
-        (dashboard_auth, "chatdata-dashboard", "dashboard:validate"),
-        (db_auth, "chatdata-db-query", "db:read"),
-        (ontology_auth, "chatdata-ontology", "ontology:read"),
-        (mcp_auth, "chatdata-query", "query:read"),
-        (ssh_auth, "chatdata-ssh", "ssh:read"),
+        (dashboard_auth, "chatdata-dashboard"),
+        (db_auth, "chatdata-db-query"),
+        (ontology_auth, "chatdata-ontology"),
+        (mcp_auth, "chatdata-query"),
+        (ssh_auth, "chatdata-ssh"),
     ],
     ids=["dashboard_server", "db_query_server", "ontology_query_server", "query_server", "ssh_exec_server"],
 )
-async def test_every_mcp_server_supports_jwt_verification(monkeypatch, rsa_keys, auth_module, audience, scope):
+async def test_every_mcp_server_supports_jwt_verification(monkeypatch, rsa_keys, auth_module, audience):
     private_key, public_key = rsa_keys
     monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
-    monkeypatch.setenv(auth_module.MCP_IDENTITY_ISSUER_ENV, _ISSUER)
     monkeypatch.setenv(auth_module.MCP_IDENTITY_AUDIENCE_ENV, audience)
-    monkeypatch.setenv(auth_module.MCP_IDENTITY_SCOPE_ENV, scope)
 
     _auth, verifier = auth_module.build_bearer_auth()
-    token = jwt.encode(_claims(aud=audience, scope=scope), private_key, algorithm="RS256")
+    token = jwt.encode(_claims(aud=audience), private_key, algorithm="RS256")
 
     assert await verifier.verify_token(token) is not None
 
 
 def test_startup_validation_requires_public_key(monkeypatch):
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_ISSUER_ENV, _ISSUER)
     monkeypatch.setenv(mcp_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_SCOPE_ENV, _SCOPE)
     monkeypatch.delenv(mcp_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
     monkeypatch.delenv(mcp_auth.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
     with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY"):

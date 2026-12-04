@@ -18,9 +18,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 os.environ.setdefault("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
-os.environ.setdefault("MCP_IDENTITY_ISSUER", "chatdata")
 os.environ.setdefault("MCP_IDENTITY_AUDIENCE", "chatdata-query")
-os.environ.setdefault("MCP_IDENTITY_SCOPE", "query:read")
 
 from mcp_servers.query_server import request_context as query_request_context  # noqa: E402
 from mcp_servers.query_server import server as query_server  # noqa: E402
@@ -43,9 +41,9 @@ def _login(monkeypatch, *, user_id: str = "10001", user_name: str = "测试用�
     token = AccessToken(
         token="signed",
         client_id="chatdata-query",
-        scopes=["query:read"],
+        scopes=[],
         subject=user_id,
-        claims={"sub": user_id, "name": user_name, "jti": "jti-1", "scope": "query:read"},
+        claims={"sub": user_id, "name": user_name, "jti": "jti-1"},
     )
     monkeypatch.setattr(query_request_context, "get_access_token", lambda: token)
 

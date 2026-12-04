@@ -17,9 +17,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 os.environ.setdefault("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
-os.environ.setdefault("MCP_IDENTITY_ISSUER", "chatdata")
 os.environ.setdefault("MCP_IDENTITY_AUDIENCE", "chatdata-ontology")
-os.environ.setdefault("MCP_IDENTITY_SCOPE", "ontology:read")
 
 from mcp_servers.ontology_query_server import request_context as ontology_request_context  # noqa: E402
 from mcp_servers.ontology_query_server import server as ontology_server  # noqa: E402
@@ -60,13 +58,12 @@ def _ontology_env(monkeypatch):
         lambda: AccessToken(
             token="signed",
             client_id="chatdata-ontology",
-            scopes=["ontology:read"],
+            scopes=[],
             subject="10001",
             claims={
                 "sub": "10001",
                 "name": "测试用户",
                 "jti": "jti-ontology",
-                "scope": "ontology:read",
             },
         ),
     )

@@ -47,8 +47,7 @@ metadata:
   "url": "https://mcp.example.com/mcp",
   "enabled": false,
   "identity": {
-    "audience": "chatdata-demo",
-    "scope": "demo:read"
+    "audience": "chatdata-demo"
   },
   "tools": {
     "read_data": {
@@ -65,8 +64,9 @@ metadata:
 ```
 
 - `transport`：只支持 `streamable_http`；
+- `url`：必须填写具体地址；插件安装即注册完整连接信息，不支持宿主环境变量占位符；
 - `enabled`：`false` 表示该 server 只保留声明、不参与装配；模板默认 `false`，改成 `true` 才会连接；
-- `identity`：声明目标 MCP server 的 JWT `audience` 和必须包含的 `scope`；ChatData 在每次枚举/调用前动态签发短时 JWT，禁止配置静态 `Authorization` header；
+- `identity`：声明目标 MCP server 的 JWT `audience`；ChatData 在每次枚举/调用前动态签发短时 JWT，禁止配置静态 `Authorization` header；
 - `tools`：按 MCP 原始工具名配置，每项支持 `label`（展示名）、`approval`（`ask`/`allow`）、`timeout_ms`（毫秒）；
 - 未配置的工具走默认：`label`=工具名、`approval`=ask、`timeout_ms`=全局默认；
 - 安装时会做 MCP 准入检查，未通过会拒绝安装。

@@ -12,25 +12,21 @@ plugins/<plugin-name>/
 ## chatdata-query 查询插件
 
 `chatdata-query/plugin.json` 提供 `data-analyzing` 技能，并声明必需的 Query MCP
-（server id 为 `chatdata`，对应工具 `mcp_chatdata_*`）。插件通过以下环境变量连接：
-
-```text
-CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL=http://127.0.0.1:3004/mcp
-```
+（server id 为 `chatdata`，对应工具 `mcp_chatdata_*`）。插件 manifest 直接声明端点和工具策略，
+不依赖宿主环境变量。
 
 插件声明 JWT 验签约束，ChatData 每次调用前动态签发短时 JWT：
 
 ```json
 {
   "identity": {
-    "audience": "chatdata-query",
-    "scope": "query:read"
+      "audience": "chatdata-query"
   }
 }
 ```
 
-ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE`、`MCP_IDENTITY_ISSUER` 和
-`MCP_IDENTITY_TTL_SECONDS`；Query MCP 侧配置对应公钥、issuer、audience 与 scope。
+ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE` 和 `MCP_IDENTITY_TTL_SECONDS`；
+Query MCP 侧配置对应公钥和 audience。JWT `iss` 固定为 `chatdata`，不需要配置。
 
 当前每个 Query MCP 实例只绑定一个数据源组，数据源组 ID 配置在
 `mcp_servers/query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
@@ -49,11 +45,8 @@ ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE`、`MCP_IDENTITY_ISSUER` 和
 ## dashboard-builder 看板插件
 
 `dashboard-builder/plugin.json` 提供 `dashboard-builder` 技能，并声明独立 Dashboard MCP
-（server id 为 `dashboard`，工具 `mcp_dashboard_validate`）。插件通过以下环境变量连接：
-
-```text
-CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL=http://127.0.0.1:3006/mcp
-```
+（server id 为 `dashboard`，工具 `mcp_dashboard_validate`）。MCP 地址和工具策略由插件 manifest
+直接声明。
 
 看板卡片全部使用直接只读 SQL，不接收 `semantic_config_id`、DSL 或查询结果数据。
 需要生成 SQL 时，项目同时绑定 `chatdata-query` 或本体查询插件。
@@ -80,7 +73,7 @@ CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL=http://127.0.0.1:3006/mcp
   （`ip` 由模型在工具调用时指定）；目标机 22 端口不可达时返回结构化错误，由 agent 如实转述；
 - 本机访问 `127.0.0.1` 若被系统代理劫持（httpx 502），启动后端时设置
   `NO_PROXY=127.0.0.1,localhost`；
-- url/端口按部署环境调整；上游数据源（MySQL/目标机）可达性决定工具返回内容，
+- url/端口按部署环境调整时直接修改插件 manifest 并重新安装；上游数据源（MySQL/目标机）可达性决定工具返回内容，
   不可达时工具返回错误文本，由 agent 如实转述。
 
 ## 打包与安装
@@ -100,11 +93,7 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 ## ontology-query 本体查询插件
 
 `ontology-query/plugin.json` 提供 `ontology-query` 技能，并声明独立的只读本体 MCP。
-运行时连接由以下环境变量注入，数据库连接信息只保存在 MCP 自己的 `.env`：
-
-```text
-CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_MCP_URL=http://127.0.0.1:3005/mcp
-```
+MCP 端点由插件 manifest 直接声明，数据库连接信息只保存在 MCP 自己的 `.env`。
 
 项目只保存本体对象、关系和查询口径，并绑定该插件；主项目不维护本体数据库账号。
 

@@ -10,11 +10,10 @@
     {
       "id": "chatdata",
       "transport": "streamable_http",
-      "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
+      "url": "http://127.0.0.1:3004/mcp",
       "required": true,
       "identity": {
-        "audience": "chatdata-query",
-        "scope": "query:read"
+        "audience": "chatdata-query"
       },
       "tools": {
         "query_list_targets": {

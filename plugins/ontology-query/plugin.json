@@ -10,11 +10,10 @@
     {
       "id": "ontology",
       "transport": "streamable_http",
-      "url": "${CHAT_DATA_PLUGIN_ONTOLOGY_QUERY_MCP_URL}",
+      "url": "http://127.0.0.1:3005/mcp",
       "required": true,
       "identity": {
-        "audience": "chatdata-ontology",
-        "scope": "ontology:read"
+        "audience": "chatdata-ontology"
       },
       "tools": {
         "ontology_help": {

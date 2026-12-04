@@ -118,20 +118,22 @@ mcp_servers/ontology_query_server/start.sh
 
 - 每个 `__main__` 只加载自己目录内的 `.env`，不读取根目录或其他 server 的配置。
 - `db_query_server/.env`：`CHAT_DATA_HOME`、`MCP_DB_QUERY_PORT`、
-  JWT 公钥/issuer/audience/scope、`MCP_DIAG_DB_USER`、`MCP_DIAG_DB_PASSWORD`、
+  JWT 公钥/audience、`MCP_DIAG_DB_USER`、`MCP_DIAG_DB_PASSWORD`、
   `MCP_DIAG_SSH_*`。
 - `ssh_exec_server/.env`：`CHAT_DATA_HOME`、`MCP_SSH_EXEC_PORT`、
-  JWT 公钥/issuer/audience/scope、`MCP_DIAG_SSH_*`。
-- `query_server/.env`：`QUERY_MCP_PORT`、JWT 公钥/issuer/audience/scope、
+  JWT 公钥/audience、`MCP_DIAG_SSH_*`。
+- `query_server/.env`：`QUERY_MCP_PORT`、JWT 公钥/audience、
   `QUERY_DATASOURCE_ID`、
   `MOCK_MEMBER_PERMISSIONS_JSON`、
   `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
-- `dashboard_server/.env`：`DASHBOARD_MCP_PORT`、JWT 公钥/issuer/audience/scope、
+- `dashboard_server/.env`：`DASHBOARD_MCP_PORT`、JWT 公钥/audience、
   `DASHBOARD_DATASOURCE_ID`、`CHAT_DATA_INTERNAL_BASE_URL`、
   `CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
-- `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、JWT 公钥/issuer/audience/scope、
+- `ontology_query_server/.env`：`ONTOLOGY_MCP_*`、JWT 公钥/audience、
   `ONTOLOGY_DB_*`、查询超时与行数上限。
 - `db_query_server/.env` 与 `ssh_exec_server/.env`：端口、JWT 公钥约束，以及各自的目标系统只读凭据。
+
+JWT `iss` 在 ChatData 和所有 MCP Server 中固定为 `chatdata`，不再通过环境变量配置。
 
 ### 生产 JWT 密钥部署
 
@@ -165,14 +167,13 @@ mcp_servers/
 
 - 本机系统代理会劫持 localhost 请求（表现为 502）：Query MCP 联调时在自己的
   `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
-- Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；主应用配置
-  `CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 和
-  插件 `identity` 后生效。连接失败、鉴权失败或
+- Query MCP 由 `plugins/chatdata-query` 声明为 `required=true`；MCP 地址和插件
+  `identity` 都来自插件 manifest。连接失败、鉴权失败或
   三个工具不可用都会直接阻断 Agent 装配，不存在内建查询兼容入口。
-- Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；主应用配置
-  `CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL` 后生效。看板卡片使用直接 SQL，
+- Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；MCP 地址由插件
+  manifest 声明。看板卡片使用直接 SQL，
   不接受语义模型 ID。
 - fault-analysis 的 DB/SSH server 也必须配置 JWT 公钥验签；插件 manifest
-  分别声明 `identity.audience` 和 `identity.scope`。
+  分别声明 `identity.audience`。
 - 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
   对 2.x server 与旧协议 server 均兼容。

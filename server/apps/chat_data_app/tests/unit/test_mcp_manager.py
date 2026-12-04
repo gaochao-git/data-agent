@@ -86,8 +86,8 @@ class _TestIdentityProvider:
         )
 
 
-def _identity(audience: str = "chatdata-test", scope: str = "test:read") -> MCPIdentityConfig:
-    return MCPIdentityConfig(audience=audience, scope=scope)
+def _identity(audience: str = "chatdata-test") -> MCPIdentityConfig:
+    return MCPIdentityConfig(audience=audience)
 
 
 def _fake_client(response_builder):
@@ -171,7 +171,7 @@ def test_parse_mcp_server_config_streamable_http_ok():
             "id": "fs",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
         },
         source="env",
     )
@@ -188,7 +188,7 @@ def test_parse_mcp_server_config_http_ok():
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
             "headers": {"k": "v"},
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
         },
         source="env",
     )
@@ -202,7 +202,7 @@ def test_parse_mcp_server_config_tools_ok():
             "id": "srv",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
             "tools": {
                 "echo": {"label": " 回显 ", "approval": "allow", "timeout_ms": 10000},
                 "greet": {"label": "问候"},
@@ -238,7 +238,7 @@ def test_parse_mcp_server_config_rejects_invalid_tools(tools):
                 "id": "ok",
                 "transport": "streamable_http",
                 "url": "https://mcp.example.com/mcp",
-                "identity": {"audience": "chatdata-test", "scope": "test:read"},
+                "identity": {"audience": "chatdata-test"},
                 "tools": tools,
             },
             source="env",
@@ -251,7 +251,7 @@ def test_parse_mcp_server_config_caps_tool_timeout():
             "id": "ok",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
             "tools": {"slow": {"timeout_ms": 99_999_999}},
         },
         source="env",
@@ -267,7 +267,7 @@ def test_parse_mcp_server_config_rejects_legacy_tool_maps(legacy_key):
                 "id": "ok",
                 "transport": "streamable_http",
                 "url": "https://mcp.example.com/mcp",
-                "identity": {"audience": "chatdata-test", "scope": "test:read"},
+                "identity": {"audience": "chatdata-test"},
                 legacy_key: {"echo": "allow"},
             },
             source="env",
@@ -303,14 +303,14 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
             "id": "off",
             "transport": "streamable_http",
             "url": "https://off.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
             "enabled": False,
         },
         {
             "id": "on",
             "transport": "streamable_http",
             "url": "https://on.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
         },
         # stdio 默认被准入拒绝
         {"id": "stdio", "transport": "stdio", "command": "npx"},
@@ -322,30 +322,47 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
     assert [config.server_id for config in configs] == ["on"]
 
 
-def test_load_required_plugin_mcp_server_resolves_env_placeholders(monkeypatch):
+def test_load_required_plugin_mcp_server_uses_manifest_url(monkeypatch):
     from apps.chat_data_app.services import plugin_loader as plugin_loader
 
     entries = [
         {
             "id": "chatdata",
             "transport": "streamable_http",
-            "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
+            "url": "http://127.0.0.1:3004/mcp",
             "required": True,
-            "identity": {"audience": "chatdata-query", "scope": "query:read"},
+            "identity": {"audience": "chatdata-query"},
             "tools": {"query_execute": {"approval": "allow"}},
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
 
     configs = load_mcp_server_configs()
 
     assert [config.server_id for config in configs] == ["chatdata"]
     query_config = configs[0]
     assert query_config.url == "http://127.0.0.1:3004/mcp"
-    assert query_config.identity == MCPIdentityConfig(audience="chatdata-query", scope="query:read")
+    assert query_config.identity == MCPIdentityConfig(audience="chatdata-query")
     assert query_config.required is True
     assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
+
+
+def test_load_required_plugin_mcp_server_rejects_env_placeholder(monkeypatch):
+    from apps.chat_data_app.services import plugin_loader as plugin_loader
+
+    entries = [
+        {
+            "id": "chatdata",
+            "transport": "streamable_http",
+            "url": "${PLUGIN_URL}",
+            "required": True,
+            "identity": {"audience": "chatdata-query"},
+        }
+    ]
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
+
+    with pytest.raises(MCPServerConfigError, match="http"):
+        load_mcp_server_configs()
 
 
 def test_load_required_plugin_mcp_server_requires_identity(monkeypatch):
@@ -355,12 +372,11 @@ def test_load_required_plugin_mcp_server_requires_identity(monkeypatch):
         {
             "id": "chatdata",
             "transport": "streamable_http",
-            "url": "${CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL}",
+            "url": "http://127.0.0.1:3004/mcp",
             "required": True,
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
 
     with pytest.raises(MCPServerConfigError, match="identity"):
         load_mcp_server_configs()
@@ -375,7 +391,7 @@ def test_load_required_plugin_mcp_server_rejects_invalid_config(monkeypatch):
             "transport": "streamable_http",
             "url": "not-a-url",
             "required": True,
-            "identity": {"audience": "chatdata-query", "scope": "query:read"},
+            "identity": {"audience": "chatdata-query"},
         }
     ]
     monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
@@ -627,7 +643,7 @@ async def test_call_tool_async_injects_only_request_meta():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                identity=_identity("chatdata-query", "query:read"),
+                identity=_identity("chatdata-query"),
             )
         ],
     )
@@ -659,22 +675,21 @@ def test_parse_mcp_identity_config_is_explicit():
             "id": "srv",
             "transport": "streamable_http",
             "url": "https://mcp.example.com/mcp",
-            "identity": {"audience": "chatdata-query", "scope": "query:read"},
+            "identity": {"audience": "chatdata-query"},
         },
         source="test",
     )
 
     assert config.identity.audience == "chatdata-query"
-    assert config.identity.scope == "query:read"
 
 
 @pytest.mark.parametrize(
     "identity",
     [
         None,
-        {"audience": "chatdata-query"},
         {"scope": "query:read"},
-        {"audience": "chatdata-query", "scope": "query:read", "mode": "jwt"},
+        {"audience": ""},
+        {"audience": "chatdata-query", "mode": "jwt"},
     ],
 )
 def test_parse_mcp_identity_config_rejects_ambiguity(identity):
@@ -698,7 +713,7 @@ def test_parse_mcp_identity_rejects_static_authorization_header():
                 "transport": "streamable_http",
                 "url": "https://mcp.example.com/mcp",
                 "headers": {"Authorization": "Bearer static"},
-                "identity": {"audience": "chatdata-query", "scope": "query:read"},
+                "identity": {"audience": "chatdata-query"},
             },
             source="test",
         )
@@ -747,7 +762,7 @@ async def test_call_tool_mints_jwt_per_call_and_omits_identity_meta():
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
                 headers={"X-Client": "chatdata"},
-                identity=MCPIdentityConfig(audience="chatdata-query", scope="query:read"),
+                identity=MCPIdentityConfig(audience="chatdata-query"),
             )
         ],
     )
@@ -803,7 +818,7 @@ async def test_call_tool_fails_closed_without_user_or_token(monkeypatch):
         server_id="srv",
         transport="streamable_http",
         url="https://mcp.example.com/mcp",
-        identity=MCPIdentityConfig(audience="chatdata-query", scope="query:read"),
+        identity=MCPIdentityConfig(audience="chatdata-query"),
     )
     manager = MCPToolManager(
         session_factory=factory,
@@ -1154,19 +1169,19 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
             "id": "docs",
             "transport": "streamable_http",
             "url": "https://docs.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
         },
         {
             "id": "docs",
             "transport": "streamable_http",
             "url": "https://dup.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
         },
         {
             "id": "off",
             "transport": "streamable_http",
             "url": "https://off.example.com/mcp",
-            "identity": {"audience": "chatdata-test", "scope": "test:read"},
+            "identity": {"audience": "chatdata-test"},
             "enabled": False,
         },
         {"id": "search", "transport": "sse", "url": "https://search.example.com/sse"},

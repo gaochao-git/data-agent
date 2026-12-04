@@ -47,6 +47,7 @@ CHAT_DATA_HOME/plugins/<name>/
 
 - `name`：`^[a-z][a-z0-9_-]{1,63}$`，同时是磁盘目录名与管理 API 资源 id；
 - `mcp_servers[].enabled`：`false` 时只保留声明、不参与装配（缺省 `true`）；
+- `mcp_servers[].url`：必须是具体的 `http(s)` 地址，插件安装即注册完整连接信息，不从宿主环境变量展开；
 - `mcp_servers[].tools`：按 MCP 原始工具名配置 `label` / `approval` / `timeout_ms`；未配置的工具走默认（工具名 / ask / 全局默认）；
 - `tools.<name>.timeout_ms` 为工具级超时（1000~1800000ms），未配置时使用全局 `CHAT_DATA_MCP_TOOL_TIMEOUT_SECONDS`；
 - `skills` / `mcp_servers` 可任选其一或同时声明；

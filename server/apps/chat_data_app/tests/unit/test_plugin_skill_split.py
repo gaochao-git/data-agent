@@ -9,6 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 QUERY_PLUGIN_DIR = REPO_ROOT / "plugins" / "chatdata-query"
 DASHBOARD_PLUGIN_DIR = REPO_ROOT / "plugins" / "dashboard-builder"
 FAULT_ANALYSIS_PLUGIN_DIR = REPO_ROOT / "plugins" / "fault-analysis"
+ONTOLOGY_PLUGIN_DIR = REPO_ROOT / "plugins" / "ontology-query"
 DASHBOARD_SKILL_DIR = DASHBOARD_PLUGIN_DIR / "skills" / "dashboard-builder"
 
 
@@ -23,17 +24,16 @@ def test_data_analyzing_is_not_a_system_skill():
     assert not (QUERY_PLUGIN_DIR / "skills" / "data-analyzing" / "assets" / "dashboard").exists()
 
 
-def test_query_plugin_manifest_declares_required_mcp_and_three_tools(monkeypatch):
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL", "http://127.0.0.1:3004/mcp")
-
+def test_query_plugin_manifest_declares_required_mcp_and_three_tools():
     manifest = load_plugin_manifest(QUERY_PLUGIN_DIR)
 
     assert manifest.name == "chatdata-query"
     assert manifest.skills == ("data-analyzing",)
     assert len(manifest.mcp_servers) == 1
     server = manifest.mcp_servers[0]
+    assert server["url"] == "http://127.0.0.1:3004/mcp"
     assert server["required"] is True
-    assert server["identity"] == {"audience": "chatdata-query", "scope": "query:read"}
+    assert server["identity"] == {"audience": "chatdata-query"}
     assert set(server["tools"]) == {
         "query_list_targets",
         "query_compile",
@@ -43,27 +43,44 @@ def test_query_plugin_manifest_declares_required_mcp_and_three_tools(monkeypatch
     assert all(server["tools"][name]["required_skills"] == ["data-analyzing"] for name in query_tool_names)
 
 
-def test_dashboard_plugin_manifest_declares_required_mcp_and_tool(monkeypatch):
-    monkeypatch.setenv("CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL", "http://127.0.0.1:3006/mcp")
-
+def test_dashboard_plugin_manifest_declares_required_mcp_and_tool():
     manifest = load_plugin_manifest(DASHBOARD_PLUGIN_DIR)
 
     assert manifest.name == "dashboard-builder"
     assert manifest.skills == ("dashboard-builder",)
     assert len(manifest.mcp_servers) == 1
     server = manifest.mcp_servers[0]
+    assert server["url"] == "http://127.0.0.1:3006/mcp"
     assert server["required"] is True
-    assert server["identity"] == {"audience": "chatdata-dashboard", "scope": "dashboard:validate"}
+    assert server["identity"] == {"audience": "chatdata-dashboard"}
     assert set(server["tools"]) == {"validate"}
     assert server["tools"]["validate"]["required_skills"] == ["dashboard-builder"]
+
+
+def test_ontology_plugin_manifest_declares_required_mcp_and_four_tools():
+    manifest = load_plugin_manifest(ONTOLOGY_PLUGIN_DIR)
+
+    assert manifest.name == "ontology-query"
+    assert manifest.skills == ("ontology-query",)
+    assert len(manifest.mcp_servers) == 1
+    server = manifest.mcp_servers[0]
+    assert server["url"] == "http://127.0.0.1:3005/mcp"
+    assert server["required"] is True
+    assert server["identity"] == {"audience": "chatdata-ontology"}
+    assert set(server["tools"]) == {
+        "ontology_help",
+        "ontology_list_tables",
+        "ontology_describe_table",
+        "ontology_query",
+    }
 
 
 def test_fault_analysis_plugin_declares_authenticated_servers():
     manifest = load_plugin_manifest(FAULT_ANALYSIS_PLUGIN_DIR)
 
     assert [server["id"] for server in manifest.mcp_servers] == ["fault-db", "fault-ssh"]
-    assert manifest.mcp_servers[0]["identity"] == {"audience": "chatdata-db-query", "scope": "db:read"}
-    assert manifest.mcp_servers[1]["identity"] == {"audience": "chatdata-ssh", "scope": "ssh:read"}
+    assert manifest.mcp_servers[0]["identity"] == {"audience": "chatdata-db-query"}
+    assert manifest.mcp_servers[1]["identity"] == {"audience": "chatdata-ssh"}
 
 
 def test_dashboard_skill_commands_use_runtime_paths_and_mcp_tool_names():

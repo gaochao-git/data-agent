@@ -13,7 +13,6 @@ class McpIdentityRequest:
     user_id: str
     user_name: str
     audience: str
-    scope: str
     project_id: str = ""
     conversation_id: str = ""
 

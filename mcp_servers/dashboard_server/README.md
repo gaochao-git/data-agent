@@ -22,11 +22,13 @@ Agent -> Dashboard MCP -> POST /internal/dashboard/validate -> ChatData dashboar
 
 - `DASHBOARD_MCP_HOST` / `DASHBOARD_MCP_PORT`
 - `MCP_IDENTITY_PUBLIC_KEY` 或 `MCP_IDENTITY_PUBLIC_KEY_FILE`
-- `MCP_IDENTITY_ISSUER` / `MCP_IDENTITY_AUDIENCE` / `MCP_IDENTITY_SCOPE`
+- `MCP_IDENTITY_AUDIENCE`
 - `DASHBOARD_DATASOURCE_ID`：当前 Dashboard MCP 实例绑定的数据源组 ID
 - `CHAT_DATA_INTERNAL_BASE_URL`
 - `CHAT_DATA_INTERNAL_SERVICE_TOKEN`
 - `CHAT_DATA_INTERNAL_TIMEOUT_SECONDS`
+
+JWT issuer 固定为 `chatdata`，不需要配置。
 
 一个 Dashboard MCP 进程只服务一个数据源组。卡片查询定义全部使用直接 SQL，
 不接收 `datasource_id`、`semantic_config_id`、DSL 或执行成员。

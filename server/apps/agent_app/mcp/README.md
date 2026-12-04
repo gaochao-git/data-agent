@@ -78,7 +78,7 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 
 **装配本模块的配置等于向宿主进程授予两类能力，插件安装入口必须受控（仅管理员，网关侧校验）：**
 
-  声明方（环境变量或插件 manifest）只能来自可信管理员；绝不能把插件安装能力开放给普通用户。
+  声明方（插件 manifest）只能来自可信管理员；绝不能把插件安装能力开放给普通用户。
 - `streamable_http` 的 `url` 仍构成**内网访问面（SSRF）**，需 https + host 白名单约束。
   上线前确认部署网络的边界策略，必要时在网关出口限制可达网段。
 
@@ -92,7 +92,7 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 | 工具面 | `tools/list` 空 → 拒绝；单 server 工具数 >16、单工具 schema >2KB → 拒绝；重名/非法 schema → 拒绝 |
 | 工具描述 | 单工具描述 >1024 字符 → 截断并告警；含控制字符 → 告警；不阻断挂载 |
 
-配置级准入在 `load_mcp_server_configs()` 逐条执行（env 与插件声明同口径），硬错误
+配置级准入在 `load_mcp_server_configs()` 逐条执行，硬错误
 只跳过该 server 并记录原因；工具级准入在 `tools/list` 之后执行。插件安装时同口径校验
 声明的 `mcp_servers`，未通过直接拒绝安装。
 
@@ -113,15 +113,14 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 ```json
 {
   "identity": {
-    "audience": "chatdata-query",
-    "scope": "query:read"
+      "audience": "chatdata-query"
   }
 }
 ```
 
 - ChatData 在每次 `tools/list`、`tools/call` 和健康探测前用 RS256 私钥签发短时
   JWT，`sub` 是唯一权限身份，`name` 只用于展示和审计。
-- 插件只能声明 `identity.audience` 和 `identity.scope`，不能配置静态
+- 插件只能声明 `identity.audience`，不能配置静态
   `Authorization` header。
 - MCP server 必须只从验签后的 claims 读取身份；`_meta` 不再承载
   `user_id/user_name`，只承载 `request_time`、`conversation_id`、`query_text`

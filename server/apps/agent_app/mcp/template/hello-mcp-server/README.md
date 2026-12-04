@@ -34,9 +34,7 @@ ChatData 持有 JWT 私钥，MCP server 只配置公钥。公钥可写在
 ```bash
 nohup env \
   MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
-  MCP_IDENTITY_ISSUER=chatdata \
   MCP_IDENTITY_AUDIENCE=chatdata-hello \
-  MCP_IDENTITY_SCOPE=hello:read \
   MCP_HOST=0.0.0.0 \
   MCP_PORT=8099 \
   python server.py > mcp-server.log 2>&1 &
@@ -48,12 +46,11 @@ nohup env \
 | --- | --- | --- |
 | `MCP_IDENTITY_PUBLIC_KEY` | 二选一 | 内联 PEM 公钥 |
 | `MCP_IDENTITY_PUBLIC_KEY_FILE` | 二选一 | PEM 公钥文件路径 |
-| `MCP_IDENTITY_ISSUER` | 是 | 必须与签发端 `iss` 一致 |
 | `MCP_IDENTITY_AUDIENCE` | 是 | 必须与签发端 `aud` 一致 |
-| `MCP_IDENTITY_SCOPE` | 是 | `scope` 必须包含该值 |
 | `MCP_HOST` / `MCP_PORT` | 否 | 监听地址和端口 |
 
-缺少公钥、issuer、audience 或 scope 时 server 启动失败，不会退回匿名或静态 token。
+JWT issuer 固定为 `chatdata`。缺少公钥或 audience 时 server 启动失败，
+不会退回匿名或静态 token。
 
 ## 接入插件
 
@@ -68,8 +65,7 @@ nohup env \
       "url": "https://your-host/mcp",
       "required": true,
       "identity": {
-        "audience": "chatdata-hello",
-        "scope": "hello:read"
+        "audience": "chatdata-hello"
       },
       "tools": {
         "hello": {
@@ -129,4 +125,4 @@ def caller_context(ctx):
 
 - 只使用 `streamable_http`，不要改成 stdio / sse；
 - 远程部署必须使用 HTTPS，并限制网络来源；
-- JWT 算法固定为 RS256，验签必须校验 issuer、audience、有效期、`jti` 和 scope。
+- JWT 算法固定为 RS256，验签必须校验 issuer、audience、有效期和 `jti`。

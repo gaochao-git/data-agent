@@ -13,8 +13,7 @@
       "url": "https://mcp.example.com/mcp",
       "enabled": false,
       "identity": {
-        "audience": "chatdata-demo",
-        "scope": "demo:read"
+        "audience": "chatdata-demo"
       },
       "tools": {
         "read_data": {

@@ -288,7 +288,6 @@ def authorize_mcp_server_config(
         user_id=normalized_user_id,
         user_name=str(user_name or "").strip(),
         audience=config.identity.audience,
-        scope=config.identity.scope,
         project_id=str(project_id or "").strip(),
         conversation_id=str(conversation_id or "").strip(),
     )

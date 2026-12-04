@@ -44,8 +44,6 @@ MCP_TOOL_TIMEOUT_MIN_MS = 1_000
 MCP_TOOL_TIMEOUT_MAX_MS = 30 * 60 * 1_000
 MCP_TOOL_TIMEOUT_ENV = "CHAT_DATA_MCP_TOOL_TIMEOUT_SECONDS"
 MCP_CONNECT_TIMEOUT_ENV = "CHAT_DATA_MCP_CONNECT_TIMEOUT_SECONDS"
-_ENV_PLACEHOLDER_PATTERN = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
-_PLUGIN_ENV_PREFIX = "CHAT_DATA_PLUGIN_"
 
 
 def default_mcp_tool_timeout_ms() -> int:
@@ -73,7 +71,6 @@ class MCPIdentityConfig:
     """单个 MCP server 的 JWT 验签约束。"""
 
     audience: str = ""
-    scope: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,52 +114,32 @@ def _parse_transport_fields(raw: dict, source: str) -> tuple[str, str]:
     transport = str(raw.get("transport") or "").strip()
     if transport not in VALID_MCP_TRANSPORTS:
         raise MCPServerConfigError(f"{source}: transport 只支持 {sorted(VALID_MCP_TRANSPORTS)}，当前: {transport!r}")
-    url = _resolve_plugin_env_placeholders(str(raw.get("url") or "").strip(), source)
+    url = str(raw.get("url") or "").strip()
     if not url.startswith(("http://", "https://")):
         raise MCPServerConfigError(f"{source}: streamable_http 传输必须提供 http(s) url")
     return transport, url
 
 
-def _resolve_plugin_env_placeholders(value: str, source: str) -> str:
-    """解析插件头中的受限环境变量占位符。
-
-    只允许引用 ``CHAT_DATA_PLUGIN_`` 命名空间，避免第三方插件读取宿主进程里的
-    任意密钥并通过 URL/header 外带。变量缺失直接报错，不做空值兜底。
-    """
-
-    def replace(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if not name.startswith(_PLUGIN_ENV_PREFIX):
-            raise MCPServerConfigError(f"{source}: 环境变量占位符只允许 {_PLUGIN_ENV_PREFIX}*，当前: {name}")
-        resolved = str(os.getenv(name) or "").strip()
-        if not resolved:
-            raise MCPServerConfigError(f"{source}: 环境变量 {name} 未配置或为空")
-        return resolved
-
-    return _ENV_PLACEHOLDER_PATTERN.sub(replace, value)
-
-
 def _string_mapping_field(raw: dict, key: str, source: str) -> dict:
-    """校验字符串映射，并解析插件 secret 环境变量占位符。"""
+    """校验字符串映射。"""
     value = raw.get(key) or {}
     if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
         raise MCPServerConfigError(f"{source}: {key} 必须是字符串到字符串的映射")
-    return {name: _resolve_plugin_env_placeholders(raw_value, source) for name, raw_value in value.items()}
+    return dict(value)
 
 
 def _parse_identity_config(raw: object, source: str) -> MCPIdentityConfig:
     if raw is None:
-        raise MCPServerConfigError(f"{source}: identity 必须配置 audience 和 scope")
+        raise MCPServerConfigError(f"{source}: identity 必须配置 audience")
     if not isinstance(raw, dict):
         raise MCPServerConfigError(f"{source}: identity 必须是对象")
-    unknown = sorted(set(raw) - {"audience", "scope"})
+    unknown = sorted(set(raw) - {"audience"})
     if unknown:
         raise MCPServerConfigError(f"{source}: identity 包含未知字段 {unknown}")
     audience = str(raw.get("audience") or "").strip()
-    scope = str(raw.get("scope") or "").strip()
-    if not audience or not scope:
-        raise MCPServerConfigError(f"{source}: JWT identity 必须配置 audience 和 scope")
-    return MCPIdentityConfig(audience=audience, scope=scope)
+    if not audience:
+        raise MCPServerConfigError(f"{source}: JWT identity 必须配置 audience")
+    return MCPIdentityConfig(audience=audience)
 
 
 def _parse_tool_label(raw_value: object, source: str, tool_name: str) -> str:

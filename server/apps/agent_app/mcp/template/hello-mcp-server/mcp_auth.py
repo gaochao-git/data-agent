@@ -12,9 +12,8 @@ from pydantic import AnyHttpUrl
 
 MCP_IDENTITY_PUBLIC_KEY_ENV = "MCP_IDENTITY_PUBLIC_KEY"
 MCP_IDENTITY_PUBLIC_KEY_FILE_ENV = "MCP_IDENTITY_PUBLIC_KEY_FILE"
-MCP_IDENTITY_ISSUER_ENV = "MCP_IDENTITY_ISSUER"
+MCP_IDENTITY_ISSUER = "chatdata"
 MCP_IDENTITY_AUDIENCE_ENV = "MCP_IDENTITY_AUDIENCE"
-MCP_IDENTITY_SCOPE_ENV = "MCP_IDENTITY_SCOPE"
 MCP_IDENTITY_ALGORITHM = "RS256"
 
 
@@ -45,11 +44,10 @@ def _public_key() -> str:
 class JwtAccessTokenVerifier(TokenVerifier):
     """Verify short-lived RS256 tokens issued by ChatData."""
 
-    def __init__(self, *, public_key: str, issuer: str, audience: str, required_scope: str) -> None:
+    def __init__(self, *, public_key: str, issuer: str, audience: str) -> None:
         self._public_key = public_key
         self._issuer = issuer
         self._audience = audience
-        self._required_scope = required_scope
 
     async def verify_token(self, token: str) -> AccessToken | None:
         if not token.strip():
@@ -61,18 +59,17 @@ class JwtAccessTokenVerifier(TokenVerifier):
                 algorithms=[MCP_IDENTITY_ALGORITHM],
                 issuer=self._issuer,
                 audience=self._audience,
-                options={"require": ["iss", "sub", "aud", "iat", "exp", "jti", "scope"]},
+                options={"require": ["iss", "sub", "aud", "iat", "exp", "jti"]},
             )
         except (jwt.PyJWTError, TypeError, ValueError):
             return None
         subject = str(claims.get("sub") or "").strip()
-        scope = str(claims.get("scope") or "").strip()
-        if not subject or self._required_scope not in scope.split():
+        if not subject:
             return None
         return AccessToken(
             token=token,
             client_id="hello-mcp-server",
-            scopes=scope.split(),
+            scopes=[],
             expires_at=int(claims["exp"]),
             resource=self._audience,
             subject=subject,
@@ -81,36 +78,31 @@ class JwtAccessTokenVerifier(TokenVerifier):
 
 
 def build_bearer_auth() -> tuple[AuthSettings, JwtAccessTokenVerifier]:
-    scope = _required_env(MCP_IDENTITY_SCOPE_ENV)
     auth = AuthSettings(
         issuer_url=AnyHttpUrl(str(os.getenv("MCP_IDENTITY_ISSUER_URL") or "https://chatdata.local")),
         resource_server_url=AnyHttpUrl(str(os.getenv("MCP_IDENTITY_RESOURCE_URL") or "http://localhost")),
-        required_scopes=[scope],
+        required_scopes=[],
         validate_token_resource=False,
     )
     verifier = JwtAccessTokenVerifier(
         public_key=_public_key(),
-        issuer=_required_env(MCP_IDENTITY_ISSUER_ENV),
+        issuer=MCP_IDENTITY_ISSUER,
         audience=_required_env(MCP_IDENTITY_AUDIENCE_ENV),
-        required_scope=scope,
     )
     return auth, verifier
 
 
 def validate_auth_configuration() -> None:
-    _required_env(MCP_IDENTITY_ISSUER_ENV)
     _required_env(MCP_IDENTITY_AUDIENCE_ENV)
-    _required_env(MCP_IDENTITY_SCOPE_ENV)
     _public_key()
 
 
 __all__ = [
     "JwtAccessTokenVerifier",
     "MCP_IDENTITY_AUDIENCE_ENV",
-    "MCP_IDENTITY_ISSUER_ENV",
+    "MCP_IDENTITY_ISSUER",
     "MCP_IDENTITY_PUBLIC_KEY_ENV",
     "MCP_IDENTITY_PUBLIC_KEY_FILE_ENV",
-    "MCP_IDENTITY_SCOPE_ENV",
     "build_bearer_auth",
     "validate_auth_configuration",
 ]

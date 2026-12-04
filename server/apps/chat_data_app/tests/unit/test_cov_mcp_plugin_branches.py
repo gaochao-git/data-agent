@@ -81,7 +81,7 @@ def test_parse_config_rejects_non_bool_enabled():
                 "id": "srv",
                 "transport": "streamable_http",
                 "url": "https://mcp",
-                "identity": {"audience": "chatdata-test", "scope": "test:read"},
+                "identity": {"audience": "chatdata-test"},
                 "enabled": "yes",
             },
             source="src",
@@ -413,7 +413,7 @@ def test_manifest_mcp_admission_logs_warning(monkeypatch):
                     "id": "srv",
                     "transport": "streamable_http",
                     "url": "https://mcp",
-                    "identity": {"audience": "chatdata-test", "scope": "test:read"},
+                    "identity": {"audience": "chatdata-test"},
                 }
             ],
         }

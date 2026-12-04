@@ -5,9 +5,7 @@
 
 鉴权实现拆在 mcp_auth.py；本文件只负责组装 Server、注册工具、启动。
 nohup env MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
-  MCP_IDENTITY_ISSUER=chatdata \
   MCP_IDENTITY_AUDIENCE=chatdata-hello \
-  MCP_IDENTITY_SCOPE=hello:read \
   MCP_HOST=0.0.0.0 MCP_PORT=8099 python server.py > mcp-server.log 2>&1 &
 """
 

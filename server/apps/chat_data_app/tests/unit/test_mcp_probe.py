@@ -48,7 +48,7 @@ def test_installer_probe_tools_adds_approval(monkeypatch):
         "id": "demo",
         "transport": "streamable_http",
         "url": "https://mcp.example.com/mcp",
-        "identity": {"audience": "chatdata-demo", "scope": "demo:read"},
+        "identity": {"audience": "chatdata-demo"},
         "tools": {"echo": {"label": "回显", "approval": "allow", "timeout_ms": 12000}},
     }
     metadata = SimpleNamespace(manifest=SimpleNamespace(mcp_servers=(entry,)))

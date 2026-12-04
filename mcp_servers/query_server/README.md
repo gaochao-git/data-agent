@@ -23,12 +23,14 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 
 - `QUERY_MCP_HOST` / `QUERY_MCP_PORT`
 - `MCP_IDENTITY_PUBLIC_KEY` 或 `MCP_IDENTITY_PUBLIC_KEY_FILE`：RS256 验签公钥
-- `MCP_IDENTITY_ISSUER` / `MCP_IDENTITY_AUDIENCE` / `MCP_IDENTITY_SCOPE`：JWT 校验约束
+- `MCP_IDENTITY_AUDIENCE`：JWT audience 校验值
 - `QUERY_DATASOURCE_ID`：当前 Query MCP 实例绑定的数据源组 ID
 - `MOCK_MEMBER_PERMISSIONS_JSON`：临时成员权限映射
 - `CHAT_DATA_INTERNAL_BASE_URL`
 - `CHAT_DATA_INTERNAL_SERVICE_TOKEN`
 - `CHAT_DATA_INTERNAL_TIMEOUT_SECONDS`
+
+JWT issuer 固定为 `chatdata`，不需要配置。
 
 一个 Query MCP 进程只服务一个数据源组。Agent 和项目只负责选择、绑定该插件，
 不向 MCP 传递 `datasource_id`；`query_list_targets` 使用本实例配置的数据源组
@@ -62,7 +64,7 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
   `CHAT_DATA_INTERNAL_SERVICE_TOKEN`，并**以传入的 `user_id` 作为已认证用户**做后续
   授权（`list_authorized_execution_targets_async`、语义模型校验、结果归属等都使用该值）。
   因此伪造 `user_id` 等价于冒用他人身份获得其数据源组与执行成员权限。
-- JWT 模式下入口验签签名、issuer、audience、有效期、`jti` 与 scope；成员可见性过滤是
+- JWT 模式下入口验签签名、issuer、audience、有效期与 `jti`；成员可见性过滤是
   `permissions.py` 的 mock provider（未配置时沿用后端授权结果）。
 - 所以本 server **必须只在可信网络内可达**：同机部署把 `QUERY_MCP_HOST` 设为
   `127.0.0.1`；跨机部署用防火墙/安全组限制来源，禁止公网暴露。
@@ -94,9 +96,9 @@ Runtime PID and logs live in `.run/`.
 
 启动时只加载 `mcp_servers/query_server/.env`。
 
-主应用安装并启用 `plugins/chatdata-query` 后，插件环境变量
-`CHAT_DATA_PLUGIN_CHATDATA_QUERY_MCP_URL` 指向本 server，插件声明
-`identity: {"audience":"chatdata-query","scope":"query:read"}`，
+主应用安装并启用 `plugins/chatdata-query` 后，插件 manifest 直接声明本 server 地址，
+插件同时声明
+`identity: {"audience":"chatdata-query"}`，
 并配置 ChatData 侧 `MCP_IDENTITY_PRIVATE_KEY_FILE`。
 `CHAT_DATA_INTERNAL_SERVICE_TOKEN` 必须是 ChatData `SERVICE_AUTH_TOKEN` 解密后的明文。
 

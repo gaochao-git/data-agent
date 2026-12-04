@@ -10,11 +10,10 @@
     {
       "id": "dashboard",
       "transport": "streamable_http",
-      "url": "${CHAT_DATA_PLUGIN_DASHBOARD_BUILDER_MCP_URL}",
+      "url": "http://127.0.0.1:3006/mcp",
       "required": true,
       "identity": {
-        "audience": "chatdata-dashboard",
-        "scope": "dashboard:validate"
+        "audience": "chatdata-dashboard"
       },
       "tools": {
         "validate": {
