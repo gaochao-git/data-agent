@@ -175,17 +175,19 @@ def _legacy_physical_indexes(columns: Any) -> list[dict[str, Any]]:
     return result
 
 
-def _normalize_table_indexes_payload(raw_payload: Any, columns: Any = None) -> dict[str, list[dict[str, Any]]]:
-    """Return the canonical {physical, manual} indexes_json payload."""
+def _normalize_table_indexes_payload(raw_payload: Any, columns: Any = None) -> dict[str, Any]:
+    """Return the canonical physical/manual indexes payload plus table type."""
     payload = _load_json(raw_payload, None)
     if not isinstance(payload, dict):
         return {
             "physical": _legacy_physical_indexes(columns),
             "manual": [],
+            "table_type": "table",
         }
     return {
         "physical": _normalize_table_index_items(payload.get("physical")),
         "manual": _normalize_table_index_items(payload.get("manual")),
+        "table_type": "view" if str(payload.get("table_type") or "").lower() == "view" else "table",
     }
 
 
@@ -211,12 +213,24 @@ def _physical_indexes_from_table(table: dict[str, Any]) -> list[dict[str, Any]]:
     return _normalize_table_index_items(result)
 
 
-def _merge_table_indexes_for_sync(table: dict[str, Any], existing_payload: Any) -> dict[str, list[dict[str, Any]]]:
+def _merge_table_indexes_for_sync(table: dict[str, Any], existing_payload: Any) -> dict[str, Any]:
     """Refresh physical metadata while retaining user-maintained indexes."""
     existing = _normalize_table_indexes_payload(existing_payload, table.get("columns"))
+    incoming_table_type = str(table.get("table_type") or "").strip().lower()
+    table_type = (
+        "view"
+        if incoming_table_type == "view"
+        else "table"
+        if incoming_table_type == "table"
+        else existing["table_type"]
+    )
     has_physical_metadata = any(key in table for key in ("primary_keys", "unique_indexes", "indexes"))
     physical = _physical_indexes_from_table(table) if has_physical_metadata else existing["physical"]
-    return {"physical": physical, "manual": existing["manual"]}
+    return {
+        "physical": physical,
+        "manual": existing["manual"],
+        "table_type": table_type,
+    }
 
 
 def _batch_items(items: list[dict[str, Any]], batch_size: int = UPSERT_BATCH_SIZE) -> list[list[dict[str, Any]]]:

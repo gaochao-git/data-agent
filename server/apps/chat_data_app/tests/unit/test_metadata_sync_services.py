@@ -193,6 +193,7 @@ def test_hive_sync_parses_tables_metadata_and_schema():
     assert [table["table_name"] for table in schema] == ["orders", "users"]
     assert schema[0]["description"] == "订单表"
     assert schema[1]["description"] == "用户表"
+    assert schema[0]["table_type"] == "table"
 
 
 def test_hive_sync_metadata_parser_skips_hash_and_comment_rows():
@@ -218,6 +219,18 @@ def test_hive_sync_metadata_parser_skips_hash_and_comment_rows():
     assert metadata["comment"] == "订单表"
     assert [column["name"] for column in metadata["columns"]] == ["id", "dt"]
     assert metadata["columns"][1]["is_partition"] is True
+
+
+def test_hive_sync_metadata_parser_detects_view():
+    rows = [
+        ("order_id", "string", ""),
+        ("# Detailed Table Information", "", ""),
+        ("Table Type:", "VIRTUAL_VIEW", ""),
+    ]
+
+    metadata = HiveSyncService._parse_hive_metadata_rows(rows)
+
+    assert metadata["table_type"] == "view"
 
 
 def test_hive_sync_fetches_tables_and_metadata_with_owned_connection():
@@ -316,6 +329,7 @@ async def test_mysql_sync_positive_int_env_and_empty_schema_rows(monkeypatch):
         {
             "table_name": "orders",
             "description": "订单表",
+            "table_type": "table",
             "columns": [],
             "primary_keys": [],
             "unique_indexes": [],
@@ -485,6 +499,7 @@ async def test_mysql_sync_fetches_tables_and_schema(monkeypatch):
         {
             "table_name": "orders",
             "description": "订单表",
+            "table_type": "table",
             "columns": [
                 {
                     "name": "order_id",

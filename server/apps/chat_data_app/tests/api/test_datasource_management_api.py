@@ -93,11 +93,29 @@ def test_table_groups_read_and_save_api_contract(
     assert fake_datasource_manager.replaced_table_groups_operator == "user_a"
 
 
+def test_admin_datasource_tables_route_returns_group_tables(
+    client, fake_datasource_manager, patch_datasource_manager, auth_headers
+):
+    patch_datasource_manager(fake_datasource_manager)
+
+    response = client.get("/api/chatdata/admin/datasources/ds_a/tables", headers=auth_headers)
+    missing_response = client.get("/api/chatdata/admin/datasources/missing/tables", headers=auth_headers)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["datasource_id"] == "ds_a"
+    assert payload["data"]["tables"][0]["table_name"] == "orders"
+    assert missing_response.json()["status"] == "error"
+    assert missing_response.json()["code"] == ErrorCode.CHATDATA_NOT_FOUND
+
+
 def test_admin_datasource_read_routes_require_auth(client, fake_datasource_manager, patch_datasource_manager):
     patch_datasource_manager(fake_datasource_manager)
 
     list_response = client.get("/api/chatdata/admin/datasources")
     table_groups_response = client.get("/api/chatdata/admin/datasources/ds_a/table-groups")
+    tables_response = client.get("/api/chatdata/admin/datasources/ds_a/tables")
     semantic_health_response = client.get("/api/chatdata/admin/datasources/ds_a/semantic-health")
 
     assert list_response.status_code == 401
@@ -106,6 +124,8 @@ def test_admin_datasource_read_routes_require_auth(client, fake_datasource_manag
     assert table_groups_response.status_code == 401
     assert table_groups_response.json()["status"] == "error"
     assert table_groups_response.json()["code"] == ErrorCode.CHATDATA_AUTHENTICATION_FAILED
+    assert tables_response.status_code == 401
+    assert tables_response.json()["code"] == ErrorCode.CHATDATA_AUTHENTICATION_FAILED
     assert semantic_health_response.status_code == 401
     assert semantic_health_response.json()["status"] == "error"
     assert semantic_health_response.json()["code"] == ErrorCode.CHATDATA_AUTHENTICATION_FAILED

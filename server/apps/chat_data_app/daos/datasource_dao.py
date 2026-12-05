@@ -199,6 +199,7 @@ class DataSourceDao:
         return {
             "table_name": row.get("table_name") or "",
             "description": row.get("table_desc") or row.get("table_name") or "",
+            "table_type": "view" if indexes["table_type"] == "view" else "table",
             "business_desc": row.get("table_business_desc") or "",
             "columns": columns,
             "primary_keys": [item["columns"] for item in physical_indexes if item["index_type"] == "primary"],

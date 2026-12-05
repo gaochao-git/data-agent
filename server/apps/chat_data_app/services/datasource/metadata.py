@@ -8,6 +8,7 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
 from typing import Any
 
 import aiomysql
@@ -45,6 +46,16 @@ META_SCHEMA_URL = str(os.getenv("CHAT_DATA_META_SCHEMA_URL") or "").strip()
 # 元数据 HTTP 单次请求超时已迁移到后台配置变量表（CHAT_DATA_META_TIMEOUT_SECONDS，运行期读取）。
 META_SCHEMA_MAX_CONCURRENCY = read_positive_int_env("CHAT_DATA_META_SCHEMA_MAX_CONCURRENCY", 10)
 HTTP_AUTH_TOKEN = get_http_auth_token()
+
+
+@dataclass
+class _HiveParseState:
+    columns: list[dict[str, Any]] = field(default_factory=list)
+    partition_columns: set[str] = field(default_factory=set)
+    table_comment: str = ""
+    table_type: str = "table"
+    seen_columns: set[str] = field(default_factory=set)
+    section: str = "columns"
 
 
 def _read_positive_int_env(name: str, default: int) -> int:
@@ -126,6 +137,7 @@ class MySQLSyncService:
             """
             SELECT
                 t.TABLE_NAME,
+                t.TABLE_TYPE,
                 t.TABLE_COMMENT,
                 c.COLUMN_NAME,
                 c.COLUMN_TYPE,
@@ -137,7 +149,7 @@ class MySQLSyncService:
                 ON t.TABLE_SCHEMA = c.TABLE_SCHEMA
                 AND t.TABLE_NAME = c.TABLE_NAME
             WHERE t.TABLE_SCHEMA = %s
-                AND t.TABLE_TYPE = 'BASE TABLE'
+                AND t.TABLE_TYPE IN ('BASE TABLE', 'VIEW')
             ORDER BY t.TABLE_NAME, c.ORDINAL_POSITION
             """,
             (self.database,),
@@ -168,6 +180,7 @@ class MySQLSyncService:
                 {
                     "table_name": table_name,
                     "description": row["TABLE_COMMENT"] or table_name,
+                    "table_type": "view" if str(row.get("TABLE_TYPE") or "").upper() == "VIEW" else "table",
                     "columns": [],
                     "primary_keys": [],
                     "unique_indexes": [],
@@ -359,32 +372,43 @@ class HiveSyncService:
         return table_comment
 
     @classmethod
-    def _parse_hive_metadata_rows(cls, rows: Iterable[Sequence[Any]]) -> dict[str, Any]:
-        columns: list[dict[str, Any]] = []
-        partition_columns: set[str] = set()
-        table_comment = ""
-        seen_columns: set[str] = set()
-        section = "columns"
-        for row in rows:
-            col_name, col_type, col_comment = cls._extract_hive_row_fields(row)
-            if not col_name and section != "details":
-                continue
-            marker = cls._hive_section_marker(col_name)
-            if marker:
-                section = marker
-                continue
-            if col_name.startswith("#"):
-                continue
-            if section in {"columns", "partition"} and col_name not in seen_columns:
+    def _consume_hive_row(cls, state: _HiveParseState, row: Sequence[Any]) -> None:
+        col_name, col_type, col_comment = cls._extract_hive_row_fields(row)
+        if not col_name and state.section != "details":
+            return
+        marker = cls._hive_section_marker(col_name)
+        if marker:
+            state.section = marker
+            return
+        if col_name.startswith("#"):
+            return
+        if state.section in {"columns", "partition"}:
+            if col_name not in state.seen_columns:
                 cls._append_hive_column(
-                    columns, partition_columns, seen_columns, section, col_name, col_type, col_comment
+                    state.columns,
+                    state.partition_columns,
+                    state.seen_columns,
+                    state.section,
+                    col_name,
+                    col_type,
+                    col_comment,
                 )
-            elif section == "details":
-                table_comment = cls._resolve_hive_table_comment(col_name, col_type, col_comment, table_comment)
+            return
+        if state.section == "details":
+            state.table_comment = cls._resolve_hive_table_comment(col_name, col_type, col_comment, state.table_comment)
+            if col_name.rstrip(":").strip().lower() == "table type" and "view" in col_type.lower():
+                state.table_type = "view"
+
+    @classmethod
+    def _parse_hive_metadata_rows(cls, rows: Iterable[Sequence[Any]]) -> dict[str, Any]:
+        state = _HiveParseState()
+        for row in rows:
+            cls._consume_hive_row(state, row)
         return {
-            "comment": table_comment,
-            "columns": columns,
-            "partition_columns": partition_columns,
+            "comment": state.table_comment,
+            "columns": state.columns,
+            "partition_columns": state.partition_columns,
+            "table_type": state.table_type,
         }
 
     def _get_table_metadata(self, table_name: str, conn: hive.Connection | None = None) -> dict[str, Any]:
@@ -421,6 +445,7 @@ class HiveSyncService:
                 return {
                     "table_name": table_name,
                     "description": metadata.get("comment") or table_name,
+                    "table_type": metadata.get("table_type") or "table",
                     "columns": metadata.get("columns", []),
                     "primary_keys": [],
                     "unique_indexes": [],
@@ -548,16 +573,18 @@ def _normalize_schema_tables(
             _normalize_hive_column(table_name, column, column_index)
             for column_index, column in enumerate(columns, start=1)
         ]
-        validated_tables.append(
-            {
-                "table_name": table_name,
-                "description": description_map.get(table_name) or table.get("description") or table_name,
-                "columns": normalized_columns,
-                "primary_keys": [],
-                "unique_indexes": [],
-                "indexes": [],
-            }
-        )
+        normalized_table: dict[str, Any] = {
+            "table_name": table_name,
+            "description": description_map.get(table_name) or table.get("description") or table_name,
+            "columns": normalized_columns,
+            "primary_keys": [],
+            "unique_indexes": [],
+            "indexes": [],
+        }
+        raw_table_type = str(table.get("table_type") or "").strip().lower()
+        if raw_table_type in {"table", "view"}:
+            normalized_table["table_type"] = raw_table_type
+        validated_tables.append(normalized_table)
     return validated_tables
 
 

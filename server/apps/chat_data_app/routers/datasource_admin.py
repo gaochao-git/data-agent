@@ -364,6 +364,27 @@ async def get_admin_datasource_schema(
         return error_response(e, fallback="获取失败", code=ErrorCode.CHATDATA_DATASOURCE_OPERATION_FAILED)
 
 
+@router.get("/admin/datasources/{datasource_id}/tables")
+async def get_admin_datasource_tables(datasource_id: str, request: Request) -> JSONResponse:
+    """获取单个数据源组内的表或 View，用于按组懒加载物理元数据。"""
+    try:
+        _get_current_user(request)
+        datasource = await get_datasource_manager().get_datasource_async(datasource_id)
+        if not datasource:
+            return business_response(
+                msg=f"数据源不存在: {datasource_id}", code=ErrorCode.CHATDATA_NOT_FOUND, status="error"
+            )
+        return business_response(
+            data={"datasource_id": datasource_id, "tables": datasource.get("ds_tables") or []},
+            msg="获取成功",
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("获取数据源表列表失败: datasource_id=%s error=%s", datasource_id, e, exc_info=True)
+        return error_response(e, fallback="获取失败", code=ErrorCode.CHATDATA_DATASOURCE_OPERATION_FAILED)
+
+
 @router.get("/admin/datasources/{datasource_id}/semantic-health")
 async def get_datasource_semantic_health(datasource_id: str, request: Request) -> JSONResponse:
     """校验数据源物理表结构与指标集配置是否一致。"""
