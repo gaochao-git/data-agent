@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
@@ -113,9 +113,9 @@ async def _call_internal(
     except ValueError as exc:
         raise RuntimeError(f"ChatData internal API returned non-JSON response: HTTP {response.status_code}") from exc
     if response.status_code >= 400 or response_payload.get("status") == "error":
-        raise ValueError(
-            str(response_payload.get("msg") or f"ChatData internal API failed: HTTP {response.status_code}")
-        )
+        # 内部错误必须原样透给模型，否则 FastMCP 只会返回 “Error executing tool xxx”，
+        # 模型无法区分“未启用本体模式”“对象类型不存在”等原因，容易反复瞎猜参数。
+        raise ToolError(str(response_payload.get("msg") or f"ChatData internal API failed: HTTP {response.status_code}"))
     data = response_payload.get("data")
     if not isinstance(data, dict):
         raise RuntimeError("ChatData internal API response is missing data")
@@ -168,59 +168,64 @@ def _authorized_member_ids(
     return sorted(allowed_member_ids)
 
 
-@mcp.tool()
-async def query_list_targets(ctx: Context) -> str:
-    """List execution members authorized for the current datasource group."""
-    result = await _call_internal(ctx, action="list_execution_targets", action_payload={})
-    return _json(_filter_execution_targets(result["payload"], await _allowed_member_ids(ctx)))
+# 本体专用实例只注册 ontology_query：语义查询工具（query_compile/query_execute）
+# 依赖 semantic_config_id，暴露给本体插件会让模型误用。
+ONTOLOGY_ONLY = str(os.getenv("QUERY_MCP_ONTOLOGY_ONLY") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-@mcp.tool()
-async def query_compile(dsl: dict[str, Any], semantic_config_id: str, ctx: Context) -> str:
-    """Compile one semantic-model DSL and return SQL without executing it."""
-    result = await _call_internal(
-        ctx,
-        action="validate_dsl",
-        action_payload={"dsl": dsl, "semantic_config_id": semantic_config_id},
-    )
-    return _json(result["payload"])
+if not ONTOLOGY_ONLY:
 
+    @mcp.tool()
+    async def query_list_targets(ctx: Context) -> str:
+        """List execution members authorized for the current datasource group."""
+        result = await _call_internal(ctx, action="list_execution_targets", action_payload={})
+        return _json(_filter_execution_targets(result["payload"], await _allowed_member_ids(ctx)))
 
-@mcp.tool()
-async def query_execute(
-    ctx: Context,
-    dsl: dict[str, Any] | None = None,
-    sql: str | None = None,
-    semantic_config_id: str | None = None,
-    member_datasource_ids: list[str] | None = None,
-) -> str:
-    """Execute a semantic DSL or read-only SQL query. Pass exactly one of dsl/sql."""
-    action_payload: dict[str, Any] = {
-        "member_datasource_ids": _authorized_member_ids(
-            member_datasource_ids,
-            await _allowed_member_ids(ctx),
-        ),
-    }
-    if dsl is not None:
-        action_payload["dsl"] = dsl
-    if sql is not None:
-        action_payload["sql"] = sql
-    if semantic_config_id is not None:
-        action_payload["semantic_config_id"] = semantic_config_id
-    result = await _call_internal(
-        ctx,
-        action="execute_query",
-        action_payload=action_payload,
-    )
-    return _json(
-        {
-            "type": "chatdata_internal_tool_result",
-            "version": 1,
-            "kind": "query_result",
-            "payload": result["payload"],
-            "meta": {"query_mode": result.get("query_mode") or ""},
+    @mcp.tool()
+    async def query_compile(dsl: dict[str, Any], semantic_config_id: str, ctx: Context) -> str:
+        """Compile one semantic-model DSL and return SQL without executing it."""
+        result = await _call_internal(
+            ctx,
+            action="validate_dsl",
+            action_payload={"dsl": dsl, "semantic_config_id": semantic_config_id},
+        )
+        return _json(result["payload"])
+
+    @mcp.tool()
+    async def query_execute(
+        ctx: Context,
+        dsl: dict[str, Any] | None = None,
+        sql: str | None = None,
+        semantic_config_id: str | None = None,
+        member_datasource_ids: list[str] | None = None,
+    ) -> str:
+        """Execute a semantic DSL or read-only SQL query. Pass exactly one of dsl/sql."""
+        action_payload: dict[str, Any] = {
+            "member_datasource_ids": _authorized_member_ids(
+                member_datasource_ids,
+                await _allowed_member_ids(ctx),
+            ),
         }
-    )
+        if dsl is not None:
+            action_payload["dsl"] = dsl
+        if sql is not None:
+            action_payload["sql"] = sql
+        if semantic_config_id is not None:
+            action_payload["semantic_config_id"] = semantic_config_id
+        result = await _call_internal(
+            ctx,
+            action="execute_query",
+            action_payload=action_payload,
+        )
+        return _json(
+            {
+                "type": "chatdata_internal_tool_result",
+                "version": 1,
+                "kind": "query_result",
+                "payload": result["payload"],
+                "meta": {"query_mode": result.get("query_mode") or ""},
+            }
+        )
 
 
 async def _authorized_ontology_params(ctx: Context, operation: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -243,25 +248,35 @@ async def _authorized_ontology_params(ctx: Context, operation: str, params: dict
     return params
 
 
-@mcp.tool()
+OntologyOperation = Literal[
+    "help",
+    "catalog",
+    "relations",
+    "object_detail",
+    "object_dsl",
+    "targets",
+    "list_action_types",
+]
+
+
 async def ontology_query(
     ctx: Context,
-    operation: str,
+    operation: OntologyOperation,
     params: dict[str, Any] | None = None,
     intent: str = "",
 ) -> str:
-    """Read ontology metadata or projected object data (read-only).
-
-    Call operation="help" first to get the params contract. Discover object types
-    with catalog, inspect hops with relations, then query objects with object_dsl
-    or object_detail. Member scope must come from operation="targets".
-    """
+    """本体只读查询内部实现：由下面的独立 MCP 工具按 operation 调用。"""
     action_payload = {
         "operation": operation,
         "params": await _authorized_ontology_params(ctx, operation, params or {}),
         "intent": intent,
     }
-    result = await _call_internal(ctx, action="ontology_query", action_payload=action_payload)
+    try:
+        result = await _call_internal(ctx, action="ontology_query", action_payload=action_payload)
+    except ToolError:
+        raise
+    except Exception as exc:
+        raise ToolError(f"本体查询失败（operation={operation}）: {exc}") from exc
     query_mode = str(result.get("query_mode") or "")
     if not query_mode:
         return _json(result["payload"])
@@ -274,6 +289,65 @@ async def ontology_query(
             "meta": {"query_mode": query_mode},
         }
     )
+
+
+if ONTOLOGY_ONLY:
+
+    @mcp.tool()
+    async def help(ctx: Context) -> str:
+        """Get the ontology query contract: operations, params and reference docs."""
+        return await ontology_query(ctx, operation="help")
+
+    @mcp.tool()
+    async def catalog(ctx: Context, object_types: list[str] | None = None) -> str:
+        """List ontology object types, or inspect the selected object types in detail."""
+        params = {"object_types": object_types} if object_types else {}
+        return await ontology_query(ctx, operation="catalog", params=params)
+
+    @mcp.tool()
+    async def relations(ctx: Context, object_type: str, relation_type: str = "") -> str:
+        """Show one-hop relations around an object type."""
+        params = {"object_type": object_type}
+        if relation_type:
+            params["relation_type"] = relation_type
+        return await ontology_query(ctx, operation="relations", params=params)
+
+    @mcp.tool()
+    async def object_detail(
+        ctx: Context,
+        object_type: str,
+        object_key: str,
+        member_datasource_id: str = "",
+    ) -> str:
+        """Read one object by primary key together with its one-hop links."""
+        params = {"object_type": object_type, "object_key": object_key}
+        if member_datasource_id:
+            params["member_datasource_id"] = member_datasource_id
+        return await ontology_query(ctx, operation="object_detail", params=params)
+
+    @mcp.tool()
+    async def object_dsl(
+        ctx: Context,
+        object_type: str,
+        dsl: dict[str, Any],
+        member_datasource_ids: list[str] | None = None,
+    ) -> str:
+        """Query or aggregate projected objects with the ontology object DSL."""
+        params = {"object_type": object_type, "dsl": dsl}
+        if member_datasource_ids:
+            params["member_datasource_ids"] = member_datasource_ids
+        return await ontology_query(ctx, operation="object_dsl", params=params)
+
+    @mcp.tool()
+    async def targets(ctx: Context) -> str:
+        """List execution members authorized for the current user."""
+        return await ontology_query(ctx, operation="targets")
+
+    @mcp.tool()
+    async def list_action_types(ctx: Context, object_type: str = "") -> str:
+        """List ontology Action definitions; read-only, no Action execution."""
+        params = {"object_type": object_type} if object_type else {}
+        return await ontology_query(ctx, operation="list_action_types", params=params)
 
 
 def main() -> None:

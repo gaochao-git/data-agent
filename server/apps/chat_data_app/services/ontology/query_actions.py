@@ -15,7 +15,6 @@ from apps.chat_data_app.services.ontology.access_context import OntologyAccessCo
 from apps.chat_data_app.services.ontology.action_type_service import OntologyActionTypeService
 from apps.chat_data_app.services.ontology.object_projection import (
     aggregate_objects_multi_projection,
-    ontology_object_read_enabled,
     read_object_projection,
     search_objects_multi_projection,
 )
@@ -25,7 +24,6 @@ from apps.chat_data_app.services.ontology.object_type_locator import (
     build_object_list_usage_hint,
     build_object_type_locator_report,
     build_search_around_report,
-    object_type_locator_enabled,
 )
 from apps.chat_data_app.services.ontology.query_mode import load_domain_ontology_bundle_async
 from apps.chat_data_app.services.ontology.query_models import (
@@ -81,18 +79,7 @@ def _help_payload() -> dict[str, Any]:
     }
 
 
-def _ensure_navigable() -> None:
-    if not object_type_locator_enabled():
-        raise ValueError("本体查询未启用：需要 CHAT_DATA_QUERY_MODE=ontology")
-
-
-def _ensure_readable() -> None:
-    if not ontology_object_read_enabled():
-        raise ValueError("本体对象读取未启用：需要 CHAT_DATA_QUERY_MODE=ontology")
-
-
 async def _load_bundle(context: QueryActionContext) -> dict[str, Any]:
-    _ensure_navigable()
     return await load_domain_ontology_bundle_async(context.normalized_datasource_id)
 
 
@@ -130,7 +117,6 @@ async def _run_relations(params: Any, context: QueryActionContext) -> dict[str, 
 
 
 async def _run_object_detail(params: Any, context: QueryActionContext) -> dict[str, Any]:
-    _ensure_readable()
     await _ensure_object_type(params.object_type)
     member_ids = [params.member_datasource_id] if params.member_datasource_id else None
     return await read_object_projection(
@@ -146,7 +132,6 @@ def _dsl_where(dsl: ObjectQueryDSL) -> dict[str, Any] | None:
 
 
 async def _run_object_dsl(params: Any, context: QueryActionContext) -> OntologyQueryOutcome:
-    _ensure_readable()
     await _ensure_object_type(params.object_type)
     dsl: ObjectQueryDSL = params.dsl
     is_aggregate, error = validate_dsl_mode(dsl)
@@ -195,7 +180,6 @@ async def _run_targets(context: QueryActionContext) -> dict[str, Any]:
 
 
 async def _run_list_action_types(params: Any, context: QueryActionContext) -> dict[str, Any]:
-    _ensure_navigable()
     manager = get_datasource_manager()
     bundle = await load_domain_ontology_bundle_async(context.normalized_datasource_id)
     object_type_names = {

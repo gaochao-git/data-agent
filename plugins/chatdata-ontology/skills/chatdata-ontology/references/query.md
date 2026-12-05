@@ -11,29 +11,29 @@
 对象表达式派生属性
 ```
 
-本体模式下对象类型、属性、关系、绑定全部通过 `mcp_chatdata_ontology_ontology_query` 实时获取，**不要读取项目里的语义模型或本体结构文件**。
+本体模式下对象类型、属性、关系、绑定全部通过 `mcp_chatdata_ontology_catalog` / `mcp_chatdata_ontology_object_dsl` 等工具实时获取，**不要读取项目里的语义模型或本体结构文件**。
 
 ## 调用形状
 
 ```text
-object_dsl        params: object_type, dsl, member_datasource_ids?
-object_detail     params: object_type, object_key, member_datasource_id?
-relations         params: object_type, relation_type?
-catalog           params: object_types?
-targets           params: {}
-list_action_types params: {}
+mcp_chatdata_ontology_catalog            object_types?: string[]
+mcp_chatdata_ontology_relations          object_type: string, relation_type?: string
+mcp_chatdata_ontology_object_detail      object_type: string, object_key: string, member_datasource_id?: string
+mcp_chatdata_ontology_object_dsl         object_type: string, dsl: object, member_datasource_ids?: string[]
+mcp_chatdata_ontology_targets            （无参数）
+mcp_chatdata_ontology_list_action_types  object_type?: string
 ```
 
-参数不确定时先调用 `operation="help"` 查字段契约；不认识的字段会被拒绝。
+不确定字段时先调用 `mcp_chatdata_ontology_help`；不认识的字段会被拒绝。
 
 ## 标准流程
 
 ```text
-1. targets           拿当前用户可查机构（member_datasource_id）与 source_type
-2. catalog           列对象类型；object_types=[...] 查看属性、绑定与关系详情
-3. relations         看中心对象类型的一跳关系与 join 物理列
-4. object_detail     按主键读单个对象属性与一跳 links
-5. object_dsl        按属性过滤/排序/分页查对象集，或做分组聚合
+1. mcp_chatdata_ontology_targets             拿当前用户可查机构（member_datasource_id）与 source_type
+2. mcp_chatdata_ontology_catalog             列对象类型；object_types=[...] 查看属性、绑定与关系详情
+3. mcp_chatdata_ontology_relations           看中心对象类型的一跳关系与 join 物理列
+4. mcp_chatdata_ontology_object_detail       按主键读单个对象属性与一跳 links
+5. mcp_chatdata_ontology_object_dsl          按属性过滤/排序/分页查对象集，或做分组聚合
 ```
 
 `member_datasource_ids` 只能来自 `targets` 返回清单；不传表示由服务端在授权成员内选择。

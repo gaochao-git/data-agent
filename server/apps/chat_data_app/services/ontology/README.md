@@ -86,7 +86,8 @@ Agent -> plugins/chatdata-ontology 技能
 - `object_dsl` 明细与聚合分别返回 `query_mode=ontology_find_objects` /
   `ontology_aggregate_objects`，由 Query MCP 包装成统一 `query_result` 信封；
 - `targets` 复用 `services/query/actions.list_execution_targets`，成员范围最终由数据源组授权决定；
-- 门控沿用部署级 `CHAT_DATA_QUERY_MODE=ontology`，未启用时直接报错，不回退语义查询；
+- 显式只读 action 不依赖部署级 `CHAT_DATA_QUERY_MODE`，按数据源组是否有活跃本体对象类型工作；
+  未命中时返回“对象类型不存在”等业务错误，不回退语义查询；
 - 不向项目工作区物化对象类型/属性/表结构文件，避免第二份 schema 与后台本体定义漂移。
 
 ## 三层计算边界（2026-11-27）

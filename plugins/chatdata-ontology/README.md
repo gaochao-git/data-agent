@@ -9,7 +9,8 @@
 ## MCP server
 
 - server `id`：`chatdata_ontology`（同时是 JWT `audience` 与工具名前缀）；
-- 工具：`ontology_query`，全名 `mcp_chatdata_ontology_ontology_query`；
+- 工具：`help` / `catalog` / `relations` / `object_detail` / `object_dsl` / `targets` / `list_action_types`，
+  全名统一为 `mcp_chatdata_ontology_<tool>`；
 - 端点：`plugin.json` 的 `mcp_servers[].url`，默认 `http://127.0.0.1:3007/mcp`；
 - 一个 Query MCP 实例只服务一个数据源组，`QUERY_DATASOURCE_ID` 必须指向本体所在数据源组。
 
@@ -20,6 +21,7 @@ audience `chatdata`），本体插件使用独立端口与独立 audience；同�
 ```bash
 # 本体查询实例（与 chatdata-ontology 插件匹配）
 QUERY_MCP_PORT=3007 \
+QUERY_MCP_ONTOLOGY_ONLY=1 \
 MCP_IDENTITY_AUDIENCE=chatdata_ontology \
 QUERY_DATASOURCE_ID=<本体所在数据源组> \
 python -m mcp_servers.query_server

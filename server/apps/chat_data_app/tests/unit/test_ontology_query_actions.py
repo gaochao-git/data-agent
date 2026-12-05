@@ -180,18 +180,30 @@ def test_help_lists_operations_with_independent_doc_root():
     assert ONTOLOGY_HELP_DOC_ROOT == "/mnt/skills/chatdata-ontology/references"
 
 
-def test_dispatch_rejects_when_ontology_mode_disabled(monkeypatch):
+def test_catalog_does_not_depend_on_global_query_mode(monkeypatch):
+    monkeypatch.setenv("CHAT_DATA_QUERY_MODE", "semantic")
+    _patch_bundle(monkeypatch)
+
+    outcome = _dispatch("catalog", {})
+
+    assert outcome.payload["count"] == 1
+
+
+def test_object_detail_does_not_depend_on_global_query_mode(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_QUERY_MODE", "semantic")
 
-    with pytest.raises(ValueError, match="本体查询未启用"):
-        _dispatch("catalog", {})
+    async def fake_object_type(_name: str) -> dict[str, Any]:
+        return {"object_type_name": "customer"}
 
+    async def fake_read(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"object_key": "k1", "properties": []}
 
-def test_dispatch_rejects_when_object_read_disabled(monkeypatch):
-    monkeypatch.setattr(query_actions, "ontology_object_read_enabled", lambda: False)
+    monkeypatch.setattr(query_actions, "_ensure_object_type", fake_object_type)
+    monkeypatch.setattr(query_actions, "read_object_projection", fake_read)
 
-    with pytest.raises(ValueError, match="本体对象读取未启用"):
-        _dispatch("object_detail", {"object_type": "customer", "object_key": "k1"})
+    outcome = _dispatch("object_detail", {"object_type": "customer", "object_key": "k1"})
+
+    assert outcome.payload["object_key"] == "k1"
 
 
 def test_catalog_lists_object_types(monkeypatch):

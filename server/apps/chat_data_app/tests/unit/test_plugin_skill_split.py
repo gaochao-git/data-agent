@@ -86,8 +86,16 @@ def test_chatdata_ontology_plugin_declares_independent_skill_and_mcp():
     assert server["id"] == "chatdata_ontology"
     assert server["url"] == "http://127.0.0.1:3007/mcp"
     assert server["required"] is True
-    assert set(server["tools"]) == {"ontology_query"}
-    assert server["tools"]["ontology_query"]["required_skills"] == ["chatdata-ontology"]
+    assert set(server["tools"]) == {
+        "help",
+        "catalog",
+        "relations",
+        "object_detail",
+        "object_dsl",
+        "targets",
+        "list_action_types",
+    }
+    assert all(tool["required_skills"] == ["chatdata-ontology"] for tool in server["tools"].values())
 
 
 def test_chatdata_ontology_skill_is_decoupled_from_project_files():
@@ -95,7 +103,9 @@ def test_chatdata_ontology_skill_is_decoupled_from_project_files():
     docs = [skill_dir / "SKILL.md", *(skill_dir / "references").glob("*.md")]
     combined = "\n".join(path.read_text(encoding="utf-8") for path in docs)
 
-    assert "mcp_chatdata_ontology_ontology_query" in combined
+    assert "mcp_chatdata_ontology_catalog" in combined
+    assert "mcp_chatdata_ontology_object_dsl" in combined
+    assert "mcp_chatdata_ontology_ontology_query" not in combined
     assert "ontology/_catalog.yaml" not in combined
     assert "file_read" not in combined
 

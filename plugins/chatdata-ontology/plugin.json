@@ -13,10 +13,58 @@
       "url": "http://127.0.0.1:3007/mcp",
       "required": true,
       "tools": {
-        "ontology_query": {
-          "label": "查询本体",
+        "help": {
+          "label": "查看本体查询说明",
+          "approval": "allow",
+          "timeout_ms": 30000,
+          "required_skills": [
+            "chatdata-ontology"
+          ]
+        },
+        "catalog": {
+          "label": "查看本体对象类型",
+          "approval": "allow",
+          "timeout_ms": 60000,
+          "required_skills": [
+            "chatdata-ontology"
+          ]
+        },
+        "relations": {
+          "label": "查看对象关系",
+          "approval": "allow",
+          "timeout_ms": 60000,
+          "required_skills": [
+            "chatdata-ontology"
+          ]
+        },
+        "object_detail": {
+          "label": "查询单个对象",
+          "approval": "allow",
+          "timeout_ms": 60000,
+          "required_skills": [
+            "chatdata-ontology"
+          ]
+        },
+        "object_dsl": {
+          "label": "查询对象数据",
           "approval": "allow",
           "timeout_ms": 120000,
+          "required_skills": [
+            "chatdata-ontology"
+          ]
+        },
+        "targets": {
+          "label": "查看可查询成员",
+          "approval": "allow",
+          "timeout_ms": 30000,
+          "required_skills": [
+            "chatdata-ontology"
+          ]
+        },
+        "list_action_types": {
+          "label": "查看对象动作",
+          "approval": "allow",
+          "timeout_ms": 60000,
           "required_skills": [
             "chatdata-ontology"
           ]

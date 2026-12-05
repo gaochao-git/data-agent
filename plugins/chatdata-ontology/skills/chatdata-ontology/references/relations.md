@@ -11,7 +11,7 @@
 
 ## 参数契约
 
-关系读取是 `mcp_chatdata_ontology_ontology_query` 的 `operation="relations"`：`params.object_type` 定中心，`params.relation_type` 可选（不传=展开该类型全部一跳关系）。字段名、必填与上限以工具 `operation="help"` 返回为准，本文只写返回什么、边界与回退规则。
+关系读取使用 `mcp_chatdata_ontology_relations`：`object_type` 定中心，`relation_type` 可选（不传=展开该类型全部一跳关系）。字段名、必填与上限以工具 `mcp_chatdata_ontology_help` 返回为准，本文只写返回什么、边界与回退规则。
 
 ## 一跳关系
 

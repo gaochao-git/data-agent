@@ -10,8 +10,9 @@ DSL 编译、成员权限或语义模型校验。
 - `query_list_targets`
 - `query_compile`
 - `query_execute`
-- `ontology_query`：本体对象类型/关系/对象实例只读查询，工具策略由
-  `plugins/chatdata-ontology` 声明（默认独立端口 3007 + audience `chatdata_ontology`，
+- 本体只读工具（`QUERY_MCP_ONTOLOGY_ONLY=1` 时注册）：
+  `help` / `catalog` / `relations` / `object_detail` / `object_dsl` / `targets` / `list_action_types`，
+  工具策略由 `plugins/chatdata-ontology` 声明（默认独立端口 3007 + audience `chatdata_ontology`，
   避免与语义查询实例的 JWT audience 冲突）。
 
 调用链：
@@ -28,6 +29,8 @@ Agent -> Query MCP -> POST /internal/query/actions -> ChatData query actions
 - `MCP_IDENTITY_PUBLIC_KEY` 或 `MCP_IDENTITY_PUBLIC_KEY_FILE`：RS256 验签公钥
 - `MCP_IDENTITY_AUDIENCE`：JWT audience 校验值，必须等于插件 manifest 中该 server 的 `id`
 - `QUERY_DATASOURCE_ID`：当前 Query MCP 实例绑定的数据源组 ID
+- `QUERY_MCP_ONTOLOGY_ONLY`：本体专用实例置 `1`，只注册上述本体只读工具，
+  不暴露依赖 `semantic_config_id` 的 `query_compile` / `query_execute`
 - `MOCK_MEMBER_PERMISSIONS_JSON`：临时成员权限映射
 - `CHAT_DATA_INTERNAL_BASE_URL`
 - `CHAT_DATA_INTERNAL_SERVICE_TOKEN`
