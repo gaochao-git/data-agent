@@ -76,7 +76,7 @@ officecli_run(command_args=["add", "F", "/body/p[1]", "--type", "run", "--after"
 段落 `p` 是块；run `r` 是块内一致字符格式。段落级属性（style、对齐、间距、缩进）设在 `p`；字体/字号/颜色/粗体设在 `r`。
 
 ```text
-officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=一、执行摘要", "--prop", "font.ea=黑体", "--prop", "font.latin=Times New Roman", "--prop", "size=16", "--prop", "bold=true", "--prop", "spaceAfter=12"])
+officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=一、总体情况", "--prop", "font.ea=黑体", "--prop", "font.latin=Times New Roman", "--prop", "size=16", "--prop", "bold=true", "--prop", "spaceAfter=12"])
 officecli_run(command_args=["set", "F", "/body/p[1]/r[1]", "--prop", "color=1F4E79"])
 ```
 
@@ -84,7 +84,7 @@ officecli_run(command_args=["set", "F", "/body/p[1]/r[1]", "--prop", "color=1F4E
 
 **单位（易错点）**：`size` 的单位是**磅**，`size=16` 即 16pt（三号），照 standard-report.md 映射表的 pt 值原样写，**不要按 OOXML 半磅（w:sz）翻倍**——半磅只在你用 `raw-set` 直接改 `w:sz` 时才出现。`indent`/`firstLineIndent` 裸数是 twips、也可带单位（`32pt`）；`spaceBefore`/`spaceAfter`/`lineSpacing` 一律带单位（`12pt`、`0.5cm`、`1.5x`）。
 
-> ⚠️ **`create` 产出的是极简文档，不含内置 Heading 样式。** `style=Heading1` 会回退为"按原样引用"（help 有 `WARNING: style 'Heading1' not found`）。报告类文档按 `standard-report.md` 样式映射表逐级显式设置字体/字号/行距（可 `view annotated` 样板 `standard-report-template.docx` 照抄具体配置；该样板已内置 `ReportTitle/Subtitle/Meta`、`Heading 1/2/3`、`TableCaption/FigureCaption`、`TableHeader/TableText`、`KeyConclusion`、`Note` 样式，从样板起步可直接复用）；用户提供了带样式的模板时以用户模板为准。TOC 只认内置 Heading 样式或带 `outlineLvl` 的自定义段落样式。
+> ⚠️ **`create` 产出的是极简文档，不含内置 Heading 样式。** `style=Heading1` 会回退为"按原样引用"（help 有 `WARNING: style 'Heading1' not found`）。报告类文档按 `standard-report.md` 样式映射表逐级显式设置字体/字号/行距（可 `view annotated` 样板 `standard-report-template.docx` 照抄具体配置；该样板已内置 `ReportTitle/Subtitle/Meta/AbstractTitle/Abstract`、`Heading 1/2/3`、`TableCaption/FigureCaption`、`TableHeader/TableText`、`Note` 样式，从样板起步可直接复用）；用户提供了带样式的模板时以用户模板为准。TOC 只认内置 Heading 样式或带 `outlineLvl` 的自定义段落样式。
 
 ### 表格
 
@@ -271,13 +271,15 @@ officecli_run(command_args=["query", "F", "section", "--json"])
 
 每一条都经 `validate` 通过。占位符写法 `F` 在真实调用时替换为完整路径（如 `/mnt/user-data/workspace/report.docx`），不能把字面量 `F` 传给工具。
 
-**(a) 封面页（标准汇报模版式）。** 主标题 + 副标题 + 汇报信息块，再强制下节换页进入正文；取值一律来自 standard-report.md 映射表：
+**(a) 首页（标题 + 摘要）。** 标题与摘要连续排在同一页，随后直接进入正文；不设独立封面页和目录页，默认不写副标题、汇报单位和日期。取值一律来自 standard-report.md 映射表：
 ```text
 officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=经营分析专题汇报", "--prop", "font.ea=方正小标宋简体", "--prop", "font.latin=Times New Roman", "--prop", "size=22", "--prop", "align=center", "--prop", "spaceAfter=8"])
-officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=（副标题或主题语）", "--prop", "font.ea=楷体_GB2312", "--prop", "font.latin=Times New Roman", "--prop", "size=16", "--prop", "align=center", "--prop", "spaceAfter=36"])
-officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=汇报单位　2026年8月", "--prop", "font.ea=仿宋_GB2312", "--prop", "font.latin=Times New Roman", "--prop", "size=14", "--prop", "align=center"])
-officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=一、执行摘要", "--prop", "font.ea=黑体", "--prop", "font.latin=Times New Roman", "--prop", "size=16", "--prop", "bold=true", "--prop", "pageBreakBefore=true"])
+officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=摘要：", "--prop", "style=ReportAbstract", "--prop", "bold=true"])
+officecli_run(command_args=["add", "F", "/body/p[last()]", "--type", "run", "--prop", "text=<摘要正文>"])
+officecli_run(command_args=["set", "F", "/body/p[last()]/r[2]", "--prop", "bold=false"])
+officecli_run(command_args=["add", "F", "/body", "--type", "paragraph", "--prop", "text=一、总体情况", "--prop", "font.ea=黑体", "--prop", "font.latin=Times New Roman", "--prop", "size=16", "--prop", "bold=true"])
 ```
+标题与摘要同页，不另起封面页或目录页；摘要写成“摘要：”开头的一段，标签加粗、正文不加粗，用“一是/二是/三是”分层，不要用居中“摘　要”标题或强调框代替，详见 `standard-report.md`。
 
 **(b) Page X of Y 复合页脚。** 加页脚段落，再三个子操作拼出活值（官方 `help docx footer` 配方）：
 ```text
