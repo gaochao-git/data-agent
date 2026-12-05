@@ -798,12 +798,6 @@ const taskPopoverOpen = computed({
     activeRunPopover.value = nextRunStatusPopover(activeRunPopover.value, 'tasks', value)
   },
 })
-const queuePopoverOpen = computed({
-  get: () => activeRunPopover.value === 'queue',
-  set: (value: boolean) => {
-    activeRunPopover.value = nextRunStatusPopover(activeRunPopover.value, 'queue', value)
-  },
-})
 const subagentPopoverOpen = computed({
   get: () => activeRunPopover.value === 'subagents',
   set: (value: boolean) => {
@@ -829,10 +823,7 @@ watch(() => runningSubagentSessions.value.length, (count) => {
   if (!count) subagentPopoverOpen.value = false
 })
 watch(() => pendingSteerMessages.value.length, (count) => {
-  if (!count) {
-    queuePopoverOpen.value = false
-    cancelEditSteer()
-  }
+  if (!count) cancelEditSteer()
 })
 // 任务胶囊被隐藏时同步收起弹层，避免状态残留在下一个任务里。
 watch(showAnalysisProgress, (show) => {
@@ -3109,26 +3100,8 @@ const handleKeyDown = (event: KeyboardEvent) => {
             @submit="resumePendingQuestion($event)"
             @cancel="resumePendingQuestion(undefined, true)"
           />
-          <!-- 运行态胶囊行：队列、任务与子智能体共用同一套入口样式 -->
+          <!-- 运行态胶囊行：任务与子智能体共用同一套入口样式 -->
           <div v-if="showRunStatusBar" class="mb-2 flex flex-wrap items-center justify-center gap-2">
-            <SteerQueueProgress
-              v-if="pendingSteerMessages.length"
-              v-model:visible="queuePopoverOpen"
-              v-model:editing-draft="editingSteerDraft"
-              :items="pendingSteerMessages"
-              :active-run-status="activeRunStatus || ''"
-              :has-active-run="hasActiveRun"
-              :is-generating="isGenerating"
-              :editing-id="editingSteerId || ''"
-              :executing-queue-message-id="executingQueueMessageId || ''"
-              :action-busy="steerActionBusy"
-              @start-edit="startEditSteerMessage"
-              @cancel-edit="cancelEditSteer"
-              @save-edit="saveEditSteerMessage"
-              @toggle-type="toggleSteerMessageQueueType"
-              @remove="removePendingSteerMessage"
-              @execute="handleSubmit({ queuedMessageId: $event.messageId })"
-            />
             <AnalysisProgress
               v-if="showAnalysisProgress"
               v-model:visible="taskPopoverOpen"
@@ -3213,6 +3186,26 @@ const handleKeyDown = (event: KeyboardEvent) => {
             @focus="inputFocused = true"
             @blur="inputFocused = false"
           >
+            <template #header>
+              <SteerQueueProgress
+                v-if="pendingSteerMessages.length"
+                v-model:editing-draft="editingSteerDraft"
+                :items="pendingSteerMessages"
+                :active-run-status="activeRunStatus || ''"
+                :has-active-run="hasActiveRun"
+                :is-generating="isGenerating"
+                :editing-id="editingSteerId || ''"
+                :executing-queue-message-id="executingQueueMessageId || ''"
+                :action-busy="steerActionBusy"
+                @start-edit="startEditSteerMessage"
+                @cancel-edit="cancelEditSteer"
+                @save-edit="saveEditSteerMessage"
+                @toggle-type="toggleSteerMessageQueueType"
+                @remove="removePendingSteerMessage"
+                @execute="handleSubmit({ queuedMessageId: $event.messageId })"
+              />
+            </template>
+
             <template #prepend-extra>
               <div
                 v-for="f in pendingFiles"

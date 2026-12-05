@@ -1,4 +1,4 @@
-export type RunStatusPopover = 'queue' | 'tasks' | 'subagents'
+export type RunStatusPopover = 'tasks' | 'subagents'
 
 /**
  * 输入框上方运行态胶囊的互斥状态机。

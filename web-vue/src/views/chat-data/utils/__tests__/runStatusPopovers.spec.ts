@@ -5,7 +5,7 @@ describe('nextRunStatusPopover', () => {
   it('打开目标胶囊时接管弹层', () => {
     expect(nextRunStatusPopover(null, 'tasks', true)).toBe('tasks')
     expect(nextRunStatusPopover('tasks', 'subagents', true)).toBe('subagents')
-    expect(nextRunStatusPopover('subagents', 'queue', true)).toBe('queue')
+    expect(nextRunStatusPopover('subagents', 'tasks', true)).toBe('tasks')
   })
 
   it('关闭事件只影响自己，不会误关刚打开的另一个弹层', () => {

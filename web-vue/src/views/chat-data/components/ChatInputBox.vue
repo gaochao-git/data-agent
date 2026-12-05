@@ -119,6 +119,7 @@ watch(() => props.input, async () => {
 <template>
   <form class="relative" @submit.prevent="emit('submit')">
     <div :class="boxClass">
+      <slot name="header" />
       <div class="relative min-h-[54px] px-4 pt-4 pb-2">
         <span v-if="maxlength" class="absolute right-4 top-2 text-[11px] tabular-nums text-gray-400">
           {{ input.length }}/{{ maxlength }}

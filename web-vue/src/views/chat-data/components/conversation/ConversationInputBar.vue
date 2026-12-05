@@ -149,6 +149,10 @@ onBeforeUnmount(() => {
     @focus="emit('focus')"
     @blur="emit('blur')"
   >
+    <template #header>
+      <slot name="header" />
+    </template>
+
     <template #prepend>
       <div
         v-if="props.hasPendingFiles || props.selectedSkills.length || props.selectedMentionFiles.length || props.quotedSnippets.length || props.documentAnnotations.length"

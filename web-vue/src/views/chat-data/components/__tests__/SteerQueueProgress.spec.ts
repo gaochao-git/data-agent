@@ -13,34 +13,29 @@ const item: InboxQueueItem = {
   timestamp: new Date('2026-12-04T14:50:00'),
 }
 
-const popoverStub = { template: '<div><slot /><slot name="reference" /></div>' }
-
 const mountProgress = (props: Record<string, unknown> = {}) => mount(SteerQueueProgress, {
   props: {
     items: [item],
-    visible: true,
     ...props,
   },
-  global: { stubs: { ElPopover: popoverStub } },
 })
 
 describe('SteerQueueProgress', () => {
-  it('uses the shared compact run-status pill and keeps details in the popover', () => {
+  it('renders the persistent queue panel with task details', () => {
     const wrapper = mountProgress()
 
-    const trigger = wrapper.findAll('button').find(button => button.text().includes('队列 1'))
-    expect(trigger?.exists()).toBe(true)
-    expect(trigger?.classes()).toContain('rounded-full')
     expect(wrapper.text()).toContain('1 个队列任务')
     expect(wrapper.text()).toContain('继续补充机构维度')
+    expect(wrapper.find('.border-b').exists()).toBe(true)
+    expect(wrapper.find('.rounded-lg').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('队列 1')
   })
 
-  it('keeps queue actions borderless inside the teleported popover', async () => {
+  it('keeps queue actions borderless inside the panel', async () => {
     const wrapper = mountProgress({ hasActiveRun: true, activeRunStatus: 'running' })
 
     const toggle = wrapper.findAll('button').find(button => button.text().includes('立即插入'))
-    expect(toggle?.classes()).toContain('border-0')
-    expect(toggle?.classes()).toContain('appearance-none')
+    expect(toggle?.classes()).toContain('rounded')
     await toggle?.trigger('click')
     expect(wrapper.emitted('toggleType')?.[0]).toEqual([item])
 
