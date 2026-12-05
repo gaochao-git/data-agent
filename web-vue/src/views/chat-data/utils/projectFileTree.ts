@@ -18,24 +18,6 @@ export interface ProjectFileTreeNode {
   children?: ProjectFileTreeNode[]
 }
 
-/** 概览文件树根节点的 key：目录节点 key 约定为 `dir:<路径>`，根目录路径为空串。 */
-export const PROJECT_ROOT_NODE_KEY = 'dir:'
-
-/**
- * 概览文件树的根节点：以项目名命名、路径为空串（即项目根目录）。
- * 只用于展示与定位，项目内相对路径不因此多出一层。
- */
-export const buildProjectRootNode = (
-  label: string,
-  children: ProjectFileTreeNode[]
-): ProjectFileTreeNode => ({
-  key: PROJECT_ROOT_NODE_KEY,
-  label,
-  type: 'dir',
-  path: '',
-  children
-})
-
 const normalizePath = (path: string): string =>
   path.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
 

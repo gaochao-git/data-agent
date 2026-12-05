@@ -68,12 +68,8 @@ const ElTreeStub = defineComponent({
       type: Array,
       default: () => []
     },
-    // 与真实 el-tree 一致：拖动/放置判定走 props 回调，node-drop 由组件实例抛出
+    // 与真实 el-tree 一致：放置判定走 props 回调，node-drop 由组件实例抛出
     allowDrop: {
-      type: Function,
-      default: undefined
-    },
-    allowDrag: {
       type: Function,
       default: undefined
     }
@@ -111,7 +107,7 @@ const ElDropdownStub = defineComponent({
 })
 
 const passThroughStub = defineComponent({
-  template: '<div><slot /><slot name="dropdown" /></div>'
+  template: '<div><slot /><slot name="footer" /><slot name="dropdown" /></div>'
 })
 
 const ElButtonStub = defineComponent({
@@ -212,11 +208,10 @@ const required = <T>(value: T | undefined | null): T => {
   return value
 }
 
-// nestedProject 的树形固定为：根节点 → docs → rules.md
+// nestedProject 的树形固定为：docs → rules.md（项目名不再作为根节点）
 const nestedTreeNodes = (wrapper: Awaited<ReturnType<typeof loadProject>>) => {
-  const root = required(treeData(wrapper)[0])
-  const docs = required(root.children?.[0])
-  return { root, docs, file: required(docs.children?.[0]) }
+  const docs = required(treeData(wrapper)[0])
+  return { docs, file: required(docs.children?.[0]) }
 }
 
 // Element Plus 的 MessageBoxData 是「对象 & 字符串字面量」的交叉类型，只能断言
@@ -225,6 +220,12 @@ const resolvePromptWith = (value: string) =>
     value,
     action: 'confirm'
   } as unknown as MessageBoxData)
+
+const clickConfirmUpload = async (wrapper: Awaited<ReturnType<typeof loadProject>>) => {
+  const confirmButton = wrapper.findAll('button').find(button => button.text() === '确认导入')
+  expect(confirmButton).toBeTruthy()
+  await confirmButton!.trigger('click')
+}
 
 describe('ProjectAdminPanel 项目文件布局', () => {
   beforeEach(() => {
@@ -324,26 +325,95 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     expect(messageMocks.success).toHaveBeenCalledWith('项目文件已保存')
   })
 
-  it('文件树展示以项目名命名的根节点，根节点不能重命名或删除', async () => {
+  it('文件树直接展示项目目录内容，不再出现项目名根节点', async () => {
     const wrapper = await loadProjectWith(nestedProject)
 
-    const { root } = nestedTreeNodes(wrapper)
-    expect(root.label).toBe('测试项目')
-    expect(root.path).toBe('')
-    expect(root.children?.map(node => node.path)).toEqual(['docs'])
-    const rootRow = wrapper.findAll('.el-tree-node__content').find(row => row.text().includes('测试项目'))
-    expect(rootRow).toBeTruthy()
-    expect(rootRow!.text()).toContain('新建目录')
-    expect(rootRow!.text()).toContain('上传文件到此处')
-    expect(rootRow!.text()).not.toContain('重命名')
-    expect(rootRow!.text()).not.toContain('删除目录')
+    expect(treeData(wrapper).map(node => node.path)).toEqual(['docs'])
+    expect(treeData(wrapper).some(node => node.path === '')).toBe(false)
 
     const docsText = nodeRow(wrapper, 'docs').textContent || ''
     expect(docsText).toContain('新建子目录')
+    expect(docsText).toContain('上传文件到此处')
     expect(docsText).toContain('删除目录')
   })
 
-  it('空项目通过根节点菜单新建顶层目录', async () => {
+  it('空项目在文件树区域展示导入目录入口', async () => {
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      const wrapper = await loadProjectWith(emptyProject)
+
+      const importButton = wrapper.findAll('button').find(button => button.text() === '导入目录')
+      expect(importButton).toBeTruthy()
+      await importButton!.trigger('click')
+
+      const directoryInput = wrapper.find('[data-project-directory-input="true"]')
+      expect(directoryInput.exists()).toBe(true)
+      expect(clickSpy).toHaveBeenCalled()
+    } finally {
+      clickSpy.mockRestore()
+    }
+  })
+
+  it('导入目录时保留所选目录名', async () => {
+    const wrapper = await loadProjectWith(emptyProject)
+    const makeFile = (name: string, relativePath: string) => {
+      const file = new File(['hello'], name)
+      Object.defineProperty(file, 'webkitRelativePath', { value: relativePath })
+      return file
+    }
+    const input = wrapper.find('[data-project-directory-input="true"]')
+    Object.defineProperty(input.element, 'files', {
+      configurable: true,
+      value: [
+        makeFile('AGENTS.md', '业务资料/AGENTS.md'),
+        makeFile('notes.md', '业务资料/context/notes.md')
+      ]
+    })
+    await input.trigger('change')
+
+    // 选择目录后先展示清单确认，此时还没有真正上传
+    expect(apiMocks.putProjectFileContent).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('业务资料/AGENTS.md')
+    await clickConfirmUpload(wrapper)
+
+    await vi.waitFor(() => {
+      expect(apiMocks.putProjectFileContent).toHaveBeenCalledWith(
+        'project-1',
+        '业务资料/AGENTS.md',
+        'hello'
+      )
+      expect(apiMocks.putProjectFileContent).toHaveBeenCalledWith(
+        'project-1',
+        '业务资料/context/notes.md',
+        'hello'
+      )
+    })
+  })
+
+  it('批量上传后用弹窗展示成功与失败明细', async () => {
+    const wrapper = await loadProjectWith(emptyProject)
+    apiMocks.putProjectFileContent
+      .mockResolvedValueOnce({
+        status: 'success',
+        data: { path: 'a.md', size: 5, update_time: '2026-12-05 09:00:00' }
+      })
+      .mockResolvedValueOnce({ status: 'error', msg: '磁盘写入失败' })
+    const input = wrapper.find('[data-project-directory-input="true"]')
+    Object.defineProperty(input.element, 'files', {
+      configurable: true,
+      value: [new File(['hello'], 'a.md'), new File(['world'], 'b.md')]
+    })
+    await input.trigger('change')
+    await clickConfirmUpload(wrapper)
+
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('成功 1')
+      expect(wrapper.text()).toContain('失败 1')
+      expect(wrapper.text()).toContain('磁盘写入失败')
+    })
+  })
+
+  it('空项目通过「文件操作」新建顶层目录', async () => {
     resolvePromptWith('docs')
     apiMocks.createProjectDirectory.mockResolvedValue({
       status: 'success',
@@ -352,12 +422,8 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     const wrapper = await loadProjectWith(emptyProject)
 
     expect(wrapper.text()).toContain('暂无文件')
-    const root = required(treeData(wrapper)[0])
-    const rootDropdown = wrapper
-      .findAll('.el-tree-node__content')
-      .find(row => row.text().includes('测试项目'))!
-      .findComponent({ name: 'ElDropdown' })
-    rootDropdown.vm.$emit('command', 'new-directory', root)
+    const rootActions = required(wrapper.findAllComponents({ name: 'ElDropdown' })[0])
+    rootActions.vm.$emit('command', 'new-directory')
     await flushPromises()
 
     expect(apiMocks.createProjectDirectory).toHaveBeenCalledWith('project-1', 'docs')
@@ -392,26 +458,18 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     expect(apiMocks.moveProjectNode).toHaveBeenCalledTimes(1)
   })
 
-  it('把子目录里的文件拖到根节点上即移回项目根目录，根节点与顶层目录不可这样放置', async () => {
+  it('目录不能拖进自己的子孙目录', async () => {
     apiMocks.moveProjectNode.mockResolvedValue({ status: 'success', data: {} })
     const wrapper = await loadProjectWith(nestedProject)
     const tree = wrapper.findComponent({ name: 'ElTree' })
-    const { root, docs, file } = nestedTreeNodes(wrapper)
+    const { docs, file } = nestedTreeNodes(wrapper)
     type DragNode = { data: ProjectFileTreeNode }
     const allowDrop = tree.props('allowDrop') as (dragging: DragNode, drop: DragNode, type: string) => boolean
-    const allowDrag = tree.props('allowDrag') as (node: DragNode) => boolean
 
-    expect(allowDrag({ data: root })).toBe(false)
-    expect(allowDrop({ data: file }, { data: root }, 'inner')).toBe(true)
-    // 顶层目录已经在根目录下，拖到根节点没有可移动的意义
-    expect(allowDrop({ data: docs }, { data: root }, 'inner')).toBe(false)
+    expect(allowDrop({ data: file }, { data: docs }, 'inner')).toBe(true)
     // 目录不能移进自己的子孙目录
     const sub = { ...docs, key: 'dir:docs/sub', path: 'docs/sub' }
     expect(allowDrop({ data: docs }, { data: sub }, 'inner')).toBe(false)
-
-    tree.vm.$emit('node-drop', { data: file }, { data: root }, 'inner')
-    await flushPromises()
-    expect(apiMocks.moveProjectNode).toHaveBeenCalledWith('project-1', 'docs/rules.md', 'rules.md')
   })
 
   it('重命名成功后提示“已重命名”而不是“已移动”', async () => {

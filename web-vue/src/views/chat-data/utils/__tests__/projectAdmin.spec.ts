@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   projectFileCount
 } from '../projectAdmin'
-import { PROJECT_ROOT_NODE_KEY, buildProjectFileTree, buildProjectRootNode } from '../projectFileTree'
+import { buildProjectFileTree } from '../projectFileTree'
 
 describe('projectAdmin', () => {
   it('counts files from either list or detail payloads', () => {
@@ -45,19 +45,5 @@ describe('projectAdmin', () => {
     expect(tree[0]?.path).toBe('context')
     expect(tree[1]?.label).toBe('AGENTS.md')
     expect(tree[1]?.type).toBe('file')
-  })
-
-  it('wraps the directory tree in a root node named after the project', () => {
-    const root = buildProjectRootNode(
-      '支付领域本体查询',
-      buildProjectFileTree([{ key: 'a', path: 'AGENTS.md' }])
-    )
-
-    expect(root.key).toBe(PROJECT_ROOT_NODE_KEY)
-    expect(root.label).toBe('支付领域本体查询')
-    expect(root.type).toBe('dir')
-    // 根节点只是展示外壳：路径仍是空串，文件相对路径不多出一层
-    expect(root.path).toBe('')
-    expect(root.children?.map(node => node.path)).toEqual(['AGENTS.md'])
   })
 })

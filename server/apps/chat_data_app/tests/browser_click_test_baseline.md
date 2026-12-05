@@ -1694,6 +1694,7 @@ ChatData
 
 ### 5.3 最近执行记录
 
+- `browser_click_test_runs/2026-12-05.md`（**项目管理深度点击**：`fa7515aa` 迁移写接口至 `/admin/projects`、移除角色模型后的 PROJ-01 定向回归。真实点击：管理接口全部走 `/admin/projects`、固定根节点、文本编辑保存 42B→80B 且持久化、空名/路径穿越/`.system` 三种拒绝、新建多级目录、分层上传保留相对路径、重命名内容不变、拖拽跨目录+拖回根目录、删除文件/目录各取消与确认、删除 QA 临时项目清理——10 项 PASS；目录导入因 agent-browser 无法构造 `webkitdirectory` 的 `webkitRelativePath` BLOCKED（工具限制）；零 pageerror、零失败 XHR。**口径漂移**：PROJ-01 仍写 owner/admin/member/viewer 角色，已被 `fa7515aa` 删除，需按新口径改写。其余编号未全量执行，发布前仍需全量执行）
 - `browser_click_test_runs/2026-12-04.md` §「补验：普通对话模式（AG-10.1）与 V6.6 13 卡上限」（`fb94c752` 定向补验，agent-browser 真实点击：AG-10.1 入口/发消息无 project_id 与拦截/技能菜单按项目范围（普通对话仅系统技能、项目对话含插件技能）/按上下文分组/刷新保持普通对话不回切项目/双向切换新建任务不改绑、V6.6 13 卡规格层整体驳回含「cards 最多 12 张，当前 13 张」共 7 项全 PASS，零 pageerror；服务全程稳定无重启。其余编号未全量执行，发布前仍需全量执行）
 - `browser_click_test_runs/2026-12-04.md` §「通用智能体项目化重构 P0 浏览器验证（V1–V6）」（**大重构定向回归**：agent-browser 真实点击，入口带 `parentComponentName=执法检查`。V1 部分项/分隔条拖动/未保存提示、V2 项目上下文与只读映射、V3 三插件启用与三 MCP 工具集逐一核对、V4 Query MCP 查询与共享结果组件、V5 Ontology MCP 本体查询、V6 看板 validate→预览卡→写入→`POST /dashboards/from-spec` 的 datasource_id 绑定值均 PASS；V6.6 13 卡上限与 V1 部分写操作因验证期服务两次重启 BLOCKED，代码/单测层已确认拒绝逻辑。无 FAIL、无产品缺陷。其余编号未全量执行，发布前仍需全量执行）
 - `browser_click_test_runs/2026-12-04.md`（**项目管理文件目录管理定向回归**：新增 `PROJ-01`。真实页面完成新建两级目录、上传文件到当前目录、文件拖回项目根目录、目录重命名、递归删除目录和删除文件，API 状态逐步核验通过；测试目录与文件全部清理，浏览器无 pageerror/console error。后端项目 API/服务 29 项定向测试、前端目录路径单测和 type-check/build 通过；全量 `./scripts/verify --fast` 后端 5060 passed。其余 162 条编号未全量执行，发布前仍需全量执行）

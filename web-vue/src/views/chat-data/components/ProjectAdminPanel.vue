@@ -4,7 +4,7 @@
  * 左侧展示全部项目与快捷操作，右侧维护项目文件、插件和成员。
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Delete, Download, EditPen, MoreFilled, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, Download, EditPen, MoreFilled, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectEditorDialog from './ProjectEditorDialog.vue'
 import CodeFilePreview from './conversation/CodeFilePreview.vue'
@@ -50,15 +50,26 @@ import {
 } from '../utils/projectFiles'
 import { PROJECT_FILE_MAX_SIZE, PROJECT_FILE_TYPES, PROJECT_FILES_MAX_SIZE } from '../utils/uploadLimits'
 import {
-  PROJECT_ROOT_NODE_KEY,
-  buildProjectFileTree,
-  buildProjectRootNode
+  buildProjectFileTree
 } from '../utils/projectFileTree'
 import type { ProjectFileTreeNode } from '../utils/projectFileTree'
 import { formatFileSize } from '../utils/consoleFileTree'
 import { getPreviewFileKind } from '../utils'
 
 type DetailTab = 'overview' | 'members'
+type UploadResultStatus = 'success' | 'failed' | 'skipped'
+type UploadDialogPhase = 'confirm' | 'done'
+
+interface UploadResultRow {
+  path: string
+  status: UploadResultStatus
+  error: string
+}
+
+interface PendingUploadFile {
+  file: File
+  relativePath: string
+}
 
 const PROJECT_FILE_TREE_DEFAULT_WIDTH = 300
 const PROJECT_FILE_TREE_MIN_WIDTH = 220
@@ -102,6 +113,10 @@ const projectFileSplitRef = ref<HTMLElement | null>(null)
 const projectFileTreeWidth = ref(PROJECT_FILE_TREE_DEFAULT_WIDTH)
 const resizingProjectFileTree = ref(false)
 const uploadingProjectFiles = ref(false)
+const uploadDialogVisible = ref(false)
+const uploadDialogPhase = ref<UploadDialogPhase>('confirm')
+const uploadResults = ref<UploadResultRow[]>([])
+const pendingUpload = ref<{ files: PendingUploadFile[]; targetDirectory: string } | null>(null)
 const movingProjectNodePath = ref('')
 const draggingProjectNodePath = ref('')
 const externalDropTargetKey = ref('')
@@ -188,16 +203,14 @@ const currentDirectories = computed<ChatDataProjectDirectoryEntry[]>(() =>
 const currentFileMap = computed(
   () => new Map(currentFiles.value.map(item => [item.path, item] as const))
 )
-// 根节点以项目名命名、路径为空串，始终展示：空项目也有新建/上传入口，也是拖回项目根目录的放置目标
-const projectFileTree = computed(() => [
-  buildProjectRootNode(
-    project.value?.project_name || '项目根目录',
-    buildProjectFileTree(
-      currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
-      currentDirectories.value
-    )
+// 文件树直接展示项目目录内容，不再用项目名包一层根节点；
+// 新建目录/上传入口放在区块标题右侧的「文件操作」里，拖回根目录走树空白处。
+const projectFileTree = computed(() =>
+  buildProjectFileTree(
+    currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
+    currentDirectories.value
   )
-])
+)
 // 详情接口只返回清单，正文按选中文件单独拉取，避免一次传输整个项目
 const projectFileContent = ref('')
 const projectFileContentLoading = ref(false)
@@ -364,7 +377,7 @@ const loadProjectData = async (projectId: string) => {
     }
     project.value = detailRes.data
     selectedProjectFilePath.value = ''
-    selectedProjectNodeKey.value = PROJECT_ROOT_NODE_KEY
+    selectedProjectNodeKey.value = ''
     activeDirectoryPath.value = ''
     projectFileViewMode.value = 'preview'
     members.value =
@@ -616,13 +629,13 @@ const saveProjectFile = async () => {
 const selectProjectRoot = async () => {
   if (!(await confirmDiscardProjectFileEdit())) return
   activeDirectoryPath.value = ''
-  selectedProjectNodeKey.value = PROJECT_ROOT_NODE_KEY
+  selectedProjectNodeKey.value = ''
   clearSelectedProjectFile()
 }
 
 const selectProjectDirectory = (directoryPath: string) => {
   activeDirectoryPath.value = directoryPath
-  selectedProjectNodeKey.value = directoryPath ? `dir:${directoryPath}` : PROJECT_ROOT_NODE_KEY
+  selectedProjectNodeKey.value = directoryPath ? `dir:${directoryPath}` : ''
   clearSelectedProjectFile()
 }
 
@@ -726,65 +739,86 @@ const createDirectoryAt = async (parentPath: string) => {
 const currentProjectFileBytes = computed(() =>
   currentFiles.value.reduce((total, item) => total + item.size, 0)
 )
+const uploadResultCounts = computed(() => ({
+  success: uploadResults.value.filter(item => item.status === 'success').length,
+  failed: uploadResults.value.filter(item => item.status === 'failed').length,
+  skipped: uploadResults.value.filter(item => item.status === 'skipped').length
+}))
+const pendingUploadBytes = computed(() =>
+  (pendingUpload.value?.files || []).reduce((total, item) => total + item.file.size, 0)
+)
 
-const uploadProjectFiles = async (
+/** 选择文件后先弹清单确认，确认后才真正上传。 */
+const prepareProjectUpload = (
   rawFiles: File[],
   targetDirectory: string,
   preserveRelativePath: boolean
 ) => {
   if (!project.value || !canManageProjectFiles.value || rawFiles.length === 0) return
-  const projectId = project.value.project_id
-  const accepted: Array<{ file: File; relativePath: string }> = []
-  let skipped = 0
-  for (const file of rawFiles) {
-    const extension = projectFileExtension(file.name)
-    if (!PROJECT_FILE_TYPES.includes(extension) || file.size > PROJECT_FILE_MAX_SIZE) {
-      skipped += 1
-      continue
-    }
-    accepted.push({
-      file,
-      relativePath: preserveRelativePath
-        ? projectDirectoryImportPath(file)
-        : file.name
+  const files = rawFiles.map(file => ({
+    file,
+    relativePath: preserveRelativePath ? projectDirectoryImportPath(file) : file.name
+  }))
+  const acceptedBytes = files
+    .filter(item => {
+      const extension = projectFileExtension(item.file.name)
+      return PROJECT_FILE_TYPES.includes(extension) && item.file.size <= PROJECT_FILE_MAX_SIZE
     })
-  }
-  const acceptedBytes = accepted.reduce((total, item) => total + item.file.size, 0)
+    .reduce((total, item) => total + item.file.size, 0)
   if (currentProjectFileBytes.value + acceptedBytes > PROJECT_FILES_MAX_SIZE) {
     ElMessage.warning('上传后项目文件总大小会超过 50MB')
     return
   }
+  pendingUpload.value = { files, targetDirectory }
+  uploadResults.value = []
+  uploadDialogPhase.value = 'confirm'
+  uploadDialogVisible.value = true
+}
 
+const closeUploadDialog = () => {
+  uploadDialogVisible.value = false
+  pendingUpload.value = null
+  uploadResults.value = []
+  uploadDialogPhase.value = 'confirm'
+}
+
+const confirmUpload = async () => {
+  const pending = pendingUpload.value
+  if (!pending || !project.value) return
+  const projectId = project.value.project_id
+  const results: UploadResultRow[] = []
   uploadingProjectFiles.value = true
-  let uploaded = 0
-  let failed = skipped
   try {
-    for (const item of accepted) {
+    for (const item of pending.files) {
+      const targetPath = joinProjectPath(pending.targetDirectory, item.relativePath)
+      const extension = projectFileExtension(item.file.name)
+      if (!PROJECT_FILE_TYPES.includes(extension)) {
+        results.push({ path: targetPath, status: 'skipped', error: '不支持的文件类型' })
+        continue
+      }
+      if (item.file.size > PROJECT_FILE_MAX_SIZE) {
+        results.push({ path: targetPath, status: 'skipped', error: '文件超过 20MB' })
+        continue
+      }
       try {
         const content = await readProjectFileContent(item.file)
-        const targetPath = joinProjectPath(targetDirectory, item.relativePath)
         const res = await putProjectFileContent(projectId, targetPath, content)
         if (res.status === 'success') {
-          uploaded += 1
+          results.push({ path: targetPath, status: 'success', error: '' })
         } else {
-          failed += 1
+          results.push({ path: targetPath, status: 'failed', error: res.msg || '上传失败' })
         }
       } catch (err) {
-        failed += 1
         console.error('上传项目文件失败:', item.relativePath, err)
+        results.push({ path: targetPath, status: 'failed', error: '上传失败' })
       }
     }
   } finally {
     uploadingProjectFiles.value = false
   }
+  uploadResults.value = results
+  uploadDialogPhase.value = 'done'
   await refreshProjectFiles()
-  if (uploaded > 0 && failed === 0) {
-    ElMessage.success(`已上传 ${uploaded} 个文件`)
-  } else if (uploaded > 0) {
-    ElMessage.warning(`已上传 ${uploaded} 个文件，${failed} 个失败或被跳过`)
-  } else {
-    ElMessage.error('没有文件上传成功')
-  }
 }
 
 const openProjectFilePicker = (directoryPath = activeDirectoryPath.value) => {
@@ -803,14 +837,14 @@ const handleProjectFileInputChange = (event: Event) => {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   input.value = ''
-  void uploadProjectFiles(files, activeDirectoryPath.value, false)
+  prepareProjectUpload(files, activeDirectoryPath.value, false)
 }
 
 const handleProjectDirectoryInputChange = (event: Event) => {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   input.value = ''
-  void uploadProjectFiles(files, activeDirectoryPath.value, true)
+  prepareProjectUpload(files, activeDirectoryPath.value, true)
 }
 
 // 重命名与移动走同一个接口，只差提示文案
@@ -864,14 +898,9 @@ const performProjectNodeMove = async (
   }
 }
 
-/** 根节点只是项目根目录的展示外壳：路径为空串，不可拖动、重命名或删除。 */
-const isProjectRootNode = (node: ProjectTreeDragNode) => node.data.key === PROJECT_ROOT_NODE_KEY
-
 /** 指针是否落在文件树的空白处（不在任何节点行上，含行的缩进与展开箭头区域）。 */
 const isProjectTreeBlankArea = (event: DragEvent) =>
   !(event.target as HTMLElement | null)?.closest('.el-tree-node__content')
-
-const allowProjectFileDrag = (node: ProjectTreeDragNode) => !isProjectRootNode(node)
 
 const allowProjectFileDrop = (
   draggingNode: ProjectTreeDragNode,
@@ -884,8 +913,7 @@ const allowProjectFileDrop = (
   const sourcePath = draggingNode.data.path
   const targetPath = dropNode.data.path
   if (!sourcePath || sourcePath === targetPath) return false
-  // 拖到根节点即移回项目根目录；顶层节点已经在根目录下，不响应这种放置
-  if (isProjectRootNode(dropNode)) return Boolean(projectPathParent(sourcePath))
+  // 移回项目根目录走文件树空白处的 drop，不再有根节点可放
   return (
     Boolean(targetPath) &&
     (draggingNode.data.type !== 'dir' || !isProjectPathInside(targetPath, sourcePath))
@@ -979,6 +1007,16 @@ const handleProjectNodeCommand = (command: string, node: ProjectFileTreeNode) =>
   }
 }
 
+const handleProjectRootCommand = (command: string) => {
+  if (command === 'new-directory') {
+    void createDirectoryAt('')
+  } else if (command === 'upload-file') {
+    openProjectFilePicker('')
+  } else if (command === 'upload-directory') {
+    openProjectDirectoryPicker('')
+  }
+}
+
 const externalDragTargetDirectory = (event: DragEvent): string => {
   const element = (event.target as HTMLElement | null)?.closest<HTMLElement>(
     '[data-project-node-path]'
@@ -1022,7 +1060,7 @@ const handleProjectTreeDrop = (event: DragEvent) => {
     event.stopPropagation()
     const targetDirectory = externalDragTargetDirectory(event)
     externalDropTargetKey.value = ''
-    void uploadProjectFiles(files, targetDirectory, false)
+    prepareProjectUpload(files, targetDirectory, false)
     return
   }
   const sourcePath = draggingProjectNodePath.value
@@ -1319,6 +1357,21 @@ defineExpose({ ensureLoaded })
                     </div>
                   </div>
                   <div class="flex shrink-0 items-center gap-1">
+                    <el-dropdown
+                      v-if="canManageProjectFiles"
+                      trigger="click"
+                      data-qa="admin-project-root-actions"
+                      @command="handleProjectRootCommand"
+                    >
+                      <el-button size="small" :icon="MoreFilled">文件操作</el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item command="new-directory">新建目录</el-dropdown-item>
+                          <el-dropdown-item command="upload-file">上传文件</el-dropdown-item>
+                          <el-dropdown-item command="upload-directory">上传目录</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                     <el-tooltip content="刷新文件" placement="top">
                       <el-button
                         size="small"
@@ -1376,7 +1429,6 @@ defineExpose({ ensureLoaded })
                         :current-node-key="selectedProjectNodeKey"
                         :expand-on-click-node="false"
                         :draggable="canManageProjectFiles"
-                        :allow-drag="allowProjectFileDrag"
                         :allow-drop="allowProjectFileDrop"
                         @node-click="handleProjectNodeClick"
                         @node-drop="handleProjectNodeDrop"
@@ -1429,14 +1481,11 @@ defineExpose({ ensureLoaded })
                               <template #dropdown>
                                 <el-dropdown-menu>
                                   <template v-if="data.type === 'dir'">
-                                    <el-dropdown-item command="new-directory">
-                                      {{ data.path ? '新建子目录' : '新建目录' }}
-                                    </el-dropdown-item>
+                                    <el-dropdown-item command="new-directory">新建子目录</el-dropdown-item>
                                     <el-dropdown-item command="upload-file">上传文件到此处</el-dropdown-item>
                                     <el-dropdown-item command="upload-directory">上传目录到此处</el-dropdown-item>
-                                    <!-- 根节点只代表项目根目录本身，不能重命名或删除 -->
-                                    <el-dropdown-item v-if="data.path" divided command="rename">重命名</el-dropdown-item>
-                                    <el-dropdown-item v-if="data.path" command="delete">删除目录</el-dropdown-item>
+                                    <el-dropdown-item divided command="rename">重命名</el-dropdown-item>
+                                    <el-dropdown-item command="delete">删除目录</el-dropdown-item>
                                   </template>
                                   <template v-else>
                                     <el-dropdown-item command="rename">重命名</el-dropdown-item>
@@ -1450,13 +1499,20 @@ defineExpose({ ensureLoaded })
                       </el-tree>
                       <div
                         v-if="currentFiles.length === 0 && currentDirectories.length === 0"
-                        class="px-2 py-8 text-center text-xs text-slate-400"
+                        class="flex flex-col items-center gap-2 px-2 py-8 text-center text-xs text-slate-400"
                       >
-                        {{
-                          canManageProjectFiles
-                            ? '暂无文件，点击根目录右侧「文件操作」新建目录或上传文件'
-                            : '暂无文件'
-                        }}
+                        <span>{{ canManageProjectFiles ? '暂无文件，可导入目录' : '暂无文件' }}</span>
+                        <div v-if="canManageProjectFiles" class="flex items-center gap-2">
+                          <el-button
+                            size="small"
+                            type="primary"
+                            :icon="Upload"
+                            :loading="uploadingProjectFiles"
+                            @click="openProjectDirectoryPicker('')"
+                          >
+                            导入目录
+                          </el-button>
+                        </div>
                       </div>
                     </div>
                   </aside>
@@ -1701,6 +1757,74 @@ defineExpose({ ensureLoaded })
       <template #footer>
         <el-button size="small" @click="memberDialogVisible = false">取消</el-button>
         <el-button size="small" type="primary" @click="saveMemberDraft">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="uploadDialogVisible"
+      :title="uploadDialogPhase === 'confirm' ? '确认导入文件' : '导入结果'"
+      width="min(620px, 92vw)"
+      :close-on-click-modal="!uploadingProjectFiles"
+      :close-on-press-escape="!uploadingProjectFiles"
+      :show-close="!uploadingProjectFiles"
+      append-to-body
+      @closed="closeUploadDialog"
+    >
+      <div v-if="uploadDialogPhase === 'confirm'" class="mb-2 text-xs text-slate-500">
+        共 {{ pendingUpload?.files.length || 0 }} 个文件，合计
+        {{ formatFileSize(pendingUploadBytes) }}
+      </div>
+      <div v-else class="mb-2 flex items-center gap-3 text-xs text-slate-500">
+        <span>成功 {{ uploadResultCounts.success }}</span>
+        <span>失败 {{ uploadResultCounts.failed }}</span>
+        <span>跳过 {{ uploadResultCounts.skipped }}</span>
+      </div>
+      <div class="max-h-[50vh] overflow-y-auto rounded border border-slate-200">
+        <template v-if="uploadDialogPhase === 'confirm'">
+          <div
+            v-for="item in pendingUpload?.files || []"
+            :key="item.relativePath"
+            class="flex items-start gap-2 border-b border-slate-100 px-2 py-1.5 text-xs last:border-b-0"
+          >
+            <span class="min-w-0 flex-1 break-all text-slate-600">{{ item.relativePath }}</span>
+            <span class="shrink-0 tabular-nums text-slate-400">
+              {{ formatFileSize(item.file.size) }}
+            </span>
+          </div>
+        </template>
+        <template v-else>
+          <div
+            v-for="item in uploadResults"
+            :key="`${item.status}:${item.path}`"
+            class="flex items-start gap-2 border-b border-slate-100 px-2 py-1.5 text-xs last:border-b-0"
+          >
+            <el-tag
+              size="small"
+              :type="item.status === 'success' ? 'success' : item.status === 'failed' ? 'danger' : 'info'"
+              effect="plain"
+            >
+              {{ item.status === 'success' ? '成功' : item.status === 'failed' ? '失败' : '跳过' }}
+            </el-tag>
+            <span class="min-w-0 flex-1 break-all text-slate-600">{{ item.path }}</span>
+            <span v-if="item.error" class="shrink-0 text-red-500">{{ item.error }}</span>
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <template v-if="uploadDialogPhase === 'confirm'">
+          <el-button size="small" :disabled="uploadingProjectFiles" @click="closeUploadDialog">
+            取消
+          </el-button>
+          <el-button
+            size="small"
+            type="primary"
+            :loading="uploadingProjectFiles"
+            @click="confirmUpload"
+          >
+            确认导入
+          </el-button>
+        </template>
+        <el-button v-else size="small" type="primary" @click="closeUploadDialog">关闭</el-button>
       </template>
     </el-dialog>
   </div>
