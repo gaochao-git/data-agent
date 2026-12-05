@@ -35,7 +35,7 @@ from apps.agent_app.context.context_budget import (
     sanitize_context_usage_for_response,
 )
 from apps.agent_app.contracts.project_context import ProjectRuntimeContext
-from apps.agent_app.middleware.context_usage import _usage_aux_stats
+from apps.agent_app.middleware.context_usage import _usage_aux_stats, per_call_decode_stats
 from apps.agent_app.middleware.steering import SteeringMessageTracker
 from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
 from apps.agent_app.run.completion_options import (
@@ -72,6 +72,7 @@ from apps.agent_app.streaming.generation_speed import (
 )
 from apps.agent_app.streaming.generation_speed import (
     GenerationSpeedSampler,
+    breakdown_tool_duration_ms,
     decode_duration_ms,
     decode_tokens_per_second,
     estimate_stream_tokens,
@@ -269,34 +270,6 @@ def _message_end_payload_from_state(state: Any, usage: Any | None = None) -> dic
     return payload
 
 
-def _tool_duration_in_window(breakdown: Any, window_start_ms: int, window_end_ms: int) -> int:
-    """统计 usage.breakdown 中落在时间窗内的 tool 行执行时长总和（毫秒）。
-
-    只认带精确起止毫秒戳的 tool 行（tool_timing 中间件盖章）；窗口外或数据不完整的行跳过。
-    breakdown 为嵌套结构（消息行挂在「会话消息」节点的 children 下），需递归遍历。
-    """
-    tool_duration_ms = 0
-    for item in _iter_breakdown_rows(breakdown):
-        if item.get("role") != "tool":
-            continue
-        started_at_ms, ended_at_ms = item.get("started_at_ms"), item.get("ended_at_ms")
-        if not isinstance(started_at_ms, int) or not isinstance(ended_at_ms, int) or ended_at_ms <= started_at_ms:
-            continue
-        if started_at_ms < window_start_ms or ended_at_ms > window_end_ms:
-            continue
-        tool_duration_ms += ended_at_ms - started_at_ms
-    return tool_duration_ms
-
-
-def _iter_breakdown_rows(items: Any) -> Iterator[dict[str, Any]]:
-    """深度优先遍历 usage.breakdown（嵌套 children），产出所有 dict 节点。"""
-    for item in items or []:
-        if not isinstance(item, dict):
-            continue
-        yield item
-        yield from _iter_breakdown_rows(item.get("children"))
-
-
 def _model_first_token_from_messages(messages: Any, first_token_wall_ms: int | None) -> int | None:
     """从 state 消息列表解析模型侧首 token 等待（毫秒）。
 
@@ -331,13 +304,17 @@ def _generation_stats_from_usage(
     usage: Any | None,
     messages: Any | None = None,
     model_name: str | None = None,
-) -> dict[str, int] | None:
+    turn_started_wall_ms: int | None = None,
+) -> dict[str, Any] | None:
     """汇总本轮生成统计：token 用量 + 速率 + 两侧首 token + 任务总耗时。
 
-    口径对齐解码吞吐（业界 tok/s 惯例）：分母 = 首 token → 流结束的墙钟 − 工具
-    执行时间（usage.breakdown 中 tool 行的精确起止，只统计落在解码窗口内的行）；
-    TTFT 由 first_token_ms 单独表达，不进分母。流结束锚点缺失（异常中断路径）
-    回退当前时刻。任一关键数据缺失不产 stats，不用估算冒充。
+    速率优先按每次模型调用聚合：分子 = Σ 每次调用输出 token，分母 = Σ 每次调用
+    起止时长 − 首 token 所在调用的 TTFT。调用窗口之间天然不含工具执行，并发工具
+    重叠也不会重复扣除，比「整轮墙钟 − 工具逐行求和」稳健；但压缩会重建消息列表，
+    逐次样本 token 数少于 usage 账单时回退下面的整轮口径。逐次调用数据缺失
+    （旧轮次/无盖章）时同样回退解码吞吐口径：分母 = 首 token → 流结束的墙钟 −
+    窗口内工具执行时长（区间并集）；TTFT 不进分母。流结束锚点缺失
+    （异常中断路径）回退当前时刻。任一关键数据缺失不产 stats，不用估算冒充。
     任务总耗时 total_duration_ms 由 finish 层负责（需叠加打断段历史累计），
     不在本函数职责内。模型侧首 token（model_first_token_ms）从 state 消息列表
     的盖章解析；输入总 token（input_tokens）取 usage 累计口径；模型名优先取
@@ -350,15 +327,32 @@ def _generation_stats_from_usage(
     if output_tokens <= 0:
         return None
     ended_wall_ms = int(stream_ended_wall_ms or time.time() * 1000)
-    tool_duration_ms = _tool_duration_in_window((usage or {}).get("breakdown"), first_token_wall_ms, ended_wall_ms)
-    duration_ms = decode_duration_ms(
+    per_call_stats = per_call_decode_stats(
+        messages,
+        turn_started_wall_ms=turn_started_wall_ms,
         first_token_wall_ms=first_token_wall_ms,
-        stream_ended_wall_ms=ended_wall_ms,
-        tool_duration_ms=tool_duration_ms,
     )
+    duration_ms: int | None
+    # 压缩会用 RemoveMessage 重建消息列表，压缩前的调用连同计时一起从 state 消失；
+    # 逐次样本 token 数与 usage 账单总额对不上时说明样本不完整，回退整轮墙钟口径，
+    # 避免速率只覆盖压缩后调用、却与底栏展示的整轮 output_tokens 范围不一致。
+    if per_call_stats is not None and per_call_stats[0] == output_tokens:
+        decode_tokens, duration_ms = per_call_stats
+        rate_basis = "per_call"
+    else:
+        decode_tokens = output_tokens
+        rate_basis = "global_window"
+        tool_duration_ms = breakdown_tool_duration_ms(
+            (usage or {}).get("breakdown"), first_token_wall_ms, ended_wall_ms
+        )
+        duration_ms = decode_duration_ms(
+            first_token_wall_ms=first_token_wall_ms,
+            stream_ended_wall_ms=ended_wall_ms,
+            tool_duration_ms=tool_duration_ms,
+        )
     if duration_ms is None:
         return None
-    tokens_per_second = decode_tokens_per_second(output_tokens=output_tokens, duration_ms=duration_ms)
+    tokens_per_second = decode_tokens_per_second(output_tokens=decode_tokens, duration_ms=duration_ms)
     if tokens_per_second is None:
         return None
     stats = {
@@ -366,6 +360,8 @@ def _generation_stats_from_usage(
         "duration_ms": duration_ms,
         "output_tokens": output_tokens,
         "tokens_per_second": tokens_per_second,
+        # 速率取样口径，便于日志/回放定位：逐次调用窗口 or 整轮墙钟兜底。
+        "rate_basis": rate_basis,
     }
     # 模型侧首 token：覆盖首 token 的那次调用起点 → 首 token 的等待（首 token 不
     # 落在任何调用窗口内则省略，不硬凑）。
@@ -536,6 +532,10 @@ class _AgentSseStreamAdapter:
         self.first_token_ms: int | None = None
         relay = duration_relay or _DurationRelayHooks()
         self._stream_started_wall_ms = relay.stream_started_wall_ms
+        # 逐次调用统计的轮次边界：必须用服务端钟。_stream_started_wall_ms 可能被
+        # 前端点击时刻覆盖（钟偏校验后仍可能落后服务端），拿它过滤服务端盖章的
+        # 调用窗口会误把上一轮调用算进本轮速率。
+        self._turn_window_started_ms: int | None = None
         self._stream_ended_wall_ms: int | None = None
         # 打断接力（任务耗时累计）：恢复段惰性读取 Run 行历史累计；interrupt
         # 段结束时把累计值写回 Run 行，供恢复段接力。回调由装配层提供。
@@ -575,6 +575,8 @@ class _AgentSseStreamAdapter:
         started_at = time.perf_counter()
         if self._stream_started_wall_ms is None:
             self._stream_started_wall_ms = int(time.time() * 1000)
+        if self._turn_window_started_ms is None:
+            self._turn_window_started_ms = int(time.time() * 1000)
         timeout_task = asyncio.create_task(self._first_token_timeout_watchdog(started_at))
         try:
             async for sse_event in self._iter_agent_stream_events(started_at):
@@ -707,6 +709,7 @@ class _AgentSseStreamAdapter:
             usage=usage,
             messages=(getattr(self.state, "values", None) or {}).get("messages"),
             model_name=self.latest_model_name or None,
+            turn_started_wall_ms=self._turn_window_started_ms,
         )
         # 任务耗时累计（总墙钟，含打断段接力）独立于解码 stats：
         # 缺 token 数据时总耗时应照常产出；interrupt 段结束时累计值写回 Run 行接力。

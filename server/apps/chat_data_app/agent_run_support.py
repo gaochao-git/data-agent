@@ -114,7 +114,7 @@ def _stamp_ai_message(
     *,
     has_timestamp: bool,
     completed_at_ms: int | None,
-    generation_stats: dict[str, int] | None,
+    generation_stats: dict[str, Any] | None,
 ) -> None:
     patched.additional_kwargs = dict(additional_kwargs)
     if not has_timestamp or completed_at_ms is not None:
@@ -156,7 +156,7 @@ async def _persist_latest_ai_message_timestamp(
     agent: Any,
     config: dict[str, Any],
     state: Any | None,
-    generation_stats: dict[str, int] | None = None,
+    generation_stats: dict[str, Any] | None = None,
     completed_at_ms: int | None = None,
     write_checkpoint: bool = True,
 ) -> Any | None:
@@ -236,7 +236,7 @@ def _resolve_history_stream_id(
 
 def _merge_generation_stats_into_latest_ai(
     messages: list[BaseMessage],
-    generation_stats: dict[str, int] | None,
+    generation_stats: dict[str, Any] | None,
 ) -> list[BaseMessage]:
     """把失败轮次的统计补到最后一条 AI 消息，供部分历史回放展示。"""
     if not generation_stats:
@@ -256,7 +256,7 @@ def _merge_generation_stats_into_latest_ai(
     return messages
 
 
-def _failure_generation_stats(stream_adapter: Any | None) -> dict[str, int]:
+def _failure_generation_stats(stream_adapter: Any | None) -> dict[str, Any]:
     """失败轮次可观测统计：仅取已经完成推进的图步数，不补造未完成步骤。"""
     supersteps = getattr(stream_adapter, "supersteps", 0)
     if not isinstance(supersteps, int) or supersteps <= 0:

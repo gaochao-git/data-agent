@@ -22,6 +22,7 @@ from apps.agent_app.streaming.generation_speed import (
     GenerationSpeedSampler,
     decode_duration_ms,
     decode_tokens_per_second,
+    merged_interval_duration_ms,
 )
 from apps.agent_app.streaming.sse_protocol import (
     SSE_EVENT_SUBAGENT_CONTEXT_COMPRESSION,
@@ -51,6 +52,7 @@ from ..context.context_budget import (
     latest_model_name_from_usage,
     sanitize_context_usage_for_response,
 )
+from .context_usage import per_call_decode_stats
 from .subagent_async import _truncate_text
 from .subagent_config import SUBAGENT_STATE_PASSTHROUGH_KEYS
 from .subagent_history import apply_state_message_update as _apply_state_message_update
@@ -330,27 +332,11 @@ def _tool_duration_in_window(
     window_end_ms: int,
 ) -> int:
     """工具执行区间与解码窗口的交集时长；重叠区间先合并，避免重复扣除。"""
-    clipped: list[tuple[int, int]] = []
-    for raw_start, raw_end in intervals:
-        start = max(int(raw_start), int(window_start_ms))
-        end = min(int(raw_end), int(window_end_ms))
-        if end > start:
-            clipped.append((start, end))
-    clipped.sort()
-    total = 0
-    merged_start: int | None = None
-    merged_end: int | None = None
-    for start, end in clipped:
-        if merged_start is None or merged_end is None:
-            merged_start, merged_end = start, end
-        elif start <= merged_end:
-            merged_end = max(merged_end, end)
-        else:
-            total += merged_end - merged_start
-            merged_start, merged_end = start, end
-    if merged_start is not None and merged_end is not None:
-        total += merged_end - merged_start
-    return total
+    return merged_interval_duration_ms(
+        intervals,
+        window_start_ms=window_start_ms,
+        window_end_ms=window_end_ms,
+    )
 
 
 def _usage_totals_from_metadata(usage: Any) -> dict[str, int] | None:
@@ -379,10 +365,10 @@ def _usage_totals_from_metadata(usage: Any) -> dict[str, int] | None:
 def _aggregate_subagent_token_usage(messages: list, timing: dict[str, Any] | None = None) -> dict[str, Any]:
     """汇总子图内每次模型调用的 token 用量（billing 口径，不是上下文占用估算）。
 
-    子图 ``callbacks=[]`` 且不挂主图 ContextUsageMiddleware，主对话 token 统计看不到
-    这部分；这里按消息上的 ``usage_metadata`` 累加，随 subagent 结果持久化供前端展示。
-    速率与主对话共用解码窗口口径：首 token → 流结束，扣除窗口内工具执行时间，
-    TTFT 不进分母；旧任务没有计时印章时省略速率，不用模型调用总时长冒充。
+    子图不挂主图 ContextUsageMiddleware，但子图自有实例同样把每次模型调用起止
+    盖在 AIMessage 上；速率与主对话共用同一口径：优先按每次调用窗口聚合，缺调用戳
+    时回退「首 token → 流结束 − 窗口内工具执行（区间并集）」，TTFT 不进分母。
+    旧任务没有计时印章时省略速率，不用模型调用总时长冒充。
     """
     totals: dict[str, Any] = {
         "input_tokens": 0,
@@ -399,17 +385,30 @@ def _aggregate_subagent_token_usage(messages: list, timing: dict[str, Any] | Non
         for key, value in part.items():
             totals[key] += value
     if isinstance(timing, dict):
-        duration_ms = decode_duration_ms(
-            first_token_wall_ms=_non_negative_int(timing.get("first_token_wall_ms")) or None,
-            stream_ended_wall_ms=_non_negative_int(timing.get("stream_ended_wall_ms")) or None,
-            tool_duration_ms=_non_negative_int(timing.get("tool_duration_ms")),
-        )
-        tokens_per_second = decode_tokens_per_second(
-            output_tokens=int(totals["output_tokens"]),
-            duration_ms=duration_ms,
-        )
-        if tokens_per_second is not None:
-            totals["tokens_per_second"] = tokens_per_second
+        first_token_wall_ms = _non_negative_int(timing.get("first_token_wall_ms")) or None
+        if first_token_wall_ms is not None:
+            per_call_stats = per_call_decode_stats(
+                messages,
+                turn_started_wall_ms=_non_negative_int(timing.get("stream_started_wall_ms")) or None,
+                first_token_wall_ms=first_token_wall_ms,
+            )
+            duration_ms: int | None
+            if per_call_stats is not None:
+                decode_tokens, duration_ms = per_call_stats
+                rate_basis = "per_call"
+            else:
+                decode_tokens = int(totals["output_tokens"])
+                rate_basis = "global_window"
+                duration_ms = decode_duration_ms(
+                    first_token_wall_ms=first_token_wall_ms,
+                    stream_ended_wall_ms=_non_negative_int(timing.get("stream_ended_wall_ms")) or None,
+                    tool_duration_ms=_non_negative_int(timing.get("tool_duration_ms")),
+                )
+            tokens_per_second = decode_tokens_per_second(output_tokens=decode_tokens, duration_ms=duration_ms)
+            if tokens_per_second is not None:
+                totals["tokens_per_second"] = tokens_per_second
+                # 与主对话同口径标识，便于区分逐次窗口与整轮墙钟兜底。
+                totals["rate_basis"] = rate_basis
     return totals if totals["total_tokens"] > 0 else {}
 
 
@@ -496,6 +495,9 @@ class _SubagentStreamState:
         self.tool_started_at: dict[str, int] = {}
         # 与主对话共用的实时速率滑窗，以及完成态解码窗口锚点。
         self.speed_sampler = GenerationSpeedSampler()
+        # 本次派发开始的服务端墙钟：逐次调用统计的轮次边界（追问历史消息带旧戳，
+        # 压缩重建也可能把历史带回 collected，必须按派发起点过滤）。
+        self.stream_started_wall_ms = int(time.time() * 1000)
         self.stream_ended_wall_ms: int | None = None
         self.tool_intervals: dict[str, tuple[int, int]] = {}
         # 累计工具 id→name（完成也保留）：tool_started_at 只放正在执行的。
@@ -701,7 +703,7 @@ class _SubagentStreamState:
             self.tool_progress_intents.pop(tool_call_id, None)
 
     def generation_timing(self, *, now_ms: int | None = None) -> dict[str, int | None]:
-        """生成统计锚点：首可见 token、流结束、窗口内工具耗时。"""
+        """生成统计锚点：派发起点、首可见 token、流结束、窗口内工具耗时。"""
         ended_ms = self.stream_ended_wall_ms or now_ms or int(time.time() * 1000)
         first_token_wall_ms = self.speed_sampler.first_visible_token_wall_ms
         intervals = list(self.tool_intervals.values())
@@ -711,6 +713,7 @@ class _SubagentStreamState:
             if tool_call_id not in self.tool_intervals
         )
         return {
+            "stream_started_wall_ms": self.stream_started_wall_ms,
             "first_token_wall_ms": first_token_wall_ms,
             "stream_ended_wall_ms": ended_ms,
             "tool_duration_ms": _tool_duration_in_window(

@@ -464,6 +464,43 @@ def test_aggregate_subagent_token_usage_uses_decode_window_and_deducts_tools():
 
     assert usage["output_tokens"] == 200
     assert usage["tokens_per_second"] == 133  # 200 / ((3000 - 1000 - 500) / 1000)
+    assert usage["rate_basis"] == "global_window"
+
+
+def test_aggregate_subagent_token_usage_prefers_per_call_windows():
+    """有逐次调用戳时与主对话同口径：按调用窗口聚合，工具时间天然不在分母。"""
+    messages = [
+        # 追问历史消息带旧戳：早于本次派发起点，不参与速率
+        AIMessage(
+            content="历史",
+            additional_kwargs={"started_at_ms": 100, "ended_at_ms": 200},
+            usage_metadata={"input_tokens": 10, "output_tokens": 999, "total_tokens": 1009},
+        ),
+        AIMessage(
+            content="思考",
+            additional_kwargs={"started_at_ms": 1_000, "ended_at_ms": 2_000},
+            usage_metadata={"input_tokens": 100, "output_tokens": 90, "total_tokens": 190},
+        ),
+        AIMessage(
+            content="结论",
+            additional_kwargs={"started_at_ms": 3_000, "ended_at_ms": 4_000},
+            usage_metadata={"input_tokens": 120, "output_tokens": 10, "total_tokens": 130},
+        ),
+    ]
+
+    usage = subagents_module._aggregate_subagent_token_usage(
+        messages,
+        {
+            "stream_started_wall_ms": 1_000,
+            "first_token_wall_ms": 1_500,
+            "stream_ended_wall_ms": 9_000,
+            "tool_duration_ms": 6_000,
+        },
+    )
+
+    assert usage["output_tokens"] == 1099  # billing 累计仍含历史（既有口径）
+    assert usage["tokens_per_second"] == 67  # (1000 - 500 + 1000)ms，100 token
+    assert usage["rate_basis"] == "per_call"
 
 
 def test_iter_chunk_stream_events_emits_full_text_and_samples_speed():

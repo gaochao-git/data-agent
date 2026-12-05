@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
 from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.runtime_options import AgentRuntimeOptions
+from apps.agent_app.streaming.generation_speed import breakdown_tool_duration_ms, iter_breakdown_rows
 from apps.chat_data_app import agent_stream
 from apps.chat_data_app.agent_stream import (
     TurnResumeContext,
@@ -16,12 +17,10 @@ from apps.chat_data_app.agent_stream import (
     _admit_agent_inbox_messages,
     _AgentSseStreamAdapter,
     _build_user_message,
-    _iter_breakdown_rows,
     _latest_assistant_timestamp,
     _mark_agent_waiting_for_user,
     _model_first_token_from_messages,
     _resolve_agent_turn_inputs,
-    _tool_duration_in_window,
     _usage_aux_stats,
 )
 
@@ -111,11 +110,11 @@ def test_tool_duration_in_window_skips_invalid_and_out_of_window_rows():
         {"role": "tool", "started_at_ms": 100, "ended_at_ms": 200},
     ]
 
-    assert _tool_duration_in_window(breakdown, 0, 150) == 10
+    assert breakdown_tool_duration_ms(breakdown, 0, 150) == 10
 
 
 def test_iter_breakdown_rows_skips_non_dict_nodes():
-    rows = list(_iter_breakdown_rows([None, {"key": "a", "children": [{"key": "b"}, 3]}]))
+    rows = list(iter_breakdown_rows([None, {"key": "a", "children": [{"key": "b"}, 3]}]))
 
     assert [row["key"] for row in rows] == ["a", "b"]
 
@@ -161,6 +160,9 @@ async def test_stream_events_keeps_preconfigured_stream_started_anchor():
 
     assert events == []
     assert adapter._stream_started_wall_ms == 12345
+    # 逐次调用统计的轮次边界用服务端钟，不复用可能被前端点击时刻覆盖的 stream 锚点
+    assert adapter._turn_window_started_ms is not None
+    assert adapter._turn_window_started_ms != 12345
     assert adapter._stream_ended_wall_ms is not None
 
 

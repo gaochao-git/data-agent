@@ -1682,9 +1682,7 @@ async def search_objects_multi_projection(
             "limit": limit,
             "offset": offset,
             "total_matched": sum(
-                int(item.get("total_matched") or 0)
-                for item in results
-                if item.get("status") == "succeeded"
+                int(item.get("total_matched") or 0) for item in results if item.get("status") == "succeeded"
             ),
             "has_more": any(bool(item.get("has_more")) for item in results),
         }

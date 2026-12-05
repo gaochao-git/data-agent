@@ -13,7 +13,7 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from types import SimpleNamespace
 
-from langchain_core.messages import ToolMessageChunk
+from langchain_core.messages import AIMessage, ToolMessageChunk
 
 from apps.chat_data_app import agent_stream as agent_stream_module
 
@@ -146,6 +146,93 @@ def test_generation_stats_requires_positive_duration_and_tokens(monkeypatch):
     assert stats_explicit is not None
     assert stats_explicit["model"] == "deepseek-v4-flash"
     assert stats_explicit["input_tokens"] == 500
+
+
+def test_tool_duration_in_window_deduplicates_overlapping_tools():
+    """并发工具区间重叠时按并集扣除：逐行相加会超过墙钟，导致速率整体丢失。"""
+    import time
+
+    now_ms = int(time.time() * 1000)
+    window_start = now_ms - 200_000
+    tool_start, tool_end = window_start, window_start + 130_000
+    stats = agent_stream_module._generation_stats_from_usage(
+        first_token_ms=10,
+        first_token_wall_ms=window_start,
+        stream_ended_wall_ms=now_ms,
+        usage={
+            "output_tokens": 700,
+            "breakdown": [
+                {"role": "tool", "started_at_ms": tool_start, "ended_at_ms": tool_end},
+                {"role": "tool", "started_at_ms": tool_start, "ended_at_ms": tool_end},
+            ],
+        },
+    )
+    assert stats is not None
+    # 两个并发工具并集 130s；窗口 200s − 130s = 70s → 700 / 70 = 10 tok/s
+    assert stats["duration_ms"] == 70_000
+    assert stats["tokens_per_second"] == 10
+
+
+def test_generation_stats_prefers_per_call_windows():
+    """有逐次调用时间戳时按调用窗口聚合：工具时间天然不在分母，重叠也不重复扣。"""
+    messages = [
+        # 历史轮次调用（早于本轮请求起点）不参与
+        AIMessage(
+            content="历史",
+            additional_kwargs={"started_at_ms": 0, "ended_at_ms": 500},
+            usage_metadata={"input_tokens": 10, "output_tokens": 999, "total_tokens": 1009},
+        ),
+        AIMessage(
+            content="第一段",
+            additional_kwargs={"started_at_ms": 1_000, "ended_at_ms": 3_000},
+            usage_metadata={"input_tokens": 100, "output_tokens": 40, "total_tokens": 140},
+        ),
+        AIMessage(
+            content="第二段",
+            additional_kwargs={"started_at_ms": 5_000, "ended_at_ms": 6_000},
+            usage_metadata={"input_tokens": 120, "output_tokens": 10, "total_tokens": 130},
+        ),
+    ]
+    stats = agent_stream_module._generation_stats_from_usage(
+        first_token_ms=400,
+        first_token_wall_ms=1_500,
+        stream_ended_wall_ms=9_000,
+        usage={"output_tokens": 50},
+        messages=messages,
+        turn_started_wall_ms=900,
+    )
+    assert stats is not None
+    # 首调用 2s − TTFT 0.5s，第二调用 1s → 2.5s；50 token → 20 tok/s
+    assert stats["duration_ms"] == 2_500
+    assert stats["output_tokens"] == 50
+    assert stats["tokens_per_second"] == 20
+    assert stats["rate_basis"] == "per_call"
+
+
+def test_generation_stats_falls_back_when_compaction_drops_calls():
+    """压缩重建消息列表后逐次样本 token 少于账单总额 → 回退整轮墙钟口径。"""
+    import time
+
+    now_ms = int(time.time() * 1000)
+    messages = [
+        AIMessage(
+            content="压缩后回复",
+            additional_kwargs={"started_at_ms": now_ms - 400, "ended_at_ms": now_ms - 200},
+            usage_metadata={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
+        )
+    ]
+    stats = agent_stream_module._generation_stats_from_usage(
+        first_token_ms=10,
+        first_token_wall_ms=now_ms - 1_000,
+        stream_ended_wall_ms=now_ms,
+        usage={"output_tokens": 50},
+        messages=messages,
+    )
+    assert stats is not None
+    # 逐次只覆盖 10 token 的幸存调用，与账单 50 token 不符 → 回退首 token→结束的 1000ms
+    assert stats["duration_ms"] == 1_000
+    assert stats["tokens_per_second"] == 50
+    assert stats["rate_basis"] == "global_window"
 
 
 def test_handle_token_usage_payload_extracts_model_before_sanitize():

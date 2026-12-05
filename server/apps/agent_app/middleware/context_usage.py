@@ -864,6 +864,62 @@ def _extract_response_usage(message: AIMessage | None) -> tuple[int, int, int] |
     return _usage_from_response_metadata(message)
 
 
+def _message_call_window(message: Any, turn_started_wall_ms: int | None) -> tuple[int, int, int] | None:
+    """单条 AIMessage → (调用起点, 调用终点, 输出 token)；无戳/无用量/历史轮次返回 None。"""
+    additional_kwargs = getattr(message, "additional_kwargs", None) or {}
+    # 压缩摘要消息也是带戳 AIMessage，但属编排行为，不计入模型解码速率。
+    if additional_kwargs.get("context_summary"):
+        return None
+    started_at_ms = additional_kwargs.get("started_at_ms")
+    ended_at_ms = additional_kwargs.get("ended_at_ms")
+    if not isinstance(started_at_ms, int) or not isinstance(ended_at_ms, int) or ended_at_ms <= started_at_ms:
+        return None
+    if turn_started_wall_ms is not None and started_at_ms < turn_started_wall_ms:
+        return None
+    response_usage = _extract_response_usage(message)
+    output_tokens = int(response_usage[1]) if response_usage else 0
+    if output_tokens <= 0:
+        return None
+    return started_at_ms, ended_at_ms, output_tokens
+
+
+def _first_token_wait_ms(calls: list[tuple[int, int, int]], first_token_wall_ms: int | None) -> int:
+    """首 token 所在调用的前置等待（TTFT）；首 token 不落在任何调用窗口时按 0。"""
+    if first_token_wall_ms is None:
+        return 0
+    for started_at_ms, ended_at_ms, _ in calls:
+        if started_at_ms <= first_token_wall_ms <= ended_at_ms:
+            return max(first_token_wall_ms - started_at_ms, 0)
+    return 0
+
+
+def per_call_decode_stats(
+    messages: Any,
+    *,
+    turn_started_wall_ms: int | None,
+    first_token_wall_ms: int | None,
+) -> tuple[int, int] | None:
+    """按每次模型调用聚合（输出 token, 解码时长）。
+
+    调用窗口取本中间件盖在 AIMessage 上的 started_at_ms/ended_at_ms：窗口之间天然
+    不含工具执行，并发工具也不会重复计时。首 token 所在调用的前置等待（TTFT）仍
+    从分母扣除；其余调用时长含各自 prefill。只统计本轮请求之后开始的调用，避免
+    混入历史轮次；缺时间戳或输出 token 的调用直接跳过，不用估算补齐。
+    """
+    calls: list[tuple[int, int, int]] = []
+    for message in messages or []:
+        call = _message_call_window(message, turn_started_wall_ms)
+        if call is not None:
+            calls.append(call)
+    if not calls:
+        return None
+    total_tokens = sum(tokens for _, _, tokens in calls)
+    duration_ms = sum(ended - started for started, ended, _ in calls) - _first_token_wait_ms(calls, first_token_wall_ms)
+    if total_tokens <= 0 or duration_ms <= 0:
+        return None
+    return total_tokens, duration_ms
+
+
 def _usage_from_usage_metadata(usage: Any) -> tuple[int, int, int] | None:
     """从 usage_metadata dict 提取三元组；缺关键字段返回 None 交给 response_metadata 兜底。"""
     if not (isinstance(usage, dict) and any(key in usage for key in ("input_tokens", "output_tokens", "total_tokens"))):
