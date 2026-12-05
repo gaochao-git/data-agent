@@ -1101,7 +1101,10 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
     monkeypatch.setattr(
         mcp_config,
         "logger",
-        SimpleNamespace(warning=lambda msg, *args: records.append(msg % args if args else str(msg))),
+        SimpleNamespace(
+            warning=lambda msg, *args: records.append(msg % args if args else str(msg)),
+            debug=lambda msg, *args: None,
+        ),
     )
     plugin_entries = [
         {

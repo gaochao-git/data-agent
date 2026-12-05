@@ -57,9 +57,7 @@ def _private_key() -> str:
         except OSError as exc:
             raise RuntimeError(f"Failed to stat {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV}: {exc}") from exc
         if mode & 0o077:
-            raise RuntimeError(
-                f"{MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} permissions are too open: {mode:o}, expected 600"
-            )
+            raise RuntimeError(f"{MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} permissions are too open: {mode:o}, expected 600")
     try:
         return path.read_text(encoding="utf-8")
     except OSError as exc:

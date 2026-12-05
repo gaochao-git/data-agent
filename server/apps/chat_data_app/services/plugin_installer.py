@@ -279,17 +279,12 @@ def _validate_plugin_skill_layout(
         _validate_skill_metadata(archive, member_by_name[f"{prefix}SKILL.md"], skill_name)
 
 
-def _validate_cross_plugin_conflicts(manifest: PluginManifest) -> None:
-    """拒绝与已安装插件冲突的 MCP server id 与技能名。
-
-    server id 同时是 JWT audience 与工具名前缀，技能名用于运行时加载；
-    重复会在运行期被静默丢弃或覆盖，因此在安装期 fail-fast。
-    """
-    existing = load_plugins_metadata()
+def _collect_installed_names(existing: dict, current_name: str) -> tuple[dict[str, str], dict[str, str]]:
+    """收集已安装插件的 server id 与技能名，跳过当前插件自身。"""
     server_ids: dict[str, str] = {}
     skill_names: dict[str, str] = {}
     for name, metadata in existing.items():
-        if name == manifest.name:
+        if name == current_name:
             continue
         for entry in metadata.manifest.mcp_servers:
             server_id = str(entry.get("id") or "").strip()
@@ -297,9 +292,17 @@ def _validate_cross_plugin_conflicts(manifest: PluginManifest) -> None:
                 server_ids[server_id] = name
         for skill_name in metadata.manifest.skills:
             skill_names[skill_name] = name
+    return server_ids, skill_names
 
+
+def _collect_manifest_conflicts(
+    manifest: PluginManifest,
+    server_ids: dict[str, str],
+    skill_names: dict[str, str],
+    builtin_skill_names: set[str],
+) -> list[str]:
+    """检查待安装 manifest 自身重复及与已安装项、内置技能的冲突。"""
     conflicts: list[str] = []
-    builtin_skill_names = set(load_builtin_skill_metadata()) if manifest.skills else set()
     seen_in_manifest: set[str] = set()
     for entry in manifest.mcp_servers:
         server_id = str(entry.get("id") or "").strip()
@@ -307,14 +310,26 @@ def _validate_cross_plugin_conflicts(manifest: PluginManifest) -> None:
             continue
         if server_id in seen_in_manifest:
             conflicts.append(f"MCP server id「{server_id}」在插件内重复声明")
-        seen_in_manifest.add(server_id)
         if server_id in server_ids:
             conflicts.append(f"MCP server id「{server_id}」已被插件 {server_ids[server_id]} 使用")
+        seen_in_manifest.add(server_id)
     for skill_name in manifest.skills:
         if skill_name in builtin_skill_names:
             conflicts.append(f"技能「{skill_name}」与内置技能重名")
-        elif skill_name in skill_names:
+        if skill_name in skill_names:
             conflicts.append(f"技能「{skill_name}」已被插件 {skill_names[skill_name]} 使用")
+    return conflicts
+
+
+def _validate_cross_plugin_conflicts(manifest: PluginManifest) -> None:
+    """拒绝与已安装插件冲突的 MCP server id 与技能名。
+
+    server id 同时是 JWT audience 与工具名前缀，技能名用于运行时加载；
+    重复会在运行期被静默丢弃或覆盖，因此在安装期 fail-fast。
+    """
+    server_ids, skill_names = _collect_installed_names(load_plugins_metadata(), manifest.name)
+    builtin_skill_names = set(load_builtin_skill_metadata()) if manifest.skills else set()
+    conflicts = _collect_manifest_conflicts(manifest, server_ids, skill_names, builtin_skill_names)
     if conflicts:
         raise PluginInstallError("插件与已安装插件存在冲突：" + "；".join(conflicts))
 

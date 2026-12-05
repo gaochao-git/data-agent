@@ -227,7 +227,9 @@ def test_install_rejects_duplicate_skill_name():
     """跨插件技能名必须唯一，避免运行期被静默覆盖。"""
     install_plugin_from_zip_bytes(_build_zip(_manifest_with_mcp("plugin-a", server_id="a", skills=["shared-skill"])))
     with pytest.raises(PluginInstallError, match="技能"):
-        install_plugin_from_zip_bytes(_build_zip(_manifest_with_mcp("plugin-b", server_id="b", skills=["shared-skill"])))
+        install_plugin_from_zip_bytes(
+            _build_zip(_manifest_with_mcp("plugin-b", server_id="b", skills=["shared-skill"]))
+        )
 
 
 def test_install_rejects_skill_name_conflicting_with_builtin(monkeypatch):

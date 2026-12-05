@@ -61,6 +61,7 @@ def _access_token(user_id: str = "10001", user_name: str = "测试用户") -> Ac
         claims={
             "sub": user_id,
             "user_name": user_name,
+            "iat": 1764820800,
             "jti": "jti-1",
             "ctx": {"project_id": "p_1", "conversation_id": "conv_a"},
         },
@@ -175,7 +176,8 @@ def test_db_query_reads_caller_context_without_exposing_it(monkeypatch):
 
     assert "10001" in captured["args"]
     assert "测试用户" in captured["args"]
-    assert "2026-12-03 18:00:00" in captured["args"]
+    assert "2026-12-03 18:00:00" not in captured["args"]
+    assert time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1764820800)) in captured["args"]
     assert "user_id=10001" in debug_messages[0]
     assert "user_name=测试用户" in debug_messages[0]
     assert "10001" not in result
@@ -300,7 +302,8 @@ def test_ssh_exec_reads_caller_context_without_exposing_it(monkeypatch):
 
     assert "10001" in captured["args"]
     assert "测试用户" in captured["args"]
-    assert "2026-12-03 18:00:00" in captured["args"]
+    assert "2026-12-03 18:00:00" not in captured["args"]
+    assert time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1764820800)) in captured["args"]
     assert "user_id=10001" in debug_messages[0]
     assert "user_name=测试用户" in debug_messages[0]
     assert "10001" not in result

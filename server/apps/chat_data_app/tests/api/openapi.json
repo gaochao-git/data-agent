@@ -4769,7 +4769,6 @@
                   "type": "null"
                 }
               ],
-              "default": null,
               "title": "Tables"
             }
           }
@@ -8010,6 +8009,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "List Projects",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8049,6 +8053,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Create Project",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8091,6 +8100,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Delete Project",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8131,6 +8145,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Admin Get Project",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8181,6 +8200,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Update Project",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8227,6 +8251,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Admin Export Project",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8269,6 +8298,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Admin List Project Files",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8321,6 +8355,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Delete Project File",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8370,6 +8409,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Admin Read Project File",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8421,6 +8465,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Write Project File",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8473,6 +8522,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Delete Project Directory",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8524,6 +8578,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Create Project Directory",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8577,6 +8636,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Move Project Node",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8628,6 +8692,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Admin Render Project Office Preview",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8670,6 +8739,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "List Project Members",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -8720,6 +8794,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Replace Project Members",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
@@ -13991,6 +14070,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "List Authorized Projects",
         "tags": [
           "ChatData 通用智能体项目"
@@ -14033,6 +14117,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Get Project",
         "tags": [
           "ChatData 通用智能体项目"
@@ -14079,6 +14168,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Export Project",
         "tags": [
           "ChatData 通用智能体项目"
@@ -14121,6 +14215,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "List Project Files",
         "tags": [
           "ChatData 通用智能体项目"
@@ -14172,6 +14271,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Read Project File",
         "tags": [
           "ChatData 通用智能体项目"
@@ -14223,6 +14327,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
         "summary": "Render Project Office Preview",
         "tags": [
           "ChatData 通用智能体项目"

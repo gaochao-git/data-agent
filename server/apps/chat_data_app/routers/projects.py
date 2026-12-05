@@ -308,7 +308,9 @@ async def create_project(payload: ProjectCreateRequest, request: Request) -> JSO
     except project_service.ProjectError as exc:
         return _error_response(exc)
     except Exception as exc:
-        return _unexpected_error(exc, "创建项目失败", "创建项目失败，请稍后重试", ErrorCode.CHATDATA_PROJECT_SAVE_FAILED)
+        return _unexpected_error(
+            exc, "创建项目失败", "创建项目失败，请稍后重试", ErrorCode.CHATDATA_PROJECT_SAVE_FAILED
+        )
 
 
 @admin_router.put("/{project_id}/files/content")
