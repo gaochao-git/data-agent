@@ -1513,7 +1513,9 @@ def _project_data_context(project_context: ProjectRuntimeContext | None) -> dict
         "project": {
             "project_id": project_context.project_id,
             "project_name": project_context.project_name,
-            "project_root": project_virtual_root(project_context.project_name),
+            "project_root": project_virtual_root(
+                project_context.project_directory_name or project_context.project_name
+            ),
         }
     }
 

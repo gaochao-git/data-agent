@@ -39,7 +39,7 @@ def validate_project_directory_name(project_name: str) -> str:
 
 
 def project_virtual_root(project_name: str) -> str:
-    """返回项目在智能体工作区中的真实虚拟根：``.system/<项目名>``。"""
+    """返回项目在智能体工作区中的真实虚拟根：``.system/<项目目录名>``。"""
     return f"{SYSTEM_VIRTUAL_ROOT}/{validate_project_directory_name(project_name)}"
 
 

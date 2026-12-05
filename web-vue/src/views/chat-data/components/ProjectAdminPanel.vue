@@ -204,7 +204,7 @@ const currentFileMap = computed(
   () => new Map(currentFiles.value.map(item => [item.path, item] as const))
 )
 // 文件树直接展示项目目录内容，不再用项目名包一层根节点；
-// 新建目录/上传入口放在区块标题右侧的「文件操作」里，拖回根目录走树空白处。
+// 新建目录/上传入口在文件树节点菜单里，拖回根目录走树空白处。
 const projectFileTree = computed(() =>
   buildProjectFileTree(
     currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
@@ -1007,16 +1007,6 @@ const handleProjectNodeCommand = (command: string, node: ProjectFileTreeNode) =>
   }
 }
 
-const handleProjectRootCommand = (command: string) => {
-  if (command === 'new-directory') {
-    void createDirectoryAt('')
-  } else if (command === 'upload-file') {
-    openProjectFilePicker('')
-  } else if (command === 'upload-directory') {
-    openProjectDirectoryPicker('')
-  }
-}
-
 const externalDragTargetDirectory = (event: DragEvent): string => {
   const element = (event.target as HTMLElement | null)?.closest<HTMLElement>(
     '[data-project-node-path]'
@@ -1357,21 +1347,6 @@ defineExpose({ ensureLoaded })
                     </div>
                   </div>
                   <div class="flex shrink-0 items-center gap-1">
-                    <el-dropdown
-                      v-if="canManageProjectFiles"
-                      trigger="click"
-                      data-qa="admin-project-root-actions"
-                      @command="handleProjectRootCommand"
-                    >
-                      <el-button size="small" :icon="MoreFilled">文件操作</el-button>
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item command="new-directory">新建目录</el-dropdown-item>
-                          <el-dropdown-item command="upload-file">上传文件</el-dropdown-item>
-                          <el-dropdown-item command="upload-directory">上传目录</el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
                     <el-tooltip content="刷新文件" placement="top">
                       <el-button
                         size="small"

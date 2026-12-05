@@ -565,6 +565,7 @@ async def _prepare_agent_workspace_runtime(
         username=str(username or "").strip(),
         project_id=project_context.project_id if project_context is not None else "",
         project_name=project_context.project_name if project_context is not None else "",
+        project_directory_name=(project_context.project_directory_name if project_context is not None else ""),
         project_plugin_names=project_context.plugin_names if project_context is not None else (),
         project_root=Path(project_context.project_root) if project_context is not None else None,
     )
@@ -576,7 +577,7 @@ async def _mount_project_files(
     workspace_root: str,
     project_context: ProjectRuntimeContext | None,
 ) -> None:
-    """把项目源目录映射到 workspace/.system/<项目名>，不复制文件正文。"""
+    """把项目源目录映射到 workspace/.system/<项目目录名>，不复制文件正文。"""
     if project_context is None:
         return
     try:
@@ -584,7 +585,7 @@ async def _mount_project_files(
             prepare_project_mount,
             workspace_root,
             project_context.project_root,
-            project_context.project_name,
+            project_context.project_directory_name or project_context.project_name,
         )
     except Exception as err:
         logger.error(

@@ -217,6 +217,8 @@ class ConversationWorkspaceRuntime:
     available_skill_names: list[str] = field(default_factory=list)
     project_id: str = ""
     project_name: str = ""
+    # 智能体可见的项目目录名（通常是导入时的原始目录名），缺省退回 project_name。
+    project_directory_name: str = ""
     project_plugin_names: tuple[str, ...] | None = None
     project_root: Path | None = None
     _runtime_skills_dir: Path | None = field(default=None, init=False, repr=False)

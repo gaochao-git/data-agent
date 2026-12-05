@@ -176,7 +176,9 @@ class SandboxWorkspaceBackend:
                     runtime.user_id,
                     runtime_skills_dir=runtime.runtime_skills_dir,
                     project_root=getattr(runtime, "project_root", None),
-                    project_name=getattr(runtime, "project_name", ""),
+                    project_name=(
+                        getattr(runtime, "project_directory_name", "") or getattr(runtime, "project_name", "")
+                    ),
                 )
             except Exception as exc:
                 self._session_error = str(exc) or "OpenSandbox 执行环境初始化失败"

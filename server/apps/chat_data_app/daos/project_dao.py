@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy import update as sa_update
 
 from utils.database import get_session as default_get_session
@@ -23,6 +23,7 @@ class ProjectDao:
         *,
         project_id: str,
         project_name: str,
+        project_directory: str,
         description: str,
         owner_user_id: str,
         owner_user_name: str,
@@ -34,6 +35,7 @@ class ProjectDao:
             project = ChatDataProject(
                 project_id=project_id,
                 project_name=project_name,
+                project_directory=project_directory,
                 project_description=description,
                 owner_user_id=owner_user_id,
                 owner_user_name=owner_user_name,
@@ -115,6 +117,49 @@ class ProjectDao:
             if for_update:
                 query = query.with_for_update()
             result = await session.execute(query)
+            return result.scalar_one_or_none()
+
+    async def get_active_by_name(
+        self,
+        project_name: str,
+        *,
+        exclude_project_id: str = "",
+    ) -> ChatDataProject | None:
+        """按项目名查未删除项目，用于名称唯一校验。"""
+        async with self._session_context() as session:
+            query = select(ChatDataProject).where(
+                ChatDataProject.project_name == project_name,
+                ChatDataProject.delete_flag == 0,
+            )
+            if exclude_project_id:
+                query = query.where(ChatDataProject.project_id != exclude_project_id)
+            result = await session.execute(query.limit(1))
+            return result.scalar_one_or_none()
+
+    async def get_active_by_directory(
+        self,
+        project_directory: str,
+        *,
+        exclude_project_id: str = "",
+    ) -> ChatDataProject | None:
+        """按物理目录名查未删除项目，用于目录唯一校验。
+
+        旧数据 ``project_directory`` 为空时以 ``project_id`` 作为实际目录名。
+        """
+        async with self._session_context() as session:
+            query = select(ChatDataProject).where(
+                ChatDataProject.delete_flag == 0,
+                or_(
+                    ChatDataProject.project_directory == project_directory,
+                    and_(
+                        ChatDataProject.project_directory == "",
+                        ChatDataProject.project_id == project_directory,
+                    ),
+                ),
+            )
+            if exclude_project_id:
+                query = query.where(ChatDataProject.project_id != exclude_project_id)
+            result = await session.execute(query.limit(1))
             return result.scalar_one_or_none()
 
     async def update_project(

@@ -199,7 +199,7 @@ def _validate_workspace_backend_config() -> None:
 
 
 def _project_mount_volume(project_root: Path | None, project_name: str) -> Any | None:
-    """把项目源目录只读 bind mount 到 ``.system/<项目名>``。"""
+    """把项目源目录只读 bind mount 到 ``.system/<项目目录名>``。"""
     if project_root is None:
         return None
     source = Path(project_root).expanduser().resolve(strict=True)

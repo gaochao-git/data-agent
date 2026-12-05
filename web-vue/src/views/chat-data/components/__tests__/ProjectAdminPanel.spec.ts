@@ -413,23 +413,6 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     })
   })
 
-  it('空项目通过「文件操作」新建顶层目录', async () => {
-    resolvePromptWith('docs')
-    apiMocks.createProjectDirectory.mockResolvedValue({
-      status: 'success',
-      data: { path: 'docs' }
-    })
-    const wrapper = await loadProjectWith(emptyProject)
-
-    expect(wrapper.text()).toContain('暂无文件')
-    const rootActions = required(wrapper.findAllComponents({ name: 'ElDropdown' })[0])
-    rootActions.vm.$emit('command', 'new-directory')
-    await flushPromises()
-
-    expect(apiMocks.createProjectDirectory).toHaveBeenCalledWith('project-1', 'docs')
-    expect(messageMocks.success).toHaveBeenCalledWith('目录已创建')
-  })
-
   it('把子目录里的文件拖到树空白处会移回项目根目录', async () => {
     apiMocks.moveProjectNode.mockResolvedValue({ status: 'success', data: {} })
     const wrapper = await loadProjectWith(nestedProject)

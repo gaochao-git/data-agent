@@ -8,6 +8,8 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from utils.workspace_system_paths import validate_project_directory_name
+
 
 def _resolve_chat_data_home() -> Path:
     # chat 会话数据根目录必须显式指定，禁止回退到其它变量推导。
@@ -103,9 +105,13 @@ def user_runtime_dir(user_id: str) -> Path:
     return THREADS_DIR / normalize_user_id(user_id or "system") / "runtime"
 
 
-def project_dir(project_id: str) -> Path:
-    """项目根目录：``CHAT_DATA_HOME/projects/<project>``。"""
-    return PROJECTS_DIR / _normalize_segment(project_id, replace_invalid=True)
+def project_dir(project_directory: str) -> Path:
+    """项目根目录：``CHAT_DATA_HOME/projects/<project_directory>``。
+
+    项目目录名直接使用创建时的项目名，保留中文等真实字符。路径段规则与智能体
+    工作区挂载共用 ``validate_project_directory_name``，避免两处口径漂移。
+    """
+    return PROJECTS_DIR / validate_project_directory_name(project_directory)
 
 
 def _workspace_relative_parts(workspace_root: str) -> tuple[str, str, str]:

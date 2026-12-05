@@ -14,6 +14,8 @@ class ProjectRuntimeContext:
     project_name: str
     owner_user_id: str
     project_root: str = ""
+    # 智能体可见的项目目录名：优先取项目内唯一的原始目录名，否则退回项目名。
+    project_directory_name: str = ""
     plugin_names: tuple[str, ...] = ()
 
     def to_run_context(self) -> dict[str, Any]:

@@ -39,16 +39,18 @@ CREATE TABLE `chat_data_plugin_permission` (
 ### 通用智能体项目
 
 项目使用稳定 `project_id`，数据库只保存项目元数据、绑定的插件和成员关系；
-项目文件正文保存在 `CHAT_DATA_HOME/projects/<project_id>/`，单文件上限
-20MB、项目总上限 50MB。会话暂复用 `user_threads.datasource_id` 列保存项目 ID，
-不新增项目列、不记录版本号。该列为临时承载方案，后续项目契约稳定后再改成
-正式 `project_id` 列。上线前执行：
+项目文件正文保存在 `CHAT_DATA_HOME/projects/<project_directory>/`，单文件上限
+20MB、项目总上限 50MB。`project_directory` 取创建时的项目名，项目改名不搬目录，
+因此项目名与物理目录分别要求唯一（应用层按未删除项目校验）。会话暂复用
+`user_threads.datasource_id` 列保存项目 ID，不新增项目列、不记录版本号。该列为
+临时承载方案，后续项目契约稳定后再改成正式 `project_id` 列。上线前执行：
 
 ```sql
 CREATE TABLE `chat_data_project` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
   `project_name` varchar(128) NOT NULL DEFAULT '' COMMENT '项目名称',
+  `project_directory` varchar(128) NOT NULL DEFAULT '' COMMENT '项目物理目录名',
   `project_description` varchar(1000) NOT NULL DEFAULT '' COMMENT '项目说明',
   `owner_user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户ID',
   `owner_user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户名',
@@ -81,6 +83,35 @@ CREATE TABLE `chat_data_project_member` (
   UNIQUE KEY `uniq_project_member` (`project_id`, `user_id`),
   KEY `idx_project_member_user` (`user_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目成员';
+```
+
+存量环境增加项目物理目录列并迁移目录（新装环境直接用上面的建表语句）：
+
+```sql
+-- 1) 先确认存量项目名没有重复；有结果需人工处理后再继续
+SELECT `project_name`, COUNT(*) AS cnt
+FROM `chat_data_project`
+WHERE `delete_flag` = 0
+GROUP BY `project_name`
+HAVING COUNT(*) > 1;
+
+-- 2) 增加目录列并回填为项目名
+ALTER TABLE `chat_data_project`
+  ADD COLUMN `project_directory` varchar(128) NOT NULL DEFAULT ''
+  COMMENT '项目物理目录名（创建时的项目名，改名不搬目录）' AFTER `project_name`;
+
+UPDATE `chat_data_project`
+SET `project_directory` = `project_name`
+WHERE `delete_flag` = 0 AND `project_directory` = '';
+```
+
+数据库只保存目录名，物理目录仍需从 `projects/<project_id>` 改名为
+`projects/<project_directory>`。先 dry-run 确认映射，再执行：
+
+```bash
+cd server
+CHAT_DATA_HOME=/path/to/chat_data python scripts/migrate_project_directories.py
+CHAT_DATA_HOME=/path/to/chat_data python scripts/migrate_project_directories.py --apply
 ```
 
 会话创建时把 `project_id` 暂写入 `user_threads.datasource_id`；项目文件更新后，

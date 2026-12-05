@@ -54,6 +54,20 @@ def test_project_data_context_reaches_exported_system_prompt_builder():
     assert "- 名称：电商项目" in prompt
     assert "- 根目录：/mnt/user-data/workspace/.system/电商项目" in prompt
 
+    original_directory_context = ProjectRuntimeContext(
+        project_id="p1",
+        project_name="电商项目",
+        owner_user_id="u1",
+        project_directory_name="电商资料",
+    )
+    original_data_context = agent_stream._project_data_context(original_directory_context)
+    original_prompt = agent_stream.build_unified_system_prompt(
+        AgentRuntimeOptions(),
+        data_context=original_data_context,
+    )
+
+    assert "- 根目录：/mnt/user-data/workspace/.system/电商资料" in original_prompt
+
 
 class _EmptyAgent:
     async def astream(self, _state, config=None, stream_mode=None, context=None):

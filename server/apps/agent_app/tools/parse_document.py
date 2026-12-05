@@ -54,7 +54,7 @@ def create_parse_document_tool(workspace_runtime: ConversationWorkspaceRuntime) 
         """把当前会话内的文件解析为 Markdown 并写入 workspace。
 
         Args:
-            source_path: 当前会话内可读文件的规范路径，例如 /mnt/user-data/uploads/<文件名>、/mnt/user-data/workspace/<文件名>，或 /mnt/user-data/workspace/.system/<项目名>/<文件名>；必须是真实存在的文件。
+            source_path: 当前会话内可读文件的规范路径，例如 /mnt/user-data/uploads/<文件名>、/mnt/user-data/workspace/<文件名>，或 /mnt/user-data/workspace/.system/<项目目录名>/<文件名>；必须是真实存在的文件。
             target_path: 解析后 Markdown 写入路径，形如 /mnt/user-data/workspace/<业务名>.md，文件名根据文件内容含义自行起清晰可读的名字（不要带随机后缀），只允许写入 workspace（或 outputs）。
             intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
         """

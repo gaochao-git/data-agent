@@ -1,7 +1,8 @@
 """项目文件目录的只读映射。
 
 项目文件由平台项目域统一维护。会话工作区把当前项目映射到
-``/mnt/user-data/workspace/.system/<项目名>``，不在每轮对话时复制文件正文。
+``/mnt/user-data/workspace/.system/<项目目录名>``，不在每轮对话时复制文件正文。
+项目目录名优先取项目根下唯一的原始目录名，缺省退回项目名。
 一个会话只允许一个项目：local 后端使用一个受控符号链接，sandbox 后端使用宿主机
 目录只读 bind mount。
 """
@@ -52,11 +53,16 @@ def legacy_project_copy_path(workspace_root: str | Path) -> Path:
     return Path(workspace_root).resolve() / "workspace" / ".project"
 
 
+def _is_source_under_projects_root(source: Path) -> bool:
+    """项目源目录必须位于 projects 根之下（允许直接是其中某个原始目录）。"""
+    return any(parent.name == "projects" for parent in source.parents)
+
+
 def _load_project_mount(mount_path: Path) -> ProjectMount:
     source = mount_path.resolve(strict=True)
     if not source.is_dir():
         raise ValueError(f"项目映射目标不是目录: {mount_path}")
-    if source.parent.name != "projects":
+    if not _is_source_under_projects_root(source):
         raise ValueError(f"项目映射目标不在 projects 根目录下: {mount_path}")
     return ProjectMount(
         project_name=mount_path.name,
@@ -138,7 +144,7 @@ def resolve_project_mount_path(
 
 
 def project_mount_visible_path(workspace_root: str | Path, path: str | Path) -> str | None:
-    """把项目源目录内物理路径映射回 ``.system/<项目名>`` 虚拟根。"""
+    """把项目源目录内物理路径映射回 ``.system/<项目目录名>`` 虚拟根。"""
     project = current_project_mount(workspace_root)
     if project is None:
         return None
@@ -186,7 +192,7 @@ def prepare_project_mount(
     source = Path(source_root).expanduser().resolve(strict=True)
     if not source.is_dir():
         raise ValueError(f"项目文件源路径不是目录: {source}")
-    if source.parent.name != "projects":
+    if not _is_source_under_projects_root(source):
         raise ValueError(f"项目文件源路径必须位于 projects 根目录下: {source}")
     if mount_path.is_symlink():
         if mount_path.resolve() == source:
