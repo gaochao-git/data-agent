@@ -75,12 +75,13 @@ async def test_project_config_members_and_runtime_permission(project_db):
         user_name="用户一",
     )
     project_id = created["project_id"]
-    assert created["role"] == "owner"
+    assert created["is_member"] is True
     assert created["project_file_count"] == 2
     assert "current_version_no" not in created
 
-    listed = await project_service.list_projects("u1")
+    listed = await project_service.list_authorized_projects("u1")
     assert [item["project_id"] for item in listed] == [project_id]
+    assert listed[0]["is_member"] is True
     assert listed[0]["project_file_count"] == 2
     assert "project_files" not in listed[0]
 
@@ -109,11 +110,11 @@ async def test_project_config_members_and_runtime_permission(project_db):
 
     await project_service.replace_project_members(
         project_id,
-        [ProjectMemberItem(user_id="u2", user_name="用户二", role="viewer")],
+        [ProjectMemberItem(user_id="u2", user_name="用户二")],
         user_id="u1",
         user_name="用户一",
     )
-    assert (await project_service.get_runtime_context(project_id, user_id="u2")).role == "viewer"
+    assert await project_service.get_runtime_context(project_id, user_id="u2") is not None
     await project_service.replace_project_members(project_id, [], user_id="u1", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.get_runtime_context(project_id, user_id="u2")
@@ -147,15 +148,21 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
 
     listed = await project_service.list_projects("admin_user")
     assert {item["project_name"] for item in listed} == {"所有者项目", "其他项目"}
-    assert {item["role"] for item in listed} == {""}
+    assert {item["is_member"] for item in listed} == {False}
+    assert await project_service.list_authorized_projects("admin_user") == []
+
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.get_project_detail(owner_project["project_id"], user_id="admin_user")
 
     detail = await project_service.get_project_detail(
         owner_project["project_id"],
         user_id="admin_user",
+        allow_non_member=True,
     )
-    assert detail["role"] == ""
+    assert detail["is_member"] is False
     members = await project_service.list_project_members(owner_project["project_id"])
     assert members[0]["user_id"] == "owner_user"
+    assert "role" not in members[0]
 
     updated = await project_service.update_project(
         owner_project["project_id"],
@@ -166,6 +173,7 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
         ),
         user_id="admin_user",
         user_name="后台管理员",
+        allow_non_member=True,
     )
     assert updated["project_name"] == "后台更新项目"
     assert [item["path"] for item in updated["project_files"]] == ["AGENTS.md"]
@@ -175,12 +183,12 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
 
     await project_service.replace_project_members(
         owner_project["project_id"],
-        [ProjectMemberItem(user_id="admin_user", user_name="后台管理员", role="member")],
+        [ProjectMemberItem(user_id="admin_user", user_name="后台管理员")],
         user_id="admin_user",
         user_name="后台管理员",
     )
     runtime = await project_service.get_runtime_context(owner_project["project_id"], user_id="admin_user")
-    assert runtime.role == "member"
+    assert runtime is not None
 
 
 @pytest.mark.asyncio
@@ -194,7 +202,6 @@ async def test_project_files_are_mounted_read_only_without_copying(tmp_path):
         project_id="p1",
         project_name="支付监管",
         owner_user_id="u1",
-        role="owner",
         project_root=str(project_root),
     )
 
@@ -435,7 +442,7 @@ async def test_project_directory_move_rejects_invalid_targets(project_db):
 
 
 @pytest.mark.asyncio
-async def test_project_directory_mutations_require_write_role(project_db):
+async def test_project_directory_mutations_require_membership(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(project_name="目录权限"),
         user_id="owner",
@@ -444,22 +451,31 @@ async def test_project_directory_mutations_require_write_role(project_db):
     project_id = created["project_id"]
     await project_service.replace_project_members(
         project_id,
-        [ProjectMemberItem(user_id="viewer", user_name="只读成员", role="viewer")],
+        [ProjectMemberItem(user_id="member", user_name="普通成员")],
         user_id="owner",
         user_name="项目所有者",
     )
 
+    await project_service.create_project_directory(project_id, directory_path="member-dir", user_id="member")
+    await project_service.move_project_node(
+        project_id,
+        source_path="member-dir",
+        target_path="moved-dir",
+        user_id="member",
+    )
+    await project_service.delete_project_directory(project_id, directory_path="moved-dir", user_id="member")
+
     with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.create_project_directory(project_id, directory_path="blocked", user_id="viewer")
-    with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.move_project_node(
+        await project_service.create_project_directory(project_id, directory_path="blocked", user_id="outsider")
+
+    assert (
+        await project_service.create_project_directory(
             project_id,
-            source_path="blocked",
-            target_path="moved",
-            user_id="viewer",
+            directory_path="admin-dir",
+            user_id="outsider",
+            allow_non_member=True,
         )
-    with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.delete_project_directory(project_id, directory_path="blocked", user_id="viewer")
+    ) == {"path": "admin-dir"}
 
 
 @pytest.mark.asyncio
@@ -564,7 +580,7 @@ async def test_project_office_preview_rejects_non_office_file(project_db):
 
 
 @pytest.mark.asyncio
-async def test_project_file_permissions_follow_member_roles(project_db):
+async def test_project_file_access_follows_membership(project_db):
     encoded = project_service.PROJECT_FILE_BINARY_PREFIX + base64.b64encode(b"docx-content").decode("ascii")
     created = await project_service.create_project(
         ProjectCreateRequest(
@@ -577,16 +593,12 @@ async def test_project_file_permissions_follow_member_roles(project_db):
     project_id = created["project_id"]
     await project_service.replace_project_members(
         project_id,
-        [
-            ProjectMemberItem(user_id="viewer", user_name="只读成员", role="viewer"),
-            ProjectMemberItem(user_id="member", user_name="普通成员", role="member"),
-            ProjectMemberItem(user_id="admin", user_name="项目管理员", role="admin"),
-        ],
+        [ProjectMemberItem(user_id="member", user_name="普通成员")],
         user_id="owner",
         user_name="项目所有者",
     )
 
-    for user_id in ("owner", "admin", "member", "viewer"):
+    for user_id in ("owner", "member"):
         assert len(await project_service.list_project_files(project_id, user_id=user_id)) == 2
         assert (
             await project_service.read_project_file_content(
@@ -600,26 +612,18 @@ async def test_project_file_permissions_follow_member_roles(project_db):
             file_path="references/report.docx",
             user_id=user_id,
         )
-
-    for user_id in ("member", "viewer"):
-        with pytest.raises(project_service.ProjectPermissionError):
-            await project_service.write_project_file(
-                project_id,
-                file_path="notes/new.md",
-                content="new",
-                user_id=user_id,
-            )
-        with pytest.raises(project_service.ProjectPermissionError):
-            await project_service.delete_project_file(project_id, file_path="AGENTS.md", user_id=user_id)
-
-    written = await project_service.write_project_file(
-        project_id,
-        file_path="notes/admin.md",
-        content="admin",
-        user_id="admin",
-    )
-    assert written["path"] == "notes/admin.md"
-    await project_service.delete_project_file(project_id, file_path="notes/admin.md", user_id="admin")
+        written = await project_service.write_project_file(
+            project_id,
+            file_path=f"notes/{user_id}.md",
+            content=user_id,
+            user_id=user_id,
+        )
+        assert written["path"] == f"notes/{user_id}.md"
+        await project_service.delete_project_file(
+            project_id,
+            file_path=f"notes/{user_id}.md",
+            user_id=user_id,
+        )
 
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.list_project_files(project_id, user_id="outsider")
@@ -642,6 +646,36 @@ async def test_project_file_permissions_follow_member_roles(project_db):
             content="outsider",
             user_id="outsider",
         )
+
+    assert len(await project_service.list_project_files(project_id, user_id="outsider", allow_non_member=True)) == 2
+    assert (
+        await project_service.read_project_file_content(
+            project_id,
+            file_path="AGENTS.md",
+            user_id="outsider",
+            allow_non_member=True,
+        )
+    )["content"] == "规则"
+    assert await project_service.resolve_project_office_preview_file(
+        project_id,
+        file_path="references/report.docx",
+        user_id="outsider",
+        allow_non_member=True,
+    )
+    written = await project_service.write_project_file(
+        project_id,
+        file_path="notes/admin.md",
+        content="admin",
+        user_id="outsider",
+        allow_non_member=True,
+    )
+    assert written["path"] == "notes/admin.md"
+    await project_service.delete_project_file(
+        project_id,
+        file_path="notes/admin.md",
+        user_id="outsider",
+        allow_non_member=True,
+    )
 
 
 @pytest.mark.asyncio

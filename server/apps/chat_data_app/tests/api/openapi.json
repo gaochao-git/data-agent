@@ -2394,17 +2394,6 @@
       "ProjectMemberItem": {
         "description": "项目成员授权项。",
         "properties": {
-          "role": {
-            "default": "member",
-            "enum": [
-              "owner",
-              "admin",
-              "member",
-              "viewer"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
           "user_id": {
             "maxLength": 100,
             "minLength": 1,
@@ -4748,6 +4737,71 @@
           }
         ],
         "summary": "Sync Datasource Group Metadata",
+        "tags": [
+          "ChatData 数据源管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/datasources/{datasource_id}/schema": {
+      "get": {
+        "description": "后台读取数据源缓存表结构；管理入口不按当前用户数据源授权过滤。",
+        "operationId": "get_admin_datasource_schema_api_chatdata_admin_datasources__datasource_id__schema_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "datasource_id",
+            "required": true,
+            "schema": {
+              "title": "Datasource Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tables",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tables"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Admin Datasource Schema",
         "tags": [
           "ChatData 数据源管理（Admin）"
         ]
@@ -7938,6 +7992,737 @@
         "summary": "Update Plugin Permissions",
         "tags": [
           "ChatData 插件管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects": {
+      "get": {
+        "operationId": "list_projects_api_chatdata_admin_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Projects",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "post": {
+        "operationId": "create_project_api_chatdata_admin_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}": {
+      "delete": {
+        "operationId": "delete_project_api_chatdata_admin_projects__project_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "get": {
+        "operationId": "admin_get_project_api_chatdata_admin_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Get Project",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "put": {
+        "operationId": "update_project_api_chatdata_admin_projects__project_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/export": {
+      "get": {
+        "operationId": "admin_export_project_api_chatdata_admin_projects__project_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary file response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Export Project",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/files": {
+      "get": {
+        "operationId": "admin_list_project_files_api_chatdata_admin_projects__project_id__files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin List Project Files",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/files/content": {
+      "delete": {
+        "description": "删除单个项目文件。",
+        "operationId": "delete_project_file_api_chatdata_admin_projects__project_id__files_content_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "title": "File Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project File",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "get": {
+        "operationId": "admin_read_project_file_api_chatdata_admin_projects__project_id__files_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "title": "File Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Read Project File",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "put": {
+        "description": "写入单个项目文件，只影响该文件。",
+        "operationId": "write_project_file_api_chatdata_admin_projects__project_id__files_content_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectFileWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Project File",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/files/directories": {
+      "delete": {
+        "description": "递归删除项目目录。",
+        "operationId": "delete_project_directory_api_chatdata_admin_projects__project_id__files_directories_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory_path",
+            "required": true,
+            "schema": {
+              "title": "Directory Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project Directory",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "post": {
+        "description": "创建项目目录。",
+        "operationId": "create_project_directory_api_chatdata_admin_projects__project_id__files_directories_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectDirectoryCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project Directory",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/files/node": {
+      "put": {
+        "description": "移动或重命名项目文件、目录。",
+        "operationId": "move_project_node_api_chatdata_admin_projects__project_id__files_node_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectNodeMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move Project Node",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/files/office-preview": {
+      "get": {
+        "operationId": "admin_render_project_office_preview_api_chatdata_admin_projects__project_id__files_office_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "title": "File Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Render Project Office Preview",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/{project_id}/members": {
+      "get": {
+        "operationId": "list_project_members_api_chatdata_admin_projects__project_id__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Members",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      },
+      "put": {
+        "operationId": "replace_project_members_api_chatdata_admin_projects__project_id__members_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectMembersReplaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Project Members",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
         ]
       }
     },
@@ -13193,7 +13978,7 @@
     },
     "/api/chatdata/projects": {
       "get": {
-        "operationId": "list_projects_api_chatdata_projects_get",
+        "operationId": "list_authorized_projects_api_chatdata_projects_get",
         "responses": {
           "200": {
             "content": {
@@ -13206,107 +13991,13 @@
             "description": "Successful Response"
           }
         },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "List Projects",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
-      "post": {
-        "operationId": "create_project_api_chatdata_projects_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Create Project",
+        "summary": "List Authorized Projects",
         "tags": [
           "ChatData 通用智能体项目"
         ]
       }
     },
     "/api/chatdata/projects/{project_id}": {
-      "delete": {
-        "operationId": "delete_project_api_chatdata_projects__project_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Delete Project",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
       "get": {
         "operationId": "get_project_api_chatdata_projects__project_id__get",
         "parameters": [
@@ -13342,67 +14033,7 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
         "summary": "Get Project",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
-      "put": {
-        "operationId": "update_project_api_chatdata_projects__project_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Update Project",
         "tags": [
           "ChatData 通用智能体项目"
         ]
@@ -13410,7 +14041,6 @@
     },
     "/api/chatdata/projects/{project_id}/export": {
       "get": {
-        "description": "导出项目文件为 zip，保留完整目录结构与空目录。",
         "operationId": "export_project_api_chatdata_projects__project_id__export_get",
         "parameters": [
           {
@@ -13449,11 +14079,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
         "summary": "Export Project",
         "tags": [
           "ChatData 通用智能体项目"
@@ -13462,7 +14087,6 @@
     },
     "/api/chatdata/projects/{project_id}/files": {
       "get": {
-        "description": "项目文件与目录清单：文件只给元信息，正文按文件单独拉取。",
         "operationId": "list_project_files_api_chatdata_projects__project_id__files_get",
         "parameters": [
           {
@@ -13497,11 +14121,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
         "summary": "List Project Files",
         "tags": [
           "ChatData 通用智能体项目"
@@ -13509,63 +14128,7 @@
       }
     },
     "/api/chatdata/projects/{project_id}/files/content": {
-      "delete": {
-        "description": "删除单个项目文件。",
-        "operationId": "delete_project_file_api_chatdata_projects__project_id__files_content_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "file_path",
-            "required": true,
-            "schema": {
-              "title": "File Path",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Delete Project File",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
       "get": {
-        "description": "读取单个项目文件正文；文本返回原文，二进制返回 base64 数据封装。",
         "operationId": "read_project_file_api_chatdata_projects__project_id__files_content_get",
         "parameters": [
           {
@@ -13609,239 +14172,7 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
         "summary": "Read Project File",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
-      "put": {
-        "description": "写入单个项目文件，只影响该文件。",
-        "operationId": "write_project_file_api_chatdata_projects__project_id__files_content_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectFileWriteRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Write Project File",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      }
-    },
-    "/api/chatdata/projects/{project_id}/files/directories": {
-      "delete": {
-        "description": "递归删除项目目录。",
-        "operationId": "delete_project_directory_api_chatdata_projects__project_id__files_directories_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "directory_path",
-            "required": true,
-            "schema": {
-              "title": "Directory Path",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Delete Project Directory",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
-      "post": {
-        "description": "创建项目目录。",
-        "operationId": "create_project_directory_api_chatdata_projects__project_id__files_directories_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectDirectoryCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Create Project Directory",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      }
-    },
-    "/api/chatdata/projects/{project_id}/files/node": {
-      "put": {
-        "description": "移动或重命名项目文件、目录。",
-        "operationId": "move_project_node_api_chatdata_projects__project_id__files_node_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectNodeMoveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Move Project Node",
         "tags": [
           "ChatData 通用智能体项目"
         ]
@@ -13849,7 +14180,6 @@
     },
     "/api/chatdata/projects/{project_id}/files/office-preview": {
       "get": {
-        "description": "渲染项目内 Office 文件的 HTML 预览，复用工作区 OfficeCLI 引擎。",
         "operationId": "render_project_office_preview_api_chatdata_projects__project_id__files_office_preview_get",
         "parameters": [
           {
@@ -13893,114 +14223,7 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
         "summary": "Render Project Office Preview",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      }
-    },
-    "/api/chatdata/projects/{project_id}/members": {
-      "get": {
-        "operationId": "list_project_members_api_chatdata_projects__project_id__members_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "List Project Members",
-        "tags": [
-          "ChatData 通用智能体项目"
-        ]
-      },
-      "put": {
-        "operationId": "replace_project_members_api_chatdata_projects__project_id__members_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectMembersReplaceRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Replace Project Members",
         "tags": [
           "ChatData 通用智能体项目"
         ]

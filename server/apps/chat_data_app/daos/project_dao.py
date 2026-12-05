@@ -13,7 +13,7 @@ from utils.models import ChatDataProject, ChatDataProjectMember
 
 
 class ProjectDao:
-    """封装项目配置、稳定身份与成员角色持久化。"""
+    """封装项目配置、稳定身份与成员关系持久化。"""
 
     def __init__(self, session_context: Callable | None = None) -> None:
         self._session_context = session_context or default_get_session
@@ -50,7 +50,6 @@ class ProjectDao:
                 project_id=project_id,
                 user_id=owner_user_id,
                 user_name=owner_user_name,
-                member_role="owner",
                 delete_flag=0,
                 create_time=now,
                 update_time=now,
@@ -67,7 +66,7 @@ class ProjectDao:
         self,
         user_id: str,
     ) -> list[tuple[ChatDataProject, ChatDataProjectMember | None]]:
-        """返回后台可见的全部项目，并附带当前用户的项目角色。"""
+        """返回后台可见的全部项目，并附带当前用户的成员记录（非成员为 None）。"""
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProject, ChatDataProjectMember)
@@ -80,6 +79,29 @@ class ProjectDao:
                     ),
                 )
                 .where(ChatDataProject.delete_flag == 0)
+                .order_by(ChatDataProject.update_time.desc(), ChatDataProject.id.desc())
+            )
+            return [(project, member) for project, member in result.all()]
+
+    async def list_for_member(
+        self,
+        user_id: str,
+    ) -> list[tuple[ChatDataProject, ChatDataProjectMember]]:
+        """内连接成员表，只返回当前用户作为成员参与的项目。"""
+        async with self._session_context() as session:
+            result = await session.execute(
+                select(ChatDataProject, ChatDataProjectMember)
+                .join(
+                    ChatDataProjectMember,
+                    and_(
+                        ChatDataProjectMember.project_id == ChatDataProject.project_id,
+                        ChatDataProjectMember.delete_flag == 0,
+                    ),
+                )
+                .where(
+                    ChatDataProject.delete_flag == 0,
+                    ChatDataProjectMember.user_id == user_id,
+                )
                 .order_by(ChatDataProject.update_time.desc(), ChatDataProject.id.desc())
             )
             return [(project, member) for project, member in result.all()]
@@ -164,7 +186,7 @@ class ProjectDao:
         operator_name: str,
         now: datetime,
     ) -> None:
-        """整体替换成员；已有行复活并更新角色，未提交行软删。"""
+        """整体替换成员；owner 行始终保留，已有行复活并更新用户名，未提交行软删。"""
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProjectMember).where(ChatDataProjectMember.project_id == project_id)
@@ -176,7 +198,6 @@ class ProjectDao:
             desired[owner.user_id] = {
                 "user_id": owner.user_id,
                 "user_name": owner.user_name,
-                "role": "owner",
             }
             for user_id, row in existing.items():
                 if user_id not in desired:
@@ -185,7 +206,6 @@ class ProjectDao:
                     row.update_by = operator_id
                     row.update_by_name = operator_name
             for user_id, item in desired.items():
-                role = "owner" if user_id == owner.user_id else item.get("role") or "member"
                 user_name = item.get("user_name") or ""
                 row = existing.get(user_id)
                 if row is None:
@@ -194,7 +214,6 @@ class ProjectDao:
                             project_id=project_id,
                             user_id=user_id,
                             user_name=user_name,
-                            member_role=role,
                             delete_flag=0,
                             create_time=now,
                             update_time=now,
@@ -206,7 +225,6 @@ class ProjectDao:
                     )
                     continue
                 row.user_name = user_name
-                row.member_role = role
                 row.delete_flag = 0
                 row.update_time = now
                 row.update_by = operator_id

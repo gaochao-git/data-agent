@@ -228,7 +228,7 @@ class AgentScheduleEnabledRequest(BaseModel):
 
 
 class ProjectConfigPayload(BaseModel):
-    """项目当前可执行配置；由 owner/admin 直接维护。"""
+    """项目当前可执行配置；由后台管理维护。"""
 
     project_files: dict[str, str] | None = Field(
         default=None,
@@ -304,7 +304,6 @@ class ProjectMemberItem(BaseModel):
 
     user_id: str = Field(..., min_length=1, max_length=100)
     user_name: str = Field(default="", max_length=100)
-    role: Literal["owner", "admin", "member", "viewer"] = Field(default="member")
 
 
 class ProjectMembersReplaceRequest(BaseModel):

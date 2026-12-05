@@ -15,13 +15,13 @@ import {
   deleteProject,
   deleteProjectDirectory,
   deleteProjectFileContent,
-  exportProjectZip,
-  getProject,
-  getProjectFileContent,
-  getProjectFiles,
-  getProjectOfficeHtmlPreview,
-  getProjectMembers,
-  getProjects,
+  exportAdminProjectZip,
+  getAdminProject,
+  getAdminProjectFileContent,
+  getAdminProjectFiles,
+  getAdminProjectOfficeHtmlPreview,
+  getAdminProjectMembers,
+  listAdminProjects,
   moveProjectNode,
   putProjectFileContent,
   replaceProjectMembers
@@ -31,14 +31,10 @@ import type {
   ChatDataProjectDirectoryEntry,
   ChatDataProjectFileEntry,
   ChatDataProjectMember,
-  ChatDataProjectMemberPayload,
-  ChatDataProjectRole
+  ChatDataProjectMemberPayload
 } from '../types/project'
 import {
-  PROJECT_ROLE_OPTIONS,
-  projectRoleLabel
-} from '../utils/projectAdmin'
-import {
+  buildProjectExportFileName,
   isProjectPathInside,
   joinProjectPath,
   isProjectBinaryContent,
@@ -53,7 +49,11 @@ import {
   validateProjectNodeName
 } from '../utils/projectFiles'
 import { PROJECT_FILE_MAX_SIZE, PROJECT_FILE_TYPES, PROJECT_FILES_MAX_SIZE } from '../utils/uploadLimits'
-import { buildProjectFileTree } from '../utils/projectFileTree'
+import {
+  PROJECT_ROOT_NODE_KEY,
+  buildProjectFileTree,
+  buildProjectRootNode
+} from '../utils/projectFileTree'
 import type { ProjectFileTreeNode } from '../utils/projectFileTree'
 import { formatFileSize } from '../utils/consoleFileTree'
 import { getPreviewFileKind } from '../utils'
@@ -86,8 +86,7 @@ const memberDialogVisible = ref(false)
 const editingMemberIndex = ref<number | null>(null)
 const memberForm = reactive<ChatDataProjectMemberPayload>({
   user_id: '',
-  user_name: '',
-  role: 'member'
+  user_name: ''
 })
 
 const selectedProjectFilePath = ref('')
@@ -105,7 +104,8 @@ const resizingProjectFileTree = ref(false)
 const uploadingProjectFiles = ref(false)
 const movingProjectNodePath = ref('')
 const draggingProjectNodePath = ref('')
-const externalDropTargetPath = ref('')
+const externalDropTargetKey = ref('')
+let projectRootDropHandled = false
 let officePreviewRequestId = 0
 let projectFileTreeResizeStartX = 0
 let projectFileTreeResizeStartWidth = 0
@@ -188,12 +188,16 @@ const currentDirectories = computed<ChatDataProjectDirectoryEntry[]>(() =>
 const currentFileMap = computed(
   () => new Map(currentFiles.value.map(item => [item.path, item] as const))
 )
-const projectFileTree = computed(() =>
-  buildProjectFileTree(
-    currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
-    currentDirectories.value
+// 根节点以项目名命名、路径为空串，始终展示：空项目也有新建/上传入口，也是拖回项目根目录的放置目标
+const projectFileTree = computed(() => [
+  buildProjectRootNode(
+    project.value?.project_name || '项目根目录',
+    buildProjectFileTree(
+      currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
+      currentDirectories.value
+    )
   )
-)
+])
 // 详情接口只返回清单，正文按选中文件单独拉取，避免一次传输整个项目
 const projectFileContent = ref('')
 const projectFileContentLoading = ref(false)
@@ -257,14 +261,12 @@ const selectedProjectOfficePreviewKey = computed(() =>
     : ''
 )
 const canManageProject = computed(() => Boolean(project.value))
-const canManageProjectFiles = computed(
-  () => project.value?.role === 'owner' || project.value?.role === 'admin'
-)
+const canManageProjectFiles = computed(() => Boolean(project.value))
 const ownerMember = computed(() =>
-  memberRows.value.find(item => item.role === 'owner') || null
+  memberRows.value.find(item => item.user_id === project.value?.owner_user_id) || null
 )
 const manageableMemberRows = computed(() =>
-  memberRows.value.filter(item => item.role !== 'owner')
+  memberRows.value.filter(item => item.user_id !== project.value?.owner_user_id)
 )
 
 watch(
@@ -282,7 +284,7 @@ watch(
     const requestKey = `${projectId}:${filePath}`
     loadingProjectOfficePreviewKey.value = requestKey
     try {
-      const res = await getProjectOfficeHtmlPreview(projectId, filePath)
+      const res = await getAdminProjectOfficeHtmlPreview(projectId, filePath)
       if (requestId !== officePreviewRequestId) return
       const preview = res.data
       if (res.status === 'success' && preview?.available && preview.html) {
@@ -320,7 +322,7 @@ watch(
     }
     projectFileContentLoading.value = true
     try {
-      const res = await getProjectFileContent(projectId, filePath)
+      const res = await getAdminProjectFileContent(projectId, filePath)
       if (requestId !== projectFileContentRequestId) return
       if (res.status !== 'success') {
         ElMessage.error(res.msg || '读取项目文件失败')
@@ -339,13 +341,6 @@ watch(
   }
 )
 
-const roleTagType = (role: ChatDataProjectRole | '') => {
-  if (role === 'owner') return 'danger'
-  if (role === 'admin') return 'warning'
-  if (!role || role === 'viewer') return 'info'
-  return 'success'
-}
-
 const clearProject = () => {
   project.value = null
   selectedProjectFilePath.value = ''
@@ -360,8 +355,8 @@ const loadProjectData = async (projectId: string) => {
   detailLoading.value = true
   try {
     const [detailRes, membersRes] = await Promise.all([
-      getProject(projectId),
-      getProjectMembers(projectId)
+      getAdminProject(projectId),
+      getAdminProjectMembers(projectId)
     ])
     if (detailRes.status !== 'success') {
       ElMessage.error(detailRes.msg || '获取项目详情失败')
@@ -369,15 +364,14 @@ const loadProjectData = async (projectId: string) => {
     }
     project.value = detailRes.data
     selectedProjectFilePath.value = ''
-    selectedProjectNodeKey.value = ''
+    selectedProjectNodeKey.value = PROJECT_ROOT_NODE_KEY
     activeDirectoryPath.value = ''
     projectFileViewMode.value = 'preview'
     members.value =
       membersRes.status === 'success' ? membersRes.data.members || [] : []
     memberRows.value = members.value.map(item => ({
       user_id: item.user_id,
-      user_name: item.user_name,
-      role: item.role
+      user_name: item.user_name
     }))
     membersDirty.value = false
     selectedProjectId.value = projectId
@@ -397,7 +391,7 @@ const loadProjects = async (preferredProjectId = '') => {
   }
   loading.value = true
   try {
-    const res = await getProjects()
+    const res = await listAdminProjects()
     if (res.status !== 'success') {
       ElMessage.error(res.msg || '获取项目列表失败')
       return
@@ -508,7 +502,7 @@ const exportCurrentProject = async (
   if (!projectId) return
   exportingProject.value = true
   try {
-    const blob = await exportProjectZip(projectId)
+    const blob = await exportAdminProjectZip(projectId)
     // 业务失败时后端返回 JSON（HTTP 200），blob 请求不会走统一错误提示，这里补一次判断
     if (blob.type.includes('application/json')) {
       const text = await blob.text()
@@ -524,7 +518,7 @@ const exportCurrentProject = async (
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `${projectName || 'project'}-${new Date().toISOString().slice(0, 10)}.zip`
+    link.download = buildProjectExportFileName(projectName, new Date())
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -622,13 +616,13 @@ const saveProjectFile = async () => {
 const selectProjectRoot = async () => {
   if (!(await confirmDiscardProjectFileEdit())) return
   activeDirectoryPath.value = ''
-  selectedProjectNodeKey.value = ''
+  selectedProjectNodeKey.value = PROJECT_ROOT_NODE_KEY
   clearSelectedProjectFile()
 }
 
 const selectProjectDirectory = (directoryPath: string) => {
   activeDirectoryPath.value = directoryPath
-  selectedProjectNodeKey.value = directoryPath ? `dir:${directoryPath}` : ''
+  selectedProjectNodeKey.value = directoryPath ? `dir:${directoryPath}` : PROJECT_ROOT_NODE_KEY
   clearSelectedProjectFile()
 }
 
@@ -654,7 +648,7 @@ const handleProjectNodeClick = async (node: ProjectFileTreeNode) => {
 const refreshProjectFiles = async (): Promise<boolean> => {
   if (!project.value) return false
   try {
-    const res = await getProjectFiles(project.value.project_id)
+    const res = await getAdminProjectFiles(project.value.project_id)
     if (res.status !== 'success') {
       ElMessage.error(res.msg || '刷新项目文件失败')
       return false
@@ -819,8 +813,15 @@ const handleProjectDirectoryInputChange = (event: Event) => {
   void uploadProjectFiles(files, activeDirectoryPath.value, true)
 }
 
-const performProjectNodeMove = async (sourcePath: string, targetPath: string) => {
+// 重命名与移动走同一个接口，只差提示文案
+const performProjectNodeMove = async (
+  sourcePath: string,
+  targetPath: string,
+  action: 'move' | 'rename' = 'move'
+) => {
   if (!project.value || !canManageProjectFiles.value || sourcePath === targetPath) return
+  const successMessage = action === 'rename' ? '已重命名' : '已移动'
+  const failureMessage = action === 'rename' ? '重命名失败' : '移动失败'
   if (
     selectedProjectFilePath.value &&
     isProjectPathInside(selectedProjectFilePath.value, sourcePath) &&
@@ -832,7 +833,7 @@ const performProjectNodeMove = async (sourcePath: string, targetPath: string) =>
   try {
     const res = await moveProjectNode(project.value.project_id, sourcePath, targetPath)
     if (res.status !== 'success') {
-      ElMessage.error(res.msg || '移动失败')
+      ElMessage.error(res.msg || failureMessage)
       return
     }
     if (selectedProjectFilePath.value && isProjectPathInside(selectedProjectFilePath.value, sourcePath)) {
@@ -854,7 +855,7 @@ const performProjectNodeMove = async (sourcePath: string, targetPath: string) =>
       }
     }
     await refreshProjectFiles()
-    ElMessage.success('已移动')
+    ElMessage.success(successMessage)
   } catch (err) {
     console.error('移动项目文件或目录失败:', err)
     await refreshProjectFiles()
@@ -862,6 +863,15 @@ const performProjectNodeMove = async (sourcePath: string, targetPath: string) =>
     movingProjectNodePath.value = ''
   }
 }
+
+/** 根节点只是项目根目录的展示外壳：路径为空串，不可拖动、重命名或删除。 */
+const isProjectRootNode = (node: ProjectTreeDragNode) => node.data.key === PROJECT_ROOT_NODE_KEY
+
+/** 指针是否落在文件树的空白处（不在任何节点行上，含行的缩进与展开箭头区域）。 */
+const isProjectTreeBlankArea = (event: DragEvent) =>
+  !(event.target as HTMLElement | null)?.closest('.el-tree-node__content')
+
+const allowProjectFileDrag = (node: ProjectTreeDragNode) => !isProjectRootNode(node)
 
 const allowProjectFileDrop = (
   draggingNode: ProjectTreeDragNode,
@@ -873,8 +883,13 @@ const allowProjectFileDrop = (
   }
   const sourcePath = draggingNode.data.path
   const targetPath = dropNode.data.path
-  if (!sourcePath || !targetPath || sourcePath === targetPath) return false
-  return draggingNode.data.type !== 'dir' || !isProjectPathInside(targetPath, sourcePath)
+  if (!sourcePath || sourcePath === targetPath) return false
+  // 拖到根节点即移回项目根目录；顶层节点已经在根目录下，不响应这种放置
+  if (isProjectRootNode(dropNode)) return Boolean(projectPathParent(sourcePath))
+  return (
+    Boolean(targetPath) &&
+    (draggingNode.data.type !== 'dir' || !isProjectPathInside(targetPath, sourcePath))
+  )
 }
 
 const handleProjectNodeDrop = async (
@@ -882,25 +897,26 @@ const handleProjectNodeDrop = async (
   dropNode: ProjectTreeDragNode,
   dropType: ProjectNodeDropType
 ) => {
-  if (dropType !== 'inner') return
+  if (dropType !== 'inner' || projectRootDropHandled) return
   const targetPath = joinProjectPath(dropNode.data.path, projectPathBaseName(draggingNode.data.path))
   await performProjectNodeMove(draggingNode.data.path, targetPath)
 }
 
 const handleProjectNodeDragStart = (node: ProjectTreeDragNode) => {
   draggingProjectNodePath.value = node.data.path
+  projectRootDropHandled = false
 }
 
 const handleProjectNodeDragEnd = () => {
   draggingProjectNodePath.value = ''
-  externalDropTargetPath.value = ''
+  externalDropTargetKey.value = ''
 }
 
 const renameProjectNode = async (node: ProjectFileTreeNode) => {
   const name = await promptProjectNodeName('重命名', node.label)
   if (!name || name === node.label) return
   const targetPath = joinProjectPath(projectPathParent(node.path), name)
-  await performProjectNodeMove(node.path, targetPath)
+  await performProjectNodeMove(node.path, targetPath, 'rename')
 }
 
 const deleteProjectNode = async (node: ProjectFileTreeNode) => {
@@ -972,17 +988,30 @@ const externalDragTargetDirectory = (event: DragEvent): string => {
   return element.dataset.projectNodeType === 'dir' ? path : projectPathParent(path)
 }
 
+/** 节点行对应的放置目标目录 key，外部文件拖入时用于高亮。 */
+const projectNodeTargetKey = (node: ProjectFileTreeNode) =>
+  `dir:${node.type === 'dir' ? node.path : projectPathParent(node.path)}`
+
 const handleProjectTreeDragOver = (event: DragEvent) => {
-  if (!canManageProjectFiles.value || !event.dataTransfer?.types.includes('Files')) return
+  if (!canManageProjectFiles.value) return
+  if (draggingProjectNodePath.value) {
+    // 内部拖动：节点行以外的空白处即项目根目录。只有取消 dragover，浏览器才会派发 drop
+    if (isProjectTreeBlankArea(event)) {
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    }
+    return
+  }
+  if (!event.dataTransfer?.types.includes('Files')) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-  externalDropTargetPath.value = externalDragTargetDirectory(event)
+  externalDropTargetKey.value = `dir:${externalDragTargetDirectory(event)}`
 }
 
 const handleProjectTreeDragLeave = (event: DragEvent) => {
   const related = event.relatedTarget as Node | null
   if (!related || !(event.currentTarget as HTMLElement).contains(related)) {
-    externalDropTargetPath.value = ''
+    externalDropTargetKey.value = ''
   }
 }
 
@@ -992,25 +1021,27 @@ const handleProjectTreeDrop = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
     const targetDirectory = externalDragTargetDirectory(event)
-    externalDropTargetPath.value = ''
+    externalDropTargetKey.value = ''
     void uploadProjectFiles(files, targetDirectory, false)
     return
   }
-  if (draggingProjectNodePath.value && !externalDragTargetDirectory(event)) {
-    event.preventDefault()
-    event.stopPropagation()
-    void performProjectNodeMove(
-      draggingProjectNodePath.value,
-      projectPathBaseName(draggingProjectNodePath.value)
-    )
-  }
+  const sourcePath = draggingProjectNodePath.value
+  if (!sourcePath || !isProjectTreeBlankArea(event)) return
+  event.preventDefault()
+  event.stopPropagation()
+  // 空白处的 drop 先于 dragend 触发；el-tree 在 dragend 时还会按最后悬停的节点补一次移动，
+  // 打上标记后那次补发的 node-drop 不再执行
+  projectRootDropHandled = true
+  void performProjectNodeMove(sourcePath, projectPathBaseName(sourcePath))
 }
 
 const resetMemberForm = () => {
   memberForm.user_id = ''
   memberForm.user_name = ''
-  memberForm.role = 'member'
 }
+
+const isProjectOwnerMember = (row: ChatDataProjectMemberPayload | undefined): boolean =>
+  Boolean(row && project.value && row.user_id === project.value.owner_user_id)
 
 const openAddMember = () => {
   editingMemberIndex.value = null
@@ -1020,11 +1051,10 @@ const openAddMember = () => {
 
 const openEditMember = (index: number) => {
   const row = memberRows.value[index]
-  if (!row || row.role === 'owner') return
+  if (!row || isProjectOwnerMember(row)) return
   editingMemberIndex.value = index
   memberForm.user_id = row.user_id
   memberForm.user_name = row.user_name
-  memberForm.role = row.role
   memberDialogVisible.value = true
 }
 
@@ -1043,8 +1073,7 @@ const saveMemberDraft = () => {
   }
   const nextRow: ChatDataProjectMemberPayload = {
     user_id: userId,
-    user_name: memberForm.user_name.trim(),
-    role: memberForm.role === 'owner' ? 'member' : memberForm.role
+    user_name: memberForm.user_name.trim()
   }
   if (editingMemberIndex.value === null) {
     memberRows.value.push(nextRow)
@@ -1057,7 +1086,7 @@ const saveMemberDraft = () => {
 
 const removeMemberDraft = (index: number) => {
   const row = memberRows.value[index]
-  if (!row || row.role === 'owner') return
+  if (!row || isProjectOwnerMember(row)) return
   memberRows.value.splice(index, 1)
   membersDirty.value = true
 }
@@ -1070,8 +1099,7 @@ const saveMembers = async () => {
       project.value.project_id,
       manageableMemberRows.value.map(item => ({
         user_id: item.user_id,
-        user_name: item.user_name,
-        role: item.role
+        user_name: item.user_name
       }))
     )
     if (res.status !== 'success') {
@@ -1081,8 +1109,7 @@ const saveMembers = async () => {
     members.value = res.data.members || []
     memberRows.value = members.value.map(item => ({
       user_id: item.user_id,
-      user_name: item.user_name,
-      role: item.role
+      user_name: item.user_name
     }))
     membersDirty.value = false
     ElMessage.success('项目成员已保存')
@@ -1269,14 +1296,6 @@ defineExpose({ ensureLoaded })
                     </dd>
                   </div>
                   <div class="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-x-3">
-                    <dt class="text-slate-400">当前角色</dt>
-                    <dd>
-                      <el-tag size="small" :type="roleTagType(project.role)" effect="plain">
-                        {{ projectRoleLabel(project.role) }}
-                      </el-tag>
-                    </dd>
-                  </div>
-                  <div class="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-x-3">
                     <dt class="text-slate-400">绑定插件</dt>
                     <dd class="text-slate-600">{{ project.plugin_names?.length || 0 }} 个</dd>
                   </div>
@@ -1357,6 +1376,7 @@ defineExpose({ ensureLoaded })
                         :current-node-key="selectedProjectNodeKey"
                         :expand-on-click-node="false"
                         :draggable="canManageProjectFiles"
+                        :allow-drag="allowProjectFileDrag"
                         :allow-drop="allowProjectFileDrop"
                         @node-click="handleProjectNodeClick"
                         @node-drop="handleProjectNodeDrop"
@@ -1369,8 +1389,7 @@ defineExpose({ ensureLoaded })
                             :data-project-node-type="data.type"
                             :class="[
                               'flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-xs',
-                              externalDropTargetPath ===
-                              (data.type === 'dir' ? data.path : projectPathParent(data.path))
+                              externalDropTargetKey === projectNodeTargetKey(data)
                                 ? 'bg-blue-50 text-blue-700'
                                 : ''
                             ]"
@@ -1410,11 +1429,14 @@ defineExpose({ ensureLoaded })
                               <template #dropdown>
                                 <el-dropdown-menu>
                                   <template v-if="data.type === 'dir'">
-                                    <el-dropdown-item command="new-directory">新建子目录</el-dropdown-item>
+                                    <el-dropdown-item command="new-directory">
+                                      {{ data.path ? '新建子目录' : '新建目录' }}
+                                    </el-dropdown-item>
                                     <el-dropdown-item command="upload-file">上传文件到此处</el-dropdown-item>
                                     <el-dropdown-item command="upload-directory">上传目录到此处</el-dropdown-item>
-                                    <el-dropdown-item divided command="rename">重命名</el-dropdown-item>
-                                    <el-dropdown-item command="delete">删除目录</el-dropdown-item>
+                                    <!-- 根节点只代表项目根目录本身，不能重命名或删除 -->
+                                    <el-dropdown-item v-if="data.path" divided command="rename">重命名</el-dropdown-item>
+                                    <el-dropdown-item v-if="data.path" command="delete">删除目录</el-dropdown-item>
                                   </template>
                                   <template v-else>
                                     <el-dropdown-item command="rename">重命名</el-dropdown-item>
@@ -1430,7 +1452,11 @@ defineExpose({ ensureLoaded })
                         v-if="currentFiles.length === 0 && currentDirectories.length === 0"
                         class="px-2 py-8 text-center text-xs text-slate-400"
                       >
-                        暂无文件
+                        {{
+                          canManageProjectFiles
+                            ? '暂无文件，点击根目录右侧「文件操作」新建目录或上传文件'
+                            : '暂无文件'
+                        }}
                       </div>
                     </div>
                   </aside>
@@ -1616,16 +1642,9 @@ defineExpose({ ensureLoaded })
                 <el-table-column prop="user_name" label="用户名称" min-width="150">
                   <template #default="{ row }">{{ row.user_name || '-' }}</template>
                 </el-table-column>
-                <el-table-column label="角色" width="110">
-                  <template #default="{ row }">
-                    <el-tag size="small" :type="roleTagType(row.role)" effect="plain">
-                      {{ projectRoleLabel(row.role) }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
                 <el-table-column label="操作" width="130">
                   <template #default="{ row, $index }">
-                    <template v-if="canManageProject && row.role !== 'owner'">
+                    <template v-if="canManageProject && row.user_id !== project.owner_user_id">
                       <el-button link size="small" @click="openEditMember($index)">
                         编辑
                       </el-button>
@@ -1644,7 +1663,7 @@ defineExpose({ ensureLoaded })
                 </el-table-column>
               </el-table>
               <div v-if="ownerMember" class="mt-2 text-[11px] text-slate-400">
-                项目所有者始终保留，不会被成员保存操作移除。
+                项目负责人始终保留，不会被成员保存操作移除。
               </div>
             </template>
           </div>
@@ -1677,17 +1696,6 @@ defineExpose({ ensureLoaded })
             size="small"
             placeholder="用于成员列表展示"
           />
-        </div>
-        <div>
-          <div class="mb-1 text-xs text-slate-500">项目角色</div>
-          <el-select v-model="memberForm.role" size="small" class="!w-full">
-            <el-option
-              v-for="item in PROJECT_ROLE_OPTIONS.filter(option => option.value !== 'owner')"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
         </div>
       </div>
       <template #footer>

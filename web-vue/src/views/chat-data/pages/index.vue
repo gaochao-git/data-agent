@@ -17,7 +17,7 @@ import '../styles/scrollbars.css'
 // 「工作中」九宫格像素动画（流式状态行指示器，定义见文件头注释）
 import '../styles/loading-pixel.css'
 import useUserStore from '@/store/modules/user'
-import { getDatasources, getProjects, createConversation, getConversationContext, getSemanticConfigs, getMySemanticConfigs, createSemanticConfig, getDatasourceSchema } from '../api'
+import { getDatasources, listProjects, createConversation, getConversationContext, getSemanticConfigs, getMySemanticConfigs, createSemanticConfig, getDatasourceSchema } from '../api'
 import { listDashboards, type Dashboard } from '../api/dashboard'
 import type { BuilderDragFieldData, DataSource, ViewMode, ChatDataOptions, SemanticConfigItem, SemanticYamlFile, ExecutionTargetOption, TableInfo } from '../types'
 import type { ChatDataProject } from '../types/project'
@@ -139,7 +139,7 @@ const setPreserveProjectlessContext = (value: boolean) => {
   }
 }
 const noMatchedDatasource = ref(false)
-const selectableProjects = computed(() => allProjects.value.filter(project => Boolean(project.role)))
+const selectableProjects = computed(() => allProjects.value)
 const currentProject = computed(() => (
   selectableProjects.value.find(project => project.project_id === selectedProjectId.value) || null
 ))
@@ -552,14 +552,14 @@ const toggleConversationConsole = () => {
 const loadProjects = async () => {
   loadingProjects.value = true
   try {
-    const res = await getProjects()
+    const res = await listProjects()
     if (res.status !== 'success') {
       allProjects.value = []
       selectedProjectId.value = ''
       return
     }
     allProjects.value = res.data.projects || []
-    const available = allProjects.value.filter(project => Boolean(project.role))
+    const available = allProjects.value
     if (selectedProjectId.value && !available.some(project => project.project_id === selectedProjectId.value)) {
       selectedProjectId.value = ''
     }

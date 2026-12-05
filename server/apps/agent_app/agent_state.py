@@ -93,7 +93,6 @@ class ChatDataRunContext(TypedDict, total=False):
     operator_name: str
     project_id: str
     project_name: str
-    project_role: str
 
 
 def delta_messages_reducer(

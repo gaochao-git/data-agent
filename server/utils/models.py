@@ -81,7 +81,7 @@ class ChatDataProject(Base):
 
 
 class ChatDataProjectMember(Base):
-    """项目成员与角色；资源授权仍由各资源自身权限实时判断。"""
+    """项目成员；资源授权仍由各资源自身权限实时判断。"""
 
     __tablename__ = "chat_data_project_member"
 
@@ -89,7 +89,6 @@ class ChatDataProjectMember(Base):
     project_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
     user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
     user_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    member_role: Mapped[str] = mapped_column(String(20), nullable=False, default="member", server_default="member")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(

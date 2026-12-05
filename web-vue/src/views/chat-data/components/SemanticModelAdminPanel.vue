@@ -8,7 +8,7 @@
 import { ref, watch } from 'vue'
 import AdminPanelToolbar from './AdminPanelToolbar.vue'
 import SemanticConfigPanel from './SemanticConfigPanel.vue'
-import { getDatasourceSchema } from '../api'
+import { getAdminDatasourceSchema } from '../api'
 import type { DataSource, SemanticConfigItem, TableInfo } from '../types'
 import { getConfigCreatorName } from './semantic/panelModelUtils'
 import { normalizeTableInfoList, resolveDatasourceType } from '../utils/datasourceSchema'
@@ -30,7 +30,7 @@ const loadSchema = async (datasourceId: string, force = false) => {
   if (!force && tablesCache.value[datasourceId]) return
   loadingSchema.value = true
   try {
-    const res = await getDatasourceSchema(datasourceId)
+    const res = await getAdminDatasourceSchema(datasourceId)
     if (res.status === 'success') {
       tablesCache.value = {
         ...tablesCache.value,

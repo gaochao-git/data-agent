@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-PROJECT_ROLES = frozenset({"owner", "admin", "member", "viewer"})
-
 
 @dataclass(frozen=True)
 class ProjectRuntimeContext:
@@ -15,7 +13,6 @@ class ProjectRuntimeContext:
     project_id: str
     project_name: str
     owner_user_id: str
-    role: str
     project_root: str = ""
     plugin_names: tuple[str, ...] = ()
 
@@ -24,11 +21,9 @@ class ProjectRuntimeContext:
         return {
             "project_id": self.project_id,
             "project_name": self.project_name,
-            "project_role": self.role,
         }
 
 
 __all__ = [
-    "PROJECT_ROLES",
     "ProjectRuntimeContext",
 ]

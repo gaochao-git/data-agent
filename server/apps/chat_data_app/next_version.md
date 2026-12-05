@@ -70,7 +70,6 @@ CREATE TABLE `chat_data_project_member` (
   `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
   `user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户ID',
   `user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户名',
-  `member_role` varchar(20) NOT NULL DEFAULT 'member' COMMENT '成员角色: owner/admin/member/viewer',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -86,7 +85,7 @@ CREATE TABLE `chat_data_project_member` (
 
 会话创建时把 `project_id` 暂写入 `user_threads.datasource_id`；项目文件更新后，
 绑定该项目的会话在下一次运行从项目文件目录重新复制到只读工作区。
-成员被移除或角色失效后，下一次工具调用会由 `ProjectPermissionMiddleware`
+成员被移除后，下一次工具调用会由 `ProjectPermissionMiddleware`
 重新查库并拒绝，不需要重建会话。
 
 ### 子智能体多轮会话快照

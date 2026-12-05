@@ -42,7 +42,6 @@ def test_project_data_context_reaches_exported_system_prompt_builder():
         project_id="p1",
         project_name="电商项目",
         owner_user_id="u1",
-        role="owner",
     )
 
     data_context = agent_stream._project_data_context(project_context)

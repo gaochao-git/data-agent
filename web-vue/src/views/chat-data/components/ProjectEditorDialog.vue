@@ -8,7 +8,7 @@ import { ElMessage } from 'element-plus'
 import {
   createProject,
   getAdminPlugins,
-  getProjectFileContent,
+  getAdminProjectFileContent,
   updateProject
 } from '../api'
 import type {
@@ -188,7 +188,7 @@ const ensureFileContent = async (row: ProjectFileRow) => {
   const expectedKey = row.key
   loadingFileKey.value = expectedKey
   try {
-    const res = await getProjectFileContent(expectedProjectId, row.path)
+    const res = await getAdminProjectFileContent(expectedProjectId, row.path)
     const current = fileRows.value.find(item => item.key === expectedKey)
     if (!current || projectId.value !== expectedProjectId) return
     if (res.status !== 'success') {
@@ -433,7 +433,7 @@ const prepareChangedFiles = async (): Promise<{
     const path = normalizeProjectFilePath(row.path)
     if (row.originalPath === path) continue
     if (!row.loaded) {
-      const read = await getProjectFileContent(projectId.value, row.originalPath)
+      const read = await getAdminProjectFileContent(projectId.value, row.originalPath)
       if (read.status !== 'success') {
         return {
           error: read.msg || `读取文件失败：${row.originalPath}`,

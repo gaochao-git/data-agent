@@ -37,7 +37,6 @@ def test_project_assembly_profile_and_tool_policy_are_fail_closed():
         project_id="project-1",
         project_name="通用项目",
         owner_user_id="u1",
-        role="member",
     )
     assert project.project_name == "通用项目"
 

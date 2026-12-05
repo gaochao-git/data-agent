@@ -76,6 +76,7 @@ const CHATDATA_API_PREFIX = '/agents/api/chatdata'
 const DATASOURCE_API_PREFIX = `${CHATDATA_API_PREFIX}/datasources`
 const ADMIN_DATASOURCE_API_PREFIX = `${CHATDATA_API_PREFIX}/admin/datasources`
 const PROJECT_API_PREFIX = `${CHATDATA_API_PREFIX}/projects`
+const ADMIN_PROJECT_API_PREFIX = `${CHATDATA_API_PREFIX}/admin/projects`
 
 type DatasourceListParams = { include_tables?: boolean }
 type SemanticConfigCreatePayload = Omit<
@@ -126,7 +127,8 @@ export interface ProjectOfficeHtmlPreview {
   truncated?: boolean
 }
 
-export function getProjects(): Promise<ApiResponse<{ projects: ChatDataProject[] }>> {
+/** 公共只读：列出当前用户已授权的项目。 */
+export function listProjects(): Promise<ApiResponse<{ projects: ChatDataProject[] }>> {
   return request({
     url: PROJECT_API_PREFIX,
     method: 'get'
@@ -140,34 +142,6 @@ export function getProject(projectId: string): Promise<ApiResponse<ChatDataProje
   })
 }
 
-export function createProject(
-  data: ChatDataProjectCreatePayload
-): Promise<ApiResponse<ChatDataProject>> {
-  return request({
-    url: PROJECT_API_PREFIX,
-    method: 'post',
-    data
-  })
-}
-
-export function updateProject(
-  projectId: string,
-  data: ChatDataProjectUpdatePayload
-): Promise<ApiResponse<ChatDataProject>> {
-  return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
-    method: 'put',
-    data
-  })
-}
-
-export function deleteProject(projectId: string): Promise<ApiResponse<null>> {
-  return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
-    method: 'delete'
-  })
-}
-
 /** 导出项目文件为 zip（保留完整目录结构）。 */
 export function exportProjectZip(projectId: string): Promise<Blob> {
   return request({
@@ -175,26 +149,6 @@ export function exportProjectZip(projectId: string): Promise<Blob> {
     method: 'get',
     responseType: 'blob'
   }) as unknown as Promise<Blob>
-}
-
-export function getProjectMembers(
-  projectId: string
-): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
-  return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
-    method: 'get'
-  })
-}
-
-export function replaceProjectMembers(
-  projectId: string,
-  members: ChatDataProjectMemberPayload[]
-): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
-  return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
-    method: 'put',
-    data: { members }
-  })
 }
 
 /** 获取项目内 Office 文件的服务端 HTML 预览。 */
@@ -234,7 +188,118 @@ export function getProjectFileContent(
   })
 }
 
-/** 写入单个项目文件，只影响该文件。 */
+// ---------- 后台管理项目 API（全部管理操作） ----------
+
+/** 后台管理：列出全部项目。 */
+export function listAdminProjects(): Promise<ApiResponse<{ projects: ChatDataProject[] }>> {
+  return request({
+    url: ADMIN_PROJECT_API_PREFIX,
+    method: 'get'
+  })
+}
+
+export function getAdminProject(projectId: string): Promise<ApiResponse<ChatDataProject>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
+    method: 'get'
+  })
+}
+
+export function createProject(
+  data: ChatDataProjectCreatePayload
+): Promise<ApiResponse<ChatDataProject>> {
+  return request({
+    url: ADMIN_PROJECT_API_PREFIX,
+    method: 'post',
+    data
+  })
+}
+
+export function updateProject(
+  projectId: string,
+  data: ChatDataProjectUpdatePayload
+): Promise<ApiResponse<ChatDataProject>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
+    method: 'put',
+    data
+  })
+}
+
+export function deleteProject(projectId: string): Promise<ApiResponse<null>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
+    method: 'delete'
+  })
+}
+
+/** 后台管理：导出项目文件为 zip（保留完整目录结构）。 */
+export function exportAdminProjectZip(projectId: string): Promise<Blob> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/export`,
+    method: 'get',
+    responseType: 'blob'
+  }) as unknown as Promise<Blob>
+}
+
+export function getAdminProjectMembers(
+  projectId: string
+): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
+    method: 'get'
+  })
+}
+
+export function replaceProjectMembers(
+  projectId: string,
+  members: ChatDataProjectMemberPayload[]
+): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
+    method: 'put',
+    data: { members }
+  })
+}
+
+/** 后台管理：获取项目内 Office 文件的服务端 HTML 预览。 */
+export function getAdminProjectOfficeHtmlPreview(
+  projectId: string,
+  filePath: string
+): Promise<ApiResponse<ProjectOfficeHtmlPreview>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/office-preview`,
+    method: 'get',
+    params: { file_path: filePath }
+  })
+}
+
+/** 后台管理：项目文件清单。 */
+export function getAdminProjectFiles(
+  projectId: string
+): Promise<ApiResponse<{
+  files: ChatDataProjectFileEntry[]
+  directories: ChatDataProjectDirectoryEntry[]
+}>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files`,
+    method: 'get'
+  })
+}
+
+/** 后台管理：读取单个项目文件正文。 */
+export function getAdminProjectFileContent(
+  projectId: string,
+  filePath: string
+): Promise<ApiResponse<ChatDataProjectFileContent>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
+    method: 'get',
+    params: { file_path: filePath }
+  })
+}
+
+/** 后台管理：写入单个项目文件，只影响该文件。 */
 export function putProjectFileContent(
   projectId: string,
   path: string,
@@ -242,7 +307,7 @@ export function putProjectFileContent(
   originalPath?: string
 ): Promise<ApiResponse<ChatDataProjectFileEntry>> {
   return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
     method: 'put',
     data: {
       path,
@@ -252,31 +317,31 @@ export function putProjectFileContent(
   })
 }
 
-/** 删除单个项目文件。 */
+/** 后台管理：删除单个项目文件。 */
 export function deleteProjectFileContent(
   projectId: string,
   filePath: string
 ): Promise<ApiResponse<null>> {
   return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/content`,
     method: 'delete',
     params: { file_path: filePath }
   })
 }
 
-/** 创建项目目录，可一次创建多级路径。 */
+/** 后台管理：创建项目目录，可一次创建多级路径。 */
 export function createProjectDirectory(
   projectId: string,
   path: string
 ): Promise<ApiResponse<ChatDataProjectDirectoryEntry>> {
   return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/directories`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/directories`,
     method: 'post',
     data: { path }
   })
 }
 
-/** 移动或重命名项目文件、目录。 */
+/** 后台管理：移动或重命名项目文件、目录。 */
 export function moveProjectNode(
   projectId: string,
   sourcePath: string,
@@ -287,7 +352,7 @@ export function moveProjectNode(
   node_type: 'file' | 'dir'
 }>> {
   return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/node`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/node`,
     method: 'put',
     data: {
       source_path: sourcePath,
@@ -296,13 +361,13 @@ export function moveProjectNode(
   })
 }
 
-/** 递归删除项目目录。 */
+/** 后台管理：递归删除项目目录。 */
 export function deleteProjectDirectory(
   projectId: string,
   directoryPath: string
 ): Promise<ApiResponse<null>> {
   return request({
-    url: `${PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/directories`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/files/directories`,
     method: 'delete',
     params: { directory_path: directoryPath }
   })
@@ -1682,6 +1747,13 @@ export function getConversationQueryResult<T = unknown>(conversationId: string, 
 }
 
 /** 获取数据源表结构 */
+export function getAdminDatasourceSchema(datasourceId: string): Promise<ApiResponse<{ tables: Array<{ table_name: string; description?: string; business_desc?: string; columns?: Array<{ name: string; type: string; mysql_type?: string; description?: string }> }> }>> {
+  return request({
+    url: `${ADMIN_DATASOURCE_API_PREFIX}/${datasourceId}/schema`,
+    method: 'get'
+  })
+}
+
 export function getDatasourceSchema(datasourceId: string): Promise<ApiResponse<{ tables: Array<{ table_name: string; description?: string; business_desc?: string; columns?: Array<{ name: string; type: string; mysql_type?: string; description?: string }> }> }>> {
   return request({
     url: `/agents/api/chatdata/datasources/${datasourceId}/schema`,

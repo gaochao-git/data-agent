@@ -11,24 +11,30 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
         return {
             "project_id": "p1",
             "project_name": payload.project_name,
-            "role": "owner",
+            "is_member": True,
         }
+
+    async def list_authorized_projects(user_id):
+        assert user_id == "user_a"
+        return [{"project_id": "p1", "project_name": "支付监管", "is_member": True}]
 
     async def list_projects(user_id):
         assert user_id == "user_a"
-        return [{"project_id": "p1", "project_name": "支付监管", "role": "owner"}]
+        return [{"project_id": "p1", "project_name": "支付监管", "is_member": False}]
 
-    async def update_project(project_id, payload, *, user_id, user_name):
+    async def update_project(project_id, payload, *, user_id, user_name, allow_non_member=False):
         assert (
             project_id,
             payload.project_name,
             user_id,
             user_name,
+            allow_non_member,
         ) == (
             "p1",
             "支付监管（增强）",
             "user_a",
             "测试用户",
+            True,
         )
         return {
             "project_id": "p1",
@@ -39,12 +45,13 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
         assert (project_id, user_id, user_name) == ("p1", "user_a", "测试用户")
 
     monkeypatch.setattr(project_service, "create_project", create_project)
+    monkeypatch.setattr(project_service, "list_authorized_projects", list_authorized_projects)
     monkeypatch.setattr(project_service, "list_projects", list_projects)
     monkeypatch.setattr(project_service, "update_project", update_project)
     monkeypatch.setattr(project_service, "delete_project", delete_project)
 
     created = client.post(
-        "/api/chatdata/projects",
+        "/api/chatdata/admin/projects",
         json={
             "project_name": "支付监管",
             "project_files": {"AGENTS.md": "规则"},
@@ -58,8 +65,11 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
     listed = client.get("/api/chatdata/projects", headers=auth_headers)
     assert listed.json()["data"]["projects"][0]["project_name"] == "支付监管"
 
+    admin_listed = client.get("/api/chatdata/admin/projects", headers=auth_headers)
+    assert admin_listed.json()["data"]["projects"][0]["is_member"] is False
+
     updated = client.put(
-        "/api/chatdata/projects/p1",
+        "/api/chatdata/admin/projects/p1",
         json={
             "project_name": "支付监管（增强）",
             "description": "更新后的项目",
@@ -70,55 +80,62 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
     )
     assert updated.json()["data"]["project_name"] == "支付监管（增强）"
 
-    deleted = client.delete("/api/chatdata/projects/p1", headers=auth_headers)
+    deleted = client.delete("/api/chatdata/admin/projects/p1", headers=auth_headers)
     assert deleted.json()["msg"] == "项目已删除"
 
 
 def test_project_api_maps_permission_error(client, auth_headers, monkeypatch):
-    async def list_projects(_user_id):
+    async def list_authorized_projects(_user_id):
         raise project_service.ProjectPermissionError("无权访问项目")
 
-    monkeypatch.setattr(project_service, "list_projects", list_projects)
+    monkeypatch.setattr(project_service, "list_authorized_projects", list_authorized_projects)
     response = client.get("/api/chatdata/projects", headers=auth_headers)
     assert response.json()["code"] == 40301
 
 
 def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monkeypatch):
-    async def list_project_files(project_id, *, user_id):
-        assert (project_id, user_id) == ("p1", "user_a")
+    async def list_project_files(project_id, *, user_id, allow_non_member=False):
+        assert (project_id, user_id, allow_non_member) == ("p1", "user_a", False)
         return [{"path": "AGENTS.md", "size": 6, "update_time": "2026-12-03 10:00:00"}]
 
-    async def list_project_directories(project_id, *, user_id):
-        assert (project_id, user_id) == ("p1", "user_a")
+    async def list_project_directories(project_id, *, user_id, allow_non_member=False):
+        assert (project_id, user_id, allow_non_member) == ("p1", "user_a", False)
         return [{"path": "references"}]
 
-    async def read_project_file_content(project_id, *, file_path, user_id):
-        assert (project_id, file_path, user_id) == ("p1", "AGENTS.md", "user_a")
+    async def read_project_file_content(project_id, *, file_path, user_id, allow_non_member=False):
+        assert (project_id, file_path, user_id, allow_non_member) == ("p1", "AGENTS.md", "user_a", False)
         return {"path": "AGENTS.md", "content": "规则", "size": 6}
 
-    async def write_project_file(project_id, *, file_path, content, original_path, user_id):
-        assert (project_id, file_path, content, original_path, user_id) == (
+    async def write_project_file(project_id, *, file_path, content, original_path, user_id, allow_non_member=False):
+        assert (project_id, file_path, content, original_path, user_id, allow_non_member) == (
             "p1",
             "AGENTS.md",
             "新规则",
             "old.md",
             "user_a",
+            True,
         )
         return {"path": "AGENTS.md", "size": 9, "update_time": "2026-12-03 10:05:00"}
 
-    async def delete_project_file(project_id, *, file_path, user_id):
-        assert (project_id, file_path, user_id) == ("p1", "AGENTS.md", "user_a")
+    async def delete_project_file(project_id, *, file_path, user_id, allow_non_member=False):
+        assert (project_id, file_path, user_id, allow_non_member) == ("p1", "AGENTS.md", "user_a", True)
 
-    async def create_project_directory(project_id, *, directory_path, user_id):
-        assert (project_id, directory_path, user_id) == ("p1", "references/空目录", "user_a")
+    async def create_project_directory(project_id, *, directory_path, user_id, allow_non_member=False):
+        assert (project_id, directory_path, user_id, allow_non_member) == (
+            "p1",
+            "references/空目录",
+            "user_a",
+            True,
+        )
         return {"path": "references/空目录"}
 
-    async def move_project_node(project_id, *, source_path, target_path, user_id):
-        assert (project_id, source_path, target_path, user_id) == (
+    async def move_project_node(project_id, *, source_path, target_path, user_id, allow_non_member=False):
+        assert (project_id, source_path, target_path, user_id, allow_non_member) == (
             "p1",
             "references",
             "archive/references",
             "user_a",
+            True,
         )
         return {
             "source_path": source_path,
@@ -126,8 +143,8 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
             "node_type": "dir",
         }
 
-    async def delete_project_directory(project_id, *, directory_path, user_id):
-        assert (project_id, directory_path, user_id) == ("p1", "archive", "user_a")
+    async def delete_project_directory(project_id, *, directory_path, user_id, allow_non_member=False):
+        assert (project_id, directory_path, user_id, allow_non_member) == ("p1", "archive", "user_a", True)
 
     monkeypatch.setattr(project_service, "list_project_files", list_project_files)
     monkeypatch.setattr(project_service, "list_project_directories", list_project_directories)
@@ -150,35 +167,35 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
     assert read.json()["data"]["content"] == "规则"
 
     written = client.put(
-        "/api/chatdata/projects/p1/files/content",
+        "/api/chatdata/admin/projects/p1/files/content",
         json={"path": "AGENTS.md", "content": "新规则", "original_path": "old.md"},
         headers=auth_headers,
     )
     assert written.json()["data"]["size"] == 9
 
     deleted = client.delete(
-        "/api/chatdata/projects/p1/files/content",
+        "/api/chatdata/admin/projects/p1/files/content",
         params={"file_path": "AGENTS.md"},
         headers=auth_headers,
     )
     assert deleted.json()["msg"] == "文件已删除"
 
     created_directory = client.post(
-        "/api/chatdata/projects/p1/files/directories",
+        "/api/chatdata/admin/projects/p1/files/directories",
         json={"path": "references/空目录"},
         headers=auth_headers,
     )
     assert created_directory.json()["data"]["path"] == "references/空目录"
 
     moved = client.put(
-        "/api/chatdata/projects/p1/files/node",
+        "/api/chatdata/admin/projects/p1/files/node",
         json={"source_path": "references", "target_path": "archive/references"},
         headers=auth_headers,
     )
     assert moved.json()["data"]["node_type"] == "dir"
 
     deleted_directory = client.delete(
-        "/api/chatdata/projects/p1/files/directories",
+        "/api/chatdata/admin/projects/p1/files/directories",
         params={"directory_path": "archive"},
         headers=auth_headers,
     )
@@ -186,12 +203,12 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
 
 
 def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatch):
-    async def write_project_file(project_id, *, file_path, content, original_path, user_id):
+    async def write_project_file(project_id, *, file_path, content, original_path, user_id, allow_non_member=False):
         raise project_service.ProjectFileConflictError("项目文件正在写入，请稍后重试")
 
     monkeypatch.setattr(project_service, "write_project_file", write_project_file)
     response = client.put(
-        "/api/chatdata/projects/p1/files/content",
+        "/api/chatdata/admin/projects/p1/files/content",
         json={"path": "AGENTS.md", "content": "新规则"},
         headers=auth_headers,
     )
@@ -203,8 +220,13 @@ def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatc
 def test_project_office_preview_api_reuses_renderer(client, auth_headers, monkeypatch):
     target_path = Path("/tmp/report.docx")
 
-    async def resolve_preview_file(project_id, *, file_path, user_id):
-        assert (project_id, file_path, user_id) == ("p1", "references/report.docx", "user_a")
+    async def resolve_preview_file(project_id, *, file_path, user_id, allow_non_member=False):
+        assert (project_id, file_path, user_id, allow_non_member) == (
+            "p1",
+            "references/report.docx",
+            "user_a",
+            False,
+        )
         return target_path
 
     async def render_preview(target, user_id, *, max_bytes):

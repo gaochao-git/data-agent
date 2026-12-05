@@ -18,10 +18,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from apps.agent_app.contracts.project_context import (
-    PROJECT_ROLES,
-    ProjectRuntimeContext,
-)
+from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
 from utils.redis_lock import (
@@ -47,8 +44,6 @@ PROJECT_FILE_BINARY_EXTENSIONS = frozenset({"docx", "xlsx", "pptx", "pdf", "png"
 PROJECT_FILE_ALLOWED_EXTENSIONS = PROJECT_FILE_TEXT_EXTENSIONS | PROJECT_FILE_BINARY_EXTENSIONS
 PROJECT_OFFICE_PREVIEW_EXTENSIONS = frozenset({"docx", "xlsx", "pptx"})
 PROJECT_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
-PROJECT_FILE_READ_ROLES = frozenset(PROJECT_ROLES)
-PROJECT_FILE_WRITE_ROLES = frozenset({"owner", "admin"})
 
 project_dao = ProjectDao()
 
@@ -593,7 +588,7 @@ async def _project_to_dict(
         "description": project.project_description or "",
         "owner_user_id": project.owner_user_id,
         "owner_user_name": project.owner_user_name,
-        "role": member.member_role if member is not None else "",
+        "is_member": member is not None,
         "create_time": _format_time(project.create_time),
         "update_time": _format_time(project.update_time),
         **result,
@@ -603,34 +598,17 @@ async def _project_to_dict(
 def _ensure_member(project_id: str, member: ChatDataProjectMember | None) -> ChatDataProjectMember:
     if member is None:
         raise ProjectPermissionError(f"无权访问项目: {project_id}")
-    if member.member_role not in PROJECT_ROLES:
-        raise ProjectPermissionError(f"项目角色非法: {member.member_role}")
     return member
-
-
-def _ensure_project_role(
-    project_id: str,
-    member: ChatDataProjectMember | None,
-    allowed_roles: frozenset[str],
-    *,
-    action: str,
-) -> ChatDataProjectMember:
-    normalized = _ensure_member(project_id, member)
-    if normalized.member_role not in allowed_roles:
-        raise ProjectPermissionError(f"当前项目角色无权{action}")
-    return normalized
 
 
 def build_project_runtime_context(
     project: ChatDataProject,
-    member: ChatDataProjectMember,
 ) -> ProjectRuntimeContext:
     """构造运行上下文；文件正文留在项目文件目录，不进入数据库或 checkpoint。"""
     return ProjectRuntimeContext(
         project_id=project.project_id,
         project_name=project.project_name,
         owner_user_id=project.owner_user_id,
-        role=member.member_role,
         project_root=str(project_dir(project.project_id)),
         plugin_names=tuple(_json_list(project.plugin_names_json)),
     )
@@ -758,6 +736,7 @@ async def update_project(
     *,
     user_id: str,
     user_name: str,
+    allow_non_member: bool = False,
 ) -> dict[str, Any]:
     """原子更新项目元信息与文件变更；元信息或文件失败时恢复原文件目录。"""
     project = await project_dao.get_project(project_id)
@@ -766,13 +745,8 @@ async def update_project(
     member = await project_dao.get_member(project_id, user_id)
     data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
     has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
-    if has_file_mutation:
-        _ensure_project_role(
-            project_id,
-            member,
-            PROJECT_FILE_WRITE_ROLES,
-            action="修改项目文件",
-        )
+    if has_file_mutation and not allow_non_member:
+        _ensure_member(project_id, member)
 
     if not has_file_mutation:
         updated = await _persist_project_update(project_id, data, user_id=user_id, user_name=user_name)
@@ -817,58 +791,75 @@ async def delete_project(
 
 
 async def list_projects(user_id: str) -> list[dict[str, Any]]:
-    """后台列出全部项目，并标注当前用户的项目角色。"""
+    """后台列出全部项目，并标注当前用户是否为项目成员。"""
     rows = await project_dao.list_all_for_user(user_id)
     return [await _project_to_dict(project, member=member, include_files=False) for project, member in rows]
 
 
-async def get_project_detail(project_id: str, *, user_id: str) -> dict[str, Any]:
+async def list_authorized_projects(user_id: str) -> list[dict[str, Any]]:
+    """公共列表只返回当前用户作为成员参与的项目。"""
+    rows = await project_dao.list_for_member(user_id)
+    return [await _project_to_dict(project, member=member, include_files=False) for project, member in rows]
+
+
+async def get_project_detail(
+    project_id: str,
+    *,
+    user_id: str,
+    allow_non_member: bool = False,
+) -> dict[str, Any]:
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     member = await project_dao.get_member(project_id, user_id)
+    if not allow_non_member:
+        _ensure_member(project_id, member)
     return await _project_to_dict(project, member=member)
 
 
-async def list_project_files(project_id: str, *, user_id: str) -> list[dict[str, Any]]:
+async def list_project_files(
+    project_id: str,
+    *,
+    user_id: str,
+    allow_non_member: bool = False,
+) -> list[dict[str, Any]]:
     """项目文件清单（路径/大小/更新时间），不返回正文。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_READ_ROLES,
-        action="读取项目文件",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     return await _list_project_file_entries(project_id)
 
 
-async def list_project_directories(project_id: str, *, user_id: str) -> list[dict[str, str]]:
+async def list_project_directories(
+    project_id: str,
+    *,
+    user_id: str,
+    allow_non_member: bool = False,
+) -> list[dict[str, str]]:
     """项目目录清单，包含空目录。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_READ_ROLES,
-        action="读取项目目录",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     return await _list_project_directory_entries(project_id)
 
 
-async def read_project_file_content(project_id: str, *, file_path: str, user_id: str) -> dict[str, Any]:
+async def read_project_file_content(
+    project_id: str,
+    *,
+    file_path: str,
+    user_id: str,
+    allow_non_member: bool = False,
+) -> dict[str, Any]:
     """读取单个项目文件正文：文本返回原文，二进制返回 base64 数据封装。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_READ_ROLES,
-        action="读取项目文件",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     normalized = _normalize_project_file_path(file_path)
     target = _safe_project_file_target(project_dir(project_id), normalized)
     if not target.is_file():
@@ -882,17 +873,18 @@ def _safe_project_export_name(name: str) -> str:
     return cleaned[:80].strip() or "project"
 
 
-async def export_project_zip(project_id: str, *, user_id: str) -> tuple[bytes, str]:
-    """导出项目文件为 zip；保留完整目录结构与空目录，读取角色即可导出。"""
+async def export_project_zip(
+    project_id: str,
+    *,
+    user_id: str,
+    allow_non_member: bool = False,
+) -> tuple[bytes, str]:
+    """导出项目文件为 zip；保留完整目录结构与空目录。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_READ_ROLES,
-        action="导出项目",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     async with _project_write_lock(project_id):
         data = await asyncio.to_thread(_build_project_zip_sync, project_dir(project_id))
     filename = f"{_safe_project_export_name(project.project_name)}-{datetime.now():%Y%m%d}.zip"
@@ -906,17 +898,14 @@ async def write_project_file(
     content: str,
     user_id: str,
     original_path: str = "",
+    allow_non_member: bool = False,
 ) -> dict[str, Any]:
     """写入单个项目文件；只影响该文件，副作用限定在项目锁内。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_WRITE_ROLES,
-        action="修改项目文件",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
 
     async with _project_write_lock(project_id):
         return await _write_project_file_locked(
@@ -927,17 +916,19 @@ async def write_project_file(
         )
 
 
-async def delete_project_file(project_id: str, *, file_path: str, user_id: str) -> None:
+async def delete_project_file(
+    project_id: str,
+    *,
+    file_path: str,
+    user_id: str,
+    allow_non_member: bool = False,
+) -> None:
     """删除单个项目文件；目录作为显式资源保留，由目录删除接口单独管理。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_WRITE_ROLES,
-        action="删除项目文件",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     async with _project_write_lock(project_id):
         await _delete_project_file_locked(project_id, file_path)
 
@@ -947,17 +938,14 @@ async def create_project_directory(
     *,
     directory_path: str,
     user_id: str,
+    allow_non_member: bool = False,
 ) -> dict[str, str]:
     """创建项目目录；多级路径缺失的父目录一并创建。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_WRITE_ROLES,
-        action="创建项目目录",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     normalized = _normalize_project_directory_path(directory_path)
     async with _project_write_lock(project_id):
         directories = {item["path"] for item in await _list_project_directory_entries(project_id)}
@@ -981,17 +969,14 @@ async def move_project_node(
     source_path: str,
     target_path: str,
     user_id: str,
+    allow_non_member: bool = False,
 ) -> dict[str, str]:
     """移动或重命名项目文件、目录；目录移动会连同子节点一起处理。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_WRITE_ROLES,
-        action="移动项目文件或目录",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     normalized_source = _normalize_project_directory_path(source_path)
     normalized_target = _normalize_project_directory_path(target_path)
     if normalized_source == normalized_target:
@@ -1020,17 +1005,14 @@ async def delete_project_directory(
     *,
     directory_path: str,
     user_id: str,
+    allow_non_member: bool = False,
 ) -> None:
     """递归删除项目目录及其中的全部文件。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_WRITE_ROLES,
-        action="删除项目目录",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     normalized = _normalize_project_directory_path(directory_path)
     async with _project_write_lock(project_id):
         await asyncio.to_thread(
@@ -1050,7 +1032,6 @@ async def list_project_members(project_id: str) -> list[dict[str, Any]]:
             "project_id": row.project_id,
             "user_id": row.user_id,
             "user_name": row.user_name,
-            "role": row.member_role,
             "create_time": _format_time(row.create_time),
             "update_time": _format_time(row.update_time),
         }
@@ -1065,13 +1046,9 @@ def _normalize_member_items(members: list[Any]) -> list[dict[str, str]]:
         user_id = str(item.get("user_id") or "").strip()
         if not user_id:
             raise ProjectValidationError("成员 user_id 不能为空")
-        role = str(item.get("role") or "member").strip().lower()
-        if role not in PROJECT_ROLES:
-            raise ProjectValidationError(f"成员角色非法: {role!r}")
         normalized[user_id] = {
             "user_id": user_id,
             "user_name": str(item.get("user_name") or "").strip(),
-            "role": role,
         }
     return list(normalized.values())
 
@@ -1117,8 +1094,8 @@ async def get_runtime_context(project_id: str, *, user_id: str) -> ProjectRuntim
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    member = _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
-    return build_project_runtime_context(project, member)
+    _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
+    return build_project_runtime_context(project)
 
 
 async def authorize_tool_call(
@@ -1135,17 +1112,14 @@ async def resolve_project_office_preview_file(
     *,
     file_path: str,
     user_id: str,
+    allow_non_member: bool = False,
 ) -> Path:
     """校验项目 Office 文件并返回可交给预览适配层渲染的本地路径。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_project_role(
-        project_id,
-        await project_dao.get_member(project_id, user_id),
-        PROJECT_FILE_READ_ROLES,
-        action="预览项目文件",
-    )
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
     normalized_path = _normalize_project_file_path(file_path)
     if _project_file_extension(normalized_path) not in PROJECT_OFFICE_PREVIEW_EXTENSIONS:
         raise ProjectValidationError(f"仅支持预览 Office 文件: {normalized_path}")
@@ -1175,6 +1149,7 @@ __all__ = [
     "list_project_directories",
     "list_project_members",
     "list_projects",
+    "list_authorized_projects",
     "read_project_file_content",
     "replace_project_members",
     "resolve_project_office_preview_file",

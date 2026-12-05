@@ -1,5 +1,3 @@
-export type ChatDataProjectRole = 'owner' | 'admin' | 'member' | 'viewer'
-
 /** 项目文件清单项：详情接口只返回元信息，正文按单个文件拉取。 */
 export interface ChatDataProjectFileEntry {
   path: string
@@ -34,7 +32,7 @@ export interface ChatDataProject extends ChatDataProjectConfig {
   description: string
   owner_user_id: string
   owner_user_name: string
-  role: ChatDataProjectRole | ''
+  is_member: boolean
   create_time: string
   update_time: string
 }
@@ -43,7 +41,6 @@ export interface ChatDataProjectMember {
   project_id: string
   user_id: string
   user_name: string
-  role: ChatDataProjectRole
   create_time: string
   update_time: string
 }
@@ -73,5 +70,4 @@ export interface ChatDataProjectUpdatePayload extends ChatDataProjectCreatePaylo
 export interface ChatDataProjectMemberPayload {
   user_id: string
   user_name: string
-  role: ChatDataProjectRole
 }

@@ -341,6 +341,29 @@ async def get_datasource_table_groups(datasource_id: str, request: Request) -> J
         return error_response(e, fallback="获取失败", code=ErrorCode.CHATDATA_DATASOURCE_OPERATION_FAILED)
 
 
+@router.get("/admin/datasources/{datasource_id}/schema")
+async def get_admin_datasource_schema(
+    datasource_id: str,
+    tables: str | None = None,
+) -> JSONResponse:
+    """后台读取数据源缓存表结构；管理入口不按当前用户数据源授权过滤。"""
+    try:
+        ds_manager = get_datasource_manager()
+        datasource = await ds_manager.get_datasource_async(datasource_id)
+        if not datasource:
+            return business_response(
+                msg=f"数据源不存在: {datasource_id}", code=ErrorCode.CHATDATA_NOT_FOUND, status="error"
+            )
+        table_names = [t.strip() for t in tables.split(",") if t.strip()] if tables else None
+        schema_tables = await ds_manager.get_cached_schema_async(datasource_id, table_names=table_names)
+        return business_response(
+            data={"tables": schema_tables, "count": len(schema_tables), "source": "cache"}, msg="获取成功"
+        )
+    except Exception as e:
+        logger.error("后台获取数据源表结构失败: datasource_id=%s error=%s", datasource_id, e, exc_info=True)
+        return error_response(e, fallback="获取失败", code=ErrorCode.CHATDATA_DATASOURCE_OPERATION_FAILED)
+
+
 @router.get("/admin/datasources/{datasource_id}/semantic-health")
 async def get_datasource_semantic_health(datasource_id: str, request: Request) -> JSONResponse:
     """校验数据源物理表结构与指标集配置是否一致。"""
