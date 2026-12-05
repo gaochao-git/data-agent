@@ -7,7 +7,6 @@
 import request from '@/utils/request'
 import { CHATDATA_API_PREFIX } from './constants'
 import requestStream from '@/utils/requestStream'
-import { parseSseChunk } from '../utils/sse'
 import type { AdminSkillInfo } from '../utils/skillAdmin'
 import type {
   ChatDataProject,
@@ -385,99 +384,35 @@ export interface ChatDataRuntimeConfig {
   user_semantic_model_enabled?: boolean
 }
 
-export interface AccuracyEvaluationRunParams {
-  datasource_id?: string
-  semantic_config_id?: string
-  model_id?: string
-  agent_id?: 'chat_data'
-  query_mode?: string
-  limit?: number
-  case_ids?: string[]
-  include_traces?: boolean
-  local_compile?: boolean
-  skip_execution?: boolean
-  request_timeout?: number
-}
-
 type AdminModeApiOptions = { adminMode?: boolean }
 
-export interface AccuracyEvaluationCaseItem {
-  id: string
-  nl: string
-  gold_dsl: Record<string, unknown>
-  gold_sql: string
-  query_type: 'filter' | 'join' | 'aggregation' | 'subquery'
-  difficulty: 'easy' | 'medium' | 'hard'
-  source: 'human' | 'llm'
-  business_domain: string
-}
+const AGENT_EVALUATION_API_PREFIX = `${CHATDATA_API_PREFIX}/admin/agent-evaluations`
 
-export interface AccuracyEvaluationCaseSet {
-  cases: AccuracyEvaluationCaseItem[]
-  total: number
-  business_domain: string
-  scene_id: string
-}
-
-export interface AccuracyEvaluationReport {
-  summary: {
-    total: number
-    scored: number
-    pending?: number
-    failed?: number
-    semantic_accuracy: number
-    compile_success_count?: number
-    dsl2sql_compile_success_rate?: number
-    execution_checked?: number
-    execution_success_count?: number
-    sql_execution_success_rate?: number | null
-    debug_metrics?: {
-      dsl_exact_match_count?: number
-      dsl_exact_match_rate?: number
-      sql_exact_match_count?: number
-      sql_exact_match_rate?: number | null
-      avg_dsl_slot_accuracy?: number
-    }
-  }
-  results: Array<Record<string, unknown>>
-}
-
-export interface AccuracyEvaluationRunHistoryItem {
-  run_id: string
+export interface AgentEvaluationCaseSet {
   case_set_id: string
-  datasource_id: string
-  semantic_config_id: string
-  user_id: string
+  case_set_name: string
+  case_markdown?: string
   create_by?: string
   create_by_name?: string
   update_by?: string
   update_by_name?: string
-  tester_name?: string
-  run_mode: string
-  run_status: string
-  request_payload?: Record<string, unknown>
-  summary?: AccuracyEvaluationReport['summary'] | Record<string, unknown>
-  total_count: number
-  scored_count: number
-  passed_count: number
-  failed_count: number
-  semantic_accuracy: number
-  error_message?: string
-  started_time?: string | null
-  finished_time?: string | null
   create_time?: string | null
   update_time?: string | null
 }
 
-export interface AccuracyEvaluationRunCaseHistoryItem {
-  run_case_id: string
+export type AgentEvaluationTaskStatus = 'not_started' | 'in_progress' | 'completed'
+
+export interface AgentEvaluationRun {
   run_id: string
-  case_id: string
-  case_status: string
-  result: Record<string, unknown>
-  semantic_accuracy: number
-  elapsed_ms?: number | null
-  error_message?: string
+  case_set_id: string
+  task_description: string
+  env_description: string
+  task_status: AgentEvaluationTaskStatus
+  task_result: string
+  create_by?: string
+  create_by_name?: string
+  update_by?: string
+  update_by_name?: string
   create_time?: string | null
   update_time?: string | null
 }
@@ -490,125 +425,97 @@ export function getChatDataConfig(): Promise<ApiResponse<ChatDataRuntimeConfig>>
   })
 }
 
-export interface AccuracyEvaluationStreamHandlers {
-  onStart?: (payload: { total: number; case_ids: string[] }) => void
-  onCaseStart?: (payload: { index: number; total: number; id: string; question?: string }) => void
-  onCaseResult?: (payload: { index: number; total: number; id: string; result: Record<string, unknown> }) => void
-  onProgress?: (payload: { index: number; total: number; summary: AccuracyEvaluationReport['summary'] }) => void
-  onDone?: (payload: { report: AccuracyEvaluationReport }) => void
-  onError?: (message: string) => void
-}
-
-/** 流式运行准确率评测，逐条回调用例结果 */
-export async function runAccuracyEvaluationStream(
-  data: AccuracyEvaluationRunParams,
-  handlers: AccuracyEvaluationStreamHandlers,
-  signal?: AbortSignal,
-  options?: AdminModeApiOptions
-): Promise<void> {
-  const response = await requestStream({
-    url: options?.adminMode ? `/agents/api/chatdata/admin/evaluations/accuracy/run-stream` : `/agents/api/chatdata/evaluations/accuracy/run-stream`,
-    method: 'post',
-    data,
-    signal,
-  })
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new Error(text || `评测请求失败: ${response.status}`)
-  }
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('评测流响应不可读')
-  const decoder = new TextDecoder()
-  let buffer = ''
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    // 分帧与字段解析复用共享 parseSseChunk;本接口只消费 data 字段,
-    // 事件类型在 data JSON 的 event 字段里,与 SSE event: 行无关。
-    const parsed = parseSseChunk(buffer)
-    buffer = parsed.rest
-    for (const { data: dataStr } of parsed.events) {
-      if (!dataStr) continue
-      let payload: Record<string, unknown>
-      try {
-        payload = JSON.parse(dataStr) as Record<string, unknown>
-      } catch {
-        continue
-      }
-      const event = String(payload.event || '')
-      if (event === 'error') {
-        handlers.onError?.(String(payload.message || '评测失败'))
-        return
-      }
-      if (event === 'start') handlers.onStart?.(payload as { total: number; case_ids: string[] })
-      if (event === 'case_start') handlers.onCaseStart?.(payload as { index: number; total: number; id: string; question?: string })
-      if (event === 'case_result') handlers.onCaseResult?.(payload as { index: number; total: number; id: string; result: Record<string, unknown> })
-      if (event === 'progress') handlers.onProgress?.(payload as { index: number; total: number; summary: AccuracyEvaluationReport['summary'] })
-      if (event === 'done') handlers.onDone?.(payload as { report: AccuracyEvaluationReport })
-    }
-  }
-}
-
-export function getAccuracyEvaluationCases(datasourceId: string, configId: string, options?: AdminModeApiOptions): Promise<ApiResponse<AccuracyEvaluationCaseSet>> {
+export function listAgentEvaluationCaseSets(): Promise<ApiResponse<{ case_sets: AgentEvaluationCaseSet[] }>> {
   return request({
-    url: options?.adminMode
-      ? `/agents/api/chatdata/admin/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases`
-      : `/agents/api/chatdata/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases`,
+    url: `${AGENT_EVALUATION_API_PREFIX}/case-sets`,
     method: 'get'
   })
 }
 
-export function saveAccuracyEvaluationCases(datasourceId: string, configId: string, data: { business_domain?: string; cases: AccuracyEvaluationCaseItem[] }, options?: AdminModeApiOptions): Promise<ApiResponse<AccuracyEvaluationCaseSet>> {
+export function getAgentEvaluationCaseSet(caseSetId: string): Promise<ApiResponse<AgentEvaluationCaseSet>> {
   return request({
-    url: options?.adminMode
-      ? `/agents/api/chatdata/admin/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases`
-      : `/agents/api/chatdata/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases`,
+    url: `${AGENT_EVALUATION_API_PREFIX}/case-sets/${caseSetId}`,
+    method: 'get'
+  })
+}
+
+export function saveAgentEvaluationCaseSet(data: {
+  case_set_id?: string
+  case_set_name: string
+  case_markdown: string
+}): Promise<ApiResponse<AgentEvaluationCaseSet>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/case-sets`,
+    method: 'post',
+    data
+  })
+}
+
+export function deleteAgentEvaluationCaseSet(caseSetId: string): Promise<ApiResponse<null>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/case-sets/${caseSetId}`,
+    method: 'delete'
+  })
+}
+
+export function createAgentEvaluationRun(data: {
+  case_set_id: string
+  task_description: string
+}): Promise<ApiResponse<AgentEvaluationRun>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs`,
+    method: 'post',
+    data
+  })
+}
+
+export function listAgentEvaluationRuns(params?: {
+  case_set_id?: string
+  page?: number
+  page_size?: number
+}): Promise<ApiResponse<{ runs: AgentEvaluationRun[]; total: number; page: number; page_size: number }>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs`,
+    method: 'get',
+    params
+  })
+}
+
+export function getAgentEvaluationRun(runId: string): Promise<ApiResponse<AgentEvaluationRun>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}`,
+    method: 'get'
+  })
+}
+
+export function saveAgentEvaluationRun(runId: string, data: {
+  task_description: string
+  env_description: string
+  task_status: AgentEvaluationTaskStatus
+  task_result: string
+}): Promise<ApiResponse<AgentEvaluationRun>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}`,
     method: 'put',
     data
   })
 }
 
-export function generateAccuracyEvaluationCases(datasourceId: string, configId: string, options?: AdminModeApiOptions): Promise<ApiResponse<AccuracyEvaluationCaseSet>> {
+export function updateAgentEvaluationTaskStatus(
+  runId: string,
+  taskStatus: AgentEvaluationTaskStatus
+): Promise<ApiResponse<AgentEvaluationRun>> {
   return request({
-    url: options?.adminMode
-      ? `/agents/api/chatdata/admin/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases/generate`
-      : `/agents/api/chatdata/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases/generate`,
-    method: 'post'
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}/status`,
+    method: 'put',
+    data: { task_status: taskStatus }
   })
 }
 
-export function draftAccuracyEvaluationCase(datasourceId: string, configId: string, data: { hint?: string; existing_questions?: string[] }, options?: AdminModeApiOptions): Promise<ApiResponse<{ case: AccuracyEvaluationCaseItem }>> {
+export function deleteAgentEvaluationRun(runId: string): Promise<ApiResponse<null>> {
   return request({
-    url: options?.adminMode
-      ? `/agents/api/chatdata/admin/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases/draft-case`
-      : `/agents/api/chatdata/datasources/${datasourceId}/semantic-configs/${configId}/evaluation-cases/draft-case`,
-    method: 'post',
-    data
-  })
-}
-
-export function getAccuracyEvaluationRuns(params: {
-  datasource_id?: string
-  semantic_config_id?: string
-  page?: number
-  page_size?: number
-}, options?: AdminModeApiOptions): Promise<ApiResponse<{ runs: AccuracyEvaluationRunHistoryItem[]; total: number; page: number; page_size: number }>> {
-  return request({
-    url: options?.adminMode
-      ? `/agents/api/chatdata/admin/evaluations/accuracy/runs`
-      : `/agents/api/chatdata/evaluations/accuracy/runs`,
-    method: 'get',
-    params,
-  })
-}
-
-export function getAccuracyEvaluationRunDetail(runId: string, options?: AdminModeApiOptions): Promise<ApiResponse<{ run: AccuracyEvaluationRunHistoryItem; cases: AccuracyEvaluationRunCaseHistoryItem[] }>> {
-  return request({
-    url: options?.adminMode
-      ? `/agents/api/chatdata/admin/evaluations/accuracy/runs/${runId}`
-      : `/agents/api/chatdata/evaluations/accuracy/runs/${runId}`,
-    method: 'get',
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}`,
+    method: 'delete'
   })
 }
 

@@ -6,15 +6,7 @@ const apiMocks = vi.hoisted(() => ({
   getAdminDatasources: vi.fn(),
 }))
 
-const elMocks = vi.hoisted(() => ({
-  info: vi.fn(),
-}))
-
 vi.mock('../../api', () => apiMocks)
-
-vi.mock('element-plus', () => ({
-  ElMessage: { info: elMocks.info },
-}))
 
 import ChatDataAdminManager from '../ChatDataAdminManager.vue'
 
@@ -29,6 +21,7 @@ const panelMocks = vi.hoisted(() => ({
   skills: { ensureLoaded: vi.fn() },
   models: { ensureLoaded: vi.fn() },
   setting: { ensureLoaded: vi.fn() },
+  evaluation: { ensureLoaded: vi.fn() },
 }))
 
 const panelStub = (name: string, key: keyof typeof panelMocks) =>
@@ -56,6 +49,7 @@ const mountManager = () =>
         SkillAdminPanel: panelStub('SkillAdminPanel', 'skills'),
         ModelAdminPanel: panelStub('ModelAdminPanel', 'models'),
         SettingAdminPanel: panelStub('SettingAdminPanel', 'setting'),
+        EvaluationAdminPanel: panelStub('EvaluationAdminPanel', 'evaluation'),
       },
     },
   })
@@ -78,18 +72,16 @@ describe('ChatDataAdminManager 分组导航', () => {
   it('左侧渲染三组导航，枚举/血缘与数据源同组，大模型管理归智能体组', () => {
     const wrapper = mountManager()
     const text = wrapper.text()
-    for (const label of ['数据资产', '数据源管理', '模型管理', '枚举值', '数据血缘', '智能体', '定时任务', '插件管理', '技能管理', '系统', '大模型管理', '运行配置', '历史 SQL']) {
+    for (const label of ['数据资产', '数据源管理', '模型管理', '枚举值', '智能体', '定时任务', '插件管理', '技能管理', '系统', '大模型管理', '运行配置', '历史 SQL']) {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('元数据')
-    // 数据血缘为规划中条目：带锁标记
-    expect(navButton(wrapper, '数据血缘').find('i.fa-lock').exists()).toBe(true)
   })
 
   it('默认激活数据源管理，其余面板隐藏；管理头部提供新建入口', () => {
     const wrapper = mountManager()
     expect(isPanelVisible(wrapper, 'datasource')).toBe(true)
-    for (const panel of ['semantic', 'enum', 'sqlHistory', 'schedule', 'plugins', 'skills', 'models', 'setting']) {
+    for (const panel of ['semantic', 'enum', 'sqlHistory', 'schedule', 'plugins', 'skills', 'models', 'setting', 'evaluation']) {
       expect(isPanelVisible(wrapper, panel)).toBe(false)
     }
     expect(wrapper.findAll('button').some(b => b.text().includes('新建'))).toBe(true)
@@ -115,13 +107,13 @@ describe('ChatDataAdminManager 分组导航', () => {
     expect(panelMocks.plugins.ensureLoaded).not.toHaveBeenCalled()
   })
 
-  it('禁用项（数据血缘）只提示不切换', async () => {
+  it('点击评测管理切换面板并触发懒加载', async () => {
     const wrapper = mountManager()
-    await navButton(wrapper, '数据血缘').trigger('click')
+    await navButton(wrapper, '评测管理').trigger('click')
     await flushPromises()
 
-    expect(elMocks.info).toHaveBeenCalledWith('数据血缘管理规划中')
-    expect(isPanelVisible(wrapper, 'datasource')).toBe(true)
+    expect(isPanelVisible(wrapper, 'evaluation')).toBe(true)
+    expect(panelMocks.evaluation.ensureLoaded).toHaveBeenCalledTimes(1)
   })
 
   it('进入全局 SQL 历史先拉数据源选项再懒加载', async () => {

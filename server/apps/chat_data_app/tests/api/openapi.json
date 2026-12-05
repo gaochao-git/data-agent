@@ -1,227 +1,130 @@
 {
   "components": {
     "schemas": {
-      "AccuracyEvaluationCase": {
-        "description": "当前场景准确率评测用例。",
+      "AgentEvaluationCaseSetSaveRequest": {
+        "description": "保存智能体评测集请求。",
         "properties": {
-          "business_domain": {
-            "description": "业务域",
+          "case_markdown": {
+            "description": "问题与标准答案 Markdown",
+            "maxLength": 2000000,
             "minLength": 1,
-            "title": "Business Domain",
+            "title": "Case Markdown",
             "type": "string"
           },
-          "difficulty": {
-            "default": "easy",
-            "description": "难度",
-            "enum": [
-              "easy",
-              "medium",
-              "hard"
+          "case_set_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Difficulty",
-            "type": "string"
+            "description": "评测集稳定 ID；为空时新建",
+            "title": "Case Set Id"
           },
-          "gold_dsl": {
-            "additionalProperties": true,
-            "description": "标准 DSL",
-            "title": "Gold Dsl",
-            "type": "object"
-          },
-          "gold_sql": {
-            "default": "",
-            "description": "标准 SQL",
-            "title": "Gold Sql",
-            "type": "string"
-          },
-          "id": {
-            "description": "用例 ID",
-            "title": "Id",
-            "type": "string"
-          },
-          "nl": {
-            "description": "自然语言问题",
+          "case_set_name": {
+            "description": "评测集名称",
+            "maxLength": 128,
             "minLength": 1,
-            "title": "Nl",
-            "type": "string"
-          },
-          "query_type": {
-            "default": "aggregation",
-            "description": "查询类型",
-            "enum": [
-              "filter",
-              "join",
-              "aggregation",
-              "subquery"
-            ],
-            "title": "Query Type",
-            "type": "string"
-          },
-          "source": {
-            "default": "human",
-            "description": "来源",
-            "enum": [
-              "human",
-              "llm"
-            ],
-            "title": "Source",
+            "title": "Case Set Name",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "nl",
-          "business_domain"
+          "case_set_name",
+          "case_markdown"
         ],
-        "title": "AccuracyEvaluationCase",
+        "title": "AgentEvaluationCaseSetSaveRequest",
         "type": "object"
       },
-      "AccuracyEvaluationCasesUpsertRequest": {
-        "description": "保存评测用例列表请求。",
+      "AgentEvaluationRunCreateRequest": {
+        "description": "创建人工智能体测试记录。",
         "properties": {
-          "business_domain": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "业务域",
-            "title": "Business Domain"
-          },
-          "cases": {
-            "description": "评测用例列表",
-            "items": {
-              "$ref": "#/components/schemas/AccuracyEvaluationCase"
-            },
-            "title": "Cases",
-            "type": "array"
-          }
-        },
-        "title": "AccuracyEvaluationCasesUpsertRequest",
-        "type": "object"
-      },
-      "AccuracyEvaluationDraftCaseRequest": {
-        "description": "生成单条评测用例草稿请求。",
-        "properties": {
-          "existing_questions": {
-            "description": "已有问题，用于避免重复",
-            "items": {
-              "type": "string"
-            },
-            "title": "Existing Questions",
-            "type": "array"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "可选生成方向",
-            "title": "Hint"
-          }
-        },
-        "title": "AccuracyEvaluationDraftCaseRequest",
-        "type": "object"
-      },
-      "AccuracyEvaluationRunRequest": {
-        "description": "智能问数准确率评测请求",
-        "properties": {
-          "agent_id": {
-            "const": "chat_data",
-            "default": "chat_data",
-            "description": "Agent ID",
-            "title": "Agent Id",
+          "case_set_id": {
+            "description": "评测集 ID",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Case Set Id",
             "type": "string"
           },
-          "case_ids": {
-            "description": "指定评测用例 ID",
-            "items": {
-              "type": "string"
-            },
-            "title": "Case Ids",
-            "type": "array"
-          },
-          "datasource_id": {
-            "description": "数据源 ID",
-            "title": "Datasource Id",
+          "task_description": {
+            "description": "本次测试的目的和范围",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Task Description",
             "type": "string"
-          },
-          "include_traces": {
-            "default": false,
-            "description": "是否返回完整工具轨迹",
-            "title": "Include Traces",
-            "type": "boolean"
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "maximum": 200.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": 10,
-            "description": "最多评测用例数",
-            "title": "Limit"
-          },
-          "local_compile": {
-            "default": true,
-            "description": "是否本地重新编译 DSL",
-            "title": "Local Compile",
-            "type": "boolean"
-          },
-          "model_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "模型 ID",
-            "title": "Model Id"
-          },
-          "query_mode": {
-            "default": "query",
-            "description": "智能问数模式",
-            "title": "Query Mode",
-            "type": "string"
-          },
-          "request_timeout": {
-            "default": 180.0,
-            "description": "单次问答超时时间",
-            "maximum": 600.0,
-            "minimum": 1.0,
-            "title": "Request Timeout",
-            "type": "number"
-          },
-          "semantic_config_id": {
-            "description": "语义配置 ID",
-            "title": "Semantic Config Id",
-            "type": "string"
-          },
-          "skip_execution": {
-            "default": true,
-            "description": "是否跳过 SQL 执行",
-            "title": "Skip Execution",
-            "type": "boolean"
           }
         },
         "required": [
-          "datasource_id",
-          "semantic_config_id"
+          "case_set_id",
+          "task_description"
         ],
-        "title": "AccuracyEvaluationRunRequest",
+        "title": "AgentEvaluationRunCreateRequest",
+        "type": "object"
+      },
+      "AgentEvaluationRunSaveRequest": {
+        "description": "保存人工测试记录。",
+        "properties": {
+          "env_description": {
+            "description": "测试环境说明",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Env Description",
+            "type": "string"
+          },
+          "task_description": {
+            "description": "本次测试的目的和范围",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Task Description",
+            "type": "string"
+          },
+          "task_result": {
+            "description": "测试结果文本，可先留空",
+            "maxLength": 2000000,
+            "title": "Task Result",
+            "type": "string"
+          },
+          "task_status": {
+            "description": "任务状态：未开始、进行中或已完成",
+            "enum": [
+              "not_started",
+              "in_progress",
+              "completed"
+            ],
+            "title": "Task Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_description",
+          "env_description",
+          "task_status",
+          "task_result"
+        ],
+        "title": "AgentEvaluationRunSaveRequest",
+        "type": "object"
+      },
+      "AgentEvaluationTaskStatusUpdateRequest": {
+        "description": "更新评测任务状态。",
+        "properties": {
+          "task_status": {
+            "description": "任务状态：未开始、进行中或已完成",
+            "enum": [
+              "not_started",
+              "in_progress",
+              "completed"
+            ],
+            "title": "Task Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_status"
+        ],
+        "title": "AgentEvaluationTaskStatusUpdateRequest",
         "type": "object"
       },
       "AgentScheduleCreateRequest": {
@@ -1863,6 +1766,1316 @@
           "enum_items"
         ],
         "title": "MetaGlobalEnumUpsertRequest",
+        "type": "object"
+      },
+      "OntologyActionSubmissionCondition": {
+        "description": "单条提交条件：主体 + 算子 + 比较值 + 失败文案",
+        "properties": {
+          "failure_message": {
+            "description": "不满足时展示给用户的文案",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Failure Message",
+            "type": "string"
+          },
+          "operator": {
+            "description": "比较算子",
+            "enum": [
+              "is",
+              "is_not",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in",
+              "includes_any",
+              "is_null",
+              "is_not_null"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/OntologyActionSubmissionSubject",
+            "description": "判定主体"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OntologyActionTypeEditValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "比较值（is_null/is_not_null 时省略）"
+          }
+        },
+        "required": [
+          "subject",
+          "operator",
+          "failure_message"
+        ],
+        "title": "OntologyActionSubmissionCondition",
+        "type": "object"
+      },
+      "OntologyActionSubmissionCriteria": {
+        "description": "提交条件：决定这次提交允不允许（对齐官方 submission criteria）",
+        "properties": {
+          "conditions": {
+            "description": "条件项",
+            "items": {
+              "$ref": "#/components/schemas/OntologyActionSubmissionCondition"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "logic": {
+            "default": "all",
+            "description": "条件组合逻辑",
+            "enum": [
+              "all",
+              "any"
+            ],
+            "title": "Logic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conditions"
+        ],
+        "title": "OntologyActionSubmissionCriteria",
+        "type": "object"
+      },
+      "OntologyActionSubmissionSubject": {
+        "description": "提交条件的判定主体：参数或目标对象属性（对齐官方 Current user/Parameter 模板子集）",
+        "properties": {
+          "kind": {
+            "description": "主体类型",
+            "enum": [
+              "parameter",
+              "object_property"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kind=parameter 时的参数名",
+            "title": "Name"
+          },
+          "property": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kind=object_property 时的属性API名",
+            "title": "Property"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "OntologyActionSubmissionSubject",
+        "type": "object"
+      },
+      "OntologyActionTypeCreateObjectEdit": {
+        "description": "create_object 编辑项：创建动作对象（要求 write_mode=action_created，单独一条）",
+        "properties": {
+          "operation": {
+            "const": "create_object",
+            "description": "编辑操作",
+            "title": "Operation",
+            "type": "string"
+          },
+          "properties": {
+            "description": "动作对象属性值集",
+            "items": {
+              "$ref": "#/components/schemas/OntologyActionTypeCreateObjectPropertyItem"
+            },
+            "minItems": 1,
+            "title": "Properties",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operation",
+          "properties"
+        ],
+        "title": "OntologyActionTypeCreateObjectEdit",
+        "type": "object"
+      },
+      "OntologyActionTypeCreateObjectPropertyItem": {
+        "description": "create_object 属性值项：标识属性必填（服务端校验）",
+        "properties": {
+          "property": {
+            "description": "动作对象属性API名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/OntologyActionTypeEditValue",
+            "description": "值来源"
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "title": "OntologyActionTypeCreateObjectPropertyItem",
+        "type": "object"
+      },
+      "OntologyActionTypeDeleteObjectEdit": {
+        "description": "delete_object 编辑项：删除目标对象（官方 Delete object(s) 规则，单独一条）\n\n删除不是编辑：对象不可见、编辑值保留；同主键重建属新实例，不继承旧编辑。",
+        "properties": {
+          "operation": {
+            "const": "delete_object",
+            "description": "编辑操作",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "OntologyActionTypeDeleteObjectEdit",
+        "type": "object"
+      },
+      "OntologyActionTypeEditValue": {
+        "description": "Action Type 编辑值来源：参数引用或静态值",
+        "properties": {
+          "kind": {
+            "description": "值来源",
+            "enum": [
+              "parameter",
+              "static"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "parameter": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kind=parameter 时的参数名",
+            "title": "Parameter"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kind=static 时的静态值",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "OntologyActionTypeEditValue",
+        "type": "object"
+      },
+      "OntologyActionTypeExecuteRequest": {
+        "description": "Action Type 执行请求（写对象属性覆盖层/动作对象表 + 执行审计；不直接改源库）",
+        "properties": {
+          "conflict_check_level": {
+            "default": "object",
+            "description": "冲突检测级别：object=任一被绑定属性变化即冲突（官方口径）；property=仅被编辑属性；off=不检测",
+            "enum": [
+              "object",
+              "property",
+              "off"
+            ],
+            "title": "Conflict Check Level",
+            "type": "string"
+          },
+          "expected_baseline": {
+            "default": "",
+            "description": "可选：试运行返回的 baseline.row_hash。传了就在写事务前重算并比对，不一致即整单取消（对齐官方对象级写写冲突）",
+            "maxLength": 80,
+            "title": "Expected Baseline",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "default": "",
+            "description": "幂等键（可选）：相同键重复提交返回既有执行，不再重复写入",
+            "maxLength": 64,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "object_key": {
+            "default": "",
+            "description": "对象主键值（set_property 必填；create_object 留空，标识值来自参数）",
+            "maxLength": 512,
+            "title": "Object Key",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "description": "Action 参数值",
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "title": "OntologyActionTypeExecuteRequest",
+        "type": "object"
+      },
+      "OntologyActionTypeParameterItem": {
+        "description": "Action Type 参数定义（当前支持内建值类型）",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "参数说明",
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "description": "参数API名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "description": "是否必填",
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "参数值类型",
+            "enum": [
+              "String",
+              "Integer",
+              "Decimal",
+              "Boolean",
+              "Date",
+              "DateTime"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "OntologyActionTypeParameterItem",
+        "type": "object"
+      },
+      "OntologyActionTypeSetPropertyEdit": {
+        "description": "set_property 编辑项：改目标对象属性（write_mode=action_writable/action_created）",
+        "properties": {
+          "operation": {
+            "const": "set_property",
+            "default": "set_property",
+            "description": "编辑操作",
+            "title": "Operation",
+            "type": "string"
+          },
+          "property": {
+            "description": "目标对象属性API名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/OntologyActionTypeEditValue",
+            "description": "新值来源"
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "title": "OntologyActionTypeSetPropertyEdit",
+        "type": "object"
+      },
+      "OntologyActionTypeTestRunRequest": {
+        "description": "Action Type 试运行请求（只算不写：不落覆盖层、不产生执行记录）",
+        "properties": {
+          "object_key": {
+            "default": "",
+            "description": "目标对象主键；传了才计算 current/proposed 差异与提交条件结果",
+            "maxLength": 512,
+            "title": "Object Key",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "description": "参数值",
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "title": "OntologyActionTypeTestRunRequest",
+        "type": "object"
+      },
+      "OntologyActionTypeUpsertRequest": {
+        "description": "Action Type 创建/编辑请求（action_type_name 由路径参数携带）",
+        "properties": {
+          "allow_overwrite": {
+            "default": false,
+            "description": "编辑既有活跃 Action Type 时为 True",
+            "title": "Allow Overwrite",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "description": "描述",
+            "maxLength": 1024,
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "default": "",
+            "description": "展示名",
+            "maxLength": 128,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "edits": {
+            "description": "编辑定义",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OntologyActionTypeSetPropertyEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/OntologyActionTypeCreateObjectEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/OntologyActionTypeDeleteObjectEdit"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Edits",
+            "type": "array"
+          },
+          "object_type_name": {
+            "description": "目标对象类型API名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Type Name",
+            "type": "string"
+          },
+          "parameters": {
+            "description": "参数定义",
+            "items": {
+              "$ref": "#/components/schemas/OntologyActionTypeParameterItem"
+            },
+            "minItems": 1,
+            "title": "Parameters",
+            "type": "array"
+          },
+          "status": {
+            "default": "draft",
+            "description": "生命周期状态",
+            "enum": [
+              "draft",
+              "experimental",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submission_criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OntologyActionSubmissionCriteria"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "提交条件（为空表示无前置条件）"
+          }
+        },
+        "required": [
+          "object_type_name",
+          "parameters",
+          "edits"
+        ],
+        "title": "OntologyActionTypeUpsertRequest",
+        "type": "object"
+      },
+      "OntologyDerivationFilter": {
+        "description": "派生属性对端过滤条件（聚合前过滤链接对象）。",
+        "properties": {
+          "operator": {
+            "default": "eq",
+            "description": "比较操作符",
+            "enum": [
+              "eq",
+              "ne",
+              "contains",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "property": {
+            "description": "对端对象属性 API 名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "description": "比较值；in 使用 values",
+            "maxLength": 512,
+            "title": "Value",
+            "type": "string"
+          },
+          "values": {
+            "description": "in 候选值",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "property"
+        ],
+        "title": "OntologyDerivationFilter",
+        "type": "object"
+      },
+      "OntologyDerivationPeriod": {
+        "description": "派生属性时间窗：对端时间属性最近 N 天。",
+        "properties": {
+          "days": {
+            "description": "最近天数",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "time_property": {
+            "description": "对端 Date/DateTime 属性 API 名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Time Property",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time_property"
+        ],
+        "title": "OntologyDerivationPeriod",
+        "type": "object"
+      },
+      "OntologyModelingApplyRequest": {
+        "description": "确认应用建模文件；摘要必须来自同一文件的 preview 响应。",
+        "properties": {
+          "content": {
+            "description": "YAML 建模文件全文",
+            "maxLength": 2000000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "expected_digest": {
+            "description": "预览返回的 SHA-256 摘要",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "expected_digest"
+        ],
+        "title": "OntologyModelingApplyRequest",
+        "type": "object"
+      },
+      "OntologyModelingPreviewRequest": {
+        "description": "物理源本体建模文件预览请求。",
+        "properties": {
+          "content": {
+            "description": "YAML 建模文件全文",
+            "maxLength": 2000000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "OntologyModelingPreviewRequest",
+        "type": "object"
+      },
+      "OntologyObjectFilter": {
+        "description": "对象查询过滤条件；property 必须是对象类型已映射属性。",
+        "properties": {
+          "operator": {
+            "default": "eq",
+            "description": "比较操作符",
+            "enum": [
+              "eq",
+              "ne",
+              "contains",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "property": {
+            "description": "属性 API 名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "description": "比较值；in 使用 values",
+            "maxLength": 512,
+            "title": "Value",
+            "type": "string"
+          },
+          "values": {
+            "description": "in 操作符的候选值",
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "property"
+        ],
+        "title": "OntologyObjectFilter",
+        "type": "object"
+      },
+      "OntologyObjectSearchRequest": {
+        "description": "通用对象实例查询：关键词 + 属性过滤 + 排序 + 分页。",
+        "properties": {
+          "filters": {
+            "description": "属性过滤（旧扁平格式）",
+            "items": {
+              "$ref": "#/components/schemas/OntologyObjectFilter"
+            },
+            "maxItems": 10,
+            "title": "Filters",
+            "type": "array"
+          },
+          "include_derived_properties": {
+            "description": "需要随结果返回的历史关系型派生属性；表达式派生始终返回",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Include Derived Properties",
+            "type": "array"
+          },
+          "keyword": {
+            "default": "",
+            "description": "标题键/主键模糊搜索",
+            "maxLength": 200,
+            "title": "Keyword",
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "每页数量",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "member_datasource_ids": {
+            "description": "执行对象/机构范围",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Member Datasource Ids",
+            "type": "array"
+          },
+          "offset": {
+            "default": 0,
+            "description": "偏移量",
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "semantic_config_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "多映射对象指定语义模型",
+            "title": "Semantic Config Id"
+          },
+          "sort": {
+            "description": "排序",
+            "items": {
+              "$ref": "#/components/schemas/OntologyObjectSort"
+            },
+            "maxItems": 5,
+            "title": "Sort",
+            "type": "array"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OntologyWhere"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "过滤树（and/or/not + 比较/isNull），与 filters 叠加"
+          }
+        },
+        "title": "OntologyObjectSearchRequest",
+        "type": "object"
+      },
+      "OntologyObjectSort": {
+        "description": "对象查询排序项。",
+        "properties": {
+          "direction": {
+            "default": "asc",
+            "description": "排序方向",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "property": {
+            "description": "属性 API 名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Property",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property"
+        ],
+        "title": "OntologyObjectSort",
+        "type": "object"
+      },
+      "OntologyObjectTypeOntologyRequest": {
+        "description": "本体对象类型归属变更请求（拖拽换本体等窄写路径；null=移出本体）",
+        "properties": {
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标本体主键；null=移出本体",
+            "title": "Ontology Id"
+          }
+        },
+        "title": "OntologyObjectTypeOntologyRequest",
+        "type": "object"
+      },
+      "OntologyObjectTypeStatusRequest": {
+        "description": "本体对象类型状态迁移请求",
+        "properties": {
+          "confirm_destructive": {
+            "default": false,
+            "description": "破坏性变更确认；certified 降级到 experimental/draft 时必传 true（将解除主键/标题键/属性冻结）",
+            "title": "Confirm Destructive",
+            "type": "boolean"
+          },
+          "deprecated_until": {
+            "default": "",
+            "description": "废弃删除期限（YYYY-MM-DD HH:MM:SS），可选",
+            "maxLength": 19,
+            "title": "Deprecated Until",
+            "type": "string"
+          },
+          "deprecation_reason": {
+            "default": "",
+            "description": "废弃原因，status=deprecated 时必填",
+            "maxLength": 512,
+            "title": "Deprecation Reason",
+            "type": "string"
+          },
+          "status": {
+            "description": "目标状态",
+            "enum": [
+              "draft",
+              "experimental",
+              "certified",
+              "deprecated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "successor_object_type_name": {
+            "default": "",
+            "description": "替代对象类型API名，可选但必须存在",
+            "maxLength": 128,
+            "title": "Successor Object Type Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "OntologyObjectTypeStatusRequest",
+        "type": "object"
+      },
+      "OntologyObjectTypeUpsertRequest": {
+        "description": "本体对象类型创建/编辑请求（object_type_name 由路径参数携带；状态走独立接口）",
+        "properties": {
+          "allow_overwrite": {
+            "default": false,
+            "description": "编辑既有活跃对象类型时为 True",
+            "title": "Allow Overwrite",
+            "type": "boolean"
+          },
+          "confirm_destructive": {
+            "default": false,
+            "description": "破坏性变更（映射/主键/标题键变更）显式确认",
+            "title": "Confirm Destructive",
+            "type": "boolean"
+          },
+          "conflict_resolution": {
+            "default": "apply_user_edits",
+            "description": "读时冲突解决（对齐 Palantir 两档命名，默认用户编辑胜出）：apply_user_edits=覆盖值恒胜；apply_most_recent_value=比较覆盖生效时间与数据源 timestamp 属性",
+            "enum": [
+              "apply_user_edits",
+              "apply_most_recent_value"
+            ],
+            "title": "Conflict Resolution",
+            "type": "string"
+          },
+          "conflict_timestamp_property": {
+            "default": "",
+            "description": "apply_most_recent_value 时用于比较的 DateTime 属性（必须是绑定到数据源的存储属性）",
+            "maxLength": 128,
+            "title": "Conflict Timestamp Property",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "description": "对象类型描述",
+            "maxLength": 1024,
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "展示名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体ID（纯导航归属），缺省=未挂本体",
+            "title": "Ontology Id"
+          },
+          "properties": {
+            "description": "属性集（整体提交）",
+            "items": {
+              "$ref": "#/components/schemas/OntologyPropertyItem"
+            },
+            "minItems": 1,
+            "title": "Properties",
+            "type": "array"
+          },
+          "write_mode": {
+            "default": "read_only",
+            "description": "写性（对齐 Palantir Edits toggle，默认只读）：read_only=只读；action_writable=允许 Action 覆盖层编辑；action_created=动作对象（无源，仅由 Action 创建）",
+            "enum": [
+              "read_only",
+              "action_writable",
+              "action_created"
+            ],
+            "title": "Write Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "properties"
+        ],
+        "title": "OntologyObjectTypeUpsertRequest",
+        "type": "object"
+      },
+      "OntologyPropertyDerivation": {
+        "description": "派生属性定义（查询时计算、不落存储）。\n\n- ``expression``：当前对象行内标量表达式（CASE/算术/字符串/日期）；\n- ``aggregate`` / ``select``：旧关系型推导，只兼容读取，禁止新建或修改；\n- expression 的值类型由调用方声明；旧关系型由服务端推导。",
+        "properties": {
+          "expression": {
+            "default": "",
+            "description": "kind=expression 时必填，只能引用当前对象字段",
+            "maxLength": 4000,
+            "title": "Expression",
+            "type": "string"
+          },
+          "filters": {
+            "description": "旧关系型对端过滤条件（仅 aggregate）",
+            "items": {
+              "$ref": "#/components/schemas/OntologyDerivationFilter"
+            },
+            "maxItems": 5,
+            "title": "Filters",
+            "type": "array"
+          },
+          "kind": {
+            "description": "expression=当前对象行内计算；aggregate/select=旧关系型推导（只读兼容）",
+            "enum": [
+              "expression",
+              "aggregate",
+              "select"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "enum": [
+                  "count",
+                  "count_distinct",
+                  "sum",
+                  "avg",
+                  "min",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "旧关系型聚合算子（kind=aggregate 必填；count 无需 target_property）",
+            "title": "Operator"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OntologyDerivationPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "旧关系型时间窗（仅 aggregate）"
+          },
+          "relation_type_name": {
+            "default": "",
+            "description": "旧关系型推导遍历的关系类型 API 名",
+            "maxLength": 128,
+            "title": "Relation Type Name",
+            "type": "string"
+          },
+          "target_property": {
+            "default": "",
+            "description": "旧关系型对端目标属性 API 名（count 省略）",
+            "maxLength": 128,
+            "title": "Target Property",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "OntologyPropertyDerivation",
+        "type": "object"
+      },
+      "OntologyPropertyItem": {
+        "description": "本体属性项（属性一等实体，随对象类型表单整体提交）",
+        "properties": {
+          "derivation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OntologyPropertyDerivation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "派生属性推导定义；非空时属性为只读派生属性（禁主键/标题/enum/渲染提示）"
+          },
+          "description": {
+            "default": "",
+            "description": "属性描述",
+            "maxLength": 1024,
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "default": "",
+            "description": "展示名",
+            "maxLength": 128,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enum_ref": {
+            "default": "",
+            "description": "兼容字段。物化时 enum 以物理列数据字典为准；仅历史数据可保留 \"enum_name\" 或 \"domain:enum_name\"",
+            "maxLength": 260,
+            "title": "Enum Ref",
+            "type": "string"
+          },
+          "is_identifier": {
+            "default": false,
+            "description": "标识属性：参与对象类型主键组合（业务主键，禁自增行号）",
+            "title": "Is Identifier",
+            "type": "boolean"
+          },
+          "is_title": {
+            "default": false,
+            "description": "标题属性：对象类型标题键（每对象类型至多一个）",
+            "title": "Is Title",
+            "type": "boolean"
+          },
+          "property_name": {
+            "description": "属性API名，对象类型内唯一",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Property Name",
+            "type": "string"
+          },
+          "render_hints": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "渲染提示: searchable/sortable/low_cardinality",
+            "title": "Render Hints",
+            "type": "object"
+          },
+          "value_type": {
+            "default": "String",
+            "description": "值类型：内建类型或 enum（枚举值由映射物理列的数据字典提供）；表达式派生由调用方声明内建类型，旧关系型派生由服务端推导",
+            "enum": [
+              "String",
+              "Integer",
+              "Decimal",
+              "Boolean",
+              "Date",
+              "DateTime",
+              "enum"
+            ],
+            "title": "Value Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_name"
+        ],
+        "title": "OntologyPropertyItem",
+        "type": "object"
+      },
+      "OntologyRelationTypeStatusRequest": {
+        "description": "本体关系类型状态迁移请求（deprecated 仅随对象类型级联，不接受手动迁移）",
+        "properties": {
+          "status": {
+            "description": "目标状态（上限=两侧对象类型状态的较低者，关系类型不得高于任一端）",
+            "enum": [
+              "draft",
+              "experimental",
+              "certified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "OntologyRelationTypeStatusRequest",
+        "type": "object"
+      },
+      "OntologyRelationTypeUpsertRequest": {
+        "description": "本体关系类型创建/编辑请求（relation_type_name 由路径参数携带）",
+        "properties": {
+          "allow_overwrite": {
+            "default": false,
+            "description": "编辑既有关系类型时为 True",
+            "title": "Allow Overwrite",
+            "type": "boolean"
+          },
+          "confirm_destructive": {
+            "default": false,
+            "description": "破坏性变更（连接对象类型/关联列/基数变更）显式确认",
+            "title": "Confirm Destructive",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "description": "关系类型描述",
+            "maxLength": 1024,
+            "title": "Description",
+            "type": "string"
+          },
+          "from_columns": {
+            "description": "起始侧关联列（属性API名）",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "From Columns",
+            "type": "array"
+          },
+          "from_display_name": {
+            "default": "",
+            "description": "正向方向展示名",
+            "maxLength": 128,
+            "title": "From Display Name",
+            "type": "string"
+          },
+          "from_object_type_name": {
+            "description": "起始对象类型API名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "From Object Type Name",
+            "type": "string"
+          },
+          "from_verbalize": {
+            "default": "",
+            "description": "正向自然语言模式串，如 \"{from} 归属于 {to}\"",
+            "maxLength": 512,
+            "title": "From Verbalize",
+            "type": "string"
+          },
+          "multiplicity": {
+            "default": "many_to_one",
+            "description": "基数（多对多走 junction 对象类型表达）",
+            "enum": [
+              "many_to_one",
+              "one_to_one"
+            ],
+            "title": "Multiplicity",
+            "type": "string"
+          },
+          "to_columns": {
+            "description": "目标侧关联列（必须引用对方标识属性）",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "To Columns",
+            "type": "array"
+          },
+          "to_display_name": {
+            "default": "",
+            "description": "反向方向展示名",
+            "maxLength": 128,
+            "title": "To Display Name",
+            "type": "string"
+          },
+          "to_object_type_name": {
+            "description": "目标对象类型API名",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "To Object Type Name",
+            "type": "string"
+          },
+          "to_verbalize": {
+            "default": "",
+            "description": "反向自然语言模式串",
+            "maxLength": 512,
+            "title": "To Verbalize",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_object_type_name",
+          "to_object_type_name",
+          "from_columns",
+          "to_columns"
+        ],
+        "title": "OntologyRelationTypeUpsertRequest",
+        "type": "object"
+      },
+      "OntologySourceBindingRequest": {
+        "description": "对象类型数据源绑定请求；对象属性直接映射物理列。",
+        "properties": {
+          "column_mappings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "{对象属性API名: 物理列名}",
+            "title": "Column Mappings",
+            "type": "object"
+          },
+          "datasource_group_id": {
+            "description": "数据源组 ID",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Datasource Group Id",
+            "type": "string"
+          },
+          "physical_table": {
+            "description": "物理表或 View 名",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Physical Table",
+            "type": "string"
+          },
+          "source_kind": {
+            "description": "来源类型",
+            "enum": [
+              "table",
+              "view"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "datasource_group_id",
+          "physical_table",
+          "source_kind"
+        ],
+        "title": "OntologySourceBindingRequest",
+        "type": "object"
+      },
+      "OntologyUpsertRequest": {
+        "description": "本体创建/编辑请求（本体名由路径参数携带；纯语义容器不绑数据源组）",
+        "properties": {
+          "allow_overwrite": {
+            "default": false,
+            "description": "编辑既有活跃本体时为 True",
+            "title": "Allow Overwrite",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "description": "本体描述",
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "default": "",
+            "description": "展示名，缺省用本体名",
+            "maxLength": 128,
+            "title": "Display Name",
+            "type": "string"
+          }
+        },
+        "title": "OntologyUpsertRequest",
+        "type": "object"
+      },
+      "OntologyWhere": {
+        "description": "对象查询过滤树（对齐 Palantir search/aggregate 共用 where 形状）。\n\n组节点：and / or / not（children 递归，最多 3 层、50 节点）；\n叶子节点：eq/ne/contains/gt/gte/lt/lte/in/is_null/is_not_null。",
+        "properties": {
+          "children": {
+            "description": "组子条件",
+            "items": {
+              "$ref": "#/components/schemas/OntologyWhere"
+            },
+            "maxItems": 50,
+            "title": "Children",
+            "type": "array"
+          },
+          "operator": {
+            "description": "组操作符或叶子比较操作符",
+            "enum": [
+              "and",
+              "or",
+              "not",
+              "eq",
+              "ne",
+              "contains",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in",
+              "is_null",
+              "is_not_null"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "property": {
+            "default": "",
+            "description": "叶子属性 API 名",
+            "maxLength": 128,
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "description": "叶子比较值",
+            "maxLength": 512,
+            "title": "Value",
+            "type": "string"
+          },
+          "values": {
+            "description": "in 候选值",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operator"
+        ],
+        "title": "OntologyWhere",
         "type": "object"
       },
       "PanelBatchExecuteRequest": {
@@ -4012,6 +5225,494 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/chatdata/admin/agent-evaluations/case-sets": {
+      "get": {
+        "operationId": "list_agent_evaluation_case_sets_api_chatdata_admin_agent_evaluations_case_sets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Agent Evaluation Case Sets",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      },
+      "post": {
+        "operationId": "save_agent_evaluation_case_set_api_chatdata_admin_agent_evaluations_case_sets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentEvaluationCaseSetSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Save Agent Evaluation Case Set",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      }
+    },
+    "/api/chatdata/admin/agent-evaluations/case-sets/{case_set_id}": {
+      "delete": {
+        "operationId": "delete_agent_evaluation_case_set_api_chatdata_admin_agent_evaluations_case_sets__case_set_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_set_id",
+            "required": true,
+            "schema": {
+              "title": "Case Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Agent Evaluation Case Set",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      },
+      "get": {
+        "operationId": "get_agent_evaluation_case_set_api_chatdata_admin_agent_evaluations_case_sets__case_set_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_set_id",
+            "required": true,
+            "schema": {
+              "title": "Case Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Agent Evaluation Case Set",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      }
+    },
+    "/api/chatdata/admin/agent-evaluations/runs": {
+      "get": {
+        "operationId": "list_agent_evaluation_runs_api_chatdata_admin_agent_evaluations_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "case_set_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case Set Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Agent Evaluation Runs",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      },
+      "post": {
+        "operationId": "create_agent_evaluation_run_api_chatdata_admin_agent_evaluations_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentEvaluationRunCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Create Agent Evaluation Run",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      }
+    },
+    "/api/chatdata/admin/agent-evaluations/runs/{run_id}": {
+      "delete": {
+        "operationId": "delete_agent_evaluation_run_api_chatdata_admin_agent_evaluations_runs__run_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Agent Evaluation Run",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      },
+      "get": {
+        "operationId": "get_agent_evaluation_run_api_chatdata_admin_agent_evaluations_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Agent Evaluation Run",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      },
+      "put": {
+        "operationId": "save_agent_evaluation_run_api_chatdata_admin_agent_evaluations_runs__run_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentEvaluationRunSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Save Agent Evaluation Run",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      }
+    },
+    "/api/chatdata/admin/agent-evaluations/runs/{run_id}/status": {
+      "put": {
+        "operationId": "update_agent_evaluation_task_status_api_chatdata_admin_agent_evaluations_runs__run_id__status_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentEvaluationTaskStatusUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Update Agent Evaluation Task Status",
+        "tags": [
+          "ChatData 智能体评测"
+        ]
+      }
+    },
     "/api/chatdata/admin/agent-schedules": {
       "get": {
         "description": "全量任务分页列表（跨用户），附执行统计；支持启停/是否过期过滤。",
@@ -5370,252 +7071,6 @@
         ]
       }
     },
-    "/api/chatdata/admin/datasources/{datasource_id}/semantic-configs/{config_id}/evaluation-cases": {
-      "get": {
-        "description": "后台读取公共指标集场景的评测测试集。",
-        "operationId": "get_admin_scene_evaluation_cases_api_chatdata_admin_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Get Admin Scene Evaluation Cases",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      },
-      "put": {
-        "description": "后台保存公共指标集场景的评测测试集。",
-        "operationId": "save_admin_scene_evaluation_cases_api_chatdata_admin_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccuracyEvaluationCasesUpsertRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Save Admin Scene Evaluation Cases",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/admin/datasources/{datasource_id}/semantic-configs/{config_id}/evaluation-cases/draft-case": {
-      "post": {
-        "description": "后台用 LLM 生成公共指标集评测用例草稿。",
-        "operationId": "draft_admin_scene_evaluation_case_api_chatdata_admin_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_draft_case_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccuracyEvaluationDraftCaseRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Draft Admin Scene Evaluation Case",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/admin/datasources/{datasource_id}/semantic-configs/{config_id}/evaluation-cases/generate": {
-      "post": {
-        "description": "后台按公共指标集生成场景评测测试集草稿，不直接保存。",
-        "operationId": "generate_admin_scene_evaluation_cases_api_chatdata_admin_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_generate_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Generate Admin Scene Evaluation Cases",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
     "/api/chatdata/admin/datasources/{datasource_id}/semantic-configs/{config_id}/history-learning": {
       "post": {
         "description": "后台基于公共指标集的查询历史生成维护建议。",
@@ -5990,6 +7445,54 @@
           }
         ],
         "summary": "Update Datasource Table Groups",
+        "tags": [
+          "ChatData 数据源管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/datasources/{datasource_id}/tables": {
+      "get": {
+        "description": "获取单个数据源组内的表或 View，用于按组懒加载物理元数据。",
+        "operationId": "get_admin_datasource_tables_api_chatdata_admin_datasources__datasource_id__tables_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "datasource_id",
+            "required": true,
+            "schema": {
+              "title": "Datasource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Admin Datasource Tables",
         "tags": [
           "ChatData 数据源管理（Admin）"
         ]
@@ -6457,195 +7960,6 @@
         ]
       }
     },
-    "/api/chatdata/admin/evaluations/accuracy/run-stream": {
-      "post": {
-        "description": "后台流式运行公共指标集准确率评测，逐条返回用例结果。",
-        "operationId": "run_admin_accuracy_evaluation_stream_api_chatdata_admin_evaluations_accuracy_run_stream_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccuracyEvaluationRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              },
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent event stream"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Run Admin Accuracy Evaluation Stream",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/admin/evaluations/accuracy/runs": {
-      "get": {
-        "description": "后台查询公共指标集评测历史批次。",
-        "operationId": "list_admin_accuracy_evaluation_runs_api_chatdata_admin_evaluations_accuracy_runs_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "datasource_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Datasource Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "semantic_config_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Semantic Config Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "List Admin Accuracy Evaluation Runs",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/admin/evaluations/accuracy/runs/{run_id}": {
-      "get": {
-        "description": "后台查询公共指标集评测历史详情。",
-        "operationId": "get_admin_accuracy_evaluation_run_detail_api_chatdata_admin_evaluations_accuracy_runs__run_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Get Admin Accuracy Evaluation Run Detail",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
     "/api/chatdata/admin/meta/enums": {
       "get": {
         "description": "全局枚举列表（keyword 按名称/说明模糊过滤；business_domain 按域过滤，不传返回全部域）。",
@@ -7034,6 +8348,1649 @@
         "summary": "List Meta Global Enum Refs",
         "tags": [
           "ChatData 元数据管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/action-types": {
+      "get": {
+        "operationId": "list_ontology_action_types_api_chatdata_admin_meta_ontology_action_types_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "object_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Object Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Ontology Action Types",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}": {
+      "delete": {
+        "operationId": "delete_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Ontology Action Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      },
+      "get": {
+        "operationId": "get_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Ontology Action Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyActionTypeUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Upsert Ontology Action Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/execute": {
+      "post": {
+        "operationId": "execute_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__execute_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyActionTypeExecuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Execute Ontology Action Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/executions": {
+      "get": {
+        "operationId": "list_ontology_action_type_executions_api_chatdata_admin_meta_ontology_action_types__action_type_name__executions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "object_key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Object Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Ontology Action Type Executions",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/executions/{execution_id}/revert": {
+      "post": {
+        "operationId": "revert_ontology_action_execution_api_chatdata_admin_meta_ontology_action_types__action_type_name__executions__execution_id__revert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "title": "Execution Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Revert Ontology Action Execution",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/test-run": {
+      "post": {
+        "operationId": "test_run_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__test_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_type_name",
+            "required": true,
+            "schema": {
+              "title": "Action Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyActionTypeTestRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Test Run Ontology Action Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/consistency-check": {
+      "get": {
+        "description": "本体物理来源一致性健康巡检（管理端手动触发）。",
+        "operationId": "check_ontology_model_consistency_api_chatdata_admin_meta_ontology_consistency_check_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Check Ontology Model Consistency",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/modeling/apply": {
+      "post": {
+        "description": "摘要锁定后事务化导入；任一对象、绑定或关系失败则整体回滚。",
+        "operationId": "apply_ontology_modeling_file_api_chatdata_admin_meta_ontology_modeling_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyModelingApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Apply Ontology Modeling File",
+        "tags": [
+          "ChatData 本体建模导入（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/modeling/preview": {
+      "post": {
+        "description": "解析建模文件并返回文件所声明数据源组内的物理表/占用/类型/关系校验预览。",
+        "operationId": "preview_ontology_modeling_file_api_chatdata_admin_meta_ontology_modeling_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyModelingPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Preview Ontology Modeling File",
+        "tags": [
+          "ChatData 本体建模导入（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types": {
+      "get": {
+        "operationId": "list_ontology_object_types_api_chatdata_admin_meta_ontology_object_types_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Ontology Object Types",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}": {
+      "delete": {
+        "operationId": "delete_ontology_object_type_api_chatdata_admin_meta_ontology_object_types__object_type_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Ontology Object Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      },
+      "get": {
+        "operationId": "get_ontology_object_type_api_chatdata_admin_meta_ontology_object_types__object_type_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Ontology Object Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_ontology_object_type_api_chatdata_admin_meta_ontology_object_types__object_type_name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyObjectTypeUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Upsert Ontology Object Type",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}/objects": {
+      "get": {
+        "description": "对象实例分页列表（按标题键/主键搜索；只读投影）。",
+        "operationId": "list_ontology_objects_api_chatdata_admin_meta_ontology_object_types__object_type_name__objects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "semantic_config_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Semantic Config Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member_datasource_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Member Datasource Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Ontology Objects",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}/objects/read": {
+      "get": {
+        "description": "按对象主键读取一个对象实例（数据库只读投影，不落对象存储）。",
+        "operationId": "read_ontology_object_api_chatdata_admin_meta_ontology_object_types__object_type_name__objects_read_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "object_key",
+            "required": true,
+            "schema": {
+              "title": "Object Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "semantic_config_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Semantic Config Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member_datasource_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Member Datasource Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member_datasource_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Member Datasource Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Read Ontology Object",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}/objects/search": {
+      "post": {
+        "description": "通用对象实例查询：关键词、属性过滤、排序、分页和总数（只读投影）。\n\n单 member 保持原 ``objects[]`` 契约；显式传多个 member 时走多机构统一\n``results[]`` 契约（与指标层一致），逐机构并行查询。",
+        "operationId": "search_ontology_objects_api_chatdata_admin_meta_ontology_object_types__object_type_name__objects_search_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyObjectSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Search Ontology Objects",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}/ontology": {
+      "post": {
+        "operationId": "change_ontology_object_type_ontology_api_chatdata_admin_meta_ontology_object_types__object_type_name__ontology_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyObjectTypeOntologyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Change Ontology Object Type Ontology",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}/source-binding": {
+      "put": {
+        "operationId": "set_ontology_object_source_binding_api_chatdata_admin_meta_ontology_object_types__object_type_name__source_binding_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologySourceBindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Set Ontology Object Source Binding",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/object-types/{object_type_name}/status": {
+      "post": {
+        "operationId": "change_ontology_object_type_status_api_chatdata_admin_meta_ontology_object_types__object_type_name__status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_type_name",
+            "required": true,
+            "schema": {
+              "title": "Object Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyObjectTypeStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Change Ontology Object Type Status",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/ontologies": {
+      "get": {
+        "operationId": "list_ontologies_api_chatdata_admin_meta_ontology_ontologies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Ontologies",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/ontologies/{ontology_name}": {
+      "delete": {
+        "operationId": "delete_ontology_api_chatdata_admin_meta_ontology_ontologies__ontology_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ontology_name",
+            "required": true,
+            "schema": {
+              "title": "Ontology Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Ontology",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_ontology_api_chatdata_admin_meta_ontology_ontologies__ontology_name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ontology_name",
+            "required": true,
+            "schema": {
+              "title": "Ontology Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Upsert Ontology",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/relation-types": {
+      "get": {
+        "operationId": "list_ontology_relations_api_chatdata_admin_meta_ontology_relation_types_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_object_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From Object Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_object_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Object Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Ontology Relations",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/relation-types/{relation_type_name}": {
+      "delete": {
+        "operationId": "delete_ontology_relation_api_chatdata_admin_meta_ontology_relation_types__relation_type_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relation_type_name",
+            "required": true,
+            "schema": {
+              "title": "Relation Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Delete Ontology Relation",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_ontology_relation_api_chatdata_admin_meta_ontology_relation_types__relation_type_name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relation_type_name",
+            "required": true,
+            "schema": {
+              "title": "Relation Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyRelationTypeUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Upsert Ontology Relation",
+        "tags": [
+          "ChatData 本体管理（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/meta/ontology/relation-types/{relation_type_name}/status": {
+      "post": {
+        "operationId": "change_ontology_relation_status_api_chatdata_admin_meta_ontology_relation_types__relation_type_name__status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relation_type_name",
+            "required": true,
+            "schema": {
+              "title": "Relation Type Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyRelationTypeStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Change Ontology Relation Status",
+        "tags": [
+          "ChatData 本体管理（Admin）"
         ]
       }
     },
@@ -13317,252 +16274,6 @@
         ]
       }
     },
-    "/api/chatdata/datasources/{datasource_id}/semantic-configs/{config_id}/evaluation-cases": {
-      "get": {
-        "description": "读取个人指标集场景的评测测试集。",
-        "operationId": "get_scene_evaluation_cases_api_chatdata_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Get Scene Evaluation Cases",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      },
-      "put": {
-        "description": "保存个人指标集场景的评测测试集。",
-        "operationId": "save_scene_evaluation_cases_api_chatdata_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccuracyEvaluationCasesUpsertRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Save Scene Evaluation Cases",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/datasources/{datasource_id}/semantic-configs/{config_id}/evaluation-cases/draft-case": {
-      "post": {
-        "description": "用 LLM 生成个人指标集评测用例草稿。",
-        "operationId": "draft_scene_evaluation_case_api_chatdata_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_draft_case_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccuracyEvaluationDraftCaseRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Draft Scene Evaluation Case",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/datasources/{datasource_id}/semantic-configs/{config_id}/evaluation-cases/generate": {
-      "post": {
-        "description": "按个人指标集生成场景评测测试集草稿，不直接保存。",
-        "operationId": "generate_scene_evaluation_cases_api_chatdata_datasources__datasource_id__semantic_configs__config_id__evaluation_cases_generate_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Generate Scene Evaluation Cases",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
     "/api/chatdata/datasources/{datasource_id}/semantic-configs/{config_id}/history-learning": {
       "post": {
         "description": "基于个人指标集的查询历史生成维护建议。",
@@ -13816,195 +16527,6 @@
         "summary": "Get Datasource Column Dict",
         "tags": [
           "ChatData 数据源（普通）"
-        ]
-      }
-    },
-    "/api/chatdata/evaluations/accuracy/run-stream": {
-      "post": {
-        "description": "流式运行个人指标集准确率评测，逐条返回用例结果。",
-        "operationId": "run_accuracy_evaluation_stream_api_chatdata_evaluations_accuracy_run_stream_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccuracyEvaluationRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              },
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent event stream"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Run Accuracy Evaluation Stream",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/evaluations/accuracy/runs": {
-      "get": {
-        "description": "查询个人指标集评测历史批次。",
-        "operationId": "list_accuracy_evaluation_runs_api_chatdata_evaluations_accuracy_runs_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "datasource_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Datasource Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "semantic_config_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Semantic Config Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "List Accuracy Evaluation Runs",
-        "tags": [
-          "ChatData 语义评估"
-        ]
-      }
-    },
-    "/api/chatdata/evaluations/accuracy/runs/{run_id}": {
-      "get": {
-        "description": "查询个人指标集评测历史详情。",
-        "operationId": "get_accuracy_evaluation_run_detail_api_chatdata_evaluations_accuracy_runs__run_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Get Accuracy Evaluation Run Detail",
-        "tags": [
-          "ChatData 语义评估"
         ]
       }
     },

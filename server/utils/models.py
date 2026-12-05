@@ -733,143 +733,58 @@ class ChatDataSkillFavorite(Base):
     )
 
 
-class ChatDataEvalCaseSet(Base):
-    """ChatData 评测测试集表"""
+class ChatDataAgentEvalCaseSet(Base):
+    """ChatData 智能体评测集表"""
 
-    __tablename__ = "chat_data_eval_case_set"
+    __tablename__ = "chat_data_agent_eval_case_set"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     case_set_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    datasource_id: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    semantic_config_id: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
     case_set_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    business_domain: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    version_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
-    case_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    case_set_status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", server_default="active")
+    case_markdown: Mapped[str] = mapped_column(MediumTextType, nullable=False)
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
     )
-    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("case_set_id", name="uniq_eval_case_set_id"),
-        Index("idx_eval_case_set_scene", "datasource_id", "semantic_config_id"),
-        Index("idx_eval_case_set_status", "case_set_status", "update_time"),
+        UniqueConstraint("case_set_id", name="uniq_agent_eval_case_set_id"),
+        Index("idx_agent_eval_case_set_update", "update_time"),
     )
 
 
-class ChatDataEvalCase(Base):
-    """ChatData 评测用例表"""
+class ChatDataAgentEvalRun(Base):
+    """ChatData 智能体评测运行表"""
 
-    __tablename__ = "chat_data_eval_case"
+    __tablename__ = "chat_data_agent_eval_run"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
     case_set_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    case_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    nl_text: Mapped[str] = mapped_column(Text, nullable=False)
-    gold_dsl_text: Mapped[str] = mapped_column(MediumTextType, nullable=False)
-    gold_sql_text: Mapped[str] = mapped_column(MediumTextType, nullable=False)
-    query_type: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="aggregation", server_default="aggregation"
+    task_description: Mapped[str] = mapped_column(String(128), nullable=False)
+    env_description: Mapped[str] = mapped_column(MediumTextType, nullable=False)
+    task_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="not_started", server_default="not_started"
     )
-    case_difficulty: Mapped[str] = mapped_column(String(32), nullable=False, default="easy", server_default="easy")
-    case_source: Mapped[str] = mapped_column(String(32), nullable=False, default="human", server_default="human")
-    business_domain: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    enabled_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1, server_default="1")
-    sort_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    task_result: Mapped[str] = mapped_column(MediumTextType, nullable=False)
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
     )
-    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("case_set_id", "case_id", name="uniq_eval_case_set_case"),
-        Index("idx_eval_case_set_id", "case_set_id"),
-        Index("idx_eval_case_type", "query_type"),
-        Index("idx_eval_case_source", "case_source"),
-    )
-
-
-class ChatDataEvalRun(Base):
-    """ChatData 评测运行记录表"""
-
-    __tablename__ = "chat_data_eval_run"
-
-    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
-    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    case_set_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
-    datasource_id: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    semantic_config_id: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    run_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="live", server_default="live")
-    run_status: Mapped[str] = mapped_column(String(32), nullable=False, default="running", server_default="running")
-    request_payload: Mapped[str] = mapped_column(MediumTextType, nullable=False)
-    summary_payload: Mapped[str | None] = mapped_column(MediumTextType)
-    total_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    scored_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    passed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    semantic_accuracy_bp: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    error_message: Mapped[str | None] = mapped_column(Text)
-    started_time: Mapped[datetime | None] = mapped_column(DateTime)
-    finished_time: Mapped[datetime | None] = mapped_column(DateTime)
-    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
-    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
-    update_time: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
-    )
-    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-
-    __table_args__ = (
-        UniqueConstraint("run_id", name="uniq_eval_run_id"),
-        Index("idx_eval_run_scene", "datasource_id", "semantic_config_id", "create_time"),
-        Index("idx_eval_run_status", "run_status", "create_time"),
-    )
-
-
-class ChatDataEvalRunCase(Base):
-    """ChatData 评测单用例结果表"""
-
-    __tablename__ = "chat_data_eval_run_case"
-
-    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
-    run_case_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    case_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    case_status: Mapped[str] = mapped_column(String(32), nullable=False, default="running", server_default="running")
-    result_payload: Mapped[str | None] = mapped_column(MediumTextType)
-    semantic_accuracy_bp: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    elapsed_ms: Mapped[int | None] = mapped_column(Integer)
-    error_message: Mapped[str | None] = mapped_column(Text)
-    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
-    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
-    update_time: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
-    )
-    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
-
-    __table_args__ = (
-        UniqueConstraint("run_case_id", name="uniq_eval_run_case_id"),
-        UniqueConstraint("run_id", "case_id", name="uniq_eval_run_case"),
-        Index("idx_eval_run_case_run", "run_id"),
-        Index("idx_eval_run_case_case", "case_id"),
+        UniqueConstraint("run_id", name="uniq_agent_eval_run_id"),
+        Index("idx_agent_eval_run_set", "case_set_id", "create_time"),
     )
 
 

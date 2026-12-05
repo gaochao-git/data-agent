@@ -36,7 +36,6 @@ import {
   syncRelationshipColumnsFromConditions,
 } from '../utils'
 import type { DatasourceColumnDictPayload, DatasourceSemanticHealthResult, SemanticHistoryLearningSuggestion } from '../api'
-import SemanticEvaluationDrawer from './semantic/SemanticEvaluationDrawer.vue'
 import SemanticHealthModal from './semantic/SemanticHealthModal.vue'
 import SemanticHistoryLearningDialog from './semantic/SemanticHistoryLearningDialog.vue'
 import BusinessNotesDialog from './semantic/BusinessNotesDialog.vue'
@@ -157,7 +156,6 @@ const sourceTablePanelCollapsed = ref(false)
 const resizingSourcePanel = ref(false)
 let resizeStartX = 0
 let resizeStartWidth = 0
-const showEvaluateDrawer = ref(false)
 const showHistoryLearningDialog = ref(false)
 // 空态引导：管理员=自助建模型；用户侧按后台功能开关决定「引导建模型」还是「联系管理员」
 const emptyStateHint = computed(() => {
@@ -201,11 +199,8 @@ const isActiveConfigDirty = computed(() => {
   return buildConfigSignature(activeConfig.value) !== saved
 })
 
-const hasUnsavedSemanticConfig = computed(() => isActiveConfigDirty.value || isFieldRowsDirty.value)
-const canOpenEvaluation = computed(() => Boolean(activeConfig.value && props.datasourceId))
-
-// 评测 / 历史学习入口开关：当前阶段暂停暴露（组件、composable 与后端 API 均保留，置 true 即恢复）
-const SHOW_EVALUATION_ENTRY = false
+// 历史学习入口开关：当前阶段暂停暴露（组件与后端 API 均保留，置 true 即恢复）
+const SHOW_HISTORY_LEARNING_ENTRY = false
 
 // 语义模型健康校验（管理员入口，校验范围=当前数据源的缓存表结构 + 全部语义模型）
 const checkingHealth = ref(false)
@@ -529,11 +524,6 @@ const saveConfig = async (config: SemanticConfigItem) => {
   } finally {
     savingId.value = null
   }
-}
-
-const openEvaluateDrawer = () => {
-  if (!activeConfig.value) return
-  showEvaluateDrawer.value = true
 }
 
 // 删除配置
@@ -2172,20 +2162,12 @@ defineExpose({
                   </template>
                 </button>
                 <button
-                  v-if="SHOW_EVALUATION_ENTRY"
+                  v-if="SHOW_HISTORY_LEARNING_ENTRY"
                   class="px-3 py-1.5 rounded-md text-xs whitespace-nowrap border border-gray-200 bg-white text-gray-600 transition-all duration-150 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   :disabled="!activeConfig || !canManageConfig(activeConfig)"
                   @click="openHistoryLearningDialog"
                 >
                   <i class="fa-solid fa-graduation-cap mr-1"></i>历史学习
-                </button>
-                <button
-                  v-if="SHOW_EVALUATION_ENTRY"
-                  class="px-3 py-1.5 rounded-md text-xs whitespace-nowrap border border-gray-200 bg-white text-gray-600 transition-all duration-150 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                  :disabled="!canOpenEvaluation"
-                  @click="openEvaluateDrawer"
-                >
-                  <i class="fa-solid fa-vial-circle-check mr-1"></i>评测
                 </button>
                 <button
                   :class="[
@@ -2736,14 +2718,6 @@ defineExpose({
         </div>
       </div>
     </div>
-
-    <SemanticEvaluationDrawer
-      v-model:visible="showEvaluateDrawer"
-      :datasource-id="props.datasourceId"
-      :config="activeConfig"
-      :has-unsaved-semantic-config="hasUnsavedSemanticConfig"
-      :admin-mode="props.adminMode"
-    />
 
     <RelationshipEditorDialog
       v-model:visible="showRelationshipEditor"

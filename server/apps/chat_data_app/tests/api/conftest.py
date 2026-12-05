@@ -27,7 +27,6 @@ import auth  # noqa: E402
 from apps.chat_data_app.bootstrap import initialize_chat_data_app  # noqa: E402
 from apps.chat_data_app.routers import datasource_admin as datasource_admin_routes  # noqa: E402
 from apps.chat_data_app.routers import datasource_public as datasource_public_routes  # noqa: E402
-from apps.chat_data_app.routers import evaluation as evaluation_routes  # noqa: E402
 from apps.chat_data_app.routers import semantic_config as semantic_config_routes  # noqa: E402
 from apps.chat_data_app.routers.dashboard_internal import router as dashboard_internal_router  # noqa: E402
 from apps.chat_data_app.routers.query_internal import router as query_internal_router  # noqa: E402
@@ -86,8 +85,6 @@ def _patch_test_services(monkeypatch, manager):
     monkeypatch.setattr(datasource_admin_routes, "get_datasource_manager", lambda: manager)
     monkeypatch.setattr(datasource_admin_routes, "get_semantic_config_service", lambda: semantic_service)
     monkeypatch.setattr(datasource_public_routes, "get_datasource_manager", lambda: manager)
-    monkeypatch.setattr(evaluation_routes, "get_datasource_manager", lambda: manager)
-    monkeypatch.setattr(evaluation_routes, "get_semantic_config_service", lambda: semantic_service)
     monkeypatch.setattr(semantic_config_routes, "get_datasource_manager", lambda: manager)
     monkeypatch.setattr(semantic_config_routes, "get_semantic_config_service", lambda: semantic_service)
     monkeypatch.setattr(query_providers, "get_datasource_manager", lambda: manager)

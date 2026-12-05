@@ -882,49 +882,57 @@ class SemanticHistoryLearningRequest(BaseModel):
     include_failed: bool = Field(default=True, description="是否包含失败的智能问数/可视化查询")
 
 
-class AccuracyEvaluationRunRequest(BaseModel):
-    """智能问数准确率评测请求"""
+class AgentEvaluationCaseSetSaveRequest(BaseModel):
+    """保存智能体评测集请求。"""
 
-    datasource_id: str = Field(..., description="数据源 ID")
-    semantic_config_id: str = Field(..., description="语义配置 ID")
-    model_id: str | None = Field(default=None, description="模型 ID")
-    agent_id: Literal["chat_data"] = Field(default="chat_data", description="Agent ID")
-    query_mode: str = Field(default="query", description="智能问数模式")
-    limit: int | None = Field(default=10, ge=1, le=200, description="最多评测用例数")
-    case_ids: list[str] = Field(default_factory=list, description="指定评测用例 ID")
-    include_traces: bool = Field(default=False, description="是否返回完整工具轨迹")
-    local_compile: bool = Field(default=True, description="是否本地重新编译 DSL")
-    skip_execution: bool = Field(default=True, description="是否跳过 SQL 执行")
-    request_timeout: float = Field(default=180.0, ge=1, le=600, description="单次问答超时时间")
+    case_set_id: str | None = Field(default=None, max_length=64, description="评测集稳定 ID；为空时新建")
+    case_set_name: str = Field(..., min_length=1, max_length=128, description="评测集名称")
+    case_markdown: str = Field(..., min_length=1, max_length=2_000_000, description="问题与标准答案 Markdown")
 
+    @field_validator("case_set_id", "case_set_name", "case_markdown", mode="before")
+    @classmethod
+    def _strip_agent_evaluation_case_set_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
 
-class AccuracyEvaluationCase(BaseModel):
-    """当前场景准确率评测用例。"""
-
-    id: str = Field(..., description="用例 ID")
-    nl: str = Field(..., min_length=1, description="自然语言问题")
-    gold_dsl: dict[str, Any] = Field(default_factory=dict, description="标准 DSL")
-    gold_sql: str = Field(default="", description="标准 SQL")
-    query_type: Literal["filter", "join", "aggregation", "subquery"] = Field(
-        default="aggregation", description="查询类型"
-    )
-    difficulty: Literal["easy", "medium", "hard"] = Field(default="easy", description="难度")
-    source: Literal["human", "llm"] = Field(default="human", description="来源")
-    business_domain: str = Field(..., min_length=1, description="业务域")
+    @field_validator("case_set_id", mode="after")
+    @classmethod
+    def _empty_case_set_id_as_none(cls, value: str | None) -> str | None:
+        return value or None
 
 
-class AccuracyEvaluationCasesUpsertRequest(BaseModel):
-    """保存评测用例列表请求。"""
+class AgentEvaluationRunCreateRequest(BaseModel):
+    """创建人工智能体测试记录。"""
 
-    business_domain: str | None = Field(default=None, description="业务域")
-    cases: list[AccuracyEvaluationCase] = Field(default_factory=list, description="评测用例列表")
+    case_set_id: str = Field(..., min_length=1, max_length=64, description="评测集 ID")
+    task_description: str = Field(..., min_length=1, max_length=128, description="本次测试的目的和范围")
+
+    @field_validator("case_set_id", "task_description", mode="before")
+    @classmethod
+    def _strip_agent_evaluation_run_create_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
 
 
-class AccuracyEvaluationDraftCaseRequest(BaseModel):
-    """生成单条评测用例草稿请求。"""
+AgentEvaluationTaskStatus = Literal["not_started", "in_progress", "completed"]
 
-    hint: str | None = Field(default=None, description="可选生成方向")
-    existing_questions: list[str] = Field(default_factory=list, description="已有问题，用于避免重复")
+
+class AgentEvaluationRunSaveRequest(BaseModel):
+    """保存人工测试记录。"""
+
+    task_description: str = Field(..., min_length=1, max_length=128, description="本次测试的目的和范围")
+    env_description: str = Field(..., min_length=1, max_length=1000, description="测试环境说明")
+    task_status: AgentEvaluationTaskStatus = Field(..., description="任务状态：未开始、进行中或已完成")
+    task_result: str = Field(..., max_length=2_000_000, description="测试结果文本，可先留空")
+
+    @field_validator("task_description", "env_description", "task_result", mode="before")
+    @classmethod
+    def _strip_agent_evaluation_run_save_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class AgentEvaluationTaskStatusUpdateRequest(BaseModel):
+    """更新评测任务状态。"""
+
+    task_status: AgentEvaluationTaskStatus = Field(..., description="任务状态：未开始、进行中或已完成")
 
 
 # ============ 树形过滤条件模型（参考 Cube.js 设计）============

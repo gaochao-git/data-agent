@@ -475,118 +475,45 @@ CREATE TABLE `chat_data_sql_result_cache` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData SQL结果缓存表';
 """
 
-MYSQL_CHAT_DATA_EVAL_CASE_SET_TABLE = """
-CREATE TABLE `chat_data_eval_case_set` (
+MYSQL_CHAT_DATA_AGENT_EVAL_CASE_SET_TABLE = """
+CREATE TABLE `chat_data_agent_eval_case_set` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '测试集ID',
-  `datasource_id` varchar(128) NOT NULL DEFAULT '' COMMENT '数据源ID',
-  `semantic_config_id` varchar(128) NOT NULL DEFAULT '' COMMENT '指标集ID',
-  `case_set_name` varchar(128) NOT NULL DEFAULT '' COMMENT '测试集名称',
-  `business_domain` varchar(128) NOT NULL DEFAULT '' COMMENT '业务域',
-  `version_no` int NOT NULL DEFAULT '1' COMMENT '版本号',
-  `case_count` int NOT NULL DEFAULT '0' COMMENT '用例数量',
-  `case_set_status` varchar(32) NOT NULL DEFAULT 'active' COMMENT '测试集状态',
+  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
+  `case_set_name` varchar(128) NOT NULL DEFAULT '' COMMENT '评测集名称',
+  `case_markdown` mediumtext NOT NULL COMMENT '问题与标准答案Markdown',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
   `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_eval_case_set_id` (`case_set_id`),
-  KEY `idx_eval_case_set_scene` (`datasource_id`, `semantic_config_id`),
-  KEY `idx_eval_case_set_status` (`case_set_status`, `update_time`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData评测测试集表';
+  UNIQUE KEY `uniq_agent_eval_case_set_id` (`case_set_id`),
+  KEY `idx_agent_eval_case_set_update` (`update_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测集表';
 """
 
-MYSQL_CHAT_DATA_EVAL_CASE_TABLE = """
-CREATE TABLE `chat_data_eval_case` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '测试集ID',
-  `case_id` varchar(128) NOT NULL DEFAULT '' COMMENT '用例ID',
-  `nl_text` text NOT NULL COMMENT '自然语言问题',
-  `gold_dsl_text` mediumtext NOT NULL COMMENT '标准DSL JSON',
-  `gold_sql_text` mediumtext NOT NULL COMMENT '标准SQL',
-  `query_type` varchar(32) NOT NULL DEFAULT 'aggregation' COMMENT '查询类型',
-  `case_difficulty` varchar(32) NOT NULL DEFAULT 'easy' COMMENT '难度',
-  `case_source` varchar(32) NOT NULL DEFAULT 'human' COMMENT '来源',
-  `business_domain` varchar(128) NOT NULL DEFAULT '' COMMENT '业务域',
-  `enabled_flag` tinyint NOT NULL DEFAULT '1' COMMENT '是否启用: 0-否, 1-是',
-  `sort_no` int NOT NULL DEFAULT '0' COMMENT '排序号',
-  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
-  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_eval_case_set_case` (`case_set_id`, `case_id`),
-  KEY `idx_eval_case_set_id` (`case_set_id`),
-  KEY `idx_eval_case_type` (`query_type`),
-  KEY `idx_eval_case_source` (`case_source`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData评测用例表';
-"""
-
-MYSQL_CHAT_DATA_EVAL_RUN_TABLE = """
-CREATE TABLE `chat_data_eval_run` (
+MYSQL_CHAT_DATA_AGENT_EVAL_RUN_TABLE = """
+CREATE TABLE `chat_data_agent_eval_run` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `run_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测运行ID',
-  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '测试集ID',
-  `datasource_id` varchar(128) NOT NULL DEFAULT '' COMMENT '数据源ID',
-  `semantic_config_id` varchar(128) NOT NULL DEFAULT '' COMMENT '指标集ID',
-  `user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '用户ID',
-  `run_mode` varchar(32) NOT NULL DEFAULT 'live' COMMENT '评测模式',
-  `run_status` varchar(32) NOT NULL DEFAULT 'running' COMMENT '运行状态',
-  `request_payload` mediumtext NOT NULL COMMENT '请求参数JSON',
-  `summary_payload` mediumtext COMMENT '汇总结果JSON',
-  `total_count` int NOT NULL DEFAULT '0' COMMENT '总用例数',
-  `scored_count` int NOT NULL DEFAULT '0' COMMENT '已评分数',
-  `passed_count` int NOT NULL DEFAULT '0' COMMENT '通过数',
-  `failed_count` int NOT NULL DEFAULT '0' COMMENT '失败数',
-  `semantic_accuracy_bp` int NOT NULL DEFAULT '0' COMMENT '语义准确率万分比',
-  `error_message` text COMMENT '错误信息',
-  `started_time` datetime DEFAULT NULL COMMENT '开始时间',
-  `finished_time` datetime DEFAULT NULL COMMENT '结束时间',
+  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
+  `task_description` varchar(128) NOT NULL DEFAULT '' COMMENT '任务描述',
+  `env_description` mediumtext NOT NULL COMMENT '环境说明',
+  `task_status` varchar(20) NOT NULL DEFAULT 'not_started' COMMENT '状态:not_started/in_progress/completed',
+  `task_result` mediumtext NOT NULL COMMENT '测试结果文本',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
   `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_eval_run_id` (`run_id`),
-  KEY `idx_eval_run_scene` (`datasource_id`, `semantic_config_id`, `create_time`),
-  KEY `idx_eval_run_status` (`run_status`, `create_time`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData评测运行记录表';
-"""
-
-MYSQL_CHAT_DATA_EVAL_RUN_CASE_TABLE = """
-CREATE TABLE `chat_data_eval_run_case` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `run_case_id` varchar(64) NOT NULL DEFAULT '' COMMENT '运行用例结果ID',
-  `run_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测运行ID',
-  `case_id` varchar(128) NOT NULL DEFAULT '' COMMENT '用例ID',
-  `case_status` varchar(32) NOT NULL DEFAULT 'running' COMMENT '运行状态',
-  `result_payload` mediumtext COMMENT '单用例结果JSON',
-  `semantic_accuracy_bp` int NOT NULL DEFAULT '0' COMMENT '语义准确率万分比',
-  `elapsed_ms` int DEFAULT NULL COMMENT '耗时毫秒',
-  `error_message` text COMMENT '错误信息',
-  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
-  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_eval_run_case_id` (`run_case_id`),
-  UNIQUE KEY `uniq_eval_run_case` (`run_id`, `case_id`),
-  KEY `idx_eval_run_case_run` (`run_id`),
-  KEY `idx_eval_run_case_case` (`case_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData评测单用例结果表';
+  UNIQUE KEY `uniq_agent_eval_run_id` (`run_id`),
+  KEY `idx_agent_eval_run_set` (`case_set_id`, `create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测运行表';
 """
 
 MYSQL_CHAT_DATA_ONTOLOGY_SOURCE_BINDING_TABLE = """
@@ -660,10 +587,8 @@ MYSQL_TABLES = [
     MYSQL_CHAT_DATA_QUERY_TASK_TABLE,
     MYSQL_CHAT_DATA_QUERY_EXECUTION_TABLE,
     MYSQL_CHAT_DATA_SQL_RESULT_CACHE_TABLE,
-    MYSQL_CHAT_DATA_EVAL_CASE_SET_TABLE,
-    MYSQL_CHAT_DATA_EVAL_CASE_TABLE,
-    MYSQL_CHAT_DATA_EVAL_RUN_TABLE,
-    MYSQL_CHAT_DATA_EVAL_RUN_CASE_TABLE,
+    MYSQL_CHAT_DATA_AGENT_EVAL_CASE_SET_TABLE,
+    MYSQL_CHAT_DATA_AGENT_EVAL_RUN_TABLE,
     MYSQL_CHAT_DATA_PLUGIN_TABLE,
     MYSQL_CHAT_DATA_PLUGIN_PERMISSION_TABLE,
     MYSQL_CHAT_DATA_ONTOLOGY_SOURCE_BINDING_TABLE,

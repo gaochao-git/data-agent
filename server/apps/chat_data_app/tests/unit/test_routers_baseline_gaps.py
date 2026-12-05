@@ -19,7 +19,6 @@ from fastapi import HTTPException
 
 from apps.chat_data_app.routers import datasource_public as datasource_public_routes
 from apps.chat_data_app.routers import dependencies as dependencies_routes
-from apps.chat_data_app.routers import evaluation as evaluation_routes
 from apps.chat_data_app.routers import query_execution as query_execution_routes
 from apps.chat_data_app.routers import query_favorites as favorites_routes
 from apps.chat_data_app.routers import semantic_config as semantic_config_routes
@@ -44,10 +43,6 @@ CURRENT_USER = SimpleNamespace(user_id="u1", username="tester")
 def payload(response) -> dict:
     """路由返回的 JSONResponse 解成 dict。"""
     return json.loads(response.body.decode("utf-8"))
-
-
-def _raise_http_403(_request):
-    raise HTTPException(status_code=403, detail="无权限")
 
 
 class AlwaysHttpExceptionService:
@@ -440,88 +435,3 @@ async def test_generate_admin_basic_semantic_configs_shields_unexpected_errors(m
 
     assert response["code"] == ErrorCode.CHATDATA_SERVICE_ERROR
     assert response["msg"] == "生成失败，请稍后重试"
-
-
-# --------------------------------------------------------------------------
-# evaluation.py：后台评测流式入口 + 场景测试集路由的异常兜底
-# --------------------------------------------------------------------------
-
-
-def _patch_evaluation(monkeypatch, permission_error=None):
-    monkeypatch.setattr(evaluation_routes, "_get_current_user", lambda _request: CURRENT_USER)
-
-    async def _permission(*_args, **_kwargs):
-        if permission_error is not None:
-            raise permission_error
-        return {"name": "指标集", "id": "cfg-1"}
-
-    monkeypatch.setattr(evaluation_routes, "_ensure_evaluation_semantic_permission", _permission)
-
-
-@pytest.mark.asyncio
-async def test_run_admin_accuracy_stream_forwards_to_shared_route(monkeypatch):
-    """后台入口只做鉴权，之后必须带上 admin_manage=True 转发给共用实现。"""
-    captured = {}
-
-    async def _fake_route(_payload, _request, admin_manage=False):
-        captured["admin_manage"] = admin_manage
-        return "stream-response"
-
-    monkeypatch.setattr(evaluation_routes, "_get_current_user", lambda _request: CURRENT_USER)
-    monkeypatch.setattr(evaluation_routes, "_run_accuracy_evaluation_stream_route", _fake_route)
-
-    result = await evaluation_routes.run_admin_accuracy_evaluation_stream(SimpleNamespace(), REQUEST)
-
-    assert result == "stream-response"
-    assert captured["admin_manage"] is True
-
-
-@pytest.mark.asyncio
-async def test_run_admin_accuracy_stream_returns_error_stream_on_auth_failure(monkeypatch):
-    """鉴权失败时要返回一条 SSE 错误事件，而不是抛异常打断连接。"""
-    monkeypatch.setattr(evaluation_routes, "_get_current_user", _raise_http_403)
-
-    response = await evaluation_routes.run_admin_accuracy_evaluation_stream(SimpleNamespace(), REQUEST)
-
-    assert response.media_type == "text/event-stream"
-
-
-@pytest.mark.asyncio
-async def test_get_scene_evaluation_cases_route_translates_http_exception(monkeypatch):
-    _patch_evaluation(monkeypatch, permission_error=HTTPException(status_code=403, detail="无权限"))
-
-    response = payload(await evaluation_routes._get_scene_evaluation_cases_route("ds-1", "cfg-1", REQUEST))
-
-    assert response["status"] == "error"
-    assert response["msg"] == "无权限"
-
-
-@pytest.mark.asyncio
-async def test_get_scene_evaluation_cases_route_shields_unexpected_errors(monkeypatch):
-    _patch_evaluation(monkeypatch, permission_error=RuntimeError("storage down"))
-
-    response = payload(await evaluation_routes._get_scene_evaluation_cases_route("ds-1", "cfg-1", REQUEST))
-
-    assert response["code"] == ErrorCode.CHATDATA_EVALUATION_CASE_LIST_FAILED
-    # 非 SQL 接口不返回底层错误：统一兜底文案，原始错误只进日志
-    assert response["msg"] == "获取测试集失败"
-
-
-@pytest.mark.asyncio
-async def test_generate_scene_evaluation_cases_route_reports_value_error(monkeypatch):
-    _patch_evaluation(monkeypatch, permission_error=ValueError("配置缺少指标"))
-
-    response = payload(await evaluation_routes._generate_scene_evaluation_cases_route("ds-1", "cfg-1", REQUEST))
-
-    assert response["code"] == ErrorCode.CHATDATA_BAD_REQUEST
-    assert response["msg"] == "配置缺少指标"
-
-
-@pytest.mark.asyncio
-async def test_generate_scene_evaluation_cases_route_shields_unexpected_errors(monkeypatch):
-    _patch_evaluation(monkeypatch, permission_error=RuntimeError("llm down"))
-
-    response = payload(await evaluation_routes._generate_scene_evaluation_cases_route("ds-1", "cfg-1", REQUEST))
-
-    assert response["code"] == ErrorCode.CHATDATA_EVALUATION_HISTORY_FAILED
-    assert response["msg"] == "生成测试集失败"
