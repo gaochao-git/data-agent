@@ -103,6 +103,35 @@ describe('AsyncQueryResult', () => {
     expect(wrapper.find('[data-testid="copy-query-sql"]').exists()).toBe(true)
   })
 
+  it('本体对象 DSL 与语义 DSL 口径一致：徽标 DSL，弹窗展示对象 DSL 与 SQL', async () => {
+    const wrapper = mountResult({
+      status: 'succeeded',
+      query_mode: 'ontology_find_objects',
+      sql: 'select customer_key, customer_id_name from supervision_customer limit 5',
+      columns: ['customer_key'],
+      data: [{ customer_key: 'POC_CENTER|CUST0001' }],
+      // 历史本体结果可能把匹配总数写进 total_count；状态栏仍按实际返回行数展示。
+      total_count: 12,
+    }, {
+      queryDsl: {
+        object_type: 'supervision_customer',
+        properties: ['customer_key', 'customer_id_name'],
+        limit: 5,
+      },
+    })
+
+    expect(wrapper.text()).toContain('共 1 条')
+    const badge = wrapper.get('[data-testid="query-mode-badge"]')
+    expect(badge.text()).toBe('DSL')
+    await badge.trigger('click')
+
+    expect(wrapper.text()).toContain('DSL（对象查询条件）')
+    expect(wrapper.text()).toContain('supervision_customer')
+    expect(wrapper.text()).toContain('customer_id_name')
+    expect(wrapper.text()).toContain('SQL（由 DSL 编译生成）')
+    expect(wrapper.text()).toContain('SELECT')
+  })
+
   it('SQL 模式弹窗只展示 SQL，不展示 DSL 区块', async () => {
     const wrapper = mountResult({
       status: 'succeeded',

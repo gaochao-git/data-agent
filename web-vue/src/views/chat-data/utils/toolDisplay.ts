@@ -271,6 +271,8 @@ const TOOL_DESCRIPTION_BUILDERS: Record<string, DescriptionBuilder> = {
   parse_document: transferDescription,
   read_image: filePathDescription,
   present_artifacts: presentArtifactsDescription,
+  mcp_semantic_query_dsl: args => compactInlineText(args.semantic_config_id),
+  mcp_semantic_query_sql: args => compactInlineText(args.sql),
   mcp_chatdata_query_execute: args => compactInlineText(args.semantic_config_id),
   calculator_tool: calculatorDescription,
   officecli_run: args => Array.isArray(args.command_args) ? compactInlineText(args.command_args.join(' ')) : '',

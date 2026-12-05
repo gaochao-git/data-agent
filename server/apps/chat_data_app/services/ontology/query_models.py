@@ -9,20 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 ONTOLOGY_QUERY_ACTION = "ontology_query"
 HELP_OPERATION = "help"
-ONTOLOGY_HELP_DOC_ROOT = "/mnt/skills/chatdata-ontology/references"
+ONTOLOGY_HELP_DOC_ROOT = "/mnt/skills/ontology-query/references"
 
 _MAX_DETAIL_LIMIT = 50
 _MAX_AGGREGATE_LIMIT = 200
-_MAX_LOCATE_OBJECTS = 10
 
 OntologyQueryOperation = Literal[
     "help",
     "object_dsl",
     "object_detail",
-    "relations",
-    "catalog",
     "targets",
-    "list_action_types",
 ]
 
 # help 只维护每个读操作的一句话用途与能力文档指路；字段/必填/默认/上限全部由
@@ -30,10 +26,7 @@ OntologyQueryOperation = Literal[
 ONTOLOGY_QUERY_OPERATION_HELP: dict[str, tuple[str, str]] = {
     "object_dsl": ("对象集明细或聚合，dsl.aggregate 是否存在决定查询模式。", "query.md"),
     "object_detail": ("按主键读取单个对象属性与一跳 links。", "query.md"),
-    "relations": ("读取对象类型的一跳关系定义、物理连接列与对端对象定位。", "relations.md"),
-    "catalog": ("列出对象类型，或按 object_types 查看属性、绑定与关系详情。", "query.md"),
     "targets": ("列出当前用户可查询的执行机构与数据源类型。", "query.md"),
-    "list_action_types": ("列出当前业务域可执行的 Action 定义与参数。", "query.md"),
 }
 
 
@@ -197,21 +190,6 @@ class _ObjectDetailParams(_StrictQueryParams):
     member_datasource_id: str | None = Field(default=None, max_length=100, description="对象所属机构 ID；单机构")
 
 
-class _RelationsParams(_StrictQueryParams):
-    """``relations``：读取对象类型的一跳关系定义。"""
-
-    object_type: str = Field(..., min_length=1, max_length=128, description="中心对象类型 API 名")
-    relation_type: str | None = Field(default=None, max_length=128, description="只展开指定关系；留空展开全部")
-
-
-class _CatalogParams(_StrictQueryParams):
-    """``catalog``：对象类型轻量清单或指定类型详情。"""
-
-    object_types: list[str] | None = Field(
-        default=None, max_length=_MAX_LOCATE_OBJECTS, description="要查看定义的对象类型 API 名列表（≤10）"
-    )
-
-
 class _EmptyQueryParams(_StrictQueryParams):
     """无业务参数的只读 operation。"""
 
@@ -220,10 +198,7 @@ class _EmptyQueryParams(_StrictQueryParams):
 ONTOLOGY_QUERY_OPERATION_PARAM_MODELS: dict[str, type[BaseModel]] = {
     "object_dsl": _ObjectDslParams,
     "object_detail": _ObjectDetailParams,
-    "relations": _RelationsParams,
-    "catalog": _CatalogParams,
     "targets": _EmptyQueryParams,
-    "list_action_types": _EmptyQueryParams,
 }
 
 

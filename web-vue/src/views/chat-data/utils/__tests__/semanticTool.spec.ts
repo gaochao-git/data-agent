@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { getQueryResultError, getRenderableQueryResultData, isQueryResultRenderTool } from '../semanticTool'
+import {
+  extractQueryDslForDisplay,
+  extractSemanticParamsFromArgs,
+  getQueryResultError,
+  getRenderableQueryResultData,
+  isQueryExecuteToolName,
+  isQueryResultRenderTool,
+} from '../semanticTool'
 
 describe('semanticTool query result delivery', () => {
   it('exposes generic tool failures without rendering a result panel', () => {
@@ -73,6 +80,48 @@ describe('semanticTool query result delivery', () => {
       result,
     })).toBe(false)
     expect(getRenderableQueryResultData(result)).toBe('')
+  })
+
+  it('extracts DSL from the mcp_tool_call wrapper for the query detail dialog', () => {
+    const args = {
+      name: 'mcp_semantic_query_dsl',
+      intent: '统计订单总数',
+      input: {
+        dsl: { metrics: ['订单总数'], dimensions: [], limit: 10 },
+        semantic_config_id: 'sc_1',
+      },
+    }
+
+    expect(isQueryExecuteToolName('mcp_tool_call', args)).toBe(true)
+    expect(extractSemanticParamsFromArgs(args)).toMatchObject({
+      metrics: ['订单总数'],
+      dimensions: [],
+      limit: 10,
+    })
+    expect(isQueryExecuteToolName('mcp_chatdata_query_execute')).toBe(true)
+    expect(isQueryExecuteToolName('mcp_tool_call', { name: 'mcp_semantic_list_targets', input: {} })).toBe(false)
+  })
+
+  it('shows the ontology object type together with its object DSL', () => {
+    const args = {
+      name: 'mcp_ontology_query_dsl',
+      intent: '查询客户前5条',
+      input: {
+        object_type: 'supervision_customer',
+        dsl: { limit: 5 },
+      },
+    }
+
+    expect(extractQueryDslForDisplay('mcp_tool_call', args)).toEqual({
+      object_type: 'supervision_customer',
+      limit: 5,
+    })
+    expect(
+      extractQueryDslForDisplay('mcp_tool_call', {
+        name: 'mcp_semantic_query_dsl',
+        input: { dsl: { metrics: ['订单总数'] }, semantic_config_id: 'sc_1' },
+      }),
+    ).toEqual({ metrics: ['订单总数'] })
   })
 
   it('keeps legacy query-result history renderable', () => {

@@ -155,6 +155,7 @@ const toggleWorkProcess = () => {
             :conversation-id="conversationId"
             :sql="extractGeneratedSqlFromToolCall(block.queryResultToolCall)"
             :semantic-params="block.queryResultToolCall.semanticParams"
+            :query-dsl="block.queryResultToolCall.queryDsl"
             :on-save="onSave"
           />
         </div>

@@ -9,23 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from apps.chat_data_app.services.datasource.manager import get_datasource_manager
 from apps.chat_data_app.services.ontology import ontology_service
 from apps.chat_data_app.services.ontology.access_context import OntologyAccessContext
-from apps.chat_data_app.services.ontology.action_type_service import OntologyActionTypeService
 from apps.chat_data_app.services.ontology.object_projection import (
     aggregate_objects_multi_projection,
     read_object_projection,
     search_objects_multi_projection,
 )
-from apps.chat_data_app.services.ontology.object_type_locator import (
-    build_locator_usage_hint,
-    build_object_list_report,
-    build_object_list_usage_hint,
-    build_object_type_locator_report,
-    build_search_around_report,
-)
-from apps.chat_data_app.services.ontology.query_mode import load_domain_ontology_bundle_async
 from apps.chat_data_app.services.ontology.query_models import (
     HELP_OPERATION,
     ONTOLOGY_HELP_DOC_ROOT,
@@ -69,18 +59,15 @@ def _help_payload() -> dict[str, Any]:
     return {
         "success": True,
         "status": "ok",
-        "brief": "本体只读查询：先 catalog 发现对象类型，再 relations 看关联，最后 object_dsl/object_detail 取数。",
+        "brief": "本体只读查询：对象类型、属性与关系从项目 ontology/ 文件读取，再用 targets 取成员、object_dsl/object_detail 取数。",
         "operations": operations,
         "rules": [
             "operation 与 params 一起传；params 结构见对应 operation 的 params。",
             "未知字段会被拒绝；参数不确定时先调用 operation=help。",
             "对象查询不走语义 DSL/SQL；成员范围先用 targets 获取，再传 member_datasource_ids。",
+            "本工具不提供对象类型目录、关系清单和 Action 定义，这些信息只读项目 ontology/ 文件。",
         ],
     }
-
-
-async def _load_bundle(context: QueryActionContext) -> dict[str, Any]:
-    return await load_domain_ontology_bundle_async(context.normalized_datasource_id)
 
 
 async def _ensure_object_type(object_type_name: str) -> dict[str, Any]:
@@ -96,24 +83,6 @@ def _access(context: QueryActionContext) -> OntologyAccessContext:
         username=str(context.operator_name or ""),
         datasource_group_id=context.normalized_datasource_id,
     )
-
-
-async def _run_catalog(params: Any, context: QueryActionContext) -> dict[str, Any]:
-    bundle = await _load_bundle(context)
-    if params.object_types:
-        report = build_object_type_locator_report(bundle, object_type_names=params.object_types)
-        report["usage"] = build_locator_usage_hint()
-        return report
-    report = build_object_list_report(bundle)
-    report["usage"] = build_object_list_usage_hint()
-    return report
-
-
-async def _run_relations(params: Any, context: QueryActionContext) -> dict[str, Any]:
-    bundle = await _load_bundle(context)
-    report = build_search_around_report(bundle, object_type=params.object_type, relation=params.relation_type)
-    report["usage"] = build_locator_usage_hint()
-    return report
 
 
 async def _run_object_detail(params: Any, context: QueryActionContext) -> dict[str, Any]:
@@ -179,33 +148,6 @@ async def _run_targets(context: QueryActionContext) -> dict[str, Any]:
     return payload
 
 
-async def _run_list_action_types(params: Any, context: QueryActionContext) -> dict[str, Any]:
-    manager = get_datasource_manager()
-    bundle = await load_domain_ontology_bundle_async(context.normalized_datasource_id)
-    object_type_names = {
-        str(item.get("object_type_name") or "").strip()
-        for item in bundle.get("object_types") or []
-        if str(item.get("object_type_name") or "").strip()
-    }
-    action_types = await OntologyActionTypeService().list_action_types_async()
-    visible = [
-        item
-        for item in action_types
-        if not str(item.get("object_type_name") or "").strip()
-        or str(item.get("object_type_name") or "").strip() in object_type_names
-    ]
-    return {
-        "success": True,
-        "count": len(visible),
-        "action_types": visible,
-        "usage": "Action 执行不在只读查询范围内；这里只展示当前业务域可用的 Action 定义。",
-        "datasource_group_id": context.normalized_datasource_id,
-        "source_type": str(
-            (await manager.get_datasource_meta_async(context.normalized_datasource_id) or {}).get("source_type") or ""
-        ),
-    }
-
-
 async def dispatch_ontology_query(
     *,
     operation: str,
@@ -216,18 +158,12 @@ async def dispatch_ontology_query(
     if operation == HELP_OPERATION:
         return OntologyQueryOutcome(payload=_help_payload())
     validated = validate_query_params(operation, params or {})
-    if operation == "catalog":
-        return OntologyQueryOutcome(payload=await _run_catalog(validated, context))
-    if operation == "relations":
-        return OntologyQueryOutcome(payload=await _run_relations(validated, context))
     if operation == "object_detail":
         return OntologyQueryOutcome(payload=await _run_object_detail(validated, context))
     if operation == "object_dsl":
         return await _run_object_dsl(validated, context)
     if operation == "targets":
         return OntologyQueryOutcome(payload=await _run_targets(context))
-    if operation == "list_action_types":
-        return OntologyQueryOutcome(payload=await _run_list_action_types(validated, context))
     raise ValueError(f"不支持的本体 operation: {operation}")  # pragma: no cover - 参数校验已拦截
 
 

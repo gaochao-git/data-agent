@@ -1,10 +1,5 @@
 mcp==2.2.0
+httpx==0.28.1
 PyJWT==2.10.1
 cryptography==46.0.3
-pymysql==1.1.2
-pyhive==0.7.0
-thrift==0.22.0
-thrift-sasl==0.4.3
-pure-sasl==0.6.2
-python-dotenv==1.2.1
-sqlparse==0.5.5
+python-dotenv

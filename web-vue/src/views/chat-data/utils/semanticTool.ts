@@ -1,7 +1,44 @@
 import type { SemanticParams, ToolCallInfo } from '../types'
 
 const SEMANTIC_DSL_KEYS = ['metrics', 'dimensions', 'filters', 'having', 'order_by', 'limit', 'offset'] as const
-export const QUERY_EXECUTE_TOOL_NAME = 'mcp_chatdata_query_execute'
+// 历史会话仍持久化旧工具名，展示与「保存到看板」判定同时兼容新旧名称。
+const QUERY_EXECUTE_TOOL_NAMES = new Set([
+  'mcp_semantic_query_dsl',
+  'mcp_semantic_query_sql',
+  'mcp_ontology_query_dsl',
+  'mcp_ontology_query_sql',
+  'mcp_chatdata_query_execute',
+])
+
+const MCP_TOOL_CALL_NAME = 'mcp_tool_call'
+
+const parseRecord = (value: unknown): Record<string, unknown> | null => {
+  if (isRecord(value)) return value
+  if (typeof value !== 'string') return null
+  try {
+    const parsed = JSON.parse(value)
+    return isRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** `mcp_tool_call` 包装层的真实目标工具名与参数；普通工具原样返回。 */
+export const resolveMcpToolTarget = (
+  toolName?: string | null,
+  args?: Record<string, unknown>,
+): { toolName: string; args: Record<string, unknown> } => {
+  const name = String(toolName || '').trim()
+  if (name !== MCP_TOOL_CALL_NAME) return { toolName: name, args: args || {} }
+  const target = typeof args?.name === 'string' ? args.name.trim() : ''
+  const input = parseRecord(args?.input)
+  return { toolName: target || name, args: input || args || {} }
+}
+
+export const isQueryExecuteToolName = (
+  toolName?: string | null,
+  args?: Record<string, unknown>,
+): boolean => QUERY_EXECUTE_TOOL_NAMES.has(resolveMcpToolTarget(toolName, args).toolName)
 
 type QueryToolPayload = {
   sql?: unknown
@@ -145,21 +182,39 @@ export const extractGeneratedSqlFromToolCall = (toolCall?: Pick<ToolCallInfo, 'r
   return typeof sql === 'string' ? sql.trim() : ''
 }
 
+/** 查询详情展示用 DSL：本体对象查询补充 object_type，避免只看到 limit/offset。 */
+export const extractQueryDslForDisplay = (
+  toolName?: string | null,
+  args?: Record<string, unknown>,
+): Record<string, unknown> | null => {
+  const target = resolveMcpToolTarget(toolName, args)
+  const dsl = extractSemanticDslFromArgs(target.args)
+  if (!dsl) return null
+  if (target.toolName.includes('ontology')) {
+    const objectType = typeof target.args.object_type === 'string' ? target.args.object_type.trim() : ''
+    // 查询详情按一份完整 DSL 展示：对象类型并入 DSL，而不是作为外层兄弟字段。
+    if (objectType) return { object_type: objectType, ...dsl }
+  }
+  return dsl
+}
+
 export const extractSemanticDslFromArgs = (args?: Record<string, unknown>): Record<string, unknown> | null => {
   if (!args) return null
-  if (isRecord(args.dsl)) return args.dsl
+  const payload = resolveMcpToolTarget(MCP_TOOL_CALL_NAME, args).args
+  const dsl = parseRecord(payload.dsl)
+  if (dsl) return dsl
 
-  const hasDslField = SEMANTIC_DSL_KEYS.some(key => Object.prototype.hasOwnProperty.call(args, key))
+  const hasDslField = SEMANTIC_DSL_KEYS.some(key => Object.prototype.hasOwnProperty.call(payload, key))
   if (!hasDslField) return null
 
   return {
-    metrics: args.metrics || [],
-    dimensions: args.dimensions || [],
-    filters: args.filters || [],
-    having: args.having || [],
-    order_by: args.order_by || [],
-    limit: Object.prototype.hasOwnProperty.call(args, 'limit') ? args.limit : null,
-    offset: Object.prototype.hasOwnProperty.call(args, 'offset') ? args.offset : null,
+    metrics: payload.metrics || [],
+    dimensions: payload.dimensions || [],
+    filters: payload.filters || [],
+    having: payload.having || [],
+    order_by: payload.order_by || [],
+    limit: Object.prototype.hasOwnProperty.call(payload, 'limit') ? payload.limit : null,
+    offset: Object.prototype.hasOwnProperty.call(payload, 'offset') ? payload.offset : null,
   }
 }
 
@@ -197,11 +252,13 @@ export const buildSemanticQueryToolRenderInfo = (toolInfo: ToolCallInfo): ToolCa
   if (!isQueryResultRenderTool(toolInfo)) return toolInfo
   const queryResultData = getRenderableQueryResultData(String(toolInfo.result || ''))
   const semanticParams = extractSemanticParamsFromArgs(toolInfo.args) || toolInfo.semanticParams
+  const queryDsl = extractQueryDslForDisplay(toolInfo.tool_name, toolInfo.args) || toolInfo.queryDsl
   return {
     ...toolInfo,
     renderId: queryResultData || toolInfo.renderId,
     renderType: queryResultData ? 'queryResult' : toolInfo.renderType,
     semanticParams,
+    queryDsl,
   }
 }
 

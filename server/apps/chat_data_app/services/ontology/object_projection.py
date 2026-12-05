@@ -1542,7 +1542,9 @@ def _search_member_result(data: dict[str, Any], member_datasource_id: str) -> di
         "sql": _text(data.get("sql")),
         "columns": ["object_key", *properties],
         "data": rows,
-        "total_count": max(0, int(data.get("total") or 0)),
+        # total_count 与语义查询口径一致，表示本次返回的行数；匹配总数另存 total_matched。
+        "total_count": len(rows),
+        "total_matched": max(0, int(data.get("total") or 0)),
         "execution_time_ms": data.get("execution_time_ms"),
         "error": None,
         "has_more": bool(data.get("has_more")),
@@ -1627,7 +1629,8 @@ async def search_objects_multi_projection(
 
     - 显式 member 列表：逐成员并行查询，单成员失败只影响该成员结果；
     - 未指定 member：退化为数据源组默认成员；
-    - 顶层 total_count 为成功成员合计，分页/limit/offset 仍按各成员独立下推。
+    - 顶层 total_count 为成功成员本次返回行数合计，与语义查询口径一致；
+    - total_matched 为成功成员匹配总数合计，分页/limit/offset 仍按各成员独立下推。
     """
     detail = await ontology_service.get_object_type_async(object_type_name)
     if detail is None:
@@ -1678,6 +1681,11 @@ async def search_objects_multi_projection(
             "object_type": object_type_name,
             "limit": limit,
             "offset": offset,
+            "total_matched": sum(
+                int(item.get("total_matched") or 0)
+                for item in results
+                if item.get("status") == "succeeded"
+            ),
             "has_more": any(bool(item.get("has_more")) for item in results),
         }
     )

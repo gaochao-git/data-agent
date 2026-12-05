@@ -9,7 +9,7 @@ import { ElMessage } from 'element-plus'
 import type { ExecutionTargetOption, ToolCallInfo } from '../types'
 import QueryResultPanel from './QueryResultPanel.vue'
 import SaveToPanelModal from './SaveToPanelModal.vue'
-import { extractGeneratedSqlFromToolCall, extractQueryResultPayload, extractSemanticDslFromArgs, getQueryResultError, parseQueryResultEnvelope, QUERY_EXECUTE_TOOL_NAME } from '../utils/semanticTool'
+import { extractGeneratedSqlFromToolCall, extractQueryResultPayload, extractSemanticDslFromArgs, getQueryResultError, isQueryExecuteToolName, parseQueryResultEnvelope, resolveMcpToolTarget } from '../utils/semanticTool'
 import { compactInlineText, getSubagentActionDisplayName, getSubagentDispatchArgs, getSubagentOperationArgs, getSubagentSendMessage, getToolDisplayName, getToolTechnicalDescription, formatToolTimingText, isSubagentDisplayToolName, parseFileDiffResult, isFileDiffOffloaded } from '../utils/toolDisplay'
 import { extractFileWritePreview, extractStreamingFileWritePreview } from '../utils/fileWritePreview'
 import FileDiffViewer from './FileDiffViewer.vue'
@@ -242,7 +242,8 @@ const compactDescription = computed(() => {
 const generatedSql = computed(() => extractGeneratedSqlFromToolCall(props.toolCall))
 const visibleError = computed(() => getQueryResultError(props.toolCall.result) || String(props.toolCall.result || '执行失败'))
 
-const isQueryExecuteTool = computed(() => props.toolCall.tool_name === QUERY_EXECUTE_TOOL_NAME)
+const queryToolArgs = computed(() => resolveMcpToolTarget(props.toolCall.tool_name, props.toolCall.args).args)
+const isQueryExecuteTool = computed(() => isQueryExecuteToolName(props.toolCall.tool_name, props.toolCall.args))
 
 // file_write / file_edit 流式生成时的实时行数显示（对标 WorkBuddy 的 "+N -M"）；
 // -M 为 file_edit 整段替换口径（old_content 行数），仅在大于 0 时展示
@@ -344,7 +345,7 @@ const displayParams = computed<DisplayParam[]>(() => {
   const subagentOperation = isSubagentDisplayToolName(props.toolCall.tool_name)
     ? getSubagentOperationArgs(rawArgs)
     : null
-  const args = subagentOperation?.args || rawArgs
+  const args = subagentOperation?.args || (isQueryExecuteTool.value ? queryToolArgs.value : rawArgs)
   const entries: DisplayParam[] = Object.entries(args).filter(([key, value]) => {
     if (key === 'visualization' || (props.toolCall.tool_name === 'write_todos' && key === 'todos')) return false
     if (value === null || value === undefined) return false
@@ -788,6 +789,7 @@ function getSqlTokenClass(type: string): string {
               :conversation-id="conversationId"
               :sql="generatedSql"
               :semantic-params="toolCall.semanticParams"
+              :query-dsl="toolCall.queryDsl"
               :on-view-analysis="onViewAnalysis"
               :is-analysis-active="isAnalysisActive"
               :on-save="canSaveToPanel ? handleSaveToDashboard : undefined"

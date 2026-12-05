@@ -1062,6 +1062,15 @@ class _ListExecutionTargetsActionPayload(BaseModel):
     """
 
 
+class _ExecuteSqlActionPayload(BaseModel):
+    """``execute_sql`` 的入参结构：本体回退用的单条只读 SQL，不依赖语义模型。"""
+
+    sql: str = Field(..., min_length=1, max_length=20000, description="单条只读 SQL")
+    member_datasource_ids: list[str] | None = Field(
+        default=None, max_length=20, description="执行成员；不传由服务端按授权范围选择"
+    )
+
+
 class OntologyQueryActionPayload(BaseModel):
     """``ontology_query`` 的入参结构：operation + 随 operation 变化的 params。"""
 
@@ -1069,10 +1078,7 @@ class OntologyQueryActionPayload(BaseModel):
         "help",
         "object_dsl",
         "object_detail",
-        "relations",
-        "catalog",
         "targets",
-        "list_action_types",
     ] = Field(..., description="本体只读 operation")
     params: dict[str, Any] = Field(default_factory=dict, description="operation 专属参数，结构随 operation 变化")
     intent: str = Field(default="", max_length=50, description="一句中文说明本次调用目的")
@@ -1083,6 +1089,7 @@ class OntologyQueryActionPayload(BaseModel):
 QUERY_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "validate_dsl": _ValidateDslActionPayload,
     "execute_query": SemanticQueryInput,
+    "execute_sql": _ExecuteSqlActionPayload,
     "list_execution_targets": _ListExecutionTargetsActionPayload,
     "ontology_query": OntologyQueryActionPayload,
 }

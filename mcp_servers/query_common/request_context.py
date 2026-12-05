@@ -1,4 +1,4 @@
-"""Verified caller context for the Query MCP server."""
+"""Verified caller context shared by the semantic and ontology query MCP servers."""
 
 from __future__ import annotations
 

@@ -71,6 +71,18 @@ class QueryActionResult:
 
 
 @dataclass(frozen=True)
+class _ResolvedSqlContext:
+    """``execute_sql`` 的受限上下文：不依赖语义模型，只保留数据源与执行范围。"""
+
+    datasource_id: str
+    query_text: str
+    user_id: str
+    operator_name: str | None
+    conversation_id: str | None
+    member_datasource_ids: list[str]
+
+
+@dataclass(frozen=True)
 class _PreparedQueryRequest:
     dsl: dict[str, Any] | None
     sql: str
@@ -127,6 +139,50 @@ def _resolve_query_context(
         conversation_id=str(action_context.conversation_id or "").strip() or None,
         member_datasource_ids=normalize_member_datasource_ids(member_datasource_ids),
     )
+
+
+def _resolve_sql_context(
+    *,
+    action_context: QueryActionContext,
+    member_datasource_ids: list[str] | None,
+) -> _ResolvedSqlContext:
+    return _ResolvedSqlContext(
+        datasource_id=action_context.normalized_datasource_id,
+        query_text=str(action_context.query_text or "").strip(),
+        user_id=action_context.normalized_user_id,
+        operator_name=action_context.operator_name,
+        conversation_id=str(action_context.conversation_id or "").strip() or None,
+        member_datasource_ids=normalize_member_datasource_ids(member_datasource_ids),
+    )
+
+
+async def execute_sql(
+    *,
+    sql: str,
+    member_datasource_ids: list[str] | None,
+    context: QueryActionContext,
+) -> QueryActionResult:
+    """执行本体回退用的单条只读 SQL；不加载语义模型，成员范围由调用方授权收敛。"""
+    normalized_sql = str(sql or "").strip()
+    if not normalized_sql:
+        raise ValueError("sql 不能为空")
+    resolved = _resolve_sql_context(
+        action_context=context,
+        member_datasource_ids=member_datasource_ids,
+    )
+    payload = await execute_semantic_query_sql(
+        sql=normalized_sql,
+        datasource_id=resolved.datasource_id,
+        member_datasource_ids=resolved.member_datasource_ids,
+        user_id=resolved.user_id,
+        semantic_config_id=None,
+        query_text=resolved.query_text,
+        conversation_id=resolved.conversation_id,
+        operator_name=resolved.operator_name,
+    )
+    payload["sql"] = payload.get("sql") or normalized_sql
+    payload["query_mode"] = "sql"
+    return QueryActionResult(action="execute_sql", payload=payload, query_mode="sql")
 
 
 async def _compile_query(request: _PreparedQueryRequest, context: _ResolvedQueryContext) -> tuple[str, str]:
@@ -315,6 +371,12 @@ async def dispatch_query_action(
             member_datasource_ids=payload.member_datasource_ids,
             context=context,
         )
+    if action == "execute_sql":
+        return await execute_sql(
+            sql=payload.sql,
+            member_datasource_ids=payload.member_datasource_ids,
+            context=context,
+        )
     if action == "list_execution_targets":
         return await list_execution_targets(context=context)
     if action == "ontology_query":
@@ -340,6 +402,7 @@ __all__ = [
     "QueryActionResult",
     "dispatch_query_action",
     "execute_query",
+    "execute_sql",
     "list_execution_targets",
     "validate_dsl",
 ]

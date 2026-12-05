@@ -1,4 +1,4 @@
-"""Member permission resolution for the ChatData Query MCP."""
+"""Member permission resolution shared by the query MCP servers."""
 
 from __future__ import annotations
 

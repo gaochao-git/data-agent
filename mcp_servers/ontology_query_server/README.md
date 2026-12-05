@@ -1,36 +1,31 @@
 # Ontology Query MCP Server
 
-独立本体查询 MCP。目录内的代码、`.env`、依赖、日志和生命周期脚本都属于本 server，
-不读取主项目业务库配置，也不引用其他 MCP server 或 `mcp_servers` 根目录公共代码。
+本体查询的独立 MCP 边界。对象类型、属性、关系与物理表口径保存在项目 `ontology/`
+文件中，由智能体读取探索；MCP 只把对象查询与只读 SQL 转发到 ChatData 内部接口，
+不直接连接业务库，也不保存数据库凭据。
 
-## 能力
+## Tools
 
 | 工具 | 作用 |
 |---|---|
-| `ontology_help` | 返回数据库类型、只读策略和推荐调用顺序 |
-| `ontology_list_tables` | 列出当前本体库中的表和视图 |
-| `ontology_describe_table` | 读取字段、类型、注释、主键与分区 |
-| `ontology_query` | 执行单条 `SELECT` / `WITH ... SELECT` |
+| `list_targets` | 列出当前用户可查询的执行成员 |
+| `query_dsl` | 用对象 DSL 查询对象集明细或聚合 |
+| `query_sql` | 对象视图无法覆盖时执行单条只读 SQL |
+| `object_detail` | 按主键读取单个对象属性与一跳 links |
+| `help` | 返回 operation 契约、参数与参考文档位置 |
 
-`ontology_query` 一次只接受一条 SQL；拒绝 DML、DDL、多语句、`INTO OUTFILE`、
-`FOR UPDATE` 和 MySQL 可执行注释。真正的最小权限边界仍应是数据库只读账号。
+插件 manifest 中的 server `id` 为 `ontology`，因此运行时全名为
+`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
+`mcp_ontology_object_detail` / `mcp_ontology_help`。
 
-查询结果使用 ChatData 统一工具结果协议：
+调用链：
 
-```json
-{
-  "type": "chatdata_internal_tool_result",
-  "kind": "query_result",
-  "payload": {
-    "status": "succeeded",
-    "query_mode": "ontology",
-    "results": [{"member_datasource_id": "ontology", "columns": [], "data": []}]
-  }
-}
+```text
+Agent -> Ontology Query MCP -> POST /internal/query/actions -> ChatData ontology/query actions
 ```
 
-`ToolResultMiddleware` 会将其转换为 `result_set` 信封并外置完整结果；前端使用共享
-`QueryResultPanel` 渲染表格、文本和图表视图。元数据工具仍返回普通 JSON。
+共享的 JWT 验签、调用者上下文、内部接口客户端和成员权限实现位于
+`mcp_servers/query_common/`；语义查询 MCP 复用同一套协议适配层。
 
 ## 配置
 
@@ -40,15 +35,12 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-支持 `ONTOLOGY_DB_TYPE=mysql` 和 `ONTOLOGY_DB_TYPE=hive`。所有连接信息只写在本目录
-`.env`，不会进入项目文件、插件 manifest、Agent 上下文或工具结果。
+- `MCP_IDENTITY_AUDIENCE=ontology`（等于插件 manifest 中该 server 的 id）
+- `QUERY_DATASOURCE_ID` 必须指向本体所在数据源组
+- `MOCK_MEMBER_PERMISSIONS_JSON` 本地调试用，生产留空走 ChatData 内部接口
 
-配置 `MCP_IDENTITY_PUBLIC_KEY_FILE`、`MCP_IDENTITY_AUDIENCE=ontology`（等于插件 manifest 中该 server 的 id）。
-JWT issuer 固定为 `chatdata`，不需要配置。
-
-所有 `tools/list`、工具调用和健康探测都使用 ChatData 动态签发的 RS256 JWT。
-包括 `ontology_help` 在内，所有工具都要求存在验签后的 `sub`；`user_name` 始终进入
-审计上下文，但不参与权限判断。
+JWT issuer 固定为 `chatdata`，不需要配置。所有 `tools/list`、工具调用和健康探测都使用
+ChatData 动态签发的 RS256 JWT；缺少可信 `sub` 时所有工具 fail-closed。
 
 ## 启动
 
@@ -59,23 +51,4 @@ PYTHON_BIN=/Users/gaochao/work/miniconda3/envs/fxcjg/bin/python ./start.sh
 ./stop.sh
 ```
 
-默认地址：`http://127.0.0.1:3005/mcp`。
-
-审计日志：
-
-```text
-mcp_servers/ontology_query_server/.run/logs/YYYY-MM-DD.log
-```
-
-PID 与标准输出：
-
-```text
-mcp_servers/ontology_query_server/.run/server.pid
-mcp_servers/ontology_query_server/.run/server.log
-```
-
-## 与项目的关系
-
-项目只保存本体名称、对象/关系语义和查询口径，并绑定 `ontology-query` 插件。
-数据库地址、用户名、密码、SQL 执行和只读校验全部留在本 MCP。替换成外部本体平台时，
-只需替换 MCP 实现或插件声明的地址。
+默认地址：`http://127.0.0.1:3007/mcp`。PID 与日志位于 `.run/`。

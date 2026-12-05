@@ -1,0 +1,47 @@
+{
+  "name": "semantic-query",
+  "version": "1.0.0",
+  "display_name": "语义查询",
+  "description": "提供语义查询技能与只读 MCP，按项目语义模型检索口径并执行 DSL 或只读 SQL。",
+  "skills": [
+    "semantic-query"
+  ],
+  "mcp_servers": [
+    {
+      "id": "semantic",
+      "transport": "streamable_http",
+      "url": "http://127.0.0.1:3004/mcp",
+      "required": true,
+      "tools": {
+        "list_targets": {
+          "label": "查询执行对象",
+          "approval": "allow",
+          "required_skills": [
+            "semantic-query"
+          ]
+        },
+        "query_dsl": {
+          "label": "执行语义查询",
+          "approval": "allow",
+          "required_skills": [
+            "semantic-query"
+          ]
+        },
+        "query_sql": {
+          "label": "执行只读 SQL",
+          "approval": "allow",
+          "required_skills": [
+            "semantic-query"
+          ]
+        },
+        "help": {
+          "label": "语义查询说明",
+          "approval": "allow",
+          "required_skills": [
+            "semantic-query"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -9,10 +9,10 @@ plugins/<plugin-name>/
     └── SKILL.md             # 技能入口（可带 references/ 子文档）
 ```
 
-## chatdata-query 查询插件
+## semantic-query 语义查询插件
 
-`chatdata-query/plugin.json` 提供 `data-analyzing` 技能，并声明必需的 Query MCP
-（server id 为 `chatdata`，对应工具 `mcp_chatdata_*`）。插件 manifest 直接声明端点和工具策略，
+`semantic-query/plugin.json` 提供 `semantic-query` 技能，并声明必需的语义查询 MCP
+（server id 为 `semantic`，对应工具 `mcp_semantic_*`）。插件 manifest 直接声明端点和工具策略，
 不依赖宿主环境变量。
 
 插件 manifest 直接声明端点与工具策略，JWT `audience` 固定取该 server 的 `id`
@@ -20,23 +20,25 @@ plugins/<plugin-name>/
 
 ```json
 {
-  "id": "chatdata",
+  "id": "semantic",
   "transport": "streamable_http",
   "url": "http://127.0.0.1:3004/mcp"
 }
 ```
 
 ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE` 和 `MCP_IDENTITY_TTL_SECONDS`；
-Query MCP 侧的 `MCP_IDENTITY_AUDIENCE` 必须等于插件声明的 server `id`。
+语义查询 MCP 侧的 `MCP_IDENTITY_AUDIENCE` 必须等于插件声明的 server `id`。
 JWT `iss` 固定为 `chatdata`，不需要配置。
 
-当前每个 Query MCP 实例只绑定一个数据源组，数据源组 ID 配置在
-`mcp_servers/query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
+当前每个查询 MCP 实例只绑定一个数据源组，数据源组 ID 配置在
+`mcp_servers/semantic_query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
 不维护数据源组 ID。
+
+工具：`list_targets` / `query_dsl` / `query_sql` / `help`。
 
 技能边界：
 
-- `data-analyzing`：语义模型检索、DSL/SQL 查询与结果分析；
+- `semantic-query`：语义模型检索、DSL/SQL 查询与结果分析；
 - 看板能力不在查询插件内，见下节独立的 `dashboard-builder` 插件。
 
 语义模型治理在项目文件侧完成；Agent 侧不再提供治理技能或 YAML 自检 MCP 工具。
@@ -44,18 +46,18 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 该 MCP 声明为 `required=true`：插件安装时会严格校验 MCP 配置。运行期连接、鉴权或
 工具枚举失败只跳过该 MCP，Agent 仍可进行基础问答和其它可用工具调用。
 
-## chatdata-ontology 本体查询插件
+## ontology-query 本体查询插件
 
-`chatdata-ontology/plugin.json` 提供独立的 `chatdata-ontology` 技能，并声明 Query MCP
-上的 `ontology_query` 工具（server id 为 `chatdata_ontology`，工具全名
-`mcp_chatdata_ontology_ontology_query`）。
+`ontology-query/plugin.json` 提供独立的 `ontology-query` 技能，并声明本体查询 MCP
+（server id 为 `ontology`，工具全名 `mcp_ontology_<tool>`）。
 
-- 技能不读取 `semantic/`、`ontology/` 等任何项目内文件，对象类型、属性、关系与对象数据
-  全部通过 MCP 实时获取；
-- 复用 `mcp_servers/query_server/`，但使用独立端点（默认 `http://127.0.0.1:3007/mcp`）
-  与独立 JWT `audience`，避免和语义查询插件（3004 / `chatdata`）冲突；
-- 该实例的 `QUERY_DATASOURCE_ID` 必须指向本体所在数据源组，`CHAT_DATA_QUERY_MODE` 必须为
-  `ontology`；未启用时工具直接报错，不回退语义查询或项目本体文件。
+- 对象类型、属性、关系与物理表口径由项目 `ontology/` 文件提供，智能体按
+  `ontology/_catalog.yaml` 自行探索；MCP 不提供 `catalog` / `relations` 工具；
+- 工具：`list_targets` / `query_dsl` / `query_sql` / `object_detail` / `help`；
+- 端点独立（默认 `http://127.0.0.1:3007/mcp`）与独立 JWT `audience`（`ontology`），
+  避免和语义查询插件（3004 / `semantic`）冲突；
+- 该实例的 `QUERY_DATASOURCE_ID` 必须指向本体所在数据源组；未启用本体时工具直接报错，
+  不回退语义查询。
 
 ## dashboard-builder 看板插件
 
@@ -64,7 +66,7 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 直接声明。
 
 看板卡片全部使用直接只读 SQL，不接收 `semantic_config_id`、DSL 或查询结果数据。
-需要生成 SQL 时，项目同时绑定 `chatdata-query` 或本体查询插件。
+需要生成 SQL 时，项目同时绑定 `semantic-query` 或 `ontology-query` 插件。
 
 ## fault-analysis 示例的 MCP 接入
 
@@ -105,10 +107,5 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 同时参与 agent 装配的 MCP 工具枚举（工具名 `mcp_<id>_<tool>`）。校验规则与生效
 链路见 `server/apps/agent_app/plugins/README.md`。
 
-## ontology-query 本体查询插件
 
-`ontology-query/plugin.json` 提供 `ontology-query` 技能，并声明独立的只读本体 MCP。
-MCP 端点由插件 manifest 直接声明，数据库连接信息只保存在 MCP 自己的 `.env`。
-
-项目只保存本体对象、关系和查询口径，并绑定该插件；主项目不维护本体数据库账号。
 

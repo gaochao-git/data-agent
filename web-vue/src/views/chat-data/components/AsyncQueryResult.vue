@@ -48,6 +48,7 @@ type ViewMode = 'vertical' | 'card' | ChartType
 interface Props {
   resultData: string
   semanticParams?: SemanticParams
+  queryDsl?: Record<string, unknown>
   visualization?: VisualizationConfig
   sql?: string
   memberDatasourceIds?: string[]
@@ -249,17 +250,24 @@ const formatExecutionSeconds = (value?: number | null): string => {
   return `${(ms / 1000).toFixed(2)}秒`
 }
 
+const activeQueryMode = computed(() => String(activeResult.value?.query_mode || '').trim().toLowerCase())
+// 语义 DSL 与本体对象 DSL 都属于 DSL 查询，原始 SQL 单独标记，保持两个通道口径一致。
+const isOntologyQueryMode = computed(() => activeQueryMode.value.startsWith('ontology_'))
+
 const queryModeBadge = computed(() => {
-  const mode = String(activeResult.value?.query_mode || '').trim().toLowerCase()
+  const mode = activeQueryMode.value
   if (mode === 'dsl' || mode === 'dsl2sql') return 'DSL'
+  if (isOntologyQueryMode.value) return 'DSL'
   if (mode === 'sql' || mode === 'nl2sql') return 'SQL'
+  // 历史 ONTOLOGY 结果只有 SQL、没有对象 DSL，保持原口径。
   if (mode === 'ontology') return 'ONTOLOGY'
   return ''
 })
 
 const queryModeTitle = computed(() => {
-  const mode = String(activeResult.value?.query_mode || '').trim().toLowerCase()
+  const mode = activeQueryMode.value
   if (mode === 'dsl' || mode === 'dsl2sql') return 'DSL 模式（语义层编译）'
+  if (isOntologyQueryMode.value) return '本体查询模式（对象 DSL）'
   if (mode === 'sql' || mode === 'nl2sql') return 'SQL 模式'
   if (mode === 'ontology') return '本体查询模式（只读 SQL）'
   return ''
@@ -268,11 +276,16 @@ const queryModeTitle = computed(() => {
 // 查询详情弹窗：DSL 模式展示 DSL + 编译 SQL，SQL 模式仅展示 SQL
 const showQueryDetail = ref(false)
 const isDslQueryMode = computed(() => {
-  const mode = String(activeResult.value?.query_mode || '').trim().toLowerCase()
-  return mode === 'dsl' || mode === 'dsl2sql'
+  const mode = activeQueryMode.value
+  return mode === 'dsl' || mode === 'dsl2sql' || isOntologyQueryMode.value
 })
 const queryDetailSql = computed(() => activeResult.value?.sql || props.sql || '')
-const queryDetailDsl = computed(() => (isDslQueryMode.value ? props.semanticParams : null))
+const queryDetailDslLabel = computed(() => (
+  isOntologyQueryMode.value ? 'DSL（对象查询条件）' : 'DSL（语义层查询条件）'
+))
+const queryDetailDsl = computed(() => (
+  isDslQueryMode.value ? (props.queryDsl || props.semanticParams) : null
+))
 const hasQueryDetail = computed(() => Boolean(queryDetailSql.value || queryDetailDsl.value))
 const formattedDetailSql = computed(() => {
   const sql = queryDetailSql.value
@@ -528,8 +541,8 @@ const getDimensionKey = (dim: string | { name: string }): string => {
           <span v-if="activeResult?.execution_time_ms != null" class="shrink-0 whitespace-nowrap text-xs text-gray-500 px-1.5 py-0.5 bg-black/[0.04] rounded">
             {{ formatExecutionSeconds(activeResult.execution_time_ms) }}
           </span>
-          <span v-if="activeSucceeded && activeResult?.total_count !== undefined" class="shrink-0 whitespace-nowrap text-xs text-slate-500 px-1.5 py-0.5 bg-black/[0.04] rounded">
-            共 {{ activeResult.total_count }} 条
+          <span v-if="activeSucceeded && activeResult" class="shrink-0 whitespace-nowrap text-xs text-slate-500 px-1.5 py-0.5 bg-black/[0.04] rounded">
+            共 {{ rawData.length }} 条
           </span>
           <span v-if="activeSucceeded && activeResult?.cache_hit" class="shrink-0 whitespace-nowrap text-xs text-[#165DFF] px-1.5 py-0.5 bg-[#E8F3FF] rounded">
             缓存结果
@@ -692,6 +705,7 @@ const getDimensionKey = (dim: string | { name: string }): string => {
         class="h-full"
         :result-data="resultData"
         :semantic-params="semanticParams"
+        :query-dsl="queryDsl"
         :visualization="visualization"
         :sql="sql"
         :member-datasource-ids="memberDatasourceIds"
@@ -724,7 +738,7 @@ const getDimensionKey = (dim: string | { name: string }): string => {
     <div class="flex flex-col gap-4">
       <div v-if="queryDetailDsl">
         <div class="mb-1.5 flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-600">DSL（语义层查询条件）</span>
+          <span class="text-xs font-semibold text-slate-600">{{ queryDetailDslLabel }}</span>
           <button
             type="button"
             data-testid="copy-query-dsl"

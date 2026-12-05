@@ -125,8 +125,8 @@ index.vue
   -> routers/conversations.py: completion()
   -> agent_stream.py: sql_completion_handler()
   -> agent_app/data_agent.py
-  -> Query MCP（mcp_chatdata_query_compile / mcp_chatdata_query_execute）
-  -> mcp_servers/query_server
+  -> 语义查询 MCP（mcp_semantic_query_dsl / mcp_semantic_query_sql）
+  -> mcp_servers/semantic_query_server
   -> POST /internal/query/actions
   -> services/query/actions.py
   -> services/semantic/run/semantic_query_service.py
@@ -135,8 +135,10 @@ index.vue
   -> services/sql_run/executor.py
 ```
 
-查询能力整体由 `plugins/chatdata-query` 提供：插件声明 `data-analyzing` 技能和必需的 Query MCP，
-工具为 `query_list_targets`、`query_compile`、`query_execute`。
+查询能力整体由 `plugins/semantic-query` 与 `plugins/ontology-query` 提供：语义插件声明
+`semantic-query` 技能和必需的语义查询 MCP，工具为 `list_targets`、`query_dsl`、`query_sql`、`help`；
+本体插件声明 `ontology-query` 技能和必需的本体查询 MCP，工具为 `list_targets`、`query_dsl`、
+`query_sql`、`object_detail`、`help`。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
 `services/query/actions.py`。插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
 不存在内建查询工具或静默降级。
@@ -149,12 +151,12 @@ Dashboard MCP，工具为 `mcp_dashboard_validate`。看板卡片全部使用直
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。
 
-DSL 模式为默认主链路：`NL -> DSL -> query_compile -> query_execute`；只有 DSL 无法表达查询结构时，才允许 `query_execute` 直接执行只读 SQL。两种模式通过 `dsl` / `sql` 参数二选一表达，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
+DSL 模式为默认主链路：`NL -> DSL -> query_dsl`；只有 DSL 无法表达查询结构时，才允许 `query_sql` 直接执行只读 SQL。两种工具分开调用，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
 
 执行模式：
 
 - 前端只发起 `streamCompletion()` SSE，不拿 `task_id` 轮询。
-- Query MCP 的 `query_execute` 通过内部接口调用同一套 query action，内部执行 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
+- 语义/本体查询 MCP 的 `query_dsl` / `query_sql` 通过内部接口调用同一套 query action，内部执行 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
 - SQL 执行在当前工具调用内等待完成，结果通过结构化 JSON 工具结果回到智能体和 SSE 流。
 - 如果任务记录或执行明细创建失败，当前 SQL 工具调用直接失败，不再绕过任务审计降级查询；智能问数的用户交互主口径仍是“对话流内同步等待工具结果”。
 
@@ -181,7 +183,8 @@ DSL 模式为默认主链路：`NL -> DSL -> query_compile -> query_execute`；�
 ```
 
 前端按 SSE `tool` 事件结果中的 `render_format` 选择渲染器；查询执行入口为
-`mcp_chatdata_query_execute`，第一个标准格式为 `result_set`，按 `render_data.result_id`
+`mcp_semantic_query_dsl` / `mcp_semantic_query_sql`（历史会话兼容旧名
+`mcp_chatdata_query_execute`），第一个标准格式为 `result_set`，按 `render_data.result_id`
 加载完整查询结果。识别格式之外的未知格式不得隐藏结果，必须回退为原始 JSON/文本展示。
 历史会话仍可读取迁移前的 `type=query_result` 信封，但新工具不得再产生该旧结构。
 公共状态为 `pending/running/succeeded/partial/failed/cancelled`；`partial` 表示部分执行对象

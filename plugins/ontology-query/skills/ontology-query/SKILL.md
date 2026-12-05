@@ -1,7 +1,7 @@
 ---
 name: ontology-query
 title: 本体查询
-description: 依据当前项目中的本体对象类型、关系和查询口径，通过独立只读 MCP 查询本体数据库。用户要求按本体查询对象类型、属性、关系、指标或监管问题时使用本技能。
+description: 读取当前项目 ontology/ 文件中的对象类型、属性、关系与物理表口径，再通过本体 MCP 执行对象查询。用户要求按本体查询对象类型、属性、关系、指标或监管问题时使用本技能。
 metadata:
   domain: 本体
   category: ontology_query
@@ -11,64 +11,91 @@ metadata:
 # 本体查询
 
 > 术语：`object_types[]` 中的每一项是**对象类型**（Object Type），描述一类实体的结构与口径；
-> 查询结果中的一行才是**对象/实例**（Object）。回答“有哪些对象”时，清单应表述为“对象类型”。
+> 查询结果中的一行才是**对象/实例**（Object）。
 
-## 适用目标
+## 适用
 
-把业务问题映射到当前项目定义的本体对象类型和物理表，通过本插件声明的
-`ontology_*` MCP 工具执行只读查询。数据库配置和连接由 MCP 自己维护，
-智能体不接触 host、port、账号、密码或数据源成员。
+```text
+对象类型目录 / 属性 / 绑定
+具体对象 / 对象列表 / 对象详情
+对象属性过滤 / 排序 / 分页
+对象聚合（group_by + count/count_distinct/sum/avg/min/max）
+沿关系聚合关联对象（metrics[].relation_type_name）
+聚合后排序（TopN）与聚合后过滤（HAVING）
+对象表达式派生属性
+```
+
+对象类型、属性、关系与物理表口径全部来自当前项目的 `ontology/` 文件。查询工具不提供
+对象目录和关系清单，智能体必须自行读取项目文件完成探索，再调用执行类工具取数。
 
 ## 开始前
 
-1. 读取当前项目根目录的 `AGENTS.md`。
+项目文件在会话工作区的只读映射目录 `/mnt/user-data/workspace/.system/<项目目录>/` 下，
+下文所有 `ontology/...` 路径都相对该目录。
+
+1. 读取该项目目录下的 `AGENTS.md`。
 2. 读取 `ontology/_catalog.yaml`，按用户问题从 `object_types[]` 定位对象类型。
 3. 只读取命中对象类型的 `file`（固定为 `ontology/object_types/<object_type>.yaml`）。
 4. 按对象类型文件 `source_tables[].file` 读取涉及的全部 `ontology/tables/<physical_table>.yaml`。
-5. 读取 `ontology/relation_types.yaml` 和 `ontology/query-guide.md`。
-6. 调用 `ontology_help` 确认当前 MCP 的数据库类型和只读策略。
+5. 读取 `ontology/relation_types.yaml` 与 `ontology/query-guide.md`。
+6. 调用 `mcp_ontology_list_targets` 获取当前用户可查机构（`member_datasource_id`）。
 
 项目没有定义的对象类型、关系或口径时先说明缺失，不要自行补造业务语义。
+一个对象类型文件只能定义一个对象类型；不得创建或读取聚合的 `object-types.yaml`。
+每张物理表/View 只读取 `tables/<physical_table>.yaml`；字段名、物理类型、主键和查询落点以 table 文件为准。
 
-一个对象类型文件只能定义一个对象类型。不得创建或读取聚合的 `object-types.yaml`。
-一个 table 文件只能定义一张物理表或 View；SQL 字段名、物理类型、主键和查询落点只以
-`tables/<physical_table>.yaml` 为准。
+## 工具
 
-## 工作流程
+| 能力 | MCP 工具 |
+|---|---|
+| 查询契约与文档 | `mcp_ontology_help` |
+| 单个对象详情 | `mcp_ontology_object_detail` |
+| 对象集明细/聚合 | `mcp_ontology_query_dsl` |
+| 可查成员 | `mcp_ontology_list_targets` |
+| 原始只读 SQL | `mcp_ontology_query_sql` |
 
-1. 从问题中识别对象类型、属性、过滤条件、时间范围和期望粒度。
-2. 在对象类型文件中确认属性映射，在 table 文件中确认物理字段、类型和查询落点，
-   在关系中查找连接条件。
-3. 用 `ontology_list_tables` 和 `ontology_describe_table` 校验项目 table 文件与真实元数据一致。
-4. 构造一条只读 `SELECT` 或 `WITH ... SELECT`，调用 `ontology_query`。
-5. 结合返回数据、对象类型定义和业务口径给出结论。
+参数已经是各自工具的显式字段，不需要再传 `operation` 或 `params`：
 
-大表查询必须尽量带机构、时间、主键或状态过滤；结果被截断时明确说明，
-不要根据部分结果推断全量结论。
+```text
+object_detail  object_type: string, object_key: string, member_datasource_id?: string
+query_dsl      object_type: string, dsl: object, member_datasource_ids?: string[]
+list_targets   （无参数）
+query_sql      sql: string, member_datasource_ids?: string[]
+```
 
-## 约束
+不存在对象目录、关系清单和 Action 定义工具：不要期待工具返回对象类型或关系清单。
+不确定 `dsl` 字段时先调用 `mcp_ontology_help`，明细与聚合写法见 `references/query.md`。
 
-- 只使用工具真实返回的数据，不编造字段、关系或结果。
-- 不把数据库连接信息写进项目文件或回答。
-- 不传 `datasource_id`、成员、host、port、账号或密码。
-- 一次只执行一条 SQL，不使用 DML、DDL、锁表或 `OUTFILE`。
-- 物理表名不确定时先查元数据，不凭命名猜测。
-- 同名对象类型可能来自不同口径时先澄清，不混合查询。
+## 标准流程
 
-## 输出
+```text
+路径前缀：/mnt/user-data/workspace/.system/<项目目录>/
+1. 读取 ontology/_catalog.yaml          定位对象类型与文件引用
+2. 读取 ontology/object_types/<name>.yaml  确认属性、标识属性与 source_tables
+3. 读取 ontology/tables/<table>.yaml       确认物理字段、类型与查询落点
+4. 读取 ontology/relation_types.yaml       确认关系方向与 join 物理列
+5. mcp_ontology_list_targets               拿当前用户可查机构（member_datasource_id）
+6. mcp_ontology_object_detail              按主键读单个对象属性与一跳 links
+7. mcp_ontology_query_dsl                  按属性过滤/排序/分页查对象集，或做分组聚合
+8. mcp_ontology_query_sql                  对象视图无法覆盖的粒度和报表口径，按 tables/ 文件写只读 SQL
+```
 
-默认给出：
+`member_datasource_ids` 只能来自 `list_targets` 返回清单；不传表示由服务端在授权成员内选择。
 
-- 结论；
-- 使用的对象类型与关系；
-- 关键过滤条件和时间范围；
-- 来源表；
-- 实际 SQL；
-- 返回行数及是否截断。
+原始 SQL 只作为对象查询的补充：先读对应的 `ontology/tables/<physical_table>.yaml` 确认字段，再执行
+单条只读 SELECT；不写 DML/DDL、不做多语句拼接、不查询项目文件之外的表。明细默认带时间范围和
+`LIMIT`，聚合必须说明去重键。
 
-技术细节按需展开，业务结论放在最前面。
+对象集 DSL、聚合、关系导航的细节见：
 
-## 完成判定
+- `references/query.md`：对象集明细/聚合、过滤、排序、分页
+- `references/relations.md`：项目关系文件、一跳关系与多跳拆解
 
-回答中的数值、对象类型和关系都能追溯到真实项目定义与 MCP 查询结果，且明确说明
-数据范围、时间范围和截断情况。
+## 边界
+
+```text
+不编造对象类型、属性、关系、枚举或查询结果
+对象查询不走语义模型 DSL/SQL，也不要回退语义查询
+Action 定义与执行不在只读查询范围内
+项目文件没有定义的关系不能自行拼外键；需要时先说明缺失
+```

@@ -81,6 +81,7 @@ def test_search_multi_projection_fans_out_and_isolates_failure(monkeypatch):
     assert payload["query_mode"] == "ontology_find_objects"
     assert payload["status"] == "succeeded"
     assert payload["total_count"] == 1
+    assert payload["total_matched"] == 1
     assert [item["member_datasource_id"] for item in payload["results"]] == ["ORG_CODE1", "ORG_CODE2"]
     assert payload["results"][0]["status"] == "succeeded"
     assert payload["results"][0]["data"][0]["object_key"] == "ORG_CODE1:Order:1"
@@ -104,6 +105,41 @@ def test_search_multi_projection_without_members_uses_single_member(monkeypatch)
     assert len(payload["results"]) == 1
     assert payload["results"][0]["member_datasource_id"] == "ORG_CODE1"
     assert payload["total_count"] == 1
+    assert payload["total_matched"] == 1
+
+
+def test_search_total_count_is_returned_rows_and_keeps_matched_total(monkeypatch):
+    async def fake_get_object_type(_name):
+        return _detail()
+
+    async def fake_search(_object_type, **_kwargs):
+        result = _search_result("ORG_CODE1")
+        result["limit"] = 5
+        result["has_more"] = True
+        result["total"] = 12
+        result["objects"] = [
+            {
+                "object_type": "Order",
+                "object_key": f"ORG_CODE1:Order:{index}",
+                "properties": {"order_id": str(index), "amount": "10.00"},
+            }
+            for index in range(5)
+        ]
+        return result
+
+    monkeypatch.setattr(projection.ontology_service, "get_object_type_async", fake_get_object_type)
+    monkeypatch.setattr(projection, "search_object_projection", fake_search)
+
+    payload = asyncio.run(
+        projection.search_objects_multi_projection("Order", member_datasource_ids=["ORG_CODE1"], limit=5)
+    )
+
+    assert payload["total_count"] == 5
+    assert payload["total_matched"] == 12
+    assert len(payload["results"][0]["data"]) == 5
+    assert payload["results"][0]["total_count"] == 5
+    assert payload["results"][0]["total_matched"] == 12
+    assert payload["has_more"] is True
 
 
 def test_action_created_type_queries_once(monkeypatch):

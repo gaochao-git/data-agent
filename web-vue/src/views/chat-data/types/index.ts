@@ -546,6 +546,8 @@ export interface ToolCallInfo {
   visualization?: VisualizationConfig
   // 语义参数（从关联的查询工具获取）
   semanticParams?: SemanticParams
+  // 原始查询 DSL（语义 DSL 或本体对象 DSL），用于查询详情弹窗原样展示
+  queryDsl?: Record<string, unknown>
   // 工具执行起止时间（epoch 毫秒，后端 ToolTimingMiddleware 盖章）：耗时由两者相减得出
   started_at_ms?: number | null
   ended_at_ms?: number | null

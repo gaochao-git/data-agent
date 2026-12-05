@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SERVER_NAME="query_server"
+SERVER_NAME="semantic_query_server"
 MODULE="mcp_servers.${SERVER_NAME}"
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SERVER_DIR}/../.." && pwd)"

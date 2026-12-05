@@ -23,11 +23,10 @@ from mcp_servers.dashboard_server import mcp_auth as dashboard_auth
 from mcp_servers.data_profiling_server import mcp_auth as data_profiling_auth
 from mcp_servers.data_profiling_server import request_context as data_profiling_request_context
 from mcp_servers.db_query_server import mcp_auth as db_auth
-from mcp_servers.ontology_query_server import mcp_auth as ontology_auth
-from mcp_servers.query_server import mcp_auth
-from mcp_servers.query_server import request_context as query_request_context
-from mcp_servers.query_server.mcp_auth import JwtAccessTokenVerifier
-from mcp_servers.query_server.permissions import MockMemberPermissionProvider
+from mcp_servers.query_common import mcp_auth
+from mcp_servers.query_common import request_context as query_request_context
+from mcp_servers.query_common.mcp_auth import JwtAccessTokenVerifier
+from mcp_servers.query_common.permissions import MockMemberPermissionProvider
 from mcp_servers.ssh_exec_server import mcp_auth as ssh_auth
 
 from apps.agent_app.contracts.mcp_identity import McpAccessToken, McpIdentityRequest
@@ -391,8 +390,8 @@ def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
         (dashboard_auth, "chatdata-dashboard"),
         (data_profiling_auth, "chatdata-data-profiling"),
         (db_auth, "chatdata-db-query"),
-        (ontology_auth, "chatdata-ontology"),
-        (mcp_auth, "chatdata-query"),
+        (mcp_auth, "ontology"),
+        (mcp_auth, "semantic"),
         (ssh_auth, "chatdata-ssh"),
     ],
     ids=[
@@ -400,7 +399,7 @@ def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
         "data_profiling_server",
         "db_query_server",
         "ontology_query_server",
-        "query_server",
+        "semantic_query_server",
         "ssh_exec_server",
     ],
 )
@@ -424,7 +423,7 @@ def test_startup_validation_requires_public_key(monkeypatch):
 
 
 def test_query_server_passes_verified_context_to_internal_request(monkeypatch):
-    from mcp_servers.query_server import server as query_server
+    from mcp_servers.query_common.internal import request_context
 
     caller = query_request_context.CallerContext(
         user_id="u_10001",
@@ -436,7 +435,7 @@ def test_query_server_passes_verified_context_to_internal_request(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_INTERNAL_SERVICE_TOKEN", "service-token")
     monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_bound")
 
-    headers, body = query_server._request_context(
+    headers, body = request_context(
         SimpleNamespace(request_context=SimpleNamespace(meta={"query_text": "查交易"})),
         caller=caller,
     )

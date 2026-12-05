@@ -72,7 +72,7 @@ describe('ChatDataAdminManager 分组导航', () => {
   it('左侧渲染三组导航，枚举/血缘与数据源同组，大模型管理归智能体组', () => {
     const wrapper = mountManager()
     const text = wrapper.text()
-    for (const label of ['数据资产', '数据源管理', '模型管理', '枚举值', '智能体', '定时任务', '插件管理', '技能管理', '系统', '大模型管理', '运行配置', '历史 SQL']) {
+    for (const label of ['数据资产', '数据源', '语义建模', '枚举值', '智能体', '定时任务', '插件', '技能', '系统', '大模型', '运行配置', '历史 SQL']) {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('元数据')
@@ -89,7 +89,7 @@ describe('ChatDataAdminManager 分组导航', () => {
 
   it('点击大模型管理切换面板并触发懒加载', async () => {
     const wrapper = mountManager()
-    await navButton(wrapper, '大模型管理').trigger('click')
+    await navButton(wrapper, '大模型').trigger('click')
     await flushPromises()
 
     expect(isPanelVisible(wrapper, 'models')).toBe(true)
@@ -99,7 +99,7 @@ describe('ChatDataAdminManager 分组导航', () => {
 
   it('点击技能管理切换面板并触发懒加载', async () => {
     const wrapper = mountManager()
-    await navButton(wrapper, '技能管理').trigger('click')
+    await navButton(wrapper, '技能').trigger('click')
     await flushPromises()
 
     expect(isPanelVisible(wrapper, 'skills')).toBe(true)
@@ -109,7 +109,7 @@ describe('ChatDataAdminManager 分组导航', () => {
 
   it('点击评测管理切换面板并触发懒加载', async () => {
     const wrapper = mountManager()
-    await navButton(wrapper, '评测管理').trigger('click')
+    await navButton(wrapper, '评测').trigger('click')
     await flushPromises()
 
     expect(isPanelVisible(wrapper, 'evaluation')).toBe(true)
@@ -126,9 +126,9 @@ describe('ChatDataAdminManager 分组导航', () => {
     expect(isPanelVisible(wrapper, 'sqlHistory')).toBe(true)
   })
 
-  it('点击语义模型管理切换面板并先拉数据源选项', async () => {
+  it('点击语义建模切换面板并先拉数据源选项', async () => {
     const wrapper = mountManager()
-    await navButton(wrapper, '语义模型管理').trigger('click')
+    await navButton(wrapper, '语义建模').trigger('click')
     await flushPromises()
 
     expect(apiMocks.getAdminDatasources).toHaveBeenCalledWith({ include_tables: false })

@@ -23,6 +23,32 @@ def test_query_spec_is_serializable():
     assert payload["object_type"] == "shipment"
 
 
+def test_execute_sql_action_skips_semantic_config(monkeypatch):
+    from apps.chat_data_app.services.query import actions as query_actions
+
+    captured = {}
+
+    async def fake_execute(**kwargs):
+        captured.update(kwargs)
+        return {"status": "succeeded", "sql": kwargs["sql"], "data": [], "total_count": 0}
+
+    monkeypatch.setattr(query_actions, "execute_semantic_query_sql", fake_execute)
+    result = asyncio.run(
+        query_actions.execute_sql(
+            sql=" select 1 ",
+            member_datasource_ids=["m1"],
+            context=query_actions.QueryActionContext(datasource_id="ds_a", user_id="u1"),
+        )
+    )
+
+    assert captured["sql"] == "select 1"
+    assert captured["semantic_config_id"] is None
+    assert captured["member_datasource_ids"] == ["m1"]
+    assert result.action == "execute_sql"
+    assert result.query_mode == "sql"
+    assert result.payload["query_mode"] == "sql"
+
+
 def test_execute_member_normalizes_runtime_result(monkeypatch):
     from apps.chat_data_app.services.sql_run import runtime
 

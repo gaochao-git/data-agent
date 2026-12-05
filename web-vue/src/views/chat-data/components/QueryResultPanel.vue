@@ -52,6 +52,7 @@ interface Props {
   resultData?: string | null
   items?: QueryResultPanelItem[]
   semanticParams?: SemanticParams
+  queryDsl?: Record<string, unknown>
   visualization?: VisualizationConfig
   sql?: string
   onSave?: (sql: string, chartType: string, memberDatasourceId?: string, memberDatasourceIds?: string[]) => void
@@ -290,6 +291,7 @@ watch(
         class="min-h-0 flex-1"
         :result-data="activeResultData"
         :semantic-params="semanticParams"
+        :query-dsl="queryDsl"
         :visualization="visualization"
         :sql="activeSql"
         :member-datasource-ids="activeMemberDatasourceIds"

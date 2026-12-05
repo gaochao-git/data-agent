@@ -17,6 +17,7 @@ import type {
   ThinkingSegment,
 } from '../types'
 import {
+  extractQueryDslForDisplay,
   extractSemanticParamsFromArgs,
   getQueryResultError,
   getRenderableQueryResultData,
@@ -378,6 +379,7 @@ const withHistoryToolResult = (
   let renderId: string | undefined
   let renderType: ToolCallInfo['renderType']
   let semanticParams: SemanticParams | undefined
+  let queryDsl: Record<string, unknown> | undefined
 
   const isQueryResultTool = isQueryResultRenderTool({ ...toolCall, result })
 
@@ -388,6 +390,7 @@ const withHistoryToolResult = (
       renderType = 'queryResult'
     }
     semanticParams = extractSemanticParamsFromArgs(toolCall.args)
+    queryDsl = extractQueryDslForDisplay(toolCall.tool_name, toolCall.args) || undefined
   }
 
   return {
@@ -397,6 +400,7 @@ const withHistoryToolResult = (
     renderId,
     renderType,
     semanticParams,
+    queryDsl,
     subagentTrail,
     subagentContextUsage: subagentContextUsage ?? toolCall.subagentContextUsage,
     subagentTokenUsage: subagentTokenUsage ?? toolCall.subagentTokenUsage,

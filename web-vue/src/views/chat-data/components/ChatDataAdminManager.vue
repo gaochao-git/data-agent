@@ -47,21 +47,21 @@ const NAV_GROUPS: Array<{ label: string; items: AdminNavItem[] }> = [
   {
     label: '数据资产',
     items: [
-      { key: 'datasource', label: '数据源管理', icon: 'fa-database' },
-      { key: 'semantic', label: '语义模型管理', icon: 'fa-sitemap' },
+      { key: 'datasource', label: '数据源', icon: 'fa-database' },
       { key: 'enum', label: '枚举值', icon: 'fa-list-check' },
+      { key: 'semantic', label: '语义建模', icon: 'fa-sitemap' },
       { key: 'ontology', label: '本体建模', icon: 'fa-cubes' }
     ]
   },
   {
     label: '智能体',
     items: [
-      { key: 'projects', label: '项目管理', icon: 'fa-folder-tree' },
-      { key: 'models', label: '大模型管理', icon: 'fa-microchip' },
+      { key: 'projects', label: '项目', icon: 'fa-folder-tree' },
+      { key: 'models', label: '大模型', icon: 'fa-microchip' },
       { key: 'schedule', label: '定时任务', icon: 'fa-stopwatch' },
-      { key: 'plugins', label: '插件管理', icon: 'fa-plug' },
-      { key: 'skills', label: '技能管理', icon: 'fa-wand-magic-sparkles' },
-      { key: 'evaluation', label: '评测管理', icon: 'fa-clipboard-check' }
+      { key: 'plugins', label: '插件', icon: 'fa-plug' },
+      { key: 'skills', label: '技能', icon: 'fa-wand-magic-sparkles' },
+      { key: 'evaluation', label: '评测', icon: 'fa-clipboard-check' }
     ]
   },
   {

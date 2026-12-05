@@ -2,7 +2,7 @@
   "name": "ontology-query",
   "version": "1.0.0",
   "display_name": "本体查询",
-  "description": "提供独立本体查询技能与只读 MCP，支持项目上下文与外部本体数据库完全解耦。",
+  "description": "读取项目 ontology/ 文件中的对象类型、关系与物理表口径，通过本体 MCP 执行对象只读查询。",
   "skills": [
     "ontology-query"
   ],
@@ -10,37 +10,45 @@
     {
       "id": "ontology",
       "transport": "streamable_http",
-      "url": "http://127.0.0.1:3005/mcp",
+      "url": "http://127.0.0.1:3007/mcp",
       "required": true,
       "tools": {
-        "ontology_help": {
-          "label": "本体查询说明",
-          "approval": "allow",
-          "timeout_ms": 10000,
-          "required_skills": [
-            "ontology-query"
-          ]
-        },
-        "ontology_list_tables": {
-          "label": "列出本体库表",
+        "list_targets": {
+          "label": "查看可查询成员",
           "approval": "allow",
           "timeout_ms": 30000,
           "required_skills": [
             "ontology-query"
           ]
         },
-        "ontology_describe_table": {
-          "label": "读取本体表结构",
-          "approval": "allow",
-          "timeout_ms": 30000,
-          "required_skills": [
-            "ontology-query"
-          ]
-        },
-        "ontology_query": {
-          "label": "执行本体只读查询",
+        "query_dsl": {
+          "label": "查询对象数据",
           "approval": "allow",
           "timeout_ms": 120000,
+          "required_skills": [
+            "ontology-query"
+          ]
+        },
+        "query_sql": {
+          "label": "执行原始 SQL",
+          "approval": "allow",
+          "timeout_ms": 120000,
+          "required_skills": [
+            "ontology-query"
+          ]
+        },
+        "object_detail": {
+          "label": "查询单个对象",
+          "approval": "allow",
+          "timeout_ms": 60000,
+          "required_skills": [
+            "ontology-query"
+          ]
+        },
+        "help": {
+          "label": "查看本体查询说明",
+          "approval": "allow",
+          "timeout_ms": 30000,
           "required_skills": [
             "ontology-query"
           ]

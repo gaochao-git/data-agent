@@ -43,6 +43,12 @@ from .agent_run_support import _get_timestamp
 logger = get_logger(__name__)
 
 REASONING_TOOL_DISPLAY_NAMES = {
+    "mcp_semantic_query_dsl": "执行语义查询",
+    "mcp_semantic_query_sql": "执行只读 SQL",
+    "mcp_ontology_query_dsl": "查询对象数据",
+    "mcp_ontology_query_sql": "执行原始 SQL",
+    "mcp_ontology_object_detail": "查询单个对象",
+    # 历史会话：旧插件工具名仍用于历史回放展示。
     "mcp_chatdata_query_execute": "执行数据查询",
     "calculator_tool": "精确计算",
     "file_read": "读取文件",

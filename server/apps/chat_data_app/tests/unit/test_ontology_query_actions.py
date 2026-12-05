@@ -21,13 +21,6 @@ from apps.chat_data_app.services.ontology.query_models import (
 from apps.chat_data_app.services.query.actions import QueryActionContext, QueryActionResult
 
 CONTEXT = QueryActionContext(datasource_id="ds_a", user_id="u_1", operator_name="测试用户")
-MINIMAL_BUNDLE = {
-    "object_types": [
-        {"id": 1, "object_type_name": "customer", "display_name": "客户", "source_binding": {}},
-    ],
-    "properties": [],
-    "relation_types": [],
-}
 
 
 @pytest.fixture(autouse=True)
@@ -37,13 +30,6 @@ def _ontology_mode(monkeypatch):
 
 def _dispatch(operation: str, params: dict[str, Any] | None = None) -> query_actions.OntologyQueryOutcome:
     return asyncio.run(query_actions.dispatch_ontology_query(operation=operation, params=params, context=CONTEXT))
-
-
-def _patch_bundle(monkeypatch) -> None:
-    async def fake_bundle(_group_id: str) -> dict[str, Any]:
-        return MINIMAL_BUNDLE
-
-    monkeypatch.setattr(query_actions, "load_domain_ontology_bundle_async", fake_bundle)
 
 
 # ============ 参数契约 ============
@@ -64,11 +50,6 @@ def test_validate_query_params_rejects_unknown_fields():
 def test_validate_query_params_object_detail_requires_key():
     with pytest.raises(ValueError, match="object_key"):
         validate_query_params("object_detail", {"object_type": "customer"})
-
-
-def test_validate_query_params_catalog_limits_object_types():
-    with pytest.raises(ValueError, match="at most 10"):
-        validate_query_params("catalog", {"object_types": [f"t{index}" for index in range(11)]})
 
 
 def test_validate_query_params_targets_accepts_empty():
@@ -170,23 +151,11 @@ def test_help_lists_operations_with_independent_doc_root():
     assert set(operations) == {
         "object_dsl",
         "object_detail",
-        "relations",
-        "catalog",
         "targets",
-        "list_action_types",
     }
     assert operations["object_dsl"]["doc"] == f"{ONTOLOGY_HELP_DOC_ROOT}/query.md"
     assert "object_type" in operations["object_dsl"]["params"]
-    assert ONTOLOGY_HELP_DOC_ROOT == "/mnt/skills/chatdata-ontology/references"
-
-
-def test_catalog_does_not_depend_on_global_query_mode(monkeypatch):
-    monkeypatch.setenv("CHAT_DATA_QUERY_MODE", "semantic")
-    _patch_bundle(monkeypatch)
-
-    outcome = _dispatch("catalog", {})
-
-    assert outcome.payload["count"] == 1
+    assert ONTOLOGY_HELP_DOC_ROOT == "/mnt/skills/ontology-query/references"
 
 
 def test_object_detail_does_not_depend_on_global_query_mode(monkeypatch):
@@ -204,34 +173,6 @@ def test_object_detail_does_not_depend_on_global_query_mode(monkeypatch):
     outcome = _dispatch("object_detail", {"object_type": "customer", "object_key": "k1"})
 
     assert outcome.payload["object_key"] == "k1"
-
-
-def test_catalog_lists_object_types(monkeypatch):
-    _patch_bundle(monkeypatch)
-
-    outcome = _dispatch("catalog", {})
-
-    assert outcome.payload["count"] == 1
-    assert outcome.payload["object_types"][0]["object_type"] == "customer"
-    assert outcome.payload["usage"]
-
-
-def test_catalog_locates_requested_object_types(monkeypatch):
-    _patch_bundle(monkeypatch)
-
-    outcome = _dispatch("catalog", {"object_types": ["customer"]})
-
-    assert outcome.payload["object_types"][0]["object_type"] == "customer"
-    assert outcome.payload["not_found"] == []
-
-
-def test_relations_returns_center_and_hops(monkeypatch):
-    _patch_bundle(monkeypatch)
-
-    outcome = _dispatch("relations", {"object_type": "customer"})
-
-    assert outcome.payload["center"] == {"object_type": "customer", "display_name": "客户"}
-    assert outcome.payload["hops"] == []
 
 
 def test_object_detail_reads_one_object(monkeypatch):
@@ -342,26 +283,3 @@ def test_targets_adds_usage_hint(monkeypatch):
 
     assert outcome.payload["success"] is True
     assert outcome.payload["usage"].startswith("对象查询的 member_datasource_ids")
-
-
-def test_list_action_types_filters_to_known_object_types(monkeypatch):
-    class _FakeActionTypeService:
-        async def list_action_types_async(self):
-            return [
-                {"action_type_name": "a1", "object_type_name": "customer"},
-                {"action_type_name": "a2", "object_type_name": "unknown"},
-                {"action_type_name": "a3", "object_type_name": ""},
-            ]
-
-    class _FakeManager:
-        async def get_datasource_meta_async(self, _datasource_id):
-            return {"source_type": "mysql"}
-
-    monkeypatch.setattr(query_actions, "OntologyActionTypeService", _FakeActionTypeService)
-    monkeypatch.setattr(query_actions, "get_datasource_manager", lambda: _FakeManager())
-    _patch_bundle(monkeypatch)
-
-    outcome = _dispatch("list_action_types", {})
-
-    assert [item["action_type_name"] for item in outcome.payload["action_types"]] == ["a1", "a3"]
-    assert outcome.payload["source_type"] == "mysql"
