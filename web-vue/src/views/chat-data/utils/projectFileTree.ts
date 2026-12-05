@@ -15,6 +15,7 @@ export interface ProjectFileTreeNode {
   path: string
   rowKey?: string | number
   size?: number
+  fileCount?: number
   children?: ProjectFileTreeNode[]
 }
 
@@ -71,5 +72,21 @@ export const buildProjectFileTree = (
     })
   }
   sortNodes(root)
+
+  const countFiles = (nodes: ProjectFileTreeNode[]): number => {
+    let total = 0
+    nodes.forEach(node => {
+      if (node.type === 'file') {
+        total += 1
+        return
+      }
+      const childCount = countFiles(node.children || [])
+      node.fileCount = childCount
+      total += childCount
+    })
+    return total
+  }
+  countFiles(root)
+
   return root
 }

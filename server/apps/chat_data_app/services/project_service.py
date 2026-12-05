@@ -44,6 +44,13 @@ PROJECT_FILE_BINARY_EXTENSIONS = frozenset({"docx", "xlsx", "pptx", "pdf", "png"
 PROJECT_FILE_ALLOWED_EXTENSIONS = PROJECT_FILE_TEXT_EXTENSIONS | PROJECT_FILE_BINARY_EXTENSIONS
 PROJECT_OFFICE_PREVIEW_EXTENSIONS = frozenset({"docx", "xlsx", "pptx"})
 PROJECT_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
+PROJECT_FILE_SYSTEM_NAMES = frozenset({".DS_Store"})
+
+
+def _is_project_system_file(name: str) -> bool:
+    """macOS Finder 元数据文件，不属于项目内容。"""
+    return name in PROJECT_FILE_SYSTEM_NAMES or name.startswith("._")
+
 
 project_dao = ProjectDao()
 
@@ -208,7 +215,7 @@ def _read_project_files_sync(project_directory: str) -> dict[str, str]:
         return {}
     files: dict[str, str] = {}
     for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path.is_file() or _is_project_system_file(path.name):
             continue
         relative_path = path.relative_to(root).as_posix()
         data = path.read_bytes()
@@ -226,7 +233,11 @@ def _count_project_files_sync(project_directory: str) -> int:
     root = project_dir(project_directory)
     if not root.is_dir():
         return 0
-    return sum(1 for path in root.rglob("*") if not path.is_symlink() and path.is_file())
+    return sum(
+        1
+        for path in root.rglob("*")
+        if not path.is_symlink() and path.is_file() and not _is_project_system_file(path.name)
+    )
 
 
 def _remove_project_files_sync(project_directory: str) -> None:
@@ -261,7 +272,7 @@ def _project_file_entries_sync(project_directory: str) -> list[tuple[str, int, f
         return []
     entries: list[tuple[str, int, float]] = []
     for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path.is_file() or _is_project_system_file(path.name):
             continue
         stat = path.stat()
         entries.append((path.relative_to(root).as_posix(), stat.st_size, stat.st_mtime))
@@ -394,6 +405,7 @@ def _build_project_zip_sync(root: Path) -> bytes:
             relative_dir = current_path.relative_to(base).as_posix()
             # 不跟随符号链接目录，避免把项目外文件打进压缩包
             dir_names[:] = [name for name in dir_names if not (current_path / name).is_symlink()]
+            file_names[:] = [name for name in file_names if not _is_project_system_file(name)]
             if relative_dir != ".":
                 archive.writestr(f"{relative_dir}/", "")
             for name in file_names:

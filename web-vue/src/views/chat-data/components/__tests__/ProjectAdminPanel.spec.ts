@@ -72,6 +72,14 @@ const ElTreeStub = defineComponent({
     allowDrop: {
       type: Function,
       default: undefined
+    },
+    defaultExpandedKeys: {
+      type: Array,
+      default: () => []
+    },
+    defaultExpandAll: {
+      type: Boolean,
+      default: false
     }
   },
   computed: {
@@ -337,6 +345,19 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     expect(docsText).toContain('删除目录')
   })
 
+  it('默认只展开一级目录，二级目录保持折叠', async () => {
+    const wrapper = await loadProjectWith({
+      ...nestedProject,
+      project_directory_count: 2,
+      project_directories: [{ path: 'docs' }, { path: 'docs/sub' }],
+      project_files: [{ path: 'docs/sub/rules.md', size: 512, update_time: '2026-12-04 10:00:00' }]
+    })
+
+    const tree = wrapper.findComponent({ name: 'ElTree' })
+    expect(tree.props('defaultExpandAll')).toBe(false)
+    expect(tree.props('defaultExpandedKeys')).toEqual(['dir:docs'])
+  })
+
   it('空项目在文件树区域展示导入目录入口', async () => {
     const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
     try {
@@ -486,7 +507,7 @@ describe('ProjectAdminPanel 项目文件布局', () => {
 
     try {
       const wrapper = await loadProjectWith({ ...emptyProject, project_name: 'QA/重构:测试' })
-      await wrapper.find('button[title="导出项目 ZIP"]').trigger('click')
+      await wrapper.find('button[title="导出项目文件 ZIP"]').trigger('click')
       await flushPromises()
 
       expect(downloads).toEqual(['QA_重构_测试-2026-12-05.zip'])

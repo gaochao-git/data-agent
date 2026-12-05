@@ -211,6 +211,13 @@ const projectFileTree = computed(() =>
     currentDirectories.value
   )
 )
+// 默认只展开一级目录，其余层级折叠；切换项目或一级目录变化时按新树重置
+const defaultExpandedProjectKeys = computed(() =>
+  projectFileTree.value.filter(node => node.type === 'dir').map(node => node.key)
+)
+const projectFileTreeRenderKey = computed(
+  () => `${selectedProjectId.value}:${defaultExpandedProjectKeys.value.join(',')}`
+)
 // 详情接口只返回清单，正文按选中文件单独拉取，避免一次传输整个项目
 const projectFileContent = ref('')
 const projectFileContentLoading = ref(false)
@@ -1239,15 +1246,6 @@ defineExpose({ ensureLoaded })
                   title="编辑项目"
                   @click.stop="openEditProject"
                 />
-                <el-button
-                  size="small"
-                  circle
-                  class="!m-0 !h-6 !w-6 !p-0"
-                  :icon="Download"
-                  :loading="exportingProject"
-                  title="导出项目 ZIP"
-                  @click.stop="exportCurrentProject(item.project_id, item.project_name)"
-                />
               </div>
             </div>
             <div class="mt-1.5 truncate text-[11px] text-slate-400">
@@ -1339,14 +1337,9 @@ defineExpose({ ensureLoaded })
               </section>
 
               <section class="mt-4 border-t border-slate-100 pt-4">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <div class="min-w-0">
+                <div class="mb-2">
+                  <div class="flex items-center gap-1.5">
                     <div class="text-xs font-medium text-slate-500">项目文件</div>
-                    <div class="mt-0.5 truncate text-[11px] text-slate-400">
-                      {{ currentFiles.length }} 个文件 · {{ currentDirectories.length }} 个目录
-                    </div>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1">
                     <el-tooltip content="刷新文件" placement="top">
                       <el-button
                         size="small"
@@ -1356,6 +1349,19 @@ defineExpose({ ensureLoaded })
                         @click="refreshProjectFiles"
                       />
                     </el-tooltip>
+                    <el-tooltip content="导出项目文件 ZIP" placement="top">
+                      <el-button
+                        size="small"
+                        circle
+                        :icon="Download"
+                        :loading="exportingProject"
+                        title="导出项目文件 ZIP"
+                        @click="exportCurrentProject()"
+                      />
+                    </el-tooltip>
+                  </div>
+                  <div class="mt-0.5 truncate text-[11px] text-slate-400">
+                    {{ currentFiles.length }} 个文件
                   </div>
                 </div>
                 <input
@@ -1396,9 +1402,10 @@ defineExpose({ ensureLoaded })
                       @click.self="selectProjectRoot"
                     >
                       <el-tree
+                        :key="projectFileTreeRenderKey"
                         :data="projectFileTree"
                         node-key="key"
-                        default-expand-all
+                        :default-expanded-keys="defaultExpandedProjectKeys"
                         highlight-current
                         empty-text=""
                         :current-node-key="selectedProjectNodeKey"
@@ -1437,6 +1444,12 @@ defineExpose({ ensureLoaded })
                               class="w-[48px] shrink-0 text-right text-[10px] tabular-nums text-slate-400"
                             >
                               {{ formatFileSize(data.size) }}
+                            </span>
+                            <span
+                              v-else
+                              class="shrink-0 text-[10px] tabular-nums text-slate-400"
+                            >
+                              {{ data.fileCount || 0 }} 个文件
                             </span>
                             <el-dropdown
                               v-if="canManageProjectFiles"

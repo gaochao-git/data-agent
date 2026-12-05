@@ -1046,6 +1046,37 @@ async def test_export_project_zip_keeps_full_directory_structure(project_db):
 
 
 @pytest.mark.asyncio
+async def test_project_files_ignore_macos_metadata(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="系统文件过滤",
+            project_files={"AGENTS.md": "规则", "notes/a.md": "A"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+    root = project_dir(created["project_name"])
+    (root / ".DS_Store").write_bytes(b"\x00\x01")
+    (root / "._AGENTS.md").write_bytes(b"\x00\x01")
+    (root / "notes" / ".DS_Store").write_bytes(b"\x00\x02")
+
+    files = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
+    assert files == {"AGENTS.md", "notes/a.md"}
+
+    detail = await project_service.get_project_detail(project_id, user_id="u1")
+    assert detail["project_file_count"] == 2
+
+    data, _ = await project_service.export_project_zip(project_id, user_id="u1")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = set(archive.namelist())
+    assert ".DS_Store" not in names
+    assert "._AGENTS.md" not in names
+    assert "notes/.DS_Store" not in names
+    assert {"AGENTS.md", "notes/a.md"} <= names
+
+
+@pytest.mark.asyncio
 async def test_export_project_zip_requires_membership(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(project_name="权限项目", project_files={"a.md": "A"}),

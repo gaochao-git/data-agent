@@ -33,11 +33,15 @@ describe('projectAdmin', () => {
     const tree = buildProjectFileTree(
       [
         { key: 'a', path: 'context/rules.md', size: 2048 },
-        { key: 'b', path: 'AGENTS.md' }
+        { key: 'b', path: 'AGENTS.md' },
+        { key: 'c', path: 'context/empty/templates/note.md' }
       ],
       [{ path: 'context/empty' }, { path: 'context/empty/templates' }]
     )
     expect(tree[0]?.label).toBe('context')
+    expect(tree[0]?.fileCount).toBe(2)
+    expect(tree[0]?.children?.[0]?.fileCount).toBe(1)
+    expect(tree[0]?.children?.[0]?.children?.[0]?.fileCount).toBe(1)
     expect(tree[0]?.children?.[0]?.label).toBe('empty')
     expect(tree[0]?.children?.[0]?.children?.[0]?.label).toBe('templates')
     expect(tree[0]?.children?.[1]?.label).toBe('rules.md')
