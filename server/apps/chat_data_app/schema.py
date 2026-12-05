@@ -1054,12 +1054,29 @@ class _ListExecutionTargetsActionPayload(BaseModel):
     """
 
 
+class OntologyQueryActionPayload(BaseModel):
+    """``ontology_query`` 的入参结构：operation + 随 operation 变化的 params。"""
+
+    operation: Literal[
+        "help",
+        "object_dsl",
+        "object_detail",
+        "relations",
+        "catalog",
+        "targets",
+        "list_action_types",
+    ] = Field(..., description="本体只读 operation")
+    params: dict[str, Any] = Field(default_factory=dict, description="operation 专属参数，结构随 operation 变化")
+    intent: str = Field(default="", max_length=50, description="一句中文说明本次调用目的")
+
+
 # action -> action_payload 校验模型。新增 action 时在此登记对应 payload 模型，
 # 入参校验与 handler 内的解析共用同一张表，保证两处口径一致。
 QUERY_ACTION_PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "validate_dsl": _ValidateDslActionPayload,
     "execute_query": SemanticQueryInput,
     "list_execution_targets": _ListExecutionTargetsActionPayload,
+    "ontology_query": OntologyQueryActionPayload,
 }
 
 

@@ -44,6 +44,19 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 该 MCP 声明为 `required=true`：插件安装时会严格校验 MCP 配置。运行期连接、鉴权或
 工具枚举失败只跳过该 MCP，Agent 仍可进行基础问答和其它可用工具调用。
 
+## chatdata-ontology 本体查询插件
+
+`chatdata-ontology/plugin.json` 提供独立的 `chatdata-ontology` 技能，并声明 Query MCP
+上的 `ontology_query` 工具（server id 为 `chatdata_ontology`，工具全名
+`mcp_chatdata_ontology_ontology_query`）。
+
+- 技能不读取 `semantic/`、`ontology/` 等任何项目内文件，对象类型、属性、关系与对象数据
+  全部通过 MCP 实时获取；
+- 复用 `mcp_servers/query_server/`，但使用独立端点（默认 `http://127.0.0.1:3007/mcp`）
+  与独立 JWT `audience`，避免和语义查询插件（3004 / `chatdata`）冲突；
+- 该实例的 `QUERY_DATASOURCE_ID` 必须指向本体所在数据源组，`CHAT_DATA_QUERY_MODE` 必须为
+  `ontology`；未启用时工具直接报错，不回退语义查询或项目本体文件。
+
 ## dashboard-builder 看板插件
 
 `dashboard-builder/plugin.json` 提供 `dashboard-builder` 技能，并声明独立 Dashboard MCP

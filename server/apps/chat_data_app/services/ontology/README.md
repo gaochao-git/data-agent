@@ -69,6 +69,26 @@
 | 系统提示词 | `ONTOLOGY_WORKFLOW_BLOCK` + 本体环境/技能/错误处理段 | 原语义提示词与 `data-analyzing` 技能链路 |
 | 回退 | **禁止**回退语义查询/语义 DSL；`ontology_query(operation=object_sql)` 的只读 SQL 是本体内的显式逃生通道 | 不出现本体目录与本体工具 |
 
+## 只读查询 MCP 链路（2026-12-05）
+
+本体模式下的查询工具走独立 MCP，插件技能与项目文件解耦：
+
+```text
+Agent -> plugins/chatdata-ontology 技能
+      -> mcp_chatdata_ontology_ontology_query（mcp_servers/query_server）
+      -> POST /internal/query/actions {action: ontology_query}
+      -> services/ontology/query_actions.py
+```
+
+- 参数契约在 `query_models.py`（operation + params，`operation="help"` 现算字段上限）；
+- 分派在 `query_actions.py`：catalog / relations / object_detail / object_dsl / targets /
+  list_action_types，复用 `object_projection` 与 `object_type_locator`；
+- `object_dsl` 明细与聚合分别返回 `query_mode=ontology_find_objects` /
+  `ontology_aggregate_objects`，由 Query MCP 包装成统一 `query_result` 信封；
+- `targets` 复用 `services/query/actions.list_execution_targets`，成员范围最终由数据源组授权决定；
+- 门控沿用部署级 `CHAT_DATA_QUERY_MODE=ontology`，未启用时直接报错，不回退语义查询；
+- 不向项目工作区物化对象类型/属性/表结构文件，避免第二份 schema 与后台本体定义漂移。
+
 ## 三层计算边界（2026-11-27）
 
 计算能力按职责拆成三层，禁止用派生属性承载关系聚合，避免关系口径在属性与查询 DSL 两处漂移：

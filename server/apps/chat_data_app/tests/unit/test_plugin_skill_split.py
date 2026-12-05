@@ -10,6 +10,7 @@ QUERY_PLUGIN_DIR = REPO_ROOT / "plugins" / "chatdata-query"
 DASHBOARD_PLUGIN_DIR = REPO_ROOT / "plugins" / "dashboard-builder"
 FAULT_ANALYSIS_PLUGIN_DIR = REPO_ROOT / "plugins" / "fault-analysis"
 ONTOLOGY_PLUGIN_DIR = REPO_ROOT / "plugins" / "ontology-query"
+CHATDATA_ONTOLOGY_PLUGIN_DIR = REPO_ROOT / "plugins" / "chatdata-ontology"
 DASHBOARD_SKILL_DIR = DASHBOARD_PLUGIN_DIR / "skills" / "dashboard-builder"
 
 
@@ -73,6 +74,30 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_four_tools():
         "ontology_describe_table",
         "ontology_query",
     }
+
+
+def test_chatdata_ontology_plugin_declares_independent_skill_and_mcp():
+    manifest = load_plugin_manifest(CHATDATA_ONTOLOGY_PLUGIN_DIR)
+
+    assert manifest.name == "chatdata-ontology"
+    assert manifest.skills == ("chatdata-ontology",)
+    assert len(manifest.mcp_servers) == 1
+    server = manifest.mcp_servers[0]
+    assert server["id"] == "chatdata_ontology"
+    assert server["url"] == "http://127.0.0.1:3007/mcp"
+    assert server["required"] is True
+    assert set(server["tools"]) == {"ontology_query"}
+    assert server["tools"]["ontology_query"]["required_skills"] == ["chatdata-ontology"]
+
+
+def test_chatdata_ontology_skill_is_decoupled_from_project_files():
+    skill_dir = CHATDATA_ONTOLOGY_PLUGIN_DIR / "skills" / "chatdata-ontology"
+    docs = [skill_dir / "SKILL.md", *(skill_dir / "references").glob("*.md")]
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in docs)
+
+    assert "mcp_chatdata_ontology_ontology_query" in combined
+    assert "ontology/_catalog.yaml" not in combined
+    assert "file_read" not in combined
 
 
 def test_fault_analysis_plugin_declares_authenticated_servers():

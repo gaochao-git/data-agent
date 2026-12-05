@@ -13,7 +13,7 @@
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
 | `data_profiling_server` | `MCP_PORT`（3003） | `data_profiling` | 单物理库 MySQL/Hive 只读剖析 |
-| `query_server` | `QUERY_MCP_PORT`（3004） | 3 个查询工具 | `plugins/chatdata-query` 的查询边界 |
+| `query_server` | `QUERY_MCP_PORT`（3004） | 4 个查询/本体工具 | `plugins/chatdata-query` 与 `plugins/chatdata-ontology` 的查询边界（本体插件默认使用独立实例 3007） |
 | `ontology_query_server` | `ONTOLOGY_MCP_PORT`（3005） | 4 个本体工具 | `plugins/ontology-query` 的独立本体只读查询边界 |
 | `dashboard_server` | `DASHBOARD_MCP_PORT`（3006） | `validate` | `plugins/dashboard-builder` 的独立 SQL 看板校验边界 |
 

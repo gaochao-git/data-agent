@@ -223,6 +223,59 @@ async def query_execute(
     )
 
 
+async def _authorized_ontology_params(ctx: Context, operation: str, params: dict[str, Any]) -> dict[str, Any]:
+    """把本体对象查询的成员范围收敛到当前用户授权集合（防越权兜底）。"""
+    if operation == "object_dsl":
+        allowed = await _allowed_member_ids(ctx)
+        if allowed is None:
+            return params
+        return {
+            **params,
+            "member_datasource_ids": _authorized_member_ids(params.get("member_datasource_ids"), allowed),
+        }
+    if operation == "object_detail":
+        member_id = str(params.get("member_datasource_id") or "").strip()
+        if not member_id:
+            return params
+        allowed = await _allowed_member_ids(ctx)
+        if allowed is not None and member_id not in allowed:
+            raise ToolError(f"无权查询成员: {member_id}")
+    return params
+
+
+@mcp.tool()
+async def ontology_query(
+    ctx: Context,
+    operation: str,
+    params: dict[str, Any] | None = None,
+    intent: str = "",
+) -> str:
+    """Read ontology metadata or projected object data (read-only).
+
+    Call operation="help" first to get the params contract. Discover object types
+    with catalog, inspect hops with relations, then query objects with object_dsl
+    or object_detail. Member scope must come from operation="targets".
+    """
+    action_payload = {
+        "operation": operation,
+        "params": await _authorized_ontology_params(ctx, operation, params or {}),
+        "intent": intent,
+    }
+    result = await _call_internal(ctx, action="ontology_query", action_payload=action_payload)
+    query_mode = str(result.get("query_mode") or "")
+    if not query_mode:
+        return _json(result["payload"])
+    return _json(
+        {
+            "type": "chatdata_internal_tool_result",
+            "version": 1,
+            "kind": "query_result",
+            "payload": result["payload"],
+            "meta": {"query_mode": query_mode},
+        }
+    )
+
+
 def main() -> None:
     validate_auth_configuration()
     _datasource_id()

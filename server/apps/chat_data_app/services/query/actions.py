@@ -317,6 +317,21 @@ async def dispatch_query_action(
         )
     if action == "list_execution_targets":
         return await list_execution_targets(context=context)
+    if action == "ontology_query":
+        # 延迟导入：本体 action 复用本模块的 QueryActionContext/list_execution_targets，
+        # 模块级互相 import 会形成环，这里在已知本模块加载完成后再取。
+        from ..ontology.query_actions import dispatch_ontology_query
+
+        outcome = await dispatch_ontology_query(
+            operation=payload.operation,
+            params=payload.params,
+            context=context,
+        )
+        return QueryActionResult(
+            action="ontology_query",
+            payload=outcome.payload,
+            query_mode=outcome.query_mode,
+        )
     raise ValueError(f"不支持的 action: {action}")
 
 

@@ -10,6 +10,9 @@ DSL 编译、成员权限或语义模型校验。
 - `query_list_targets`
 - `query_compile`
 - `query_execute`
+- `ontology_query`：本体对象类型/关系/对象实例只读查询，工具策略由
+  `plugins/chatdata-ontology` 声明（默认独立端口 3007 + audience `chatdata_ontology`，
+  避免与语义查询实例的 JWT audience 冲突）。
 
 调用链：
 
