@@ -10,6 +10,7 @@ import { Close } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import DataSourceManager from './DataSourceManager.vue'
 import GlobalEnumAdminPanel from './GlobalEnumAdminPanel.vue'
+import OntologyAdminPanel from './ontology/OntologyAdminPanel.vue'
 import SemanticModelAdminPanel from './SemanticModelAdminPanel.vue'
 import GlobalSqlHistory from './GlobalSqlHistory.vue'
 import AgentScheduleAdminPanel from './AgentScheduleAdminPanel.vue'
@@ -25,6 +26,7 @@ type AdminNavKey =
   | 'datasource'
   | 'semantic'
   | 'enum'
+  | 'ontology'
   | 'lineage'
   | 'schedule'
   | 'plugins'
@@ -50,6 +52,7 @@ const NAV_GROUPS: Array<{ label: string; items: AdminNavItem[] }> = [
       { key: 'datasource', label: '数据源管理', icon: 'fa-database' },
       { key: 'semantic', label: '语义模型管理', icon: 'fa-sitemap' },
       { key: 'enum', label: '枚举值', icon: 'fa-list-check' },
+      { key: 'ontology', label: '本体建模', icon: 'fa-cubes' },
       { key: 'lineage', label: '数据血缘', icon: 'fa-diagram-project', disabled: true, hint: '数据血缘管理规划中' }
     ]
   },
@@ -82,7 +85,9 @@ const emit = defineEmits<{
 }>()
 
 const activeNav = ref<AdminNavKey>('datasource')
+const ontologyMounted = ref(false)
 const enumPanelRef = ref<InstanceType<typeof GlobalEnumAdminPanel> | null>(null)
+const ontologyPanelRef = ref<InstanceType<typeof OntologyAdminPanel> | null>(null)
 const sqlHistoryRef = ref<InstanceType<typeof GlobalSqlHistory> | null>(null)
 const schedulePanelRef = ref<InstanceType<typeof AgentScheduleAdminPanel> | null>(null)
 const modelPanelRef = ref<InstanceType<typeof ModelAdminPanel> | null>(null)
@@ -128,9 +133,12 @@ const switchNav = async (item: AdminNavItem) => {
     return
   }
   activeNav.value = item.key
+  if (item.key === 'ontology') ontologyMounted.value = true
   await nextTick()
   if (item.key === 'enum') {
     enumPanelRef.value?.ensureLoaded()
+  } else if (item.key === 'ontology') {
+    ontologyPanelRef.value?.ensureLoaded()
   } else if (item.key === 'schedule') {
     schedulePanelRef.value?.ensureLoaded()
   } else if (item.key === 'plugins') {
@@ -210,6 +218,12 @@ const switchNav = async (item: AdminNavItem) => {
           :datasources="adminDatasourceOptions"
         />
         <GlobalEnumAdminPanel v-show="activeNav === 'enum'" ref="enumPanelRef" class="h-full" />
+        <OntologyAdminPanel
+          v-if="ontologyMounted"
+          v-show="activeNav === 'ontology'"
+          ref="ontologyPanelRef"
+          class="h-full"
+        />
         <GlobalSqlHistory
           v-show="activeNav === 'sqlHistory'"
           ref="sqlHistoryRef"

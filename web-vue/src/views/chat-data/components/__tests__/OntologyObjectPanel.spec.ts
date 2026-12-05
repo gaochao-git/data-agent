@@ -1,0 +1,242 @@
+import { flushPromises, shallowMount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const apiMocks = vi.hoisted(() => ({
+  getAdminOntologies: vi.fn(),
+  getAdminOntologyObjectTypes: vi.fn(),
+  getAdminOntologyRelationTypes: vi.fn(),
+  getAdminOntologyActionTypes: vi.fn(),
+}))
+
+vi.mock('../../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api')>()),
+  ...apiMocks,
+}))
+
+vi.mock('element-plus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('element-plus')>()),
+  ElMessage: {
+    error: vi.fn(),
+    success: vi.fn(),
+    warning: vi.fn(),
+  },
+  ElMessageBox: { confirm: vi.fn() },
+}))
+
+import OntologyObjectPanel from '../ontology/OntologyObjectPanel.vue'
+
+const treeStub = {
+  name: 'ElTree',
+  props: {
+    data: { type: Array, default: () => [] },
+    defaultExpandedKeys: { type: Array, default: () => [] },
+  },
+  emits: ['node-click', 'node-expand', 'node-collapse', 'node-drop', 'node-contextmenu'],
+  template: `
+    <div data-testid="ontology-tree">
+      <template v-for="ontology in data[0]?.children || []" :key="ontology.row_key">
+        <slot :data="ontology" />
+      </template>
+      {{ defaultExpandedKeys.join(",") }}
+    </div>
+  `,
+}
+
+const schemaGraphStub = {
+  name: 'OntologySchemaGraph',
+  props: {
+    ontologyId: { type: Number, default: undefined },
+    ontologyLabel: { type: String, default: '' },
+  },
+  emits: ['select', 'close'],
+  template: `
+    <div data-testid="inline-ontology-schema-graph">
+      <button data-testid="close-ontology-graph" @click="$emit('close')">返回详情</button>
+    </div>
+  `,
+}
+
+const mountPanel = () =>
+  shallowMount(OntologyObjectPanel, {
+    global: {
+      stubs: {
+        'el-alert': true,
+        'el-button': true,
+        'el-collapse': true,
+        'el-collapse-item': true,
+        'el-dialog': true,
+        'el-empty': true,
+        'el-input': true,
+        'el-option': true,
+        'el-radio-button': true,
+        'el-radio-group': true,
+        'el-select': true,
+        'el-table': true,
+        'el-table-column': true,
+        'el-tag': true,
+        'el-tooltip': true,
+        'el-tree': treeStub,
+        OntologySchemaGraph: schemaGraphStub,
+      },
+    },
+  })
+
+describe('OntologyObjectPanel 左树宽度', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    apiMocks.getAdminOntologies.mockResolvedValue({
+      status: 'success',
+      data: { ontologies: [] },
+    })
+    apiMocks.getAdminOntologyObjectTypes.mockResolvedValue({
+      status: 'success',
+      data: { object_types: [] },
+    })
+    apiMocks.getAdminOntologyRelationTypes.mockResolvedValue({
+      status: 'success',
+      data: { relation_types: [] },
+    })
+    apiMocks.getAdminOntologyActionTypes.mockResolvedValue({
+      status: 'success',
+      data: { action_types: [] },
+    })
+  })
+
+  it('拖动分隔条调整左栏宽度，并支持边界约束与双击复位', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const treePanel = wrapper.get('[data-testid="ontology-tree-panel"]')
+    const splitter = wrapper.get('[data-testid="ontology-tree-splitter"]')
+    expect(treePanel.attributes('style')).toContain('width: 340px')
+    expect(splitter.attributes('role')).toBe('separator')
+
+    splitter.element.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 340, bubbles: true }))
+    await nextTick()
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 480 }))
+    await nextTick()
+    expect(treePanel.attributes('style')).toContain('width: 480px')
+    expect(document.body.classList.contains('is-resizing')).toBe(true)
+
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 2000 }))
+    await nextTick()
+    expect(treePanel.attributes('style')).toContain('width: 640px')
+
+    window.dispatchEvent(new MouseEvent('pointerup'))
+    expect(document.body.classList.contains('is-resizing')).toBe(false)
+
+    await splitter.trigger('dblclick')
+    expect(treePanel.attributes('style')).toContain('width: 340px')
+    wrapper.unmount()
+  })
+
+  it('并发触发首次加载时只请求一次对象列表', async () => {
+    const wrapper = mountPanel()
+    const vm = wrapper.vm as unknown as { ensureLoaded: () => Promise<void> }
+
+    await Promise.all([vm.ensureLoaded(), vm.ensureLoaded()])
+    await flushPromises()
+
+    expect(apiMocks.getAdminOntologyObjectTypes).toHaveBeenCalledTimes(1)
+    expect(apiMocks.getAdminOntologyRelationTypes).toHaveBeenCalledTimes(1)
+    expect(apiMocks.getAdminOntologyActionTypes).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('对象列表刷新后保留用户展开的分组，手动收起后不再被刷新重新展开', async () => {
+    apiMocks.getAdminOntologies.mockResolvedValue({
+      status: 'success',
+      data: {
+        ontologies: [
+          {
+            id: 1,
+            ontology_name: 'payment',
+            display_name: '支付领域本体',
+            description: '',
+          },
+        ],
+      },
+    })
+    const objectType = {
+      object_type_name: 'payment_institution',
+      display_name: '支付机构',
+      description: '首次加载',
+      status: 'experimental',
+      ontology_id: 1,
+      update_time: '',
+      update_by_name: '',
+    }
+    apiMocks.getAdminOntologyObjectTypes.mockResolvedValue({
+      status: 'success',
+      data: { object_types: [objectType] },
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    const tree = wrapper.getComponent({ name: 'ElTree' })
+    const group = {
+      row_key: 'ontology-group:1:object_types',
+      kind: 'ontology-group',
+      group: 'object_types',
+      label: '对象类型',
+      ontology_id: 1,
+      children: [],
+      is_leaf: false,
+    }
+
+    await tree.vm.$emit('node-expand', group)
+    await nextTick()
+    apiMocks.getAdminOntologyObjectTypes.mockResolvedValue({
+      status: 'success',
+      data: { object_types: [{ ...objectType, description: '刷新后' }] },
+    })
+    await (wrapper.vm as unknown as { reload: () => Promise<void> }).reload()
+    await flushPromises()
+    await nextTick()
+    expect(tree.props('defaultExpandedKeys')).toContain(group.row_key)
+
+    await tree.vm.$emit('node-collapse', group)
+    await nextTick()
+    apiMocks.getAdminOntologyObjectTypes.mockResolvedValue({
+      status: 'success',
+      data: { object_types: [{ ...objectType, description: '再次刷新' }] },
+    })
+    await (wrapper.vm as unknown as { reload: () => Promise<void> }).reload()
+    await flushPromises()
+    await nextTick()
+    expect(tree.props('defaultExpandedKeys')).not.toContain(group.row_key)
+    wrapper.unmount()
+  })
+
+  it('点击图谱后嵌入右侧详情区，返回时恢复原工作区', async () => {
+    apiMocks.getAdminOntologies.mockResolvedValue({
+      status: 'success',
+      data: {
+        ontologies: [
+          {
+            id: 1,
+            ontology_name: 'payment',
+            display_name: '支付领域本体',
+            description: '',
+          },
+        ],
+      },
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    const graphButton = wrapper.get('[data-testid="open-ontology-graph"]')
+    expect(graphButton).toBeTruthy()
+
+    await graphButton!.trigger('click')
+    const detailPane = wrapper.get('[data-testid="ontology-detail-pane"]')
+    expect(detailPane.find('[data-testid="inline-ontology-schema-graph"]').exists()).toBe(true)
+    expect(wrapper.getComponent(schemaGraphStub).props('ontologyId')).toBe(1)
+
+    await wrapper.get('[data-testid="close-ontology-graph"]').trigger('click')
+    expect(wrapper.find('[data-testid="inline-ontology-schema-graph"]').exists()).toBe(false)
+    expect(detailPane.text()).toContain('在左侧选择对象类型')
+    wrapper.unmount()
+  })
+})

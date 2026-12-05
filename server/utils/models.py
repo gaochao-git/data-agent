@@ -1311,3 +1311,378 @@ class ChatDataModelRegistry(Base):
         UniqueConstraint("provider", "model_id", "delete_flag", name="uniq_provider_model_del"),
         Index("idx_model_enabled_delete", "enabled_flag", "delete_flag"),
     )
+
+
+class ChatDataOntology(Base):
+    """本体表：本体实体（纯语义容器，不绑定数据源组）。
+
+    本体是对象类型的导航/治理容器，对位 Palantir ontology——不绑定任何存储后端；
+    对象类型的取数后端=各自映射指向的语义模型（可跨数据源组）。本体名全局唯一；
+    删除为软删，挂有对象类型时禁删。2026-10-20 由「领域」更名并解耦组绑定。
+    """
+
+    __tablename__ = "chat_data_ontology"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    ontology_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (UniqueConstraint("ontology_name", name="uniq_ontology_name"),)
+
+
+class ChatDataOntologyObjectType(Base):
+    """本体对象类型表：对象类型/属性/关系类型三等实体之一（属性一等实体见 Property 表）。
+
+    语义模型绑定独立成映射表 chat_data_ontology_mapping（对齐 ossie
+    概念层/映射层分离，「一源一对象类型」由映射表唯一索引约束），本表只存概念层
+    元数据。主键=标识属性（is_identifier）组合，标题键=is_title 属性，均由属性
+    表表达，本表不冗余存储。ontology_id 指向本体实体（纯导航归属），NULL=未挂本体。
+    """
+
+    __tablename__ = "chat_data_ontology_object_type"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    object_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", server_default="draft")
+    # 写性门禁（对齐 Palantir Edits toggle 的 opt-in 模型）：read_only=默认只读；
+    # action_writable=允许 Action 经覆盖层编辑属性（监管数据接入场景）；
+    # action_created=动作对象（无源，行存于 chat_data_ontology_action_object，仅由 Action 创建）。
+    write_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="read_only", server_default="read_only")
+    # 读时冲突解决（对齐 Palantir object-edits/how-edits-applied 的两档策略）：
+    # apply_user_edits=用户编辑恒胜（默认，也是既有隐含行为）；
+    # apply_most_recent_value=比较覆盖生效时间与输入数据源 timestamp 属性，取较新者。
+    conflict_resolution: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="apply_user_edits", server_default="apply_user_edits"
+    )
+    conflict_timestamp_property: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    ontology_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
+    deprecation_reason: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
+    deprecated_until: Mapped[datetime | None] = mapped_column(DateTime)
+    successor_object_type_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("object_type_name", name="uniq_object_type_name"),
+        Index("idx_object_type_status", "lifecycle_status", "delete_flag"),
+        Index("idx_object_type_ontology_id", "ontology_id", "delete_flag"),
+    )
+
+
+class ChatDataOntologyProperty(Base):
+    """本体属性表：属性一等实体（对齐 Palantir Property Type）。
+
+    value_type 为内建类型（String/Integer/Decimal/Boolean/Date/DateTime）或
+    "enum"（enum_ref 引用全局枚举表 chat_data_meta_global_enum，格式与列字典
+    enum_ref 一致）。不存枚举值/单位/聚合口径：semantic 绑定的口径唯一权威在
+    语义层，dataset 绑定的口径即属性自身元数据，防双记账。
+    """
+
+    __tablename__ = "chat_data_ontology_property"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    property_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    value_type: Mapped[str] = mapped_column(String(32), nullable=False, default="String", server_default="String")
+    enum_ref: Mapped[str] = mapped_column(String(260), nullable=False, default="", server_default="")
+    render_hints_json: Mapped[str | None] = mapped_column(Text)
+    # 派生属性推导定义（JSON 文本，NULL=普通存储属性）。对齐 Palantir derived property：
+    # 查询时计算、不落存储；结构 {kind: aggregate|select, relation_type_name, operator?, target_property?}。
+    derivation_json: Mapped[str | None] = mapped_column(Text)
+    is_identifier: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    is_title: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (UniqueConstraint("object_type_id", "property_name", name="uniq_object_type_property"),)
+
+
+class ChatDataOntologyRelationType(Base):
+    """本体关系类型表：对齐 Palantir Link Type。
+
+    基数仅 many_to_one/one_to_one（多对多走 junction 对象类型 + 两条 many_to_one
+    表达）。from_columns/to_columns 为等长数组 JSON 文本，顺序一一对应，目标侧
+    列必须引用对方标识属性。lifecycle_status 随对象类型级联：对象类型降级自动同步，升级手动确认。
+    """
+
+    __tablename__ = "chat_data_ontology_relation_type"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    relation_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    from_object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    to_object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    from_columns_json: Mapped[str | None] = mapped_column(Text)
+    to_columns_json: Mapped[str | None] = mapped_column(Text)
+    multiplicity_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="many_to_one", server_default="many_to_one"
+    )
+    from_display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    to_display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    from_verbalize: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
+    to_verbalize: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", server_default="draft")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("relation_type_name", name="uniq_relation_type_name"),
+        Index("idx_relation_from", "from_object_type_id", "delete_flag"),
+        Index("idx_relation_to", "to_object_type_id", "delete_flag"),
+    )
+
+
+class ChatDataOntologyActionType(Base):
+    """本体 Action Type：对齐 Palantir Action Type 的定义层（参数 + 编辑 + 提交条件）。
+
+    parameter_schema_json 存参数数组，edit_schema_json 存编辑数组，
+    submission_criteria_json 存提交条件（能否提交 + 失败文案），均为 JSON 文本
+    （不用 MySQL JSON 类型）。config_version 每次定义更新自增，执行时快照进审计，
+    对齐官方 action log 的 action type version。动作类型名全局唯一，软删后同名重建
+    复用原行并回到 draft。
+    """
+
+    __tablename__ = "chat_data_ontology_action_type"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    action_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    parameter_schema_json: Mapped[str | None] = mapped_column(Text)
+    edit_schema_json: Mapped[str | None] = mapped_column(Text)
+    submission_criteria_json: Mapped[str | None] = mapped_column(Text)
+    config_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", server_default="draft")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("action_type_name", name="uniq_action_type_name"),
+        Index("idx_action_type_object", "object_type_id", "delete_flag"),
+    )
+
+
+class ChatDataOntologyObjectEdit(Base):
+    """本体对象写覆盖层：Action 执行后的属性覆盖值（append-only）。
+
+    当前没有对象存储，Action 不改写源库/语义模型数据，而是追加 property override；
+    对象读取按 (object_type_id, object_key, object_generation, property_name) 取最新一条覆盖值合并。
+
+    object_generation 是对象实例代际：官方语义下「删除不是编辑」，对象被删除后编辑保留但
+    不再生效；同主键重建属于**新实例**，不继承旧编辑（object-edits/how-edits-applied.md:86）。
+    覆盖值只在代际与当前实例一致时参与合并，因此重建后旧代际记录自然失效而无需物理删除。
+    """
+
+    __tablename__ = "chat_data_ontology_object_edit"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    object_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    property_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    property_value_json: Mapped[str | None] = mapped_column(Text)
+    action_execution_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    action_type_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    # 覆盖生效时间：apply_most_recent_value 策略比较「覆盖 vs 输入数据源 timestamp」用
+    applied_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        Index("idx_object_edit_lookup", "object_type_id", "object_key", "object_generation", "property_name"),
+        Index("idx_object_edit_execution", "action_execution_id"),
+    )
+
+
+class ChatDataOntologyObjectInstance(Base):
+    """本体对象实例生命周期与代际。
+
+    官方语义（object-edits/how-edits-applied.md:86）：
+    - 删除不是编辑：删除后对象**不可见**，与数据源状态无关；编辑值仍保留；
+    - 删除后再重建属于新实例，**不继承**旧编辑。
+
+    本平台没有对象存储，故用一张实例表承载「可见性 + 代际」：
+    - lifecycle_status=active/deleted 决定对象是否可见；
+    - generation 每次重建自增；覆盖层按 generation 过滤，旧代际编辑自然失效但保留可追溯。
+    无实例行时视为 active / generation=1（兼容既有数据，无需回填）。
+    """
+
+    __tablename__ = "chat_data_ontology_object_instance"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="active", server_default="active")
+    last_execution_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("object_type_id", "object_key", name="uniq_object_instance_key"),
+        Index("idx_object_instance_status", "object_type_id", "lifecycle_status"),
+    )
+
+
+class ChatDataOntologyActionObject(Base):
+    """动作对象存储：write_mode=action_created 对象类型的对象行（无外部数据源）。
+
+    对齐 Palantir「无 backing datasource 对象类型」：对象完全由 Action 创建填充，
+    不映射物理表、不经覆盖层；属性集存 properties_json（服务端解析校验，不用 MySQL
+    JSON 类型）。对象身份 = (object_type_id, object_key)，object_key 为标识属性值。
+    """
+
+    __tablename__ = "chat_data_ontology_action_object"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    title_value: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
+    properties_json: Mapped[str] = mapped_column(Text, nullable=False)
+    action_execution_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    action_type_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("object_type_id", "object_key", "delete_flag", name="uniq_action_object_key"),
+        Index("idx_action_object_type", "object_type_id", "delete_flag"),
+        Index("idx_action_object_execution", "action_execution_id"),
+    )
+
+
+class ChatDataOntologyActionExecution(Base):
+    """Action 执行审计：一次执行的参数/编译后的编辑/操作者。
+
+    对齐 Palantir action log 的必记字段口径（action-types/action-log.md:63-68）：
+    动作类型 + **定义版本** + 提交时间 + 操作者 + **被编辑对象主键集合**。
+    官方日志本身是对象类型（一一对应 action type），此处用表承担，属已知差异。
+    """
+
+    __tablename__ = "chat_data_ontology_action_execution"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    action_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    action_type_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    edited_object_keys: Mapped[str] = mapped_column(String(2048), nullable=False, default="", server_default="")
+    parameters_json: Mapped[str | None] = mapped_column(Text)
+    edits_json: Mapped[str | None] = mapped_column(Text)
+    compiled_edits_json: Mapped[str | None] = mapped_column(Text)
+    # 执行前基线快照：{row_hash, row_hash_scope, effective_values, object_generation, read_at}。
+    # row_hash 用于提交时的对象级写写冲突检测；effective_values 用于撤销时回填执行前的有效值。
+    baseline_json: Mapped[str | None] = mapped_column(Text)
+    conflict_check_level: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="object", server_default="object"
+    )
+    isolation_level: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="legacy_equivalent", server_default="legacy_equivalent"
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    execution_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="succeeded", server_default="succeeded"
+    )
+    error_message: Mapped[str] = mapped_column(String(1000), nullable=False, default="", server_default="")
+    revert_of_execution_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    reverted_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("action_type_name", "idempotency_key", name="uniq_action_execution_idem"),
+        Index("idx_action_execution_type", "action_type_name", "create_time"),
+        Index("idx_action_execution_object", "object_type_id", "object_key"),
+        Index("idx_action_execution_revert", "revert_of_execution_id"),
+    )
+
+
+class ChatDataOntologySourceBinding(Base):
+    """对象类型的数据源绑定：直接指向数据源组内的物理表或 View。"""
+
+    __tablename__ = "chat_data_ontology_source_binding"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    datasource_group_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    physical_table: Mapped[str] = mapped_column(String(256), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="table", server_default="table")
+    column_mappings_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    delete_flag: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("object_type_id", "delete_flag", name="uniq_source_binding_object"),
+        UniqueConstraint(
+            "datasource_group_id",
+            "physical_table",
+            "delete_flag",
+            name="uniq_source_binding_table",
+        ),
+    )

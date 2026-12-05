@@ -5,6 +5,7 @@
  */
 
 import request from '@/utils/request'
+import { CHATDATA_API_PREFIX } from './constants'
 import requestStream from '@/utils/requestStream'
 import { parseSseChunk } from '../utils/sse'
 import type { AdminSkillInfo } from '../utils/skillAdmin'
@@ -47,6 +48,7 @@ import type {
   MetaGlobalEnum,
   MetaGlobalEnumRef,
   MetaGlobalEnumValueItem,
+  TableInfo,
   SubagentCompaction,
   SubagentTaskRecord,
   SubagentTrailItem,
@@ -72,7 +74,6 @@ export {
 
 // ============ 数据源 API ============
 
-const CHATDATA_API_PREFIX = '/agents/api/chatdata'
 const DATASOURCE_API_PREFIX = `${CHATDATA_API_PREFIX}/datasources`
 const ADMIN_DATASOURCE_API_PREFIX = `${CHATDATA_API_PREFIX}/admin/datasources`
 const PROJECT_API_PREFIX = `${CHATDATA_API_PREFIX}/projects`
@@ -815,6 +816,16 @@ export function getAdminDatasources(params?: DatasourceListParams): Promise<ApiR
     url: ADMIN_DATASOURCE_API_PREFIX,
     method: 'get',
     params
+  })
+}
+
+/** 获取后台数据源下的表列表（含表/视图类型） */
+export function getAdminDatasourceTables(
+  datasourceId: string
+): Promise<ApiResponse<{ datasource_id: string; tables: TableInfo[] }>> {
+  return request({
+    url: `${ADMIN_DATASOURCE_API_PREFIX}/${encodeURIComponent(datasourceId)}/tables`,
+    method: 'get'
   })
 }
 
@@ -2594,3 +2605,5 @@ export function getAdminSkillOfficeHtmlPreview(
     params
   })
 }
+
+export * from './ontology'

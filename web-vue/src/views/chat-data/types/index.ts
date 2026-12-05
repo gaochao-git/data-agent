@@ -30,6 +30,7 @@ export interface DatasourceTableIndexItem {
 export interface TableInfo {
   table_name: string
   description: string
+  table_type?: 'table' | 'view'
   business_desc?: string
   columns: ColumnInfo[]
   primary_keys?: string[][]
@@ -1369,4 +1370,242 @@ export interface MetaGlobalEnumRef {
   group_name?: string
   table_name: string
   column_name: string
+}
+
+
+// ============ 本体后台管理（移植自 feat/ontology-rebuild） ============
+
+export interface OntologyActionTypeParameter {
+  name: string
+  type: 'String' | 'Integer' | 'Decimal' | 'Boolean' | 'Date' | 'DateTime'
+  required: boolean
+  description: string
+}
+
+export interface OntologyActionTypeEditValue {
+  kind: 'parameter' | 'static'
+  parameter?: string
+  value?: unknown
+}
+
+export interface OntologyActionTypeEdit {
+  operation: 'set_property'
+  property: string
+  value: OntologyActionTypeEditValue
+}
+
+export interface OntologyActionTypeItem {
+  id: number
+  action_type_name: string
+  display_name: string
+  description: string
+  object_type_id: number
+  object_type_name: string
+  parameters: OntologyActionTypeParameter[]
+  edits: OntologyActionTypeEdit[]
+  status: 'draft' | 'experimental' | 'certified'
+  create_time?: string
+  update_time?: string
+  create_by_name?: string
+}
+
+export interface OntologyActionTypePayload {
+  object_type_name: string
+  display_name: string
+  description: string
+  parameters: OntologyActionTypeParameter[]
+  edits: OntologyActionTypeEdit[]
+  status: 'draft' | 'experimental' | 'certified'
+  allow_overwrite?: boolean
+}
+
+export interface OntologyActionExecutionItem {
+  id: number
+  action_type_name: string
+  object_type_id: number
+  object_key: string
+  parameters: Record<string, unknown>
+  edits: Array<Record<string, unknown>>
+  status: 'succeeded' | 'failed' | string
+  error_message: string
+  create_time: string
+  create_by: string
+  create_by_name: string
+}
+
+export interface OntologyActionTypeTestRunResult {
+  action_type_name: string
+  object_type_name: string
+  parameters: Record<string, unknown>
+  edits: Array<OntologyActionTypeEdit & { resolved_value?: unknown }>
+  executed: boolean
+}
+
+// 本体对象实例只读投影
+export interface OntologyObjectInstance {
+  object_type: string
+  object_key: string
+  properties: Record<string, unknown>
+  links: Record<string, unknown[]>
+  warnings?: string[]
+}
+
+export interface OntologyObjectListItem {
+  object_type: string
+  object_key: string
+  properties: Record<string, unknown>
+}
+
+export type OntologyObjectFilterOperator = 'eq' | 'ne' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'in'
+
+export interface OntologyObjectFilter {
+  property: string
+  operator: OntologyObjectFilterOperator
+  value?: string
+  values?: string[]
+}
+
+export interface OntologyObjectSort {
+  property: string
+  direction: 'asc' | 'desc'
+}
+
+export interface OntologyObjectSearchResult extends OntologyObjectListResult {
+  total: number
+}
+
+export interface OntologyObjectListResult {
+  objects: OntologyObjectListItem[]
+  has_more: boolean
+  limit: number
+  offset: number
+  title_property: string
+  properties: string[]
+}
+
+// ============ 元数据管理（本体 Ontology） ============
+
+// 本体对象类型状态机：draft → experimental → certified；deprecated 为终态不可逆
+export type OntologyObjectTypeStatus = 'draft' | 'experimental' | 'certified' | 'deprecated'
+
+// 本体属性项（属性一等实体，随对象类型表单整体提交）
+export interface OntologyDerivationFilter {
+  property: string
+  operator: 'eq' | 'ne' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'in'
+  value?: string
+  values?: string[]
+}
+
+export interface OntologyDerivationPeriod {
+  days: number
+  time_property: string
+}
+
+export interface OntologyPropertyDerivation {
+  // expression=当前对象行内标量计算；aggregate/select=历史关系型派生，仅只读兼容
+  kind: 'expression' | 'aggregate' | 'select'
+  expression?: string
+  relation_type_name?: string
+  operator?: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | ''
+  target_property?: string
+  filters?: OntologyDerivationFilter[]
+  period?: OntologyDerivationPeriod | null
+}
+
+export interface OntologyPropertyDictionary {
+  enum_ref?: string
+  enum_values?: Array<{
+    value: string
+    label?: string
+  }>
+  unit?: string
+  storage_format?: string
+}
+
+export interface OntologyPropertyDictionarySource {
+  datasource_id: string
+  table: string
+  column: string
+}
+
+export interface OntologyPropertyItem {
+  property_name: string
+  display_name: string
+  description: string
+  value_type: 'String' | 'Integer' | 'Decimal' | 'Boolean' | 'Date' | 'DateTime' | 'enum'
+  // 历史兼容字段；value_type=enum 的枚举值以映射物理列的数据字典为准，物化时解析全局枚举
+  enum_ref: string
+  // 管理端详情只读快照；来自属性映射的物理列数据字典
+  dictionary?: OntologyPropertyDictionary | null
+  // 管理端详情中的物理列来源；点击字典时定位到 ColumnDictEditDialog
+  dictionary_source?: OntologyPropertyDictionarySource | null
+  render_hints: Record<string, boolean>
+  // 标识属性：参与对象类型主键组合（业务主键，禁自增行号）；标题属性：对象类型标题键（至多一个）
+  is_identifier: boolean
+  is_title: boolean
+  // 派生属性推导定义（只读、查询时计算、不映射物理列）；null/undefined 表示普通存储属性
+  derivation?: OntologyPropertyDerivation | null
+}
+
+// 本体（对位 Palantir ontology，纯语义容器不绑数据源组；对象类型取数后端由各自映射决定）
+// 2026-10-20 由「领域」更名（OntologyDomainItem → OntologyItem，字段 domain_* → ontology_*）
+export interface OntologyItem {
+  id: number
+  ontology_name: string
+  display_name: string
+  description: string
+  create_time?: string
+  update_time?: string
+  update_by_name?: string
+}
+
+// 本体对象类型（列表行含 mappings_count；详情同构且含完整 properties 与 mappings）
+export interface OntologyObjectTypeItem {
+  id?: number
+  object_type_name: string
+  display_name: string
+  description: string
+  status: OntologyObjectTypeStatus
+  // 写性（对齐 Palantir Edits opt-in）：read_only=只读；action_writable=允许 Action 覆盖层编辑；action_created=动作对象（无源）
+  write_mode?: 'read_only' | 'action_writable' | 'action_created'
+  // 所属本体（纯导航归属，不约束映射的组）
+  ontology_id: number | null
+  deprecation_reason: string
+  deprecated_until: string
+  successor_object_type_name: string
+  source_binding?: OntologySourceBinding | null
+  properties?: OntologyPropertyItem[]
+  create_time?: string
+  update_time?: string
+  update_by_name?: string
+}
+
+// 本体关系项（关系状态 = 两侧对象状态的较低者，降级自动级联、升级手动）
+export interface OntologyRelationTypeItem {
+  id?: number
+  relation_type_name: string
+  from_object_type_name?: string
+  to_object_type_name?: string
+  from_columns: string[]
+  to_columns: string[]
+  multiplicity: 'many_to_one' | 'one_to_one'
+  from_display_name: string
+  to_display_name: string
+  from_verbalize: string
+  to_verbalize: string
+  description: string
+  status: OntologyObjectTypeStatus
+  create_time?: string
+  update_time?: string
+  update_by_name?: string
+}
+
+export interface OntologySourceBinding {
+  datasource_group_id: string
+  physical_table: string
+  source_kind: 'table' | 'view'
+  member_datasource_ids?: string[]
+  member_count?: number
+  column_types?: Record<string, string>
+  column_mappings: Record<string, string>
 }

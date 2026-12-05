@@ -16,6 +16,8 @@ from .routers.dependencies import require_service_token
 from .routers.evaluation import router as evaluation_router
 from .routers.meta_admin import router as meta_admin_router
 from .routers.model_admin import router as model_admin_router
+from .routers.ontology_admin import router as ontology_admin_router
+from .routers.ontology_modeling_admin import router as ontology_modeling_admin_router
 from .routers.plugins import router as plugins_router
 from .routers.projects import admin_router as projects_admin_router
 from .routers.projects import public_router as projects_public_router
@@ -55,3 +57,5 @@ router.include_router(projects_admin_router)
 router.include_router(setting_admin_router)
 router.include_router(meta_admin_router)
 router.include_router(model_admin_router)
+router.include_router(ontology_admin_router)
+router.include_router(ontology_modeling_admin_router)
