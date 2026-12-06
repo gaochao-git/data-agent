@@ -49,7 +49,7 @@ def test_project_data_context_reaches_exported_system_prompt_builder():
         data_context=data_context,
     )
 
-    assert "## 当前项目" in prompt
+    assert "### 当前项目" in prompt
     assert "- 名称：电商项目" in prompt
     assert "- 根目录：/mnt/user-data/workspace/.system/电商项目" in prompt
 

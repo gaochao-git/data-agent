@@ -69,7 +69,7 @@ async def test_project_config_members_and_runtime_permission(project_db):
         ProjectCreateRequest(
             project_name="支付监管",
             description="项目制运行上下文",
-            project_files={"AGENTS.md": "只使用项目内规则", "knowledge/context.md": "支付业务说明"},
+            project_files={"知识库/AGENTS.md": "只使用项目内规则", "知识库/knowledge/context.md": "支付业务说明"},
             plugin_names=["ontology-tools"],
         ),
         user_id="u1",
@@ -88,6 +88,7 @@ async def test_project_config_members_and_runtime_permission(project_db):
 
     runtime = await project_service.get_runtime_context(project_id, user_id="u1")
     assert runtime is not None
+    assert runtime.project_directory_name == "知识库"
     assert (Path(runtime.project_root) / "AGENTS.md").read_text(encoding="utf-8") == "只使用项目内规则"
     assert runtime.plugin_names == ("ontology-tools",)
 
@@ -98,7 +99,7 @@ async def test_project_config_members_and_runtime_permission(project_db):
         ProjectUpdateRequest(
             project_name="支付监管（增强）",
             description="更新后的项目配置",
-            project_files={"AGENTS.md": "更新后的规则"},
+            project_files={"知识库/AGENTS.md": "更新后的规则"},
             plugin_names=[],
         ),
         user_id="u1",
@@ -107,6 +108,7 @@ async def test_project_config_members_and_runtime_permission(project_db):
     assert updated["project_name"] == "支付监管（增强）"
     latest_runtime = await project_service.get_runtime_context(project_id, user_id="u1")
     assert latest_runtime is not None
+    assert latest_runtime.project_directory_name == "知识库"
     assert (Path(latest_runtime.project_root) / "AGENTS.md").read_text(encoding="utf-8") == "更新后的规则"
 
     await project_service.replace_project_members(
@@ -308,55 +310,83 @@ async def test_project_mount_uses_original_directory_name(tmp_path):
     )
 
 
-def test_agent_project_directory_prefers_single_original_directory(tmp_path):
-    root = tmp_path / "project-root"
-    original = root / "支付监管资料"
-    original.mkdir(parents=True)
-    (original / "AGENTS.md").write_text("rules", encoding="utf-8")
-
-    assert project_service._resolve_agent_project_directory(root, "支付监管") == (original, "支付监管资料")
-
-
-@pytest.mark.parametrize("layout", ["empty", "single_file", "multiple", "reserved"])
-def test_agent_project_directory_falls_back_to_project_root(tmp_path, layout):
-    root = tmp_path / "project-root"
-    if layout == "single_file":
-        root.mkdir()
-        (root / "AGENTS.md").write_text("rules", encoding="utf-8")
-    elif layout == "multiple":
-        (root / "references").mkdir(parents=True)
-        (root / "AGENTS.md").write_text("rules", encoding="utf-8")
-    elif layout == "reserved":
-        (root / "tool-result").mkdir(parents=True)
-    else:
-        root.mkdir()
-
-    assert project_service._resolve_agent_project_directory(root, "支付监管") == (root, "支付监管")
-
-
-def test_agent_project_directory_falls_back_when_root_missing(tmp_path):
-    root = tmp_path / "project-root"
-
-    assert project_service._resolve_agent_project_directory(root, "支付监管") == (root, "支付监管")
-
-
-def test_build_project_runtime_context_uses_original_directory(tmp_path, monkeypatch):
-    original = tmp_path / "project-root" / "支付监管资料"
-    original.mkdir(parents=True)
-    (original / "AGENTS.md").write_text("rules", encoding="utf-8")
-    monkeypatch.setattr(project_service, "project_dir", lambda _project_id: original.parent)
+def test_build_project_runtime_context_uses_project_directory(tmp_path, monkeypatch):
+    root = tmp_path / "projects" / "ontology"
+    monkeypatch.setattr(project_service, "project_dir", lambda _name: root)
     project = SimpleNamespace(
         project_id="p1",
         project_name="支付监管",
-        project_directory="",
+        project_directory="ontology",
         owner_user_id="u1",
         plugin_names_json="[]",
     )
 
     context = project_service.build_project_runtime_context(project)
 
-    assert context.project_root == str(original)
-    assert context.project_directory_name == "支付监管资料"
+    assert context.project_root == str(root)
+    assert context.project_directory_name == "ontology"
+
+
+@pytest.mark.asyncio
+async def test_create_project_mounts_uploaded_directory(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(
+            project_name="本体项目",
+            project_files={"ontology/AGENTS.md": "rules"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    runtime = await project_service.get_runtime_context(created["project_id"], user_id="u1")
+    assert runtime is not None
+    assert created["project_directory"] == "ontology"
+    assert runtime.project_directory_name == "ontology"
+    assert Path(runtime.project_root) == project_dir("ontology")
+
+
+@pytest.mark.asyncio
+async def test_create_project_rejects_files_outside_single_uploaded_directory(project_db):
+    with pytest.raises(project_service.ProjectValidationError, match="同一个一级目录"):
+        await project_service.create_project(
+            ProjectCreateRequest(
+                project_name="混放项目",
+                project_files={"AGENTS.md": "rules", "ontology/a.md": "a"},
+            ),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+
+@pytest.mark.asyncio
+async def test_write_project_file_establishes_uploaded_directory(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="增量上传项目"),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    written = await project_service.write_project_file(
+        project_id,
+        file_path="ontology/AGENTS.md",
+        content="rules",
+        user_id="u1",
+    )
+    runtime = await project_service.get_runtime_context(project_id, user_id="u1")
+    assert runtime is not None
+    assert runtime.project_directory_name == "ontology"
+    assert Path(runtime.project_root) == project_dir("ontology")
+    assert written["path"] == "AGENTS.md"
+    assert (project_dir("ontology") / "AGENTS.md").read_text(encoding="utf-8") == "rules"
+
+    await project_service.write_project_file(
+        project_id,
+        file_path="AGENTS.md",
+        content="root rules",
+        user_id="u1",
+    )
+    assert (project_dir("ontology") / "AGENTS.md").read_text(encoding="utf-8") == "root rules"
 
 
 def test_project_mount_replaces_fixed_name_and_removes_renamed_link(tmp_path):
@@ -403,14 +433,14 @@ async def test_binary_project_file_is_saved_to_file_root_and_round_trips(project
         user_name="用户一",
     )
 
-    stored = project_dir(created["project_name"]) / "references" / "regulation.pdf"
+    stored = project_dir("references") / "regulation.pdf"
     assert stored.read_bytes() == binary
 
     detail = await project_service.get_project_detail(created["project_id"], user_id="u1")
     # 详情只返回清单，不再内联正文
     assert detail["project_files"] == [
         {
-            "path": "references/regulation.pdf",
+            "path": "regulation.pdf",
             "size": len(binary),
             "update_time": detail["project_files"][0]["update_time"],
         }
@@ -419,7 +449,7 @@ async def test_binary_project_file_is_saved_to_file_root_and_round_trips(project
 
     content = await project_service.read_project_file_content(
         created["project_id"],
-        file_path="references/regulation.pdf",
+        file_path="regulation.pdf",
         user_id="u1",
     )
     assert content["content"] == encoded
@@ -431,7 +461,7 @@ async def test_single_file_write_and_delete_only_touch_that_file(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(
             project_name="单文件读写项目",
-            project_files={"AGENTS.md": "规则", "notes/a.md": "A"},
+            project_files={"notes/AGENTS.md": "规则", "notes/a.md": "A"},
         ),
         user_id="u1",
         user_name="用户一",
@@ -444,21 +474,20 @@ async def test_single_file_write_and_delete_only_touch_that_file(project_db):
         content="B 正文",
         user_id="u1",
     )
-    assert written["path"] == "notes/b.md"
+    assert written["path"] == "b.md"
     assert written["size"] == len("B 正文".encode())
 
     files = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
-    assert files == {"AGENTS.md", "notes/a.md", "notes/b.md"}
+    assert files == {"AGENTS.md", "a.md", "b.md"}
 
-    await project_service.delete_project_file(project_id, file_path="notes/a.md", user_id="u1")
+    await project_service.delete_project_file(project_id, file_path="a.md", user_id="u1")
     files_after_delete = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
-    assert files_after_delete == {"AGENTS.md", "notes/b.md"}
+    assert files_after_delete == {"AGENTS.md", "b.md"}
 
-    # 目录是显式资源：删掉最后一个文件后仍保留，由目录接口单独删除
-    await project_service.delete_project_file(project_id, file_path="notes/b.md", user_id="u1")
-    assert (project_dir(created["project_name"]) / "notes").is_dir()
-    assert await project_service.list_project_directories(project_id, user_id="u1") == [{"path": "notes"}]
-    assert (project_dir(created["project_name"]) / "AGENTS.md").read_text(encoding="utf-8") == "规则"
+    # 删除文件不影响项目根目录本身
+    await project_service.delete_project_file(project_id, file_path="b.md", user_id="u1")
+    assert project_dir("notes").is_dir()
+    assert (project_dir("notes") / "AGENTS.md").read_text(encoding="utf-8") == "规则"
 
 
 @pytest.mark.asyncio
@@ -466,7 +495,7 @@ async def test_project_directory_crud_and_node_move(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(
             project_name="目录管理",
-            project_files={"docs/a.md": "A", "root.md": "root"},
+            project_files={"docs/sub/a.md": "A", "docs/root.md": "root"},
         ),
         user_id="u1",
         user_name="用户一",
@@ -475,34 +504,34 @@ async def test_project_directory_crud_and_node_move(project_db):
 
     empty_directory = await project_service.create_project_directory(
         project_id,
-        directory_path="docs/empty/templates",
+        directory_path="sub/empty/templates",
         user_id="u1",
     )
-    assert empty_directory == {"path": "docs/empty/templates"}
+    assert empty_directory == {"path": "sub/empty/templates"}
     assert [item["path"] for item in await project_service.list_project_directories(project_id, user_id="u1")] == [
-        "docs",
-        "docs/empty",
-        "docs/empty/templates",
+        "sub",
+        "sub/empty",
+        "sub/empty/templates",
     ]
 
     moved_file = await project_service.move_project_node(
         project_id,
         source_path="root.md",
-        target_path="docs/root.md",
+        target_path="root-moved.md",
         user_id="u1",
     )
     assert moved_file["node_type"] == "file"
 
     renamed_directory = await project_service.move_project_node(
         project_id,
-        source_path="docs",
+        source_path="sub",
         target_path="knowledge",
         user_id="u1",
     )
     assert renamed_directory["node_type"] == "dir"
     assert {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")} == {
         "knowledge/a.md",
-        "knowledge/root.md",
+        "root-moved.md",
     }
     assert [item["path"] for item in await project_service.list_project_directories(project_id, user_id="u1")] == [
         "knowledge",
@@ -526,6 +555,11 @@ async def test_project_directory_crud_and_node_move(project_db):
         directory_path="archive",
         user_id="u1",
     )
+    await project_service.delete_project_file(
+        project_id,
+        file_path="root-moved.md",
+        user_id="u1",
+    )
     assert await project_service.list_project_files(project_id, user_id="u1") == []
     assert await project_service.list_project_directories(project_id, user_id="u1") == []
 
@@ -538,30 +572,30 @@ async def test_project_directory_move_rejects_invalid_targets(project_db):
         user_name="用户一",
     )
     project_id = created["project_id"]
-    await project_service.create_project_directory(project_id, directory_path="docs/sub", user_id="u1")
+    await project_service.create_project_directory(project_id, directory_path="sub", user_id="u1")
 
     with pytest.raises(project_service.ProjectValidationError, match="自身内部"):
         await project_service.move_project_node(
             project_id,
-            source_path="docs",
-            target_path="docs/sub/docs",
+            source_path="sub",
+            target_path="sub/deep",
             user_id="u1",
         )
 
-    await project_service.write_project_file(project_id, file_path="a.md", content="A", user_id="u1")
-    await project_service.write_project_file(project_id, file_path="docs/a.md", content="existing", user_id="u1")
+    await project_service.write_project_file(project_id, file_path="sub/a.md", content="A", user_id="u1")
+    await project_service.write_project_file(project_id, file_path="a.md", content="existing", user_id="u1")
     with pytest.raises(project_service.ProjectValidationError, match="目标路径已存在"):
         await project_service.move_project_node(
             project_id,
-            source_path="a.md",
-            target_path="docs/a.md",
+            source_path="sub/a.md",
+            target_path="a.md",
             user_id="u1",
         )
     with pytest.raises(project_service.ProjectValidationError, match="不支持的项目文件类型"):
         await project_service.move_project_node(
             project_id,
             source_path="a.md",
-            target_path="docs/a.exe",
+            target_path="a.exe",
             user_id="u1",
         )
 
@@ -681,11 +715,11 @@ async def test_project_office_preview_resolves_file_for_renderer(project_db):
 
     target = await project_service.resolve_project_office_preview_file(
         created["project_id"],
-        file_path="references/report.docx",
+        file_path="report.docx",
         user_id="u1",
     )
 
-    assert target == project_dir(created["project_name"]) / "references" / "report.docx"
+    assert target == project_dir("references") / "report.docx"
 
 
 @pytest.mark.asyncio
@@ -710,7 +744,7 @@ async def test_project_file_access_follows_membership(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(
             project_name="权限项目",
-            project_files={"AGENTS.md": "规则", "references/report.docx": encoded},
+            project_files={"references/AGENTS.md": "规则", "references/report.docx": encoded},
         ),
         user_id="owner",
         user_name="项目所有者",
@@ -734,7 +768,7 @@ async def test_project_file_access_follows_membership(project_db):
         )["content"] == "规则"
         assert await project_service.resolve_project_office_preview_file(
             project_id,
-            file_path="references/report.docx",
+            file_path="report.docx",
             user_id=user_id,
         )
         written = await project_service.write_project_file(
@@ -761,7 +795,7 @@ async def test_project_file_access_follows_membership(project_db):
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.resolve_project_office_preview_file(
             project_id,
-            file_path="references/report.docx",
+            file_path="report.docx",
             user_id="outsider",
         )
     with pytest.raises(project_service.ProjectPermissionError):
@@ -783,7 +817,7 @@ async def test_project_file_access_follows_membership(project_db):
     )["content"] == "规则"
     assert await project_service.resolve_project_office_preview_file(
         project_id,
-        file_path="references/report.docx",
+        file_path="report.docx",
         user_id="outsider",
         allow_non_member=True,
     )
@@ -1041,8 +1075,8 @@ async def test_export_project_zip_keeps_full_directory_structure(project_db):
     assert filename.endswith(".zip")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = set(archive.namelist())
-        assert {"docs/", "docs/sub/", "docs/guide.md", "docs/sub/data.csv", "empty/"} <= names
-        assert archive.read("docs/sub/data.csv").decode("utf-8") == "a,b\n1,2"
+        assert {"sub/", "guide.md", "sub/data.csv", "empty/"} <= names
+        assert archive.read("sub/data.csv").decode("utf-8") == "a,b\n1,2"
 
 
 @pytest.mark.asyncio
@@ -1050,19 +1084,20 @@ async def test_project_files_ignore_macos_metadata(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(
             project_name="系统文件过滤",
-            project_files={"AGENTS.md": "规则", "notes/a.md": "A"},
+            project_files={"notes/AGENTS.md": "规则", "notes/a.md": "A"},
         ),
         user_id="u1",
         user_name="用户一",
     )
     project_id = created["project_id"]
-    root = project_dir(created["project_name"])
+    root = project_dir("notes")
     (root / ".DS_Store").write_bytes(b"\x00\x01")
     (root / "._AGENTS.md").write_bytes(b"\x00\x01")
-    (root / "notes" / ".DS_Store").write_bytes(b"\x00\x02")
+    (root / "sub").mkdir()
+    (root / "sub" / ".DS_Store").write_bytes(b"\x00\x02")
 
     files = {item["path"] for item in await project_service.list_project_files(project_id, user_id="u1")}
-    assert files == {"AGENTS.md", "notes/a.md"}
+    assert files == {"AGENTS.md", "a.md"}
 
     detail = await project_service.get_project_detail(project_id, user_id="u1")
     assert detail["project_file_count"] == 2
@@ -1072,8 +1107,8 @@ async def test_project_files_ignore_macos_metadata(project_db):
         names = set(archive.namelist())
     assert ".DS_Store" not in names
     assert "._AGENTS.md" not in names
-    assert "notes/.DS_Store" not in names
-    assert {"AGENTS.md", "notes/a.md"} <= names
+    assert "sub/.DS_Store" not in names
+    assert {"AGENTS.md", "a.md"} <= names
 
 
 @pytest.mark.asyncio

@@ -38,8 +38,10 @@ TODO_TOOL_DESCRIPTION = (
     "开始前为每个具体步骤建一条 todo；未完成期间，正在处理的 todo 保持 in_progress（可并行多个）；"
     "每完成一项立即标记 completed。"
 )
-TODO_SYSTEM_PROMPT = """## write_todos
-- 最终回答写在最后一次 write_todos 之后的正文里，不能只靠更新 todos 交付。"""
+TODO_SYSTEM_PROMPT = """<todos>
+## write_todos
+- 最终回答写在最后一次 write_todos 之后的正文里，不能只靠更新 todos 交付。
+</todos>"""
 
 
 def format_current_time_for_prompt(current_time: datetime | None = None) -> str:

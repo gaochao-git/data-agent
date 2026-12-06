@@ -60,7 +60,7 @@ class ChatDataProject(Base):
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     project_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
     project_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    # 项目物理目录名：创建时取项目名，后续改名不搬目录；旧数据为空时回退 project_id。
+    # 用户上传的一级目录名：同时作为物理存储根和智能体挂载名，未删除项目内唯一。
     project_directory: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
     project_description: Mapped[str] = mapped_column(String(1000), nullable=False, default="", server_default="")
     owner_user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")

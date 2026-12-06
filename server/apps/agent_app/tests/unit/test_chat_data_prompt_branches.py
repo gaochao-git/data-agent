@@ -48,16 +48,16 @@ def test_format_conversation_context_includes_query_context():
         }
     )
 
-    assert "## 数据源组智能问数说明" in text
+    assert "### 数据源组智能问数说明" in text
     assert "本数据源组按机构分库" in text
-    assert text == "## 数据源组智能问数说明\n本数据源组按机构分库，机构范围用 member_datasource_ids 控制"
+    assert text == "### 数据源组智能问数说明\n本数据源组按机构分库，机构范围用 member_datasource_ids 控制"
 
 
 def test_format_conversation_context_query_context_only():
     """只有问数说明时单独成段、不产生多余空行。"""
     text = chat_data._format_conversation_context({"query_context": "只有一段约束"})
 
-    assert text == "## 数据源组智能问数说明\n只有一段约束"
+    assert text == "### 数据源组智能问数说明\n只有一段约束"
 
 
 def test_format_conversation_context_empty_without_note():
@@ -71,7 +71,7 @@ def test_format_conversation_context_empty_without_note():
 
     assert text == ""
     assert "数据源组说明" not in text
-    assert "## 数据源组智能问数说明" not in text
+    assert "### 数据源组智能问数说明" not in text
     assert "## 当前语义模型" not in text
 
 
@@ -87,7 +87,7 @@ def test_format_conversation_context_clarifies_project_mount_path():
     )
 
     assert text == (
-        "## 当前项目\n"
+        "### 当前项目\n"
         "- 名称：非现场管理项目\n"
         "- 根目录：/mnt/user-data/workspace/.system/非现场管理项目\n"
         "- 项目规则：/mnt/user-data/workspace/.system/非现场管理项目/AGENTS.md（存在时先读取）"
@@ -152,7 +152,7 @@ def test_system_prompt_omits_static_injection_content():
         },
     )
 
-    assert "## 数据源组智能问数说明" not in prompt
+    assert "### 数据源组智能问数说明" not in prompt
     assert "数据源组说明" not in prompt
     assert "## 方言上下文" not in prompt
     assert "当前数据库方言" not in prompt
@@ -170,7 +170,7 @@ def test_system_prompt_inlines_query_context():
     )
 
     assert "# 数据上下文" in prompt
-    assert "## 数据源组智能问数说明" in prompt
+    assert "### 数据源组智能问数说明" in prompt
     assert "机构范围通过 member_datasource_ids 控制" in prompt
 
 

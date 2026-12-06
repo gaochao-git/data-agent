@@ -1954,6 +1954,7 @@ def _append_system_prompt(request: ModelRequest, extra: str) -> ModelRequest:
 
 def _default_system_prompt() -> str:
     return (
+        "<subagents>\n"
         "## 子智能体\n\n"
         "派发判断：预计多轮工具调用、过程中无需用户参与才 dispatch；简单查询、需要向用户提问"
         "或展示中间过程的工作自己完成。子智能体看不到对话历史：对话中的事实材料先 file_write "
@@ -1977,5 +1978,6 @@ def _default_system_prompt() -> str:
         "check/list 输出带「可操作」，只执行其中列出的动作。"
         "用户问数量或进展时现查（list → agent_id → task_id），不要凭记忆回答；"
         "给任务写清 label，"
-        "子智能体产出的交付物，用 present_artifacts 展示给用户。"
+        "子智能体产出的交付物，用 present_artifacts 展示给用户。\n"
+        "</subagents>"
     )

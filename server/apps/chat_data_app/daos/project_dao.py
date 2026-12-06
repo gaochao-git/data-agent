@@ -198,6 +198,31 @@ class ProjectDao:
             )
             return project_result.scalar_one_or_none()
 
+    async def update_project_directory(
+        self,
+        *,
+        project_id: str,
+        project_directory: str,
+        operator_id: str,
+        operator_name: str,
+        now: datetime,
+    ) -> None:
+        """项目首次导入目录时，把物理目录/挂载名定为上传的一级目录。"""
+        async with self._session_context() as session:
+            await session.execute(
+                sa_update(ChatDataProject)
+                .where(
+                    ChatDataProject.project_id == project_id,
+                    ChatDataProject.delete_flag == 0,
+                )
+                .values(
+                    project_directory=project_directory,
+                    update_time=now,
+                    update_by=operator_id,
+                    update_by_name=operator_name,
+                )
+            )
+
     async def get_member(self, project_id: str, user_id: str) -> ChatDataProjectMember | None:
         async with self._session_context() as session:
             result = await session.execute(

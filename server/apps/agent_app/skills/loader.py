@@ -113,7 +113,9 @@ def format_skills_prompt(skills: list[dict[str, Any]]) -> str:
         lines.append(f"    <description>{xml_escape(str(meta['description'] or ''))}</description>")
         lines.append("  </skill>")
     lines.append("</available_skills>")
-    lines.append("技能正文必须用 load_skill(name) 加载；未加载前不要按技能内容执行。")
+    # 加载规则不在此处输出：清单只回答「有什么」，「怎么用」统一由提示词的
+    # 技能使用块（主图 SKILLS_USAGE_BLOCK / 子图技能段引导语）承载，避免同一条
+    # 规则在多处漂移。
     summary = "\n".join(lines)
     logger.debug(f"[skills] summary 长度: {len(summary)} 字符")
     return summary

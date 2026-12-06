@@ -203,14 +203,27 @@ const currentDirectories = computed<ChatDataProjectDirectoryEntry[]>(() =>
 const currentFileMap = computed(
   () => new Map(currentFiles.value.map(item => [item.path, item] as const))
 )
-// 文件树直接展示项目目录内容，不再用项目名包一层根节点；
-// 新建目录/上传入口在文件树节点菜单里，拖回根目录走树空白处。
-const projectFileTree = computed(() =>
-  buildProjectFileTree(
+// 文件树以用户上传的一级目录名作为根节点；根节点只展示目录名，
+// 不支持重命名/删除，内部的相对路径仍由后端按项目根解析。
+const projectFileTree = computed(() => {
+  const children = buildProjectFileTree(
     currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
     currentDirectories.value
   )
-)
+  const directoryName = project.value?.project_directory || project.value?.project_name || ''
+  if (!directoryName) return children
+  return [
+    {
+      key: 'project-root',
+      label: directoryName,
+      type: 'dir' as const,
+      path: '',
+      virtual: true,
+      fileCount: currentFiles.value.length,
+      children
+    }
+  ]
+})
 // 默认只展开一级目录，其余层级折叠；切换项目或一级目录变化时按新树重置
 const defaultExpandedProjectKeys = computed(() =>
   projectFileTree.value.filter(node => node.type === 'dir').map(node => node.key)
@@ -559,6 +572,10 @@ type ProjectNodeDropType = 'before' | 'after' | 'inner' | 'none'
 interface ProjectTreeDragNode {
   data: ProjectFileTreeNode
 }
+
+/** 项目根展示节点不能拖动，避免把整个上传目录改名/移动。 */
+const allowProjectNodeDrag = (node: ProjectTreeDragNode) =>
+  canManageProjectFiles.value && !node.data.virtual
 
 const clearSelectedProjectFile = () => {
   selectedProjectFilePath.value = ''
@@ -920,11 +937,8 @@ const allowProjectFileDrop = (
   const sourcePath = draggingNode.data.path
   const targetPath = dropNode.data.path
   if (!sourcePath || sourcePath === targetPath) return false
-  // 移回项目根目录走文件树空白处的 drop，不再有根节点可放
-  return (
-    Boolean(targetPath) &&
-    (draggingNode.data.type !== 'dir' || !isProjectPathInside(targetPath, sourcePath))
-  )
+  // 目标路径为空表示项目根展示节点，允许把节点拖回根目录
+  return draggingNode.data.type !== 'dir' || !isProjectPathInside(targetPath, sourcePath)
 }
 
 const handleProjectNodeDrop = async (
@@ -1411,6 +1425,7 @@ defineExpose({ ensureLoaded })
                         :current-node-key="selectedProjectNodeKey"
                         :expand-on-click-node="false"
                         :draggable="canManageProjectFiles"
+                        :allow-drag="allowProjectNodeDrag"
                         :allow-drop="allowProjectFileDrop"
                         @node-click="handleProjectNodeClick"
                         @node-drop="handleProjectNodeDrop"
@@ -1472,8 +1487,10 @@ defineExpose({ ensureLoaded })
                                     <el-dropdown-item command="new-directory">新建子目录</el-dropdown-item>
                                     <el-dropdown-item command="upload-file">上传文件到此处</el-dropdown-item>
                                     <el-dropdown-item command="upload-directory">上传目录到此处</el-dropdown-item>
-                                    <el-dropdown-item divided command="rename">重命名</el-dropdown-item>
-                                    <el-dropdown-item command="delete">删除目录</el-dropdown-item>
+                                    <template v-if="!data.virtual">
+                                      <el-dropdown-item divided command="rename">重命名</el-dropdown-item>
+                                      <el-dropdown-item command="delete">删除目录</el-dropdown-item>
+                                    </template>
                                   </template>
                                   <template v-else>
                                     <el-dropdown-item command="rename">重命名</el-dropdown-item>

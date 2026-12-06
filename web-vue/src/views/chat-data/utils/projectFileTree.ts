@@ -13,6 +13,8 @@ export interface ProjectFileTreeNode {
   label: string
   type: 'dir' | 'file'
   path: string
+  /** 项目根目录的展示节点：只用于显示上传目录名，不能重命名或删除。 */
+  virtual?: boolean
   rowKey?: string | number
   size?: number
   fileCount?: number

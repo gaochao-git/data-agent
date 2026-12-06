@@ -106,7 +106,9 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
         assert (project_id, file_path, user_id, allow_non_member) == ("p1", "AGENTS.md", "user_a", False)
         return {"path": "AGENTS.md", "content": "规则", "size": 6}
 
-    async def write_project_file(project_id, *, file_path, content, original_path, user_id, allow_non_member=False):
+    async def write_project_file(
+        project_id, *, file_path, content, original_path, user_id, user_name="", allow_non_member=False
+    ):
         assert (project_id, file_path, content, original_path, user_id, allow_non_member) == (
             "p1",
             "AGENTS.md",
@@ -203,7 +205,9 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
 
 
 def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatch):
-    async def write_project_file(project_id, *, file_path, content, original_path, user_id, allow_non_member=False):
+    async def write_project_file(
+        project_id, *, file_path, content, original_path, user_id, user_name="", allow_non_member=False
+    ):
         raise project_service.ProjectFileConflictError("项目文件正在写入，请稍后重试")
 
     monkeypatch.setattr(project_service, "write_project_file", write_project_file)

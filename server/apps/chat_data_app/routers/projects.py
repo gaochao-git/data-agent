@@ -321,13 +321,14 @@ async def write_project_file(
 ) -> JSONResponse:
     """写入单个项目文件，只影响该文件。"""
     try:
-        user_id, _ = _operator(request)
+        user_id, user_name = _operator(request)
         data = await project_service.write_project_file(
             project_id,
             file_path=payload.path,
             content=payload.content,
             original_path=payload.original_path or "",
             user_id=user_id,
+            user_name=user_name,
             allow_non_member=True,
         )
         return business_response(data=data, msg="文件已保存")

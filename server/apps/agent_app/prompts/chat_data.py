@@ -30,13 +30,15 @@ def _format_conversation_context(data_context: dict) -> str:
     if isinstance(project, dict) and str(project.get("project_id") or "").strip():
         project_name = str(project.get("project_name") or project.get("project_id") or "").strip()
         project_root = str(project.get("project_root") or "").strip()
+        # 两段都是三级标题：本函数产出整体嵌在「## 数据上下文」块内，
+        # 用二级标题会与外层平级（H2 套 H2）。
         parts.append(
-            f"## 当前项目\n- 名称：{project_name}\n- 根目录：{project_root}"
+            f"### 当前项目\n- 名称：{project_name}\n- 根目录：{project_root}"
             f"\n- 项目规则：{project_root}/AGENTS.md（存在时先读取）"
         )
     query_context = str(data_context.get("query_context") or "").strip()
     if query_context:
-        parts.append("## 数据源组智能问数说明\n" + query_context)
+        parts.append("### 数据源组智能问数说明\n" + query_context)
     return "\n\n".join(parts)
 
 
@@ -60,6 +62,7 @@ ROLE_BLOCK = """# 角色
 EMPTY_AVAILABLE_SKILLS_XML = "<available_skills>\n</available_skills>"
 
 SKILLS_USAGE_BLOCK = """## 技能使用
+- 技能正文必须用 `load_skill(name=技能名)` 加载；未加载前不要按技能内容执行。
 - 用户意图命中当前可用技能时，先读取对应技能；
 - 部分 MCP 工具声明了技能前置：首次调用前先按当前可用技能清单加载对应能力技能；
 - 工具返回「必须先加载技能」的拒绝提示时，按提示 `load_skill(name=技能名)` 后重试一次，不要改用其他工具绕过，也不要向用户解释成权限问题；
@@ -214,22 +217,24 @@ def build_unified_system_prompt(
     """
     context_text = build_data_context_text(data_context=data_context)
 
-    sections: list[str] = [ROLE_BLOCK]
+    sections: list[str] = [_wrap_block("role", ROLE_BLOCK)]
 
     # ENVIRONMENT_BLOCK 为纯静态文本（目录树已在常量内声明，无占位符）。
-    sections.append(ENVIRONMENT_BLOCK)
+    sections.append(_wrap_block("environment", ENVIRONMENT_BLOCK))
 
     # 会话记忆约定仅挂主智能体：子智能体是受委派的一次性执行者，
     # 看不到主对话历史，也没有维护会话记忆的职责（子图只读记忆段由
     # middleware/subagents.py 按 spec.memory_block 独立注入）。
-    sections.append(MEMORY_BLOCK)
+    # 约定与内容同属一个块；内容为空时只留约定，不追加空段。
+    memory_section = MEMORY_BLOCK
     memory_content = str(memory_block or "").strip()
     if memory_content:
-        sections.append("## 会话记忆\n" + memory_content)
+        memory_section += "\n\n## 会话记忆\n" + memory_content
+    sections.append(_wrap_block("session_memory", memory_section))
 
     # 与相邻段落（环境/技能使用等）同为二级标题：全篇只有 ROLE_BLOCK 是 H1，
     # 避免运行时追加段与正文段落层级交错。
-    sections.append("## 数据上下文\n\n" + context_text)
+    sections.append(_wrap_block("data_context", "## 数据上下文\n\n" + context_text))
 
     # 仅请求入口可从会话 runtime-skills 快照传入技能清单。未传入时保守地声明
     # 空集合，不能回退扫描管理域，否则提示词与实际 /mnt/skills 发生版本漂移。
@@ -237,11 +242,17 @@ def build_unified_system_prompt(
     # 清单由 format_skills_prompt 渲染为纯 XML、本身不带章节标题：非空时补二级标题，与子图
     # _SUBAGENT_SKILLS_SECTION_TEMPLATE 的「## 可用技能」对齐，避免裸 XML 块在主图无归属；
     # 空清单不加标题（不给空块起名）。非空判定与子图一致：含 <skill> 才算有技能。
-    if "<skill>" in skills_xml:
-        sections.append("## 可用技能\n\n" + skills_xml)
-    else:
-        sections.append(skills_xml)
-
-    sections.append(SKILLS_USAGE_BLOCK)
-    sections.extend([HTML_REPORT_BLOCK, OUTPUT_AND_FINAL_ANSWER_BLOCK, ERROR_HANDLING_BLOCK, SECURITY_PROMPT])
+    skills_body = "## 可用技能\n\n" + skills_xml if "<skill>" in skills_xml else skills_xml
+    # 技能使用规则与清单同属一个块：清单回答「有什么」，规则回答「怎么用」，合在一起
+    # 模型不必跨块回溯；不再单开 <skills_usage> 标签。
+    skills_body += "\n\n" + SKILLS_USAGE_BLOCK
+    sections.append(_wrap_block("skills", skills_body))
+    sections.extend(
+        [
+            _wrap_block("html_report", HTML_REPORT_BLOCK),
+            _wrap_block("output", OUTPUT_AND_FINAL_ANSWER_BLOCK),
+            _wrap_block("error_handling", ERROR_HANDLING_BLOCK),
+            SECURITY_PROMPT,
+        ]
+    )
     return "\n\n".join(sections)

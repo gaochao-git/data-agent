@@ -577,6 +577,78 @@ def _project_storage_directory(project: ChatDataProject) -> str:
     return project.project_directory or project.project_id
 
 
+def _project_upload_top_directory(paths: Any) -> str:
+    """返回一组上传路径公共的一级目录名；没有一级目录时返回空串。
+
+    目录导入时浏览器会把所选文件夹名带进每个相对路径；一次只能确定一个
+    上传目录，出现多个说明批次不合法。
+    """
+    tops: set[str] = set()
+    for path in paths:
+        parts = PurePosixPath(str(path)).parts
+        if len(parts) > 1:
+            tops.add(parts[0])
+    if len(tops) > 1:
+        raise ProjectValidationError("一次只能上传一个目录")
+    return next(iter(tops), "")
+
+
+def _strip_upload_prefix(path: str, mount_name: str) -> str:
+    """去掉上传路径中的挂载目录前缀；路径不在该目录下时原样返回。"""
+    if not mount_name:
+        return path
+    parts = PurePosixPath(path).parts
+    if len(parts) > 1 and parts[0] == mount_name:
+        return PurePosixPath(*parts[1:]).as_posix()
+    return path
+
+
+def _is_project_directory_established(project: ChatDataProject) -> bool:
+    """项目存储根下是否已有内容。
+
+    新建的空项目在首次导入目录时用上传文件夹名确定 ``project_directory``；
+    一旦根下已有内容（含旧项目），就保持现有目录，不再改名。
+    """
+    if not project.project_directory:
+        return False
+    root = project_dir(project.project_directory)
+    if not root.is_dir():
+        return False
+    return any(not entry.name.startswith(".") and not _is_project_system_file(entry.name) for entry in root.iterdir())
+
+
+async def _establish_project_directory(
+    project: ChatDataProject,
+    directory_name: str,
+    *,
+    user_id: str,
+    user_name: str,
+) -> str:
+    """首次导入目录时把项目存储根定名为上传目录，返回最终目录名。"""
+    try:
+        name = validate_project_directory_name(directory_name)
+    except ValueError as exc:
+        raise ProjectValidationError(str(exc)) from exc
+    current = project_dir(_project_storage_directory(project))
+    target = project_dir(name)
+    if current.name != name:
+        if await project_dao.get_active_by_directory(name, exclude_project_id=project.project_id):
+            raise ProjectValidationError(f"项目目录已存在: {name}")
+        if target.exists():
+            raise ProjectValidationError(f"项目目录已存在: {name}")
+        if current.exists():
+            await asyncio.to_thread(shutil.rmtree, current)
+        await project_dao.update_project_directory(
+            project_id=project.project_id,
+            project_directory=name,
+            operator_id=user_id,
+            operator_name=user_name,
+            now=datetime.now(),
+        )
+    project.project_directory = name
+    return name
+
+
 async def _project_to_dict(
     project: ChatDataProject,
     *,
@@ -603,6 +675,7 @@ async def _project_to_dict(
     return {
         "project_id": project.project_id,
         "project_name": project.project_name,
+        "project_directory": storage_directory,
         "description": project.project_description or "",
         "owner_user_id": project.owner_user_id,
         "owner_user_name": project.owner_user_name,
@@ -619,40 +692,21 @@ def _ensure_member(project_id: str, member: ChatDataProjectMember | None) -> Cha
     return member
 
 
-def _resolve_agent_project_directory(root: Path, fallback_name: str) -> tuple[Path, str]:
-    """解析智能体可见的项目目录。
-
-    项目按目录导入后，项目根下通常只有一个原始目录；此时智能体直接以该目录
-    作为项目根，不再按项目名建一层。根级存在其它文件（如 AGENTS.md）时保持
-    项目根，避免项目规则文件被挡在只读映射之外；没有目录或有多个目录同样
-    退回项目根与项目名。
-    """
-    try:
-        entries = [entry for entry in root.iterdir() if not entry.name.startswith(".")]
-    except OSError:
-        return root, fallback_name
-    if len(entries) != 1 or not entries[0].is_dir():
-        return root, fallback_name
-    try:
-        directory_name = validate_project_directory_name(entries[0].name)
-    except ValueError:
-        return root, fallback_name
-    return entries[0], directory_name
-
-
 def build_project_runtime_context(
     project: ChatDataProject,
 ) -> ProjectRuntimeContext:
-    """构造运行上下文；文件正文留在项目文件目录，不进入数据库或 checkpoint。"""
-    project_root, directory_name = _resolve_agent_project_directory(
-        project_dir(_project_storage_directory(project)),
-        project.project_name,
-    )
+    """构造运行上下文；文件正文留在项目文件目录，不进入数据库或 checkpoint。
+
+    ``project_directory`` 即用户上传的一级目录：它同时是物理存储根和智能体
+    可见的挂载名。新建项目尚未导入目录时以项目名作为占位目录。
+    """
+    storage_directory = _project_storage_directory(project)
+    directory_name = project.project_directory or project.project_name
     return ProjectRuntimeContext(
         project_id=project.project_id,
         project_name=project.project_name,
         owner_user_id=project.owner_user_id,
-        project_root=str(project_root),
+        project_root=str(project_dir(storage_directory)),
         project_directory_name=directory_name,
         plugin_names=tuple(_json_list(project.plugin_names_json)),
     )
@@ -671,17 +725,29 @@ async def _ensure_project_directory_available(project_directory: str, *, exclude
 
 
 async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[str, Any]:
-    """创建项目及 owner 成员；项目名与物理目录均要求唯一。"""
+    """创建项目及 owner 成员。
+
+    带目录创建时，上传的一级目录直接作为项目物理目录和挂载名；只上传根级
+    文件时不建立上传目录，暂以项目名作为占位目录。
+    """
     data = _normalize_project_payload(payload)
     if not data["project_name"]:
         raise ProjectValidationError("project_name 不能为空")
     project_name = data["project_name"]
-    project_directory = project_name
+    project_files = data["project_files"] or {}
+    upload_directory = _project_upload_top_directory(project_files)
+    if upload_directory:
+        if any(len(PurePosixPath(path).parts) == 1 for path in project_files):
+            raise ProjectValidationError("项目文件必须位于同一个一级目录下")
+        project_files = {
+            _strip_upload_prefix(path, upload_directory): content for path, content in project_files.items()
+        }
+    project_directory = upload_directory or project_name
     await _ensure_project_name_available(project_name)
     await _ensure_project_directory_available(project_directory)
     now = datetime.now()
     project_id = uuid.uuid4().hex
-    await _replace_project_files(project_directory, data["project_files"] or {})
+    await _replace_project_files(project_directory, project_files)
     try:
         project, _ = await project_dao.create_project(
             project_id=project_id,
@@ -769,6 +835,20 @@ async def _update_project_with_files(
     """在同一项目锁内写入文件和元信息；失败时恢复原文件目录。"""
     project_id = project.project_id
     project_directory = _project_storage_directory(project)
+    mount_name = project.project_directory or ""
+    if full_replace is not None and mount_name:
+        full_replace = {_strip_upload_prefix(path, mount_name): content for path, content in full_replace.items()}
+    if file_changes and mount_name:
+        file_changes = [
+            {
+                **change,
+                "path": _strip_upload_prefix(change["path"], mount_name),
+                "original_path": _strip_upload_prefix(change.get("original_path", ""), mount_name),
+            }
+            for change in file_changes
+        ]
+    if delete_paths and mount_name:
+        delete_paths = [_strip_upload_prefix(path, mount_name) for path in delete_paths]
     async with _project_write_lock(project_id):
         previous_files = await _read_project_files(project_directory)
         try:
@@ -965,6 +1045,7 @@ async def write_project_file(
     file_path: str,
     content: str,
     user_id: str,
+    user_name: str = "",
     original_path: str = "",
     allow_non_member: bool = False,
 ) -> dict[str, Any]:
@@ -976,11 +1057,26 @@ async def write_project_file(
         _ensure_member(project_id, await project_dao.get_member(project_id, user_id))
 
     async with _project_write_lock(project_id):
+        project = await project_dao.get_project(project_id)
+        if project is None:
+            raise ProjectNotFoundError(f"项目不存在: {project_id}")
+        mount_name = project.project_directory or ""
+        normalized_path = _normalize_project_file_path(file_path)
+        normalized_original = _normalize_project_file_path(original_path) if original_path else ""
+        if not _is_project_directory_established(project):
+            upload_directory = _project_upload_top_directory([normalized_path])
+            if upload_directory:
+                mount_name = await _establish_project_directory(
+                    project,
+                    upload_directory,
+                    user_id=user_id,
+                    user_name=user_name,
+                )
         return await _write_project_file_locked(
             _project_storage_directory(project),
-            file_path=file_path,
+            file_path=_strip_upload_prefix(normalized_path, mount_name),
             content=content,
-            original_path=original_path,
+            original_path=_strip_upload_prefix(normalized_original, mount_name) if normalized_original else "",
         )
 
 

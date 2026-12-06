@@ -29,6 +29,8 @@ export interface ChatDataProjectConfig {
 export interface ChatDataProject extends ChatDataProjectConfig {
   project_id: string
   project_name: string
+  /** 用户上传的一级目录名：物理存储根与智能体挂载名。 */
+  project_directory?: string
   description: string
   owner_user_id: string
   owner_user_name: string

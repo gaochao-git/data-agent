@@ -41,6 +41,7 @@ import ProjectAdminPanel from '../ProjectAdminPanel.vue'
 const project = {
   project_id: 'project-1',
   project_name: '测试项目',
+  project_directory: 'ontology',
   description: '项目文件布局测试',
   owner_user_id: '10001',
   owner_user_name: '测试用户',
@@ -216,10 +217,11 @@ const required = <T>(value: T | undefined | null): T => {
   return value
 }
 
-// nestedProject 的树形固定为：docs → rules.md（项目名不再作为根节点）
+// nestedProject 的树形固定为：ontology → docs → rules.md
 const nestedTreeNodes = (wrapper: Awaited<ReturnType<typeof loadProject>>) => {
-  const docs = required(treeData(wrapper)[0])
-  return { docs, file: required(docs.children?.[0]) }
+  const root = required(treeData(wrapper)[0])
+  const docs = required(root.children?.[0])
+  return { root, docs, file: required(docs.children?.[0]) }
 }
 
 // Element Plus 的 MessageBoxData 是「对象 & 字符串字面量」的交叉类型，只能断言
@@ -333,19 +335,29 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     expect(messageMocks.success).toHaveBeenCalledWith('项目文件已保存')
   })
 
-  it('文件树直接展示项目目录内容，不再出现项目名根节点', async () => {
+  it('文件树以用户上传的一级目录名作为根节点', async () => {
     const wrapper = await loadProjectWith(nestedProject)
 
-    expect(treeData(wrapper).map(node => node.path)).toEqual(['docs'])
-    expect(treeData(wrapper).some(node => node.path === '')).toBe(false)
+    const nodes = treeData(wrapper)
+    expect(nodes).toHaveLength(1)
+    const root = required(nodes[0])
+    expect(root.path).toBe('')
+    expect(root.label).toBe('ontology')
+    expect(root.virtual).toBe(true)
+    expect(root.children?.map(node => node.path)).toEqual(['docs'])
+
+    const rootText = nodeRow(wrapper, '').textContent || ''
+    expect(rootText).toContain('新建子目录')
+    expect(rootText).toContain('上传文件到此处')
+    expect(rootText).not.toContain('重命名')
+    expect(rootText).not.toContain('删除目录')
 
     const docsText = nodeRow(wrapper, 'docs').textContent || ''
-    expect(docsText).toContain('新建子目录')
-    expect(docsText).toContain('上传文件到此处')
+    expect(docsText).toContain('重命名')
     expect(docsText).toContain('删除目录')
   })
 
-  it('默认只展开一级目录，二级目录保持折叠', async () => {
+  it('默认只展开项目根节点，一级目录保持折叠', async () => {
     const wrapper = await loadProjectWith({
       ...nestedProject,
       project_directory_count: 2,
@@ -355,7 +367,7 @@ describe('ProjectAdminPanel 项目文件布局', () => {
 
     const tree = wrapper.findComponent({ name: 'ElTree' })
     expect(tree.props('defaultExpandAll')).toBe(false)
-    expect(tree.props('defaultExpandedKeys')).toEqual(['dir:docs'])
+    expect(tree.props('defaultExpandedKeys')).toEqual(['project-root'])
   })
 
   it('空项目在文件树区域展示导入目录入口', async () => {
