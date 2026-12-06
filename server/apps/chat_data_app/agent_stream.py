@@ -1399,7 +1399,7 @@ class TurnRuntimeContext:
     semantic_context: Any
     runtime_options: Any
     workspace_root: str
-    data_context: Any
+    context_extra: str
     available_skills_xml: str
     memory_block: str
 
@@ -1432,7 +1432,7 @@ async def _resolve_agent_turn_inputs(
     semantic_context = runtime.semantic_context
     runtime_options = runtime.runtime_options
     workspace_root = runtime.workspace_root
-    data_context = runtime.data_context
+    context_extra = runtime.context_extra
     available_skills_xml = runtime.available_skills_xml
     memory_block = runtime.memory_block
     message_kwargs: dict[str, Any] = {}
@@ -1463,7 +1463,7 @@ async def _resolve_agent_turn_inputs(
     )
     system_prompt = build_unified_system_prompt(
         runtime_options,
-        data_context=data_context,
+        context_extra=context_extra,
         workspace_root=workspace_root,
         available_skills_xml=available_skills_xml,
         memory_block=memory_block,
@@ -1508,18 +1508,16 @@ async def _resolve_project_runtime_context(
         return None
 
 
-def _project_data_context(project_context: ProjectRuntimeContext | None) -> dict[str, Any]:
+def _project_context_extra(project_context: ProjectRuntimeContext | None) -> str:
+    """把项目上下文格式化为系统提示词的补充文本；无项目时返回空串。"""
     if project_context is None:
-        return {}
-    return {
-        "project": {
-            "project_id": project_context.project_id,
-            "project_name": project_context.project_name,
-            "project_root": project_virtual_root(
-                project_context.project_directory_name or project_context.project_name
-            ),
-        }
-    }
+        return ""
+    project_name = str(project_context.project_name or project_context.project_id or "").strip()
+    project_root = project_virtual_root(project_context.project_directory_name or project_context.project_name)
+    return (
+        f"### 当前项目\n- 名称：{project_name}\n- 根目录：{project_root}"
+        f"\n- 项目规则：{project_root}/AGENTS.md（存在时先读取）"
+    )
 
 
 @dataclass(frozen=True)
@@ -1634,9 +1632,8 @@ async def _run_chat_data_agent_stream(
                 thread_id=thread_id,
             )
 
-    # 数据上下文区只承载当前项目；数据源组说明由查询 MCP 随工具结果返回。
-    data_context: Any = {}
-    data_context.update(_project_data_context(project_context))
+    # 数据上下文区只承载当前项目；业务口径的补充文本由业务侧格式化后传入系统提示词。
+    context_extra = _project_context_extra(project_context)
     available_skills_xml = await _load_runtime_skills_xml(
         user_id or "system",
         thread_id,
@@ -1707,7 +1704,7 @@ async def _run_chat_data_agent_stream(
                         semantic_context=semantic_context,
                         runtime_options=runtime_options,
                         workspace_root=workspace_paths["root"],
-                        data_context=data_context,
+                        context_extra=context_extra,
                         available_skills_xml=available_skills_xml,
                         memory_block=memory_block,
                     ),

@@ -4,37 +4,8 @@ from ..runtime_options import AgentRuntimeOptions
 from .security_prompt import SECURITY_PROMPT
 
 # ---------------------------------------------------------------------------
-# 项目上下文格式化
+# 系统提示词构建
 # ---------------------------------------------------------------------------
-
-# 执行对象清单、方言与数据源组说明均由查询 MCP 在调用时实时返回；
-# 语义模型选中信息由 agent_stream 并入当轮 Human 消息（未选中即智能选择，按技能检索）。
-# 系统提示词只保留与查询无关的项目上下文，避免重复投递业务口径。
-
-
-def _format_conversation_context(data_context: dict) -> str:
-    """格式化注入系统提示词的项目上下文；无项目时返回空串。"""
-    if not isinstance(data_context, dict):
-        return "{}"
-    parts: list[str] = []
-    project = data_context.get("project")
-    if isinstance(project, dict) and str(project.get("project_id") or "").strip():
-        project_name = str(project.get("project_name") or project.get("project_id") or "").strip()
-        project_root = str(project.get("project_root") or "").strip()
-        # 两段都是三级标题：本函数产出整体嵌在「## 数据上下文」块内，
-        # 用二级标题会与外层平级（H2 套 H2）。
-        parts.append(
-            f"### 当前项目\n- 名称：{project_name}\n- 根目录：{project_root}"
-            f"\n- 项目规则：{project_root}/AGENTS.md（存在时先读取）"
-        )
-    return "\n\n".join(parts)
-
-
-def build_data_context_text(*, data_context: dict | None = None) -> str:
-    """统一的数据上下文文本入口。"""
-    if data_context is not None:
-        return _format_conversation_context(data_context)
-    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -193,17 +164,19 @@ def _wrap_block(tag: str, body: str) -> str:
 def build_unified_system_prompt(
     runtime_options: AgentRuntimeOptions,
     *,
-    data_context: dict | None = None,
+    context_extra: str | None = None,
     workspace_root: str | None = None,
     available_skills_xml: str | None = None,
     memory_block: str | None = None,
 ) -> str:
     """构造单一 Agent 的系统提示词。
 
+    ``context_extra`` 为业务侧预先格式化的补充上下文文本；内核只负责原样嵌入，
+    不解释其结构。
     ``memory_block`` 为会话记忆内容段（服务端渲染的已转义条目文本，不含段落
     标题）；为空（开关关闭/无记忆）时省略该段，只保留上方约定块。
     """
-    context_text = build_data_context_text(data_context=data_context)
+    context_text = str(context_extra or "").strip()
 
     sections: list[str] = [_wrap_block("role", ROLE_BLOCK)]
 

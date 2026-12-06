@@ -36,17 +36,17 @@ def _adapter(*, agent=None, **attrs):
     return adapter
 
 
-def test_project_data_context_reaches_exported_system_prompt_builder():
+def test_project_context_extra_reaches_exported_system_prompt_builder():
     project_context = ProjectRuntimeContext(
         project_id="p1",
         project_name="电商项目",
         owner_user_id="u1",
     )
 
-    data_context = agent_stream._project_data_context(project_context)
+    context_extra = agent_stream._project_context_extra(project_context)
     prompt = agent_stream.build_unified_system_prompt(
         AgentRuntimeOptions(),
-        data_context=data_context,
+        context_extra=context_extra,
     )
 
     assert "### 当前项目" in prompt
@@ -59,10 +59,10 @@ def test_project_data_context_reaches_exported_system_prompt_builder():
         owner_user_id="u1",
         project_directory_name="电商资料",
     )
-    original_data_context = agent_stream._project_data_context(original_directory_context)
+    original_context_extra = agent_stream._project_context_extra(original_directory_context)
     original_prompt = agent_stream.build_unified_system_prompt(
         AgentRuntimeOptions(),
-        data_context=original_data_context,
+        context_extra=original_context_extra,
     )
 
     assert "- 根目录：/mnt/user-data/workspace/.system/电商资料" in original_prompt
@@ -488,7 +488,7 @@ async def test_resolve_agent_turn_inputs_without_receipt_timestamp(monkeypatch):
         semantic_context=SimpleNamespace(),
         runtime_options=SimpleNamespace(workspace_backend="local"),
         workspace_root="/tmp/ws",
-        data_context={},
+        context_extra="",
         available_skills_xml="",
         memory_block="",
     )
@@ -528,7 +528,7 @@ async def test_resolve_agent_turn_inputs_uses_receipt_timestamp(monkeypatch):
         semantic_context=SimpleNamespace(),
         runtime_options=SimpleNamespace(workspace_backend="local"),
         workspace_root="/tmp/ws",
-        data_context={},
+        context_extra="",
         available_skills_xml="",
         memory_block="",
     )

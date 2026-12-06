@@ -1,82 +1,13 @@
-"""chat_data 系统提示词数据上下文区的固化测试。
+"""chat_data 系统提示词的补充上下文区固化测试。
 
-执行对象清单、方言与数据源组说明由查询 MCP 按需实时获取；语义模型选中信息
-并入当轮 Human 消息。数据上下文区只保留项目上下文，历史注入字段（方言块/
-选中模型/问数说明/旧 key）一律不出现。
+内核只接收业务侧预格式化的 ``context_extra`` 文本并原样嵌入，不解析任何
+业务上下文结构。
 """
 
 from __future__ import annotations
 
 from apps.agent_app.prompts import agent_prompt
 from apps.agent_app.runtime_options import AgentRuntimeOptions
-
-# ---------------------------------------------------------------------------
-# _format_conversation_context
-# ---------------------------------------------------------------------------
-
-
-def test_format_conversation_context_rejects_non_dict():
-    assert agent_prompt._format_conversation_context(None) == "{}"
-    assert agent_prompt._format_conversation_context("not a dict") == "{}"
-    assert agent_prompt._format_conversation_context([]) == "{}"
-
-
-def test_format_conversation_context_ignores_retired_context_keys():
-    """旧上下文键都不再渲染。
-
-    执行对象清单/方言与数据源组说明走查询 MCP，语义模型指定由输入框 @ 引用挂在
-    当轮 Human 消息；系统提示词只保留项目上下文。
-    """
-    data_context = {
-        "datasource_group_context": "数据源组说明",
-        "legacy_context_note": "旧上下文说明",
-        "query_context": "本数据源组按机构分库，机构范围用 member_datasource_ids 控制",
-        "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
-    }
-
-    text = agent_prompt._format_conversation_context(data_context)
-
-    assert text == ""
-
-
-def test_format_conversation_context_empty_without_note():
-    """没有当前上下文时返回空串，不产生空标题或历史注入内容。"""
-    data_context = {
-        "datasource_group_context": "数据源组说明",
-        "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
-    }
-
-    text = agent_prompt._format_conversation_context(data_context)
-
-    assert text == ""
-    assert "数据源组说明" not in text
-    assert "### 数据源组智能问数说明" not in text
-    assert "## 当前语义模型" not in text
-
-
-def test_format_conversation_context_clarifies_project_mount_path():
-    text = agent_prompt._format_conversation_context(
-        {
-            "project": {
-                "project_id": "p1",
-                "project_name": "非现场管理项目",
-                "project_root": "/mnt/user-data/workspace/.system/非现场管理项目",
-            }
-        }
-    )
-
-    assert text == (
-        "### 当前项目\n"
-        "- 名称：非现场管理项目\n"
-        "- 根目录：/mnt/user-data/workspace/.system/非现场管理项目\n"
-        "- 项目规则：/mnt/user-data/workspace/.system/非现场管理项目/AGENTS.md（存在时先读取）"
-    )
-
-
-def test_build_data_context_text_returns_empty_without_data_context():
-    assert agent_prompt.build_data_context_text() == ""
-    assert agent_prompt.build_data_context_text(data_context=None) == ""
-
 
 # ---------------------------------------------------------------------------
 # build_unified_system_prompt
@@ -125,24 +56,15 @@ def test_system_prompt_environment_block_ignores_workspace_root():
     assert agent_prompt.build_unified_system_prompt(AgentRuntimeOptions()) == with_root
 
 
-def test_system_prompt_omits_static_injection_content():
-    """历史静态注入字段不进系统提示词：方言块、语义模型、问数说明、旧 key。"""
+def test_system_prompt_embeds_context_extra_verbatim():
+    """业务侧预格式化的补充上下文原样进入系统提示词。"""
     prompt = agent_prompt.build_unified_system_prompt(
         AgentRuntimeOptions(),
-        data_context={
-            "datasource_group_context": "数据源组说明",
-            "query_context": "机构范围通过 member_datasource_ids 控制",
-            "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
-        },
+        context_extra="### 当前项目\n- 名称：电商项目",
     )
 
-    assert "### 数据源组智能问数说明" not in prompt
-    assert "数据源组说明" not in prompt
-    assert "机构范围通过 member_datasource_ids 控制" not in prompt
-    assert "## 方言上下文" not in prompt
-    assert "当前数据库方言" not in prompt
-    assert "## 当前语义模型" not in prompt
-    assert "cfg_1" not in prompt
+    assert "### 当前项目" in prompt
+    assert "- 名称：电商项目" in prompt
 
 
 def test_system_prompt_is_stable():
