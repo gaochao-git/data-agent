@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime
 import fnmatch
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -1200,6 +1202,8 @@ class LocalWorkspaceBackend:
             },
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # 独立会话：超时按进程组终止，覆盖 `cd X && cmd`、脚本等拉起的孙进程。
+            start_new_session=True,
         )
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
@@ -1214,8 +1218,7 @@ class LocalWorkspaceBackend:
                 "changed_files": await self._observed_changes(runtime, manifest_before),
             }
         except TimeoutError:
-            process.kill()
-            await process.wait()
+            await self._terminate_process_group(process)
             return {
                 "backend": self.name,
                 "sandbox_id": "",
@@ -1226,6 +1229,28 @@ class LocalWorkspaceBackend:
                 "timed_out": True,
                 "changed_files": await self._observed_changes(runtime, manifest_before),
             }
+
+    @staticmethod
+    async def _terminate_process_group(process: asyncio.subprocess.Process) -> None:
+        """超时后终止整个进程组，避免孙进程持有管道把 wait() 拖到自身结束。
+
+        只 kill 直接子进程不够：``bash -lc "cd X && cmd"`` 与脚本会把真正干活的进程
+        放在孙进程里，孙进程继续持有 stdout/stderr 管道时 ``process.wait()`` 会一直等
+        管道关闭，实际耗时变成 max(timeout, 子进程自身时长)。这里先按进程组 SIGKILL，
+        再用有界 wait 收尾；极端情况下 transport 管道仍未断开则强制 close。
+        """
+        # start_new_session=True 保证进程组 ID 等于子进程 PID；即使直接子进程已退出，
+        # 只要组内还有孙进程，killpg 仍然有效。
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        try:
+            await asyncio.wait_for(process.wait(), timeout=1)
+        except TimeoutError:
+            transport = getattr(process, "_transport", None)
+            if transport is not None:
+                transport.close()
 
     @staticmethod
     async def _observed_changes(
@@ -1299,6 +1324,8 @@ class LocalWorkspaceBackend:
             stdin=asyncio.subprocess.DEVNULL,  # batch 等子命令会读 stdin，避免继承并卡到超时
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # 独立会话：超时按进程组终止，覆盖 officecli 拉起的转换子进程。
+            start_new_session=True,
         )
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
@@ -1313,8 +1340,7 @@ class LocalWorkspaceBackend:
                 "timed_out": False,
             }
         except TimeoutError:
-            process.kill()
-            await process.wait()
+            await self._terminate_process_group(process)
             result = {
                 "backend": self.name,
                 "sandbox_id": "",

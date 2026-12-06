@@ -116,7 +116,7 @@ cancelled/interrupted/lost`；`cancelling` 是跨 worker 的取消请求，执�
   取当前会话快照，保证轮次与任务链不分叉。
 - 会话历史单条封顶 100k 字符、总量封顶 2M 字符；超限时从旧到新丢弃并插入省略说明。旧任务
   没有快照时退回“上一轮任务书 + 最终报告”，仍可继续追问一轮。
-- 新增表 DDL 只维护在 `server/apps/chat_data_app/next_version.md`，由发布流程/DBA 上线前
+- 新增表 DDL 只维护在 `server/apps/next_version.md`，由发布流程/DBA 上线前
   手工执行；应用启动不会自动建表。生产库未执行建表时，任务收口与读取都会降级为无快照模式，
   不阻断主任务；但追问只能使用任务书+报告兜底，部署时应先建表。
 

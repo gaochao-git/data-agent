@@ -15,7 +15,7 @@ import re
 import subprocess
 from pathlib import Path
 
-DEFAULT_BASELINE = Path("server/apps/chat_data_app/tests/browser_click_test_baseline.md")
+DEFAULT_BASELINE = Path("server/apps/browser_click_test_baseline.md")
 
 # 基线文档中的源码文件引用：反引号包裹或裸写，可带目录前缀；不含 .md（文档互引不算代码变更面）
 _FILE_REF_RE = re.compile(r"[A-Za-z0-9_./\-]+\.(?:vue|tsx|ts|js|py|css|json)\b")

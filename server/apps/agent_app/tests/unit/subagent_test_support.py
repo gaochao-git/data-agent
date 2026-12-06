@@ -22,6 +22,11 @@ from utils.models import Base, UserThread
 CONV = "conv-bg-test"
 USER = "u1"
 
+# 测试租约压到秒级：真实 dev 配置是 30s，一旦前序用例残留后台任务持有租约，
+# 后续追问要等到租约过期才能接管，会把单条用例拖成 30s 级别。
+# 这里统一用 2s，既保留「租约竞争 → 接管」的语义，又不引入真实长等待。
+TEST_LEASE_SECONDS = 2
+
 
 def build_subagent_tool(specs, run_controls=None):
     """构建单工具入口；测试始终通过真实分组 schema 调用。"""
@@ -55,7 +60,7 @@ def _settings(
     values = {
         "CHAT_DATA_SUBAGENT_TASK_MAX_ACTIVE": max_active,
         "CHAT_DATA_SUBAGENT_MAX_PER_CONVERSATION": max_subagents_per_conversation,
-        "CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS": 30,
+        "CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS": TEST_LEASE_SECONDS,
         "CHAT_DATA_SUBAGENT_TASK_TIMEOUT_SECONDS": timeout_seconds,
     }
 
@@ -104,7 +109,7 @@ def create_subagent_harness(monkeypatch, tmp_path):
                 "CHAT_DATA_MAX_IMAGE_SIZE_MB": 10,
                 "CHAT_DATA_MAX_UPLOAD_SIZE_MB": 50,
                 "CHAT_DATA_SUBAGENT_MAX_PER_CONVERSATION": 20,
-                "CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS": 30,
+                "CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS": TEST_LEASE_SECONDS,
                 "CHAT_DATA_SUBAGENT_TASK_MAX_ACTIVE": 5,
                 "CHAT_DATA_SUBAGENT_TASK_TIMEOUT_SECONDS": 60,
             }

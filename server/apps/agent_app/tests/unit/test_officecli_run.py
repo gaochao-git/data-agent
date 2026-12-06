@@ -238,7 +238,7 @@ async def test_local_run_officecli_disables_resident_auto_start(monkeypatch, tmp
 @pytest.mark.asyncio
 async def test_local_run_officecli_times_out(monkeypatch, tmp_path):
     slow_bin = tmp_path / "officecli"
-    slow_bin.write_text("#!/bin/sh\nsleep 10\n")
+    slow_bin.write_text("#!/bin/sh\nsleep 5\n")
     slow_bin.chmod(slow_bin.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
     monkeypatch.setattr(cw_runtime_module.shutil, "which", lambda *a, **k: str(slow_bin))
     runtime = _local_runtime(tmp_path)

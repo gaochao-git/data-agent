@@ -199,7 +199,13 @@ async def test_first_token_timeout_watchdog_disabled_returns_early(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_first_token_timeout_watchdog_fires_when_no_payload(monkeypatch):
+    # 看门狗阈值是整数秒；这里替换 sleep 实现，避免真等 1s。
     monkeypatch.setattr(agent_stream, "LLM_FIRST_TOKEN_TIMEOUT_SECONDS", 1)
+
+    async def _instant(_seconds):
+        return None
+
+    monkeypatch.setattr(agent_stream, "asyncio", SimpleNamespace(sleep=_instant))
     adapter = _adapter()
     fired = []
     monkeypatch.setattr(

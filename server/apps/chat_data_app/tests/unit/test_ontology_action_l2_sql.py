@@ -140,7 +140,7 @@ def test_created_schema_contains_action_runtime_columns(db):
 
 
 def _ddl_text() -> str:
-    return (Path(__file__).resolve().parents[2] / "next_version.md").read_text(encoding="utf-8")
+    return (Path(__file__).resolve().parents[3] / "next_version.md").read_text(encoding="utf-8")
 
 
 def _ddl_declared_columns(table: str, text_ddl: str) -> set[str]:

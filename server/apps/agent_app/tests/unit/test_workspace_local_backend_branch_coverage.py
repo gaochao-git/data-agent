@@ -9,6 +9,7 @@
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -753,6 +754,43 @@ async def test_run_bash_timeout_still_attributes_writes(tmp_path):
     )
     assert result["timed_out"] is True
     assert result["changed_files"]["created"] == ["/mnt/user-data/workspace/partial.txt"]
+
+
+@pytest.mark.asyncio
+async def test_run_bash_timeout_kills_grandchild_process_group(tmp_path):
+    """直接子进程已退出、孙进程仍持有管道时，超时必须按进程组收口。"""
+    runtime, _root = _runtime(tmp_path)
+    if shutil.which("bash") is None:
+        pytest.skip("宿主机未安装 bash")
+
+    started = time.monotonic()
+    result = await runtime.run_bash(command="sleep 5 & exit 0", cwd=None, timeout_seconds=1)
+    elapsed = time.monotonic() - started
+    assert result["timed_out"] is True
+    assert result["exit_code"] == 124
+    # 旧实现只 kill() 直接子进程，孙进程持有 stdout 会让等待拖到 sleep 结束（5s）。
+    assert elapsed < 3
+
+
+@pytest.mark.asyncio
+async def test_run_officecli_timeout_kills_grandchild_process_group(tmp_path, monkeypatch):
+    """脚本拉起后台子进程后自身退出时，超时同样要终止整组。"""
+    runtime, _root = _runtime(tmp_path)
+    slow_bin = tmp_path / "slow-officecli.sh"
+    slow_bin.write_text("#!/bin/bash\nsleep 5 &\nexit 0\n")
+    slow_bin.chmod(0o755)
+    monkeypatch.setattr(lb.shutil, "which", lambda _name: str(slow_bin))
+
+    started = time.monotonic()
+    result = await runtime.run_officecli(
+        args=["view", "/mnt/user-data/workspace/a.docx"],
+        cwd="/mnt/user-data/workspace",
+        timeout_seconds=1,
+    )
+    elapsed = time.monotonic() - started
+    assert result["timed_out"] is True
+    assert result["exit_code"] == 124
+    assert elapsed < 3
 
 
 @pytest.mark.asyncio

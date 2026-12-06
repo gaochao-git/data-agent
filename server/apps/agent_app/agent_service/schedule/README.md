@@ -75,7 +75,7 @@ pending --抢占(行锁)--> claimed --start_run成功--> dispatched --Run终态-
 
 ## 上线步骤
 
-1. 在全局唯一写主库执行 `apps/chat_data_app/next_version.md` 数据库变更中的建表 SQL（`chat_data_agent_schedule` / `chat_data_agent_schedule_run` / `chat_data_schedule_control`）。
+1. 在全局唯一写主库执行 `apps/next_version.md` 数据库变更中的建表 SQL（`chat_data_agent_schedule` / `chat_data_agent_schedule_run` / `chat_data_schedule_control`）。
 2. 配置 `CHAT_DATA_SCHEDULE_ENABLED=true` 并滚动重启；每个 gunicorn worker 都会运行调度循环，正确性不依赖 worker 数量。
 3. 多机房部署时确保各机房时钟经 NTP 对齐（触发时间按服务器本地时区的 naive datetime 计算，与库内 DateTime 口径一致）。
 
