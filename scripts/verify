@@ -100,8 +100,9 @@ if [[ "$MODE" == "--all" ]]; then
   # 全量 pytest 只在 coverage 步骤跑一次（-n auto 与 pytest-cov 兼容，数据自动合并）；
   # 保留 term-missing 输出：阈值不过时需要行级缺口定位。
   # 独立数据文件 .coverage.gate + 先擦除：防止与历史运行的数据叠加（否则行/分支阈值会读到被污染的合并数据）。
-  # 行/分支双门禁由 coverage_thresholds.py 校验（两阈值满足时合并必 ≥95，故无需 --cov-fail-under）
-  step "coverage"       bash -c "cd server && rm -f .coverage.gate && COVERAGE_FILE=.coverage.gate '$PY' -m pytest -q -n auto --cov=apps/chat_data_app --cov-report=term-missing && COVERAGE_FILE=.coverage.gate '$PY' ../scripts/checks/coverage_thresholds.py"
+  # 行/分支双门禁由 coverage_thresholds.py 校验（两阈值满足时合并必 ≥95，故无需 --cov-fail-under）。
+  # 阈值按 AGENTS.md 要求执行：chat_data_app + agent_app 双包合并行/分支均 ≥95%。
+  step "coverage"       bash -c "cd server && rm -f .coverage.gate && COVERAGE_FILE=.coverage.gate '$PY' -m pytest -q -n auto --cov=apps/chat_data_app --cov=apps/agent_app --cov-report=term-missing && COVERAGE_FILE=.coverage.gate '$PY' ../scripts/checks/coverage_thresholds.py --line 95 --branch 95"
   # openapi 快照漂移门禁：重新生成后与 HEAD 比对，改了路由没更新快照即失败
   step "openapi"        bash -c "'$PY' server/apps/chat_data_app/tests/generate_openapi.py > /dev/null && git diff --exit-code -- server/apps/chat_data_app/tests/api/openapi.json"
 fi

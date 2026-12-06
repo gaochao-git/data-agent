@@ -2,7 +2,9 @@
 branch = True
 omit =
     apps/chat_data_app/tests/*
+    apps/agent_app/tests/*
 
 [report]
 omit =
     apps/chat_data_app/tests/*
+    apps/agent_app/tests/*
