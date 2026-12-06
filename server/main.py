@@ -26,8 +26,6 @@ from apps.agent_app.agent_core.context.context_budget import validate_context_bu
 from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime  # noqa: E402
 from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_runtime  # noqa: E402
 from apps.chat_data_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
-from apps.chat_data_app.routers.dashboard_internal import router as chat_data_dashboard_internal_router  # noqa: E402
-from apps.chat_data_app.routers.query_internal import router as chat_data_internal_router  # noqa: E402
 from bootstrap import initialize_chat_data_app  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware
 from utils.checkpoint import probe_checkpoint_health, setup_checkpointer
@@ -151,8 +149,6 @@ app.add_middleware(
     expose_headers=["X-ChatData-Run-Id"],
 )
 app.include_router(chat_data_router)
-app.include_router(chat_data_dashboard_internal_router)
-app.include_router(chat_data_internal_router)
 mount_mcp_servers(app)
 
 

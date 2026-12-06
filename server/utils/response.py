@@ -137,7 +137,7 @@ def error_response(
 
 def is_chatdata_request(request: Request) -> bool:
     """判断是否是 ChatData 业务接口。"""
-    return request.url.path.startswith(("/api/chatdata", "/internal/query"))
+    return request.url.path.startswith("/api/chatdata")
 
 
 async def chatdata_http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:

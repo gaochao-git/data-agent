@@ -27,8 +27,6 @@ import auth  # noqa: E402
 from apps.chat_data_app.routers import datasource_admin as datasource_admin_routes  # noqa: E402
 from apps.chat_data_app.routers import datasource_public as datasource_public_routes  # noqa: E402
 from apps.chat_data_app.routers import semantic_config as semantic_config_routes  # noqa: E402
-from apps.chat_data_app.routers.dashboard_internal import router as dashboard_internal_router  # noqa: E402
-from apps.chat_data_app.routers.query_internal import router as query_internal_router  # noqa: E402
 from apps.chat_data_app.services.dashboard import spec_service as dashboard_spec_service  # noqa: E402
 from apps.chat_data_app.services.semantic.run import (  # noqa: E402
     semantic_model_repository,
@@ -50,8 +48,6 @@ app = FastAPI(title="ChatData API Contract Test")
 app.add_exception_handler(StarletteHTTPException, chatdata_http_exception_handler)  # type: ignore[arg-type]
 app.add_exception_handler(RequestValidationError, chatdata_validation_exception_handler)  # type: ignore[arg-type]
 app.include_router(chat_data_router)
-app.include_router(dashboard_internal_router)
-app.include_router(query_internal_router)
 
 
 @pytest.fixture(autouse=True)

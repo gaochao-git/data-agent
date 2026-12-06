@@ -276,7 +276,7 @@ defineExpose({ ensureLoaded })
           :total="items.length"
           :page-sizes="[20, 50, 100]"
           layout="total, sizes, prev, pager, next"
-          small
+          size="small"
           background
         />
       </div>

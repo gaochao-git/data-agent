@@ -562,7 +562,7 @@
         "type": "object"
       },
       "ApiResponse": {
-        "description": "ChatData JSON 接口统一响应包络。",
+        "description": "JSON 接口统一响应包络（OpenAPI 声明用）。",
         "properties": {
           "code": {
             "title": "Code",
@@ -1705,75 +1705,6 @@
           }
         },
         "title": "HTTPValidationError",
-        "type": "object"
-      },
-      "InternalDashboardValidationRequest": {
-        "additionalProperties": false,
-        "description": "Trusted SQL dashboard validation request forwarded by Dashboard MCP.",
-        "properties": {
-          "dashboard_spec": {
-            "additionalProperties": true,
-            "description": "包含 dashboard_name 与 cards 的 SQL 看板规格",
-            "title": "Dashboard Spec",
-            "type": "object"
-          },
-          "datasource_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Datasource Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "dashboard_spec",
-          "datasource_id"
-        ],
-        "title": "InternalDashboardValidationRequest",
-        "type": "object"
-      },
-      "InternalQueryActionRequest": {
-        "description": "Trusted action request forwarded by the Query MCP server.",
-        "properties": {
-          "action": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Action",
-            "type": "string"
-          },
-          "action_payload": {
-            "additionalProperties": true,
-            "title": "Action Payload",
-            "type": "object"
-          },
-          "conversation_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conversation Id"
-          },
-          "datasource_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Datasource Id",
-            "type": "string"
-          },
-          "query_text": {
-            "default": "",
-            "title": "Query Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action",
-          "datasource_id"
-        ],
-        "title": "InternalQueryActionRequest",
         "type": "object"
       },
       "LayoutUpdateRequest": {
@@ -18821,96 +18752,6 @@
         "summary": "Get File Content Api",
         "tags": [
           "ChatData 上传文件"
-        ]
-      }
-    },
-    "/internal/dashboard/validate": {
-      "post": {
-        "description": "Validate a SQL dashboard specification for the Dashboard MCP server.",
-        "operationId": "validate_dashboard_internal_dashboard_validate_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InternalDashboardValidationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Validate Dashboard",
-        "tags": [
-          "ChatData Internal Dashboard"
-        ]
-      }
-    },
-    "/internal/query/actions": {
-      "post": {
-        "description": "Execute one trusted ChatData query action for the Query MCP server.",
-        "operationId": "execute_query_action_internal_query_actions_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InternalQueryActionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Execute Query Action",
-        "tags": [
-          "ChatData Internal Query"
         ]
       }
     }

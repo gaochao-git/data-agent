@@ -139,7 +139,7 @@ index.vue
 本体插件声明 `ontology-query` 技能和必需的本体查询 MCP，工具为 `list_targets`、`query_dsl`、
 `query_sql`、`object_detail`、`help`。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
-`services/query/actions.py`（内置 MCP 直调 service；`/internal/query` 路由暂留作回滚入口）。
+`services/query/actions.py`（内置 MCP 直调 service）。
 插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
 不存在内建查询工具或静默降级。
 
@@ -512,7 +512,7 @@ server/
 │       ├── services/                    # 语义、查询、数据源、看板等业务服务
 │       │   ├── runtime_settings_adapter.py  # 运行期配置端口实现（端口契约在 server/utils）
 │       │   └── agent_run/               # Run 事件流设计契约（实现已迁入 agent_app）
-│       ├── routers/                     # /api/chatdata/** 与 /internal/query/**
+│       ├── routers/                     # /api/chatdata/**
 │       └── tests/
 └── utils/                               # 公共基础设施（被各层共享，不反向依赖 app 层）
 ```

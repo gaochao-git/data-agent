@@ -1,7 +1,6 @@
 # ChatData 内置 MCP
 
-主 FastAPI 进程直接提供 MCP 协议，工具直接调用 ChatData service，不再经过
-`/internal/query/actions` 或 `/internal/dashboard/validate` 转发。
+主 FastAPI 进程直接提供 MCP 协议，工具直接调用 ChatData service，不经过 HTTP 路由转发。
 
 ## 端点
 
@@ -41,7 +40,7 @@ python main.py
 ## 历史独立 MCP
 
 原 `mcp_servers/semantic_query_server`、`ontology_query_server`、`dashboard_server`
-独立进程已下线并删除；`/internal/query`、`/internal/dashboard` 路由暂留作回滚入口。
+独立进程及对应的 `/internal/query`、`/internal/dashboard` 路由均已下线并删除。
 
 ## 测试
 
