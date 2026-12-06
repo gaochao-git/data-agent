@@ -300,7 +300,7 @@ def validate_context_budget_startup_config() -> None:
                 f"否则压缩无法收敛，请调大触发比例或调小摘要输出上限"
             )
     if errors:
-        raise RuntimeError("ChatData 上下文预算配置无效: " + "; ".join(errors))
+        raise RuntimeError("上下文预算配置无效: " + "; ".join(errors))
 
 
 def build_context_usage_payload(budget: ContextBudget, used: int) -> dict[str, Any]:

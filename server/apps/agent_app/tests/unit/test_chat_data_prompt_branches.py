@@ -117,7 +117,7 @@ def test_system_prompt_environment_block_ignores_workspace_root():
     # 项目映射与 /mnt/skills 在环境块集中声明一次（只写目录属性，检索流程在技能文档）
     assert "└── .system/ 系统数据区（只读，不可写、不可删）" in with_root
     assert "├── <项目目录>/    当前项目文件只读映射" in with_root
-    assert "└── tool-result/   查询结果与工具大结果" in with_root
+    assert "└── tool-result/   工具大结果" in with_root
     assert "└── skills/" in with_root
     assert "工作目录：\n/mnt/user-data/workspace" not in with_root
     assert "未初始化" not in with_root

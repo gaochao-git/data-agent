@@ -1160,7 +1160,7 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
         ).name
         == "agent"
     )
-    assert "智能问数与数据分析助手" in captured["system_prompt"]
+    assert "通用智能助手" in captured["system_prompt"]
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@
 
 - ``agent_app`` 不得依赖任何 ``chat_data_app`` 实现。
 - ``agent_app/context`` 不得依赖业务面（semantic/sql_run/dashboard/datasource/daos）。
+- 公共目录 ``server/utils`` 不得反向依赖任一 app 层（两端共享能力只放公共目录）。
 """
 
 import ast
@@ -11,6 +12,7 @@ from pathlib import Path
 APPS_DIR = Path(__file__).resolve().parents[3]
 AGENT_DIR = APPS_DIR / "agent_app"
 CONTEXT_DIR = AGENT_DIR / "context"
+UTILS_DIR = APPS_DIR.parent / "utils"
 
 # agent_app/context 禁止出现的业务面标记
 CONTEXT_FORBIDDEN_MARKERS = (
@@ -75,3 +77,26 @@ def test_boundary_rule_detects_apps_prefixed_imports():
     ):
         assert _chat_data_app_import_violations(path, source), source
     assert not _chat_data_app_import_violations(path, "from apps.agent_app.runtime import load")
+
+
+def _app_layer_import_violations(path: Path, text: str) -> list[str]:
+    tree = ast.parse(text, filename=str(path))
+    violations = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            modules = [node.module or "", *(alias.name for alias in node.names)]
+        else:
+            continue
+        if any("apps" in module.split(".") for module in modules):
+            violations.append(f"{path.relative_to(UTILS_DIR)}:{node.lineno}")
+    return violations
+
+
+def test_shared_utils_stays_independent_of_app_layers():
+    """公共目录 server/utils 被两端共享，不得反向依赖 agent_app / chat_data_app。"""
+    violations = []
+    for path, text in _python_sources(UTILS_DIR):
+        violations.extend(_app_layer_import_violations(path, text))
+    assert violations == [], f"server/utils 不得依赖 app 层: {violations}"
