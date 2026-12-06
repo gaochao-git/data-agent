@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage
 
-from apps.agent_app.middleware import subagents as subagents_module
-from apps.agent_app.middleware.subagents import SubagentSpec
-from apps.chat_data_app.tests.unit.subagent_test_support import build_subagent_tool, invoke_subagent_tool
+from apps.agent_app.agent_core.middleware import subagents as subagents_module
+from apps.agent_app.agent_core.middleware.subagents import SubagentSpec
+from apps.agent_app.tests.unit.subagent_test_support import build_subagent_tool, invoke_subagent_tool
 
 
 def _spec() -> SubagentSpec:

@@ -18,16 +18,26 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.run.agent_stream_request import AgentStreamRequest
-from apps.chat_data_app import agent_stream
-from apps.chat_data_app.agent_stream import _generate_chat_data_stream
-from apps.chat_data_app.tests.unit.agent_stream_stubs import (
+from apps.agent_app.agent_service.conversation import agent_stream
+from apps.agent_app.agent_service.conversation.agent_stream import _generate_chat_data_stream
+from apps.agent_app.agent_service.run.agent_stream_request import AgentStreamRequest
+from apps.agent_app.tests.unit.agent_stream_stubs import (
     _collect_async_iter,
     _fake_checkpointer,
     _FakeGraph,
     _FakeMessageChunk,
     _stub_agent_stream_dependencies,  # noqa: F401  autouse fixture，导入即生效
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_project_runtime_context(monkeypatch):
+    """本文件聚焦引用透传，不触达项目绑定数据库。"""
+
+    async def _none(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(agent_stream, "_resolve_project_runtime_context", _none)
 
 
 @pytest.mark.asyncio
@@ -159,11 +169,11 @@ def test_generate_chat_data_stream_passes_quoted_snippets_to_inner(monkeypatch, 
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
     )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(

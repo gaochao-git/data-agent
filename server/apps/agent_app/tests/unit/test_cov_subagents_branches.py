@@ -6,16 +6,16 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from apps.agent_app.context import context_budget as cb
-from apps.agent_app.middleware import subagent_assembly as sa
-from apps.agent_app.middleware import subagents as sm
-from apps.agent_app.middleware.subagents import (
+from apps.agent_app.agent_core.context import context_budget as cb
+from apps.agent_app.agent_core.middleware import subagent_assembly as sa
+from apps.agent_app.agent_core.middleware import subagents as sm
+from apps.agent_app.agent_core.middleware.subagents import (
     SubagentSpec,
     _StreamingToolCallMarkupFilter,
     _subagent_report_token_limit,
     _SubagentStreamState,
 )
-from apps.chat_data_app.tests.unit.subagent_test_support import build_subagent_tool, invoke_subagent_tool
+from apps.agent_app.tests.unit.subagent_test_support import build_subagent_tool, invoke_subagent_tool
 
 
 def _spec(name="explore", **overrides):

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.middleware import subagents as subagents_module
-from apps.chat_data_app.tests.unit.subagent_test_support import (
+from apps.agent_app.agent_core.middleware import subagents as subagents_module
+from apps.agent_app.tests.unit.subagent_test_support import (
     CONV,
     USER,
     build_subagent_tool,
