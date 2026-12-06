@@ -15,7 +15,7 @@ from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 
-from apps.chat_data_app import agent_stream
+from apps.agent_app.agent_service.conversation import agent_stream
 from apps.chat_data_app.tests.unit.scripted_llm import (
     ScriptedChatModel,
     chunks_turn,

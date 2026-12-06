@@ -10,16 +10,16 @@ from typing import Any
 
 import pytest
 
-from apps.agent_app.contracts.mcp_identity import McpAccessToken
-from apps.agent_app.mcp.admission import (
+from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken
+from apps.agent_app.agent_core.mcp.admission import (
     MCP_ALLOWED_HOSTS_ENV,
     MCP_MAX_TOOLS_ENV,
     MCP_REQUIRE_HTTPS_ENV,
     validate_mcp_server_config,
     validate_mcp_server_tools,
 )
-from apps.agent_app.mcp.config import MCPServerConfig
-from apps.agent_app.mcp.manager import MCPToolManager
+from apps.agent_app.agent_core.mcp.config import MCPServerConfig
+from apps.agent_app.agent_core.mcp.manager import MCPToolManager
 
 
 def _config(**overrides: Any) -> MCPServerConfig:

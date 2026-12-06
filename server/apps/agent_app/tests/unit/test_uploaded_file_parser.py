@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from docx import Document as build_docx
 
-from apps.agent_app.workspace import uploaded_file_parser
+from apps.agent_app.agent_core.workspace import uploaded_file_parser
 
 
 def test_parser_uses_local_file_conversion_without_plugins(monkeypatch, tmp_path):

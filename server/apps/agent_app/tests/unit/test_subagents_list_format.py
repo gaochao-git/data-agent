@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from apps.agent_app.middleware.subagent_async import (
+from apps.agent_app.agent_core.middleware.subagent_async import (
     _format_task_status,
     format_subagent_agent_list,
     format_subagent_agent_tasks,

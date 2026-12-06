@@ -7,8 +7,7 @@ import json
 
 from utils.alarm import emit_llm_connection_alarm_if_needed
 from utils.logger import get_logger
-
-from ..llm_config import get_chat_data_llm
+from utils.model_runtime import create_llm
 
 logger = get_logger(__name__)
 
@@ -42,7 +41,7 @@ async def generate_query_metadata(sql_text: str) -> dict:
         }
     """
     try:
-        llm = get_chat_data_llm(streaming=False)
+        llm = create_llm(streaming=False)
 
         prompt = f"""分析以下SQL查询，生成简洁的中文标题、描述和分类。
 

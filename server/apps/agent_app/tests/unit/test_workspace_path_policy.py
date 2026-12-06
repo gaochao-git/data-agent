@@ -1,6 +1,6 @@
 import pytest
 
-from apps.agent_app.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
+from apps.agent_app.agent_core.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
 
 
 def test_policy_accepts_only_canonical_forms_and_classifies_special_paths():

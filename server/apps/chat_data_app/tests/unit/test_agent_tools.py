@@ -13,8 +13,8 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.tools import calculator_tool
-from apps.agent_app.tools.current_time import get_current_time_payload, get_current_time_tool
+from apps.agent_app.agent_core.tools import calculator_tool
+from apps.agent_app.agent_core.tools.current_time import get_current_time_payload, get_current_time_tool
 from apps.chat_data_app.schema import SemanticQueryInput
 from apps.chat_data_app.services.semantic.run.semantic_query_service import execute_semantic_query_sql
 from apps.chat_data_app.services.sql_run import runtime as query_runtime

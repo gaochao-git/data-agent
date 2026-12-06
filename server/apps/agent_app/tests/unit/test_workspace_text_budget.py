@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from apps.agent_app.workspace.workspace_text_budget import (
+from apps.agent_app.agent_core.workspace.workspace_text_budget import (
     MAX_FILE_READ_LINE_CHARS,
     allocate_file_read_line_budgets,
 )

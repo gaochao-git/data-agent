@@ -14,8 +14,8 @@ from langchain_core.messages import (
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.agent_app.middleware.subagent_trail import _collect_subagent_tool_results
-from apps.agent_app.middleware.subagents import (
+from apps.agent_app.agent_core.middleware.subagent_trail import _collect_subagent_tool_results
+from apps.agent_app.agent_core.middleware.subagents import (
     _build_trail_snapshot,
     _chunk_reasoning_text,
     _chunk_text_delta,
@@ -96,7 +96,7 @@ class _StreamStateStub:
     """用真实 _SubagentStreamState 的公开方法跑 collect_update_messages。"""
 
     def __init__(self):
-        from apps.agent_app.middleware.subagents import _SubagentStreamState
+        from apps.agent_app.agent_core.middleware.subagents import _SubagentStreamState
 
         self._state = _SubagentStreamState(None)
 

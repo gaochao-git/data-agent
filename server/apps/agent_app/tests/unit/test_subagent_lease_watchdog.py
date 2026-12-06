@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.contracts.subagent_task import TASK_STATUS_CANCELLING
-from apps.agent_app.middleware import subagent_async, subagents
-from apps.agent_app.middleware.subagent_async import _watch_background_task
+from apps.agent_app.agent_core.contracts.subagent_task import TASK_STATUS_CANCELLING
+from apps.agent_app.agent_core.middleware import subagent_async, subagents
+from apps.agent_app.agent_core.middleware.subagent_async import _watch_background_task
 
 
 class _HeartbeatService:

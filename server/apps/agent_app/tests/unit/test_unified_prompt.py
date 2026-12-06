@@ -7,9 +7,9 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.agent_app.prompts.agent_prompt import build_unified_system_prompt
-from apps.agent_app.runtime_options import AgentRuntimeOptions
-from apps.agent_app.skills.loader import format_skills_prompt
+from apps.agent_app.agent_core.prompts.agent_prompt import build_unified_system_prompt
+from apps.agent_app.agent_core.runtime_options import AgentRuntimeOptions
+from apps.agent_app.agent_core.skills.loader import format_skills_prompt
 
 QUERY_SKILL = "query-skill"
 

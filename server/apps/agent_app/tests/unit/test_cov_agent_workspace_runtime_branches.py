@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from apps.agent_app.workspace import artifact_registry
-from apps.agent_app.workspace import runtime as workspace_runtime
-from apps.agent_app.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
+from apps.agent_app.agent_core.workspace import artifact_registry
+from apps.agent_app.agent_core.workspace import runtime as workspace_runtime
+from apps.agent_app.agent_core.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
 
 
 def _make_workspace_root(root: Path) -> Path:

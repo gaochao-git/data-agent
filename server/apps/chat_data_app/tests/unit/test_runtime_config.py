@@ -104,6 +104,11 @@ def test_context_window_reads_chat_data_model_config(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     monkeypatch.setenv("CHAT_DATA_MODELS_FILE", str(registry))
+    # 上下文窗口已收敛到 Agent 模型运行时端口，测试内注册业务适配器实现。
+    from apps.agent_app.agent_admin.adapters.model_runtime_adapter import ChatDataModelRuntime
+    from utils import model_runtime
+
+    monkeypatch.setattr(model_runtime, "_provider", ChatDataModelRuntime())
     assert runtime_config.get_context_window("") == 128000
     assert runtime_config.get_context_window("glm-5.1") == 128000
     assert runtime_config.get_context_window("kimi-k2.5") == 256000
@@ -140,7 +145,7 @@ async def test_image_size_limit_reads_setting_service(monkeypatch):
     （CHAT_DATA_MAX_IMAGE_SIZE_MB）均已迁到后台配置变量表
     （services/setting_service.py，表覆盖 > env > 默认），不再走模块级常量。
     """
-    from apps.agent_app.workspace import uploaded_file_parser as parser
+    from apps.agent_app.agent_core.workspace import uploaded_file_parser as parser
 
     monkeypatch.setenv("CHAT_DATA_MAX_IMAGE_SIZE_MB", "3")
     assert await parser.get_image_size_limit() == (3, 3 * 1024 * 1024)

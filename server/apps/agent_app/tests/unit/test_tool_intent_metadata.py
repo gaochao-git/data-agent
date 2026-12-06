@@ -8,16 +8,16 @@ intent 是面向用户的调用目的说明（前端时间线默认展示，技�
 from types import SimpleNamespace
 from typing import cast
 
-from apps.agent_app.tools.ask_user_question import ask_user_question_tool
-from apps.agent_app.tools.bash_run import create_bash_run_tool
-from apps.agent_app.tools.calculator import calculator_tool
-from apps.agent_app.tools.current_time import get_current_time_tool
-from apps.agent_app.tools.filesystem import create_filesystem_tools
-from apps.agent_app.tools.officecli_run import create_officecli_run_tool
-from apps.agent_app.tools.parse_document import create_parse_document_tool
-from apps.agent_app.tools.present_artifacts import create_present_artifacts_tool
-from apps.agent_app.tools.read_image import create_read_image_tool
-from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
+from apps.agent_app.agent_core.tools.ask_user_question import ask_user_question_tool
+from apps.agent_app.agent_core.tools.bash_run import create_bash_run_tool
+from apps.agent_app.agent_core.tools.calculator import calculator_tool
+from apps.agent_app.agent_core.tools.current_time import get_current_time_tool
+from apps.agent_app.agent_core.tools.filesystem import create_filesystem_tools
+from apps.agent_app.agent_core.tools.officecli_run import create_officecli_run_tool
+from apps.agent_app.agent_core.tools.parse_document import create_parse_document_tool
+from apps.agent_app.agent_core.tools.present_artifacts import create_present_artifacts_tool
+from apps.agent_app.agent_core.tools.read_image import create_read_image_tool
+from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 
 
 def _collect_model_visible_tools() -> list:

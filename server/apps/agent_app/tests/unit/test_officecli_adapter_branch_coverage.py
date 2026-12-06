@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.agent_app.workspace.officecli_adapter import (
+from apps.agent_app.agent_core.workspace.officecli_adapter import (
     _embedded_property_indices,
     _officecli_file_indices,
     _officecli_option_indices,
@@ -101,7 +101,7 @@ def test_command_path_values_skips_remote_and_json():
 
 def test_looks_like_selector_root_path():
     """单独的 / 是文档选择器（21->22）。"""
-    from apps.agent_app.workspace.officecli_adapter import _looks_like_selector
+    from apps.agent_app.agent_core.workspace.officecli_adapter import _looks_like_selector
 
     assert _looks_like_selector("/") is True
     assert _looks_like_selector("/body/p[1]") is True
@@ -110,7 +110,7 @@ def test_looks_like_selector_root_path():
 
 def test_validate_command_paths_calls_resolver_with_write_flag():
     """validate_command_paths 逐路径回调 resolver（181->182 / 181->出口）。"""
-    from apps.agent_app.workspace.officecli_adapter import validate_command_paths
+    from apps.agent_app.agent_core.workspace.officecli_adapter import validate_command_paths
 
     command = parse_officecli_args(["set", "/tmp/a.docx", "--out=/tmp/out.docx"])
     calls = []
@@ -124,7 +124,7 @@ def test_validate_command_paths_calls_resolver_with_write_flag():
 
 def test_translate_command_args_rewrites_embedded_and_inline_options():
     """translate_command_args 覆盖 image: 前缀（194->195）与 --prop 内嵌重写（199->200）。"""
-    from apps.agent_app.workspace.officecli_adapter import translate_command_args
+    from apps.agent_app.agent_core.workspace.officecli_adapter import translate_command_args
 
     command = parse_officecli_args(["set", "/tmp/a.docx", "--prop", "src=image:/tmp/pic.png", "--out=/tmp/out.docx"])
     translated = translate_command_args(command, "/mnt/user-data/workspace", lambda p: p.replace("/tmp", "/mnt/ws"))
@@ -139,7 +139,7 @@ def test_translate_command_args_rewrites_embedded_and_inline_options():
 
 def test_officecli_command_is_mutating():
     """mutating 直读 mutates 标志（208）。"""
-    from apps.agent_app.workspace.officecli_adapter import officecli_command_is_mutating
+    from apps.agent_app.agent_core.workspace.officecli_adapter import officecli_command_is_mutating
 
     assert officecli_command_is_mutating(parse_officecli_args(["set", "/tmp/a.docx"])) is True
     assert officecli_command_is_mutating(parse_officecli_args(["view", "/tmp/a.docx", "/body/p[1]"])) is False

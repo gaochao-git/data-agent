@@ -13,14 +13,14 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.context.context_budget import ContextInputLimitExceededError
-from apps.agent_app.conversation.agent_run_support import (
+from apps.agent_app.agent_core.context.context_budget import ContextInputLimitExceededError
+from apps.agent_app.agent_service.conversation import agent_stream as agent_stream_module
+from apps.agent_app.agent_service.conversation import conversation_service
+from apps.agent_app.agent_service.conversation.agent_run_support import (
     _prepare_conversation_workspace_sync,
     prepare_conversation_workspace,
 )
-from apps.agent_app.run.completion_options import normalize_enable_thinking
-from apps.chat_data_app import agent_stream as agent_stream_module
-from apps.chat_data_app.agent_stream import (
+from apps.agent_app.agent_service.conversation.agent_stream import (
     _append_reasoning_segment,
     _coerce_tool_args,
     _extract_reasoning_content,
@@ -38,8 +38,11 @@ from apps.chat_data_app.agent_stream import (
     _validate_workspace_file_selections,
     sql_completion_handler,
 )
-from apps.chat_data_app.services.semantic.run.semantic_query_service import normalize_member_datasource_ids
-from apps.chat_data_app.tests.unit.agent_stream_stubs import (
+from apps.agent_app.agent_service.run.agent_inbox_service import agent_inbox_service
+from apps.agent_app.agent_service.run.agent_run_event_service import agent_run_event_service
+from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime
+from apps.agent_app.agent_service.run.completion_options import normalize_enable_thinking
+from apps.agent_app.tests.unit.agent_stream_stubs import (
     _collect_async_iter,
     _collect_async_iter_until_failure,
     _fake_checkpointer,
@@ -48,6 +51,7 @@ from apps.chat_data_app.tests.unit.agent_stream_stubs import (
     # noqa 下行：autouse fixture，导入即对本模块生效
     _stub_agent_stream_dependencies,  # noqa: F401
 )
+from apps.chat_data_app.services.semantic.run.semantic_query_service import normalize_member_datasource_ids
 
 
 def _tool_event_contents(events: list[str]) -> list[str]:
@@ -392,18 +396,18 @@ def test_model_failure_user_message_maps_friendly_text():
         type(wrapped_error)("Error code: 400 - prefill_memory_exceeded rejected", response=plain, body=None)
     )
     # 其他异常一律兜底通用文案，不透出原始错误
-    assert _model_failure_user_message(ValueError("raw internal detail")) == "智能问数执行失败，请稍后重试。"
+    assert _model_failure_user_message(ValueError("raw internal detail")) == "智能体执行失败，请稍后重试。"
 
 
 def test_model_failure_user_message_maps_graph_recursion_limit():
     exc = GraphRecursionError("Recursion limit of 7 reached without hitting a stop condition.")
     message = _model_failure_user_message(exc)
     assert "7 步上限" in message
-    assert "智能问数执行失败，请稍后重试。" not in message
+    assert "智能体执行失败，请稍后重试。" not in message
 
     message_without_limit = _model_failure_user_message(GraphRecursionError("recursion limit exceeded"))
     assert "步数上限" in message_without_limit
-    assert "智能问数执行失败" not in message_without_limit
+    assert "智能体执行失败" not in message_without_limit
 
 
 def test_model_failure_user_message_passthrough_provider_message():
@@ -422,14 +426,14 @@ def test_model_failure_user_message_passthrough_provider_message():
     assert _model_failure_user_message(str_body_error) == "模型服务返回错误：balance low"
     # body 缺失 / message 为空 / 超长（>200）→ 回退兜底文案
     no_body = _make_openai_status_error(openai.APIStatusError, 402)
-    assert _model_failure_user_message(no_body) == "智能问数执行失败，请稍后重试。"
+    assert _model_failure_user_message(no_body) == "智能体执行失败，请稍后重试。"
     empty_body = {"error": {"message": "  "}}
     assert _model_failure_user_message(_make_openai_status_error(openai.APIStatusError, 402, body=empty_body)) == (
-        "智能问数执行失败，请稍后重试。"
+        "智能体执行失败，请稍后重试。"
     )
     long_body = {"error": {"message": "x" * 201}}
     assert _model_failure_user_message(_make_openai_status_error(openai.APIStatusError, 402, body=long_body)) == (
-        "智能问数执行失败，请稍后重试。"
+        "智能体执行失败，请稍后重试。"
     )
 
 
@@ -439,7 +443,7 @@ def test_prepare_conversation_workspace_sync_and_async(monkeypatch):
     calls = {}
 
     monkeypatch.setattr(
-        "apps.agent_app.conversation.agent_run_support.ensure_conversation_workspace",
+        "apps.agent_app.agent_service.conversation.agent_run_support.ensure_conversation_workspace",
         lambda conversation_id, user_id, *, created_date=None: calls.setdefault(
             "workspace", {"root": f"/tmp/{user_id}/{created_date}/{conversation_id}"}
         ),
@@ -467,13 +471,13 @@ def test_run_chat_data_agent_stream_forwards_unattended_flag(monkeypatch):
         events=[(_FakeMessageChunk(content="ok"), {"langgraph_node": "model"})],
         state=SimpleNamespace(tasks=[], values={}),
     )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
 
     def create_agent(_runtime_options, **kwargs):
         captured_agent_kwargs.update(kwargs)
         return fake_graph
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", create_agent)
 
     def _run_once(**request_kwargs):
         captured_agent_kwargs.clear()
@@ -504,13 +508,13 @@ def test_generate_chat_data_stream_enters_agent_when_semantic_config_not_selecte
         events=[(_FakeMessageChunk(content="5+5=10"), {"langgraph_node": "model"})],
         state=SimpleNamespace(tasks=[], values={}),
     )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
 
     def create_agent(_runtime_options, **kwargs):
         captured_agent_kwargs.update(kwargs)
         return fake_graph
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", create_agent)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -561,16 +565,16 @@ def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monke
         events=[(_FakeMessageChunk(content="完成"), {"langgraph_node": "model"})],
         state=SimpleNamespace(tasks=[], values={}),
     )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
     )
 
     async def fake_ensure_runtime_skills(self):
         return snapshot_dir
 
     monkeypatch.setattr(
-        "apps.agent_app.conversation.agent_run_support.ConversationWorkspaceRuntime.ensure_runtime_skills_async",
+        "apps.agent_app.agent_service.conversation.agent_run_support.ConversationWorkspaceRuntime.ensure_runtime_skills_async",
         fake_ensure_runtime_skills,
     )
 
@@ -578,7 +582,7 @@ def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monke
         captured_agent_kwargs.update(kwargs)
         return fake_graph
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", create_agent)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -641,8 +645,8 @@ def test_generate_chat_data_stream_streams_semantic_retrieval_tool_result(monkey
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -685,11 +689,11 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
     )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -721,8 +725,8 @@ def test_generate_chat_data_stream_keeps_explicit_query_skill(monkeypatch):
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -773,8 +777,8 @@ def test_generate_chat_data_stream_streams_multiple_semantic_configs_as_tool_res
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -828,8 +832,8 @@ def test_generate_chat_data_stream_streams_retrieval_without_query_plan(monkeypa
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -881,8 +885,8 @@ def test_generate_chat_data_stream_streams_retrieval_without_cross_config_decisi
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -911,8 +915,8 @@ def test_generate_chat_data_stream_uses_selected_config_without_precheck(monkeyp
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -940,8 +944,8 @@ def test_generate_chat_data_stream_keeps_supported_selected_config(monkeypatch):
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -969,8 +973,8 @@ def test_generate_chat_data_stream_runs_after_user_selects_ambiguous_candidate(m
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -997,8 +1001,8 @@ def test_generate_chat_data_stream_does_not_preblock_selected_config(monkeypatch
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1047,8 +1051,8 @@ def test_generate_chat_data_stream_does_not_block_multiple_semantic_configs(monk
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1099,8 +1103,8 @@ def test_generate_chat_data_stream_does_not_block_cross_config_retrieval(monkeyp
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1146,8 +1150,8 @@ def test_generate_chat_data_stream_emits_tool_message_usage_and_done(monkeypatch
         state=SimpleNamespace(tasks=[], values={"token_usage": {"total_tokens": 12}}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1185,10 +1189,10 @@ def test_generate_chat_data_stream_emits_error_when_graph_fails(monkeypatch):
         persisted.update(error=error, error_type=exc.__class__.__name__)
         return _format_sse("error", {"error": error})
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream._persist_agent_failure", fake_persist)
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream._persist_agent_failure", fake_persist)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.create_default_agent",
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
         lambda *_args, **_kwargs: _FakeGraph(raise_on_stream=True),
     )
 
@@ -1205,12 +1209,12 @@ def test_generate_chat_data_stream_emits_error_when_graph_fails(monkeypatch):
     )
 
     joined = "".join(events)
-    assert 'event: error\ndata: {"error": "智能问数执行失败，请稍后重试。"}' in joined
+    assert 'event: error\ndata: {"error": "智能体执行失败，请稍后重试。"}' in joined
     assert "graph failed" not in joined
     assert "event: done" not in joined  # done 由 Runtime 统一发布，生成器不再输出
     # 失败异常必须抛给 Runtime（由其 finish_run("failed") 收口），不能被 Handler 吞掉。
     assert failure is not None
-    assert persisted["error"] == "智能问数执行失败，请稍后重试。"
+    assert persisted["error"] == "智能体执行失败，请稍后重试。"
     assert persisted["error_type"] == "RuntimeError"
 
 
@@ -1229,10 +1233,10 @@ def test_generate_chat_data_stream_reports_graph_recursion_limit(monkeypatch):
             raise GraphRecursionError("Recursion limit of 7 reached without hitting a stop condition.")
             yield  # pragma: no cover - keeps this an async generator for the stream adapter
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream._persist_agent_failure", fake_persist)
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream._persist_agent_failure", fake_persist)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: RecursionLimitGraph()
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: RecursionLimitGraph()
     )
 
     events, failure = asyncio.run(
@@ -1249,7 +1253,7 @@ def test_generate_chat_data_stream_reports_graph_recursion_limit(monkeypatch):
 
     joined = "".join(events)
     assert "本轮执行已达到 7 步上限，任务被中止。" in joined
-    assert "智能问数执行失败，请稍后重试。" not in joined
+    assert "智能体执行失败，请稍后重试。" not in joined
     assert failure is not None
     assert persisted["error"] == "本轮执行已达到 7 步上限，任务被中止。请缩小任务范围、拆分任务，或新开会话后重试。"
     assert persisted["error_type"] == "GraphRecursionError"
@@ -1270,10 +1274,10 @@ def test_generate_chat_data_stream_keeps_context_limit_error_actionable(monkeypa
             raise ContextInputLimitExceededError("当前输入内容过长，请拆分问题后重试。")
             yield  # pragma: no cover - keeps this an async generator for the stream adapter
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream._persist_agent_failure", fake_persist)
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream._persist_agent_failure", fake_persist)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: ContextLimitGraph()
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: ContextLimitGraph()
     )
 
     events, failure = asyncio.run(
@@ -1290,7 +1294,7 @@ def test_generate_chat_data_stream_keeps_context_limit_error_actionable(monkeypa
 
     joined = "".join(events)
     assert "当前输入内容过长，请拆分问题后重试。" in joined
-    assert "智能问数执行失败，请稍后重试。" not in joined
+    assert "智能体执行失败，请稍后重试。" not in joined
     assert "event: done" not in joined  # done 由 Runtime 统一发布，生成器不再输出
     assert failure is not None  # 失败异常抛给 Runtime 收口
     assert persisted["error"] == "当前输入内容过长，请拆分问题后重试。"
@@ -1309,8 +1313,8 @@ def test_generate_chat_data_stream_handles_disconnect_and_cached_tables(monkeypa
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1347,8 +1351,8 @@ def test_generate_chat_data_stream_handles_state_lookup_failure_and_chunk_withou
             (_FakeMessageChunk(content="完成"), {"langgraph_node": "model"}),
         ]
     )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(
@@ -1392,13 +1396,10 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
             "payload": _format_sse("done", "[DONE]"),
         }
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.conversation.get_or_create_conversation", fake_get_or_create)
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.agent_inbox_service.start_run",
-        fake_start_run,
-    )
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.agent_run_runtime.submit", fake_submit)
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.agent_run_event_service.stream", fake_event_stream)
+    monkeypatch.setattr(conversation_service, "get_or_create_conversation", fake_get_or_create)
+    monkeypatch.setattr(agent_inbox_service, "start_run", fake_start_run)
+    monkeypatch.setattr(agent_run_runtime, "submit", fake_submit)
+    monkeypatch.setattr(agent_run_event_service, "stream", fake_event_stream)
 
     response = asyncio.run(
         sql_completion_handler(
@@ -1438,15 +1439,15 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
 
 # ---- 图片附件准入（vision_attachments 路径标记，base64 由 middleware 请求层装载） ----
 
-from apps.agent_app.run.agent_stream_request import AgentStreamRequest
-from apps.agent_app.run.message_compose import (
+from apps.agent_app.agent_service.run.agent_stream_request import AgentStreamRequest
+from apps.agent_app.agent_service.run.conversation_event_service import _extract_text_content
+from apps.agent_app.agent_service.run.message_compose import (
     is_image_attachment as _is_image_attachment,
 )
-from apps.agent_app.run.message_compose import (
+from apps.agent_app.agent_service.run.message_compose import (
     select_vision_attachments as _select_vision_attachments,
 )
-from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_text_content
-from apps.chat_data_app.services.agent_run.uploaded_file_service import MAX_IMAGES_PER_MESSAGE
+from apps.agent_app.agent_service.uploaded_file_service import MAX_IMAGES_PER_MESSAGE
 
 # 图片大小上限（字节）：与注册表默认值（CHAT_DATA_MAX_IMAGE_SIZE_MB=5）一致，显式传参。
 _VISION_LIMIT = 5 * 1024 * 1024

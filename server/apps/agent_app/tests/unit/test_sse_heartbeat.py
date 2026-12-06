@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from apps.agent_app.run.sse_heartbeat import stream_sse_with_heartbeat
+from apps.agent_app.agent_service.run.sse_heartbeat import stream_sse_with_heartbeat
 
 
 async def _collect(stream: AsyncIterator[str], timeout: float = 2.0) -> list[str]:

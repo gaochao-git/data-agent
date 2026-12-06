@@ -1,6 +1,6 @@
 """OfficeCLI HTML 预览对齐修正。"""
 
-from apps.agent_app.workspace.office_preview_html import normalize_office_preview_html
+from apps.agent_app.agent_core.workspace.office_preview_html import normalize_office_preview_html
 
 
 def test_inserts_default_left_alignment_before_head_close():

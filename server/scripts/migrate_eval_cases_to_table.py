@@ -31,8 +31,8 @@ load_runtime_env(SERVER_DIR)
 
 from sqlalchemy import func, select  # noqa: E402
 
-from apps.chat_data_app.daos.evaluation_dao import EvaluationDao  # noqa: E402
-from apps.chat_data_app.services.evaluation_case_markdown import parse_case_markdown  # noqa: E402
+from apps.agent_app.agent_admin.daos.evaluation_dao import EvaluationDao  # noqa: E402
+from apps.agent_app.agent_admin.services.evaluation_case_markdown import parse_case_markdown  # noqa: E402
 from utils.database import get_session  # noqa: E402
 from utils.logger import get_logger  # noqa: E402
 from utils.models import (

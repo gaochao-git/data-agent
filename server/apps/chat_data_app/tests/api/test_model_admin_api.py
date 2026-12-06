@@ -12,8 +12,8 @@ from contextlib import asynccontextmanager
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.chat_data_app.daos import model_registry_dao
-from apps.chat_data_app.services import llm_config, model_registry_service
+from apps.agent_app.agent_admin.daos import model_registry_dao
+from apps.agent_app.agent_admin.services import llm_config, model_registry_service
 from utils.models import Base, ChatDataModelRegistry
 
 CIPHER = "dGVzdC1pdi12YWx1ZQ==:dGVzdC1jaXBoZXJ0ZXN0"
@@ -286,7 +286,7 @@ def test_models_test_connection_endpoint(client, auth_headers, registry_db, monk
 
 def test_models_internal_error_paths_return_structured_codes(client, auth_headers, registry_db, monkeypatch):
     """service 抛非受控异常：8 条路由的兜底 except 全部返回结构化错误码（非裸 500）。"""
-    from apps.chat_data_app.routers import model_admin
+    from apps.agent_app.routers.admin import model_admin
 
     boom = RuntimeError("db exploded")
 

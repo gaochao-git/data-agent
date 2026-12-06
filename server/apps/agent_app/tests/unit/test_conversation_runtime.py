@@ -9,8 +9,8 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.run import conversation_runtime
-from apps.agent_app.run.conversation_runtime import (
+from apps.agent_app.agent_service.run import conversation_runtime
+from apps.agent_app.agent_service.run.conversation_runtime import (
     TurnLifecycleHooks,
     TurnPersistenceHooks,
     TurnResourceOptions,
@@ -305,7 +305,7 @@ async def test_stream_agent_turn_waits_for_user_persistence_on_cancel():
 @pytest.mark.asyncio
 async def test_await_user_persistence_safely_has_timeout(monkeypatch):
     """取消路径等待落库必须有上限，DB 卡住不能拖死停止收口。"""
-    from apps.agent_app.run import conversation_runtime
+    from apps.agent_app.agent_service.run import conversation_runtime
 
     monkeypatch.setattr(conversation_runtime, "USER_PERSISTENCE_CANCEL_WAIT_SECONDS", 0.01)
 
@@ -324,7 +324,7 @@ async def test_await_user_persistence_safely_has_timeout(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_await_user_persistence_safely_none_task_is_noop():
-    from apps.agent_app.run import conversation_runtime
+    from apps.agent_app.agent_service.run import conversation_runtime
 
     await conversation_runtime._await_user_persistence_safely(None)
 

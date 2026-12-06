@@ -21,8 +21,8 @@ from langchain_core.tools import StructuredTool, ToolException  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from apps.agent_app.agent_state import merge_discovered_tool_names  # noqa: E402
-from apps.agent_app.mcp.catalog import (  # noqa: E402
+from apps.agent_app.agent_core.agent_state import merge_discovered_tool_names  # noqa: E402
+from apps.agent_app.agent_core.mcp.catalog import (  # noqa: E402
     MCP_TOOL_SEARCH_TOOL_NAME,
     MCPCatalog,
     MCPToolSearchService,
@@ -31,8 +31,8 @@ from apps.agent_app.mcp.catalog import (  # noqa: E402
     create_mcp_tool_search_tool,
     warn_long_mcp_descriptions,  # noqa: F401  # 测试按模块属性引用 warn_long_mcp_descriptions，属有意重导出
 )
-from apps.agent_app.mcp.manager import MCPToolInfo  # noqa: E402
-from apps.agent_app.middleware.mcp_tool_discovery import (  # noqa: E402
+from apps.agent_app.agent_core.mcp.manager import MCPToolInfo  # noqa: E402
+from apps.agent_app.agent_core.middleware.mcp_tool_discovery import (  # noqa: E402
     MCPToolDiscoveryMiddleware,
 )
 
@@ -284,7 +284,7 @@ async def test_mcp_tool_search_tool_invocation():
 
 
 def test_warn_long_mcp_descriptions_logs_warning(monkeypatch):
-    from apps.agent_app.mcp import catalog as catalog_module
+    from apps.agent_app.agent_core.mcp import catalog as catalog_module
 
     warned: list[str] = []
     monkeypatch.setattr(
@@ -471,7 +471,7 @@ def test_catalog_select_query_loads_exact_names_in_order():
 
 
 def test_mcp_tool_reminder_lists_names_without_always_mounted():
-    from apps.agent_app.data_agent import _mcp_tool_reminder
+    from apps.agent_app.agent_core.data_agent import _mcp_tool_reminder
 
     class _Tool:
         def __init__(self, name, label):

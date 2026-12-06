@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from apps.agent_app.context import context_budget as cb
+from apps.agent_app.agent_core.context import context_budget as cb
 
 # ---------------------------------------------------------------------------
 # extract_legacy_context_summary（108->110 无前缀 / 110->112 空摘要）

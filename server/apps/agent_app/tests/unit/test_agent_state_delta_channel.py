@@ -6,7 +6,7 @@ from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.channels import DeltaChannel
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from apps.agent_app.agent_state import delta_messages_reducer
+from apps.agent_app.agent_core.agent_state import delta_messages_reducer
 
 # 消息一律显式携带 id：add_messages 对无 id 消息随机补 id，会干扰相等断言。
 

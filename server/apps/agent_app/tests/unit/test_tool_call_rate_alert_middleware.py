@@ -11,8 +11,8 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.agent_app.middleware import tool_call_rate_alert
-from apps.agent_app.middleware.tool_call_rate_alert import (
+from apps.agent_app.agent_core.middleware import tool_call_rate_alert
+from apps.agent_app.agent_core.middleware.tool_call_rate_alert import (
     ConversationToolCallWindow,
     create_tool_call_rate_alert_middleware,
     reset_tool_call_rate_window,

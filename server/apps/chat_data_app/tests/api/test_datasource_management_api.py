@@ -140,7 +140,7 @@ def test_column_dict_api_contract(client, fake_datasource_manager, monkeypatch, 
             )
 
     patch_datasource_manager(fake_datasource_manager)
-    monkeypatch.setattr(column_dict_generate, "get_chat_data_llm", lambda **_kwargs: FakeLlm())
+    monkeypatch.setattr(column_dict_generate, "create_llm", lambda **_kwargs: FakeLlm())
 
     public_get_response = client.get(
         "/api/chatdata/datasources/ds_a/tables/orders/columns/status/dict", headers=auth_headers

@@ -6,8 +6,8 @@ service 层逻辑由 unit 测试覆盖；本文件只验证路由层的
 
 import pytest
 
-from apps.chat_data_app.routers import agent_schedule_admin as admin_routes
-from apps.chat_data_app.routers import agent_schedules as schedule_routes
+from apps.agent_app.routers.admin import agent_schedule_admin as admin_routes
+from apps.agent_app.routers.runtime import agent_schedules as schedule_routes
 from utils.error_codes import ErrorCode
 
 
@@ -83,7 +83,7 @@ def fake_service(monkeypatch):
 @pytest.fixture()
 def fake_runtime(monkeypatch):
     runtime = FakeRuntime()
-    monkeypatch.setattr(schedule_routes, "agent_schedule_runtime", runtime)
+    monkeypatch.setattr(schedule_routes, "get_agent_schedule_runtime", lambda: runtime)
     return runtime
 
 
@@ -220,7 +220,7 @@ def test_trigger_agent_schedule_now_dispatches(client, auth_headers, fake_servic
 
 def test_trigger_agent_schedule_now_busy_queues(client, auth_headers, fake_service, monkeypatch):
     fake_service.results["trigger_now"] = {"trigger_id": "trg_1", "status": "pending"}
-    monkeypatch.setattr(schedule_routes, "agent_schedule_runtime", FakeRuntime(run_id=None))
+    monkeypatch.setattr(schedule_routes, "get_agent_schedule_runtime", lambda: FakeRuntime(run_id=None))
     response = client.post("/api/chatdata/agent-schedules/job_a/trigger-now", headers=auth_headers)
     assert "队列" in response.json()["msg"]
 
@@ -232,7 +232,7 @@ def test_trigger_agent_schedule_now_rejected_on_standby(client, auth_headers, fa
         return False
 
     monkeypatch.setattr(runtime, "is_executor_allowed", blocked)
-    monkeypatch.setattr(schedule_routes, "agent_schedule_runtime", runtime)
+    monkeypatch.setattr(schedule_routes, "get_agent_schedule_runtime", lambda: runtime)
 
     response = client.post("/api/chatdata/agent-schedules/job_a/trigger-now", headers=auth_headers)
 

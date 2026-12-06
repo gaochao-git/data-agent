@@ -27,17 +27,17 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from apps.agent_app.context import context_budget as cb
-from apps.agent_app.context.context_budget import ContextBudget
-from apps.agent_app.middleware import context_compression as compression
-from apps.agent_app.middleware import context_usage as usage
-from apps.agent_app.middleware import mcp_tool_discovery as discovery
-from apps.agent_app.middleware import message_integrity as integrity
-from apps.agent_app.middleware import subagents
-from apps.agent_app.middleware.context_compression import ContextInputLimitExceededError
-from apps.agent_app.middleware.mcp_tool_discovery import MCPToolDiscoveryMiddleware
-from apps.agent_app.middleware.subagent_text import TOOL_CALL_OPENER
-from apps.agent_app.middleware.subagents import SubagentMiddleware, SubagentSpec
+from apps.agent_app.agent_core.context import context_budget as cb
+from apps.agent_app.agent_core.context.context_budget import ContextBudget
+from apps.agent_app.agent_core.middleware import context_compression as compression
+from apps.agent_app.agent_core.middleware import context_usage as usage
+from apps.agent_app.agent_core.middleware import mcp_tool_discovery as discovery
+from apps.agent_app.agent_core.middleware import message_integrity as integrity
+from apps.agent_app.agent_core.middleware import subagents
+from apps.agent_app.agent_core.middleware.context_compression import ContextInputLimitExceededError
+from apps.agent_app.agent_core.middleware.mcp_tool_discovery import MCPToolDiscoveryMiddleware
+from apps.agent_app.agent_core.middleware.subagent_text import TOOL_CALL_OPENER
+from apps.agent_app.agent_core.middleware.subagents import SubagentMiddleware, SubagentSpec
 
 
 def _ai(tool_calls: list) -> AIMessage:

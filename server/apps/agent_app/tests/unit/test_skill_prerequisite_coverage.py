@@ -5,15 +5,15 @@ from types import SimpleNamespace
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from apps.agent_app.middleware import skill_prerequisite
-from apps.agent_app.middleware.skill_prerequisite import (
+from apps.agent_app.agent_core.middleware import skill_prerequisite
+from apps.agent_app.agent_core.middleware.skill_prerequisite import (
     SkillPrerequisiteMiddleware,
     _skill_name_from_request,
     _state_value,
     _with_loaded_skill,
     loaded_skill_names,
 )
-from apps.agent_app.tools.skill import SKILL_TOOL_NAME
+from apps.agent_app.agent_core.tools.skill import SKILL_TOOL_NAME
 
 
 def test_state_value_supports_objects_and_missing_fields():

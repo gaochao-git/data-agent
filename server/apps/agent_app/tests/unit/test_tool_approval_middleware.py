@@ -11,8 +11,8 @@ from langgraph.types import Command
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.agent_app.middleware import tool_approval
-from apps.agent_app.middleware.tool_approval import (
+from apps.agent_app.agent_core.middleware import tool_approval
+from apps.agent_app.agent_core.middleware.tool_approval import (
     APPROVAL_ALLOW_LABEL,
     APPROVAL_ALWAYS_ALLOW_LABEL,
     APPROVAL_DENY_LABEL,
@@ -26,7 +26,7 @@ from apps.agent_app.middleware.tool_approval import (
 @pytest.fixture(autouse=True)
 def _synthetic_system_approval_policy(monkeypatch):
     """审批中间件单测使用合成策略：真实系统工具已统一 allow，MCP 仍默认 ask。"""
-    from apps.agent_app.tools import registry as registry_module
+    from apps.agent_app.agent_core.tools import registry as registry_module
 
     for tool_name in ("file_delete", "dir_delete", "file_move"):
         monkeypatch.setitem(registry_module.SYSTEM_TOOL_APPROVALS, tool_name, "ask")
@@ -85,7 +85,7 @@ def test_resolve_approval_policies_covers_system_mcp_and_control_tools():
     """统一入口：系统工具、MCP 默认 ask、控制工具 allow 全在一张映射里。"""
     from types import SimpleNamespace
 
-    from apps.agent_app.approval_policy import resolve_approval_policies
+    from apps.agent_app.agent_core.approval_policy import resolve_approval_policies
 
     policies = resolve_approval_policies(
         [
@@ -370,7 +370,7 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     from langchain_core.tools import tool as lc_tool
     from langgraph.checkpoint.memory import MemorySaver
 
-    from apps.agent_app.agent_state import ChatDataAgentState
+    from apps.agent_app.agent_core.agent_state import ChatDataAgentState
 
     executed: list[str] = []
 
@@ -432,7 +432,7 @@ async def test_after_model_clears_previous_decisions(monkeypatch):
 
 
 def test_replace_approval_decisions_drops_history():
-    from apps.agent_app.agent_state import replace_approval_decisions
+    from apps.agent_app.agent_core.agent_state import replace_approval_decisions
 
     assert replace_approval_decisions({"old": "allow"}, {"new": "deny"}) == {"new": "deny"}
     assert replace_approval_decisions({"old": "allow"}, {}) == {}
@@ -478,7 +478,7 @@ async def test_after_model_ignores_non_approval_calls_and_empty_state(monkeypatc
 
 
 def test_args_summary_keeps_scalars_and_caps_entries():
-    from apps.agent_app.middleware.tool_approval import _args_summary
+    from apps.agent_app.agent_core.middleware.tool_approval import _args_summary
 
     assert _args_summary({"args": "not-a-dict"}) == {}
     assert _args_summary({"args": None}) == {}
@@ -502,7 +502,7 @@ def test_args_summary_keeps_scalars_and_caps_entries():
 
 
 def test_resolve_batch_answers_malformed_answers_fail_closed():
-    from apps.agent_app.middleware.tool_approval import _resolve_batch_answers
+    from apps.agent_app.agent_core.middleware.tool_approval import _resolve_batch_answers
 
     calls = [{"call_id": "c1"}, {"call_id": "c2"}]
     assert _resolve_batch_answers({"answers": "bad"}, calls) == {"c1": "deny", "c2": "deny"}
@@ -546,7 +546,7 @@ def test_single_approval_payload_includes_item_with_call_id():
 
 
 def test_args_summary_keeps_nested_json():
-    from apps.agent_app.middleware.tool_approval import _args_summary
+    from apps.agent_app.agent_core.middleware.tool_approval import _args_summary
 
     summary = _args_summary({"args": {"nested": {"a": 1}, "list": [1, 2], "text": "x"}})
     assert summary["text"] == "x"
@@ -558,7 +558,7 @@ def test_args_summary_keeps_nested_json():
 
 
 def test_resolve_batch_answers_mixed_same_tool_combinations():
-    from apps.agent_app.middleware.tool_approval import _resolve_batch_answers
+    from apps.agent_app.agent_core.middleware.tool_approval import _resolve_batch_answers
 
     calls = [{"call_id": "c1"}, {"call_id": "c2"}]
     assert _resolve_batch_answers(
@@ -628,7 +628,7 @@ def test_tool_approval_policy_matrix():
 
 
 def test_resolve_batch_answers_unknown_label_fails_closed():
-    from apps.agent_app.middleware.tool_approval import _resolve_batch_answers
+    from apps.agent_app.agent_core.middleware.tool_approval import _resolve_batch_answers
 
     calls = [{"call_id": "c1"}]
     assert _resolve_batch_answers({"answers": [{"id": "c1", "selected": ["未知选项"]}]}, calls) == {"c1": "deny"}
@@ -641,7 +641,7 @@ def test_unknown_direct_mcp_tool_skips_approval():
 
 
 def test_resolve_decision_legacy_always_label_allows_once():
-    from apps.agent_app.middleware.tool_approval import _resolve_decision
+    from apps.agent_app.agent_core.middleware.tool_approval import _resolve_decision
 
     assert _resolve_decision(_answer([APPROVAL_ALWAYS_ALLOW_LABEL])) == "allow"
 

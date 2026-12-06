@@ -24,7 +24,6 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
 import auth  # noqa: E402
-from apps.chat_data_app.bootstrap import initialize_chat_data_app  # noqa: E402
 from apps.chat_data_app.routers import datasource_admin as datasource_admin_routes  # noqa: E402
 from apps.chat_data_app.routers import datasource_public as datasource_public_routes  # noqa: E402
 from apps.chat_data_app.routers import semantic_config as semantic_config_routes  # noqa: E402
@@ -36,6 +35,7 @@ from apps.chat_data_app.services.semantic.run import (  # noqa: E402
     semantic_query_service,
 )
 from apps.chat_data_app.services.sql_run import providers as query_providers  # noqa: E402
+from bootstrap import initialize_chat_data_app  # noqa: E402
 from utils.crypto import decrypt_env_value  # noqa: E402
 from utils.response import chatdata_http_exception_handler, chatdata_validation_exception_handler  # noqa: E402
 
@@ -57,7 +57,7 @@ app.include_router(query_internal_router)
 @pytest.fixture(autouse=True)
 def _no_project_binding_db(monkeypatch):
     """API 合约测试默认不查业务库；会话项目绑定由专项测试单独覆盖。"""
-    from apps.chat_data_app.services import conversation_service
+    from apps.agent_app.agent_service.conversation import conversation_service
 
     async def _no_binding(_conversation_id, _user_id):
         return None
@@ -565,7 +565,7 @@ def _default_models_registry(monkeypatch, tmp_path):
     if str(os.getenv("CHAT_DATA_MODELS_FILE") or "").strip():
         yield
         return
-    from apps.chat_data_app.services import llm_config
+    from apps.agent_app.agent_admin.services import llm_config
 
     path = tmp_path / "default_models.json"
     path.write_text(
@@ -614,9 +614,9 @@ def _no_db_workspace_date(monkeypatch):
     与单元测试 conftest 同口径：仅覆盖 agent_run_support / 路由 / 上传服务三个导入方，
     会话归属等已有各自的 fake/monkeypatch 通道。
     """
-    import apps.agent_app.conversation.agent_run_support as agent_run_support_module
-    from apps.chat_data_app.routers import conversation_workspace as cw_routes
-    from apps.chat_data_app.services.agent_run import uploaded_file_service
+    import apps.agent_app.agent_service.conversation.agent_run_support as agent_run_support_module
+    import apps.agent_app.agent_service.uploaded_file_service as uploaded_file_service
+    from apps.agent_app.routers.runtime import conversation_workspace as cw_routes
 
     async def _stub_date(conversation_id, *, user_id):
         return None

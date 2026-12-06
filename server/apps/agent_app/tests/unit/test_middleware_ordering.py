@@ -9,7 +9,7 @@
 from itertools import product
 from types import SimpleNamespace
 
-from apps.agent_app.agent_runtime import (
+from apps.agent_app.agent_core.agent_runtime import (
     MIDDLEWARE_CANONICAL_ORDER,
     build_standard_agent_middleware,
 )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from apps.agent_app.skills import loader
+from apps.agent_app.agent_core.skills import loader
 from utils.skill_paths import (
     SYSTEM_SKILL_CATEGORY,
     USER_SKILL_CATEGORY,

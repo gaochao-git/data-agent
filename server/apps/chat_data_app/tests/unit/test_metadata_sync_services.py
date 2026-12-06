@@ -543,7 +543,7 @@ async def test_query_metadata_generates_json_and_falls_back(monkeypatch):
 
     monkeypatch.setattr(
         query_metadata,
-        "get_chat_data_llm",
+        "create_llm",
         lambda streaming=False: FakeLLM(
             '```json\n{"title":"订单统计","description":"统计订单数量","category":"订单分析"}\n```'
         ),
@@ -553,7 +553,7 @@ async def test_query_metadata_generates_json_and_falls_back(monkeypatch):
     assert query_metadata.assign_card_style("订单分析")["icon"] == "fa-shopping-cart"
     assert query_metadata.assign_card_style("不存在") == query_metadata.CATEGORY_STYLES["其他"]
 
-    monkeypatch.setattr(query_metadata, "get_chat_data_llm", lambda streaming=False: FakeLLM('{"title":"缺字段"}'))
+    monkeypatch.setattr(query_metadata, "create_llm", lambda streaming=False: FakeLLM('{"title":"缺字段"}'))
     assert await query_metadata.generate_query_metadata("select count(*) from orders") == {
         "title": "SQL查询",
         "description": "数据查询",

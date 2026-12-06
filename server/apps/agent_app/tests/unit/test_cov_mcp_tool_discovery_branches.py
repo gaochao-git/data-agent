@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import ToolMessage
 
-from apps.agent_app.middleware import mcp_tool_discovery as discovery
-from apps.agent_app.middleware.mcp_tool_discovery import MCPToolDiscoveryMiddleware
+from apps.agent_app.agent_core.middleware import mcp_tool_discovery as discovery
+from apps.agent_app.agent_core.middleware.mcp_tool_discovery import MCPToolDiscoveryMiddleware
 
 
 def _request(tool_call=None):

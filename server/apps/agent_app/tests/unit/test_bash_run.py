@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from apps.agent_app.tools import bash_run as bash_run_module
-from apps.agent_app.tools.bash_run import (
+from apps.agent_app.agent_core.tools import bash_run as bash_run_module
+from apps.agent_app.agent_core.tools.bash_run import (
     MAX_TIMEOUT_SECONDS,
     _validate_command,
     create_bash_run_tool,

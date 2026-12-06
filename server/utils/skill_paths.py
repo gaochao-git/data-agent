@@ -2,7 +2,7 @@
 
 Agent 运行期看到的技能路径统一为扁平的 ``/mnt/skills/<name>/...``（会话级
 runtime-skills 快照，不区分系统 / 用户类别）；磁盘真实来源为
-``apps/agent_app/skills/<name>/...``（系统技能，代码包只读真值）与
+``apps/agent_app/agent_core/skills/<name>/...``（系统技能，代码包只读真值）与
 ``CHAT_DATA_HOME/skills/user/<user_id>/<name>/...``（用户技能，可写）。
 
 系统技能此前需由发布流程复制到 ``CHAT_DATA_HOME/skills/system`` 再运行时读取，
@@ -33,7 +33,7 @@ _SKILL_PHYSICAL_ROOT_NAME = "skills"
 # 受支持的技能类别。新增类别只需在此追加 + 确保 ``CHAT_DATA_HOME/skills/<类别>`` 存在。
 # 系统技能源目录（代码包内，随发版更新、只读）。系统技能不落 CHAT_DATA_HOME，
 # 因此该常量与数据根配置无关；单测切换 CHAT_DATA_HOME 也不会改变系统技能来源。
-_SYSTEM_SKILLS_PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "apps" / "agent_app" / "skills"
+_SYSTEM_SKILLS_PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "apps" / "agent_app" / "agent_core" / "skills"
 
 SYSTEM_SKILL_CATEGORY = "system"
 USER_SKILL_CATEGORY = "user"
@@ -41,7 +41,7 @@ SKILL_CATEGORIES = frozenset({SYSTEM_SKILL_CATEGORY, USER_SKILL_CATEGORY})
 
 
 def system_skills_source_root() -> Path:
-    """系统技能唯一真值目录：代码包 ``apps/agent_app/skills``。
+    """系统技能唯一真值目录：代码包 ``apps/agent_app/agent_core/skills``。
 
     历史实现由发布流程把本目录复制到 ``CHAT_DATA_HOME/skills/system``，运行时读副本，
     带来漂移（代码包更新后副本未同步）、发版额外步骤与 dev 手工建目录成本。现直读代码包：

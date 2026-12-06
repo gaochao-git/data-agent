@@ -12,10 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.services import plugin_installer as plugin_installer
-from apps.chat_data_app.services import plugin_loader as plugin_loader
-from apps.chat_data_app.services import plugin_service
-from apps.chat_data_app.services.plugin_loader import clear_metadata_cache
+from apps.agent_app.agent_admin.services import plugin_installer as plugin_installer
+from apps.agent_app.agent_admin.services import plugin_loader as plugin_loader
+from apps.agent_app.agent_admin.services import plugin_service
+from apps.agent_app.agent_admin.services.plugin_loader import clear_metadata_cache
 from utils.error_codes import ErrorCode
 
 
@@ -260,7 +260,7 @@ def test_selected_plugin_skill_permission_end_to_end(
     plugin_root,
     monkeypatch,
 ):
-    from apps.chat_data_app.services import skill_service as skill_service_module
+    from apps.agent_app.agent_admin.services import skill_service as skill_service_module
 
     installed = client.post(
         "/api/chatdata/admin/plugins/install",
@@ -300,7 +300,7 @@ def test_selected_plugin_skill_permission_end_to_end(
 
 def test_plugin_changes_invalidate_mcp_tool_cache(client, auth_headers, plugin_root, monkeypatch):
     """安装/启停/卸载成功后必须重置 MCP 工具管理器单例，避免 TTL 缓存延迟新装配感知。"""
-    from apps.chat_data_app.services import plugin_service as plugin_service_mod
+    from apps.agent_app.agent_admin.services import plugin_service as plugin_service_mod
 
     reset_calls = []
     monkeypatch.setattr(plugin_service_mod, "reset_mcp_tool_manager", lambda: reset_calls.append("reset") or None)
@@ -333,7 +333,7 @@ def test_plugin_changes_invalidate_mcp_tool_cache(client, auth_headers, plugin_r
 
 
 def test_plugin_template_download_returns_installable_zip(client, auth_headers):
-    from apps.agent_app.plugins.manifest import parse_plugin_manifest
+    from apps.agent_app.agent_core.plugins.manifest import parse_plugin_manifest
 
     response = client.get("/api/chatdata/admin/plugins/template", headers=auth_headers)
     assert response.status_code == 200

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from apps.agent_app.contracts.runtime_settings import RuntimeSettingsPort
-
-from . import setting_service
+from apps.chat_data_app.services import setting_service
+from utils.runtime_settings import RuntimeSettingsPort
 
 
 class ChatDataRuntimeSettings(RuntimeSettingsPort):

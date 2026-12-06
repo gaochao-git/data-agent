@@ -13,13 +13,13 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.agent_app.middleware.tool_timing import create_tool_timing_middleware
-from apps.agent_app.tool_execution_timing import (
+from apps.agent_app.agent_core.middleware.tool_timing import create_tool_timing_middleware
+from apps.agent_app.agent_core.tool_execution_timing import (
     begin_tool_execution_clock,
     mark_tool_execution_started,
     reset_tool_execution_clock,
 )
-from apps.agent_app.workspace.workspace_sandbox_api import InstrumentedOperationLock
+from apps.agent_app.agent_core.workspace.workspace_sandbox_api import InstrumentedOperationLock
 
 
 def _request():

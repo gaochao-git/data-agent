@@ -14,8 +14,7 @@ from langchain_core.messages import HumanMessage
 from utils.alarm import emit_llm_connection_alarm_if_needed
 from utils.llm_json import parse_llm_json
 from utils.logger import get_logger
-
-from ..llm_config import get_chat_data_llm
+from utils.model_runtime import create_llm
 
 logger = get_logger(__name__)
 
@@ -93,7 +92,7 @@ def find_datasource_column(
 
 async def invoke_column_dict_llm(prompt: str, datasource_id: str, table_name: str, column_name: str) -> Any:
     """调用字段数据字典生成模型，返回 message.content（str 或多模态块列表），失败时上报连接报警。"""
-    llm = get_chat_data_llm(streaming=False, max_tokens=1200)
+    llm = create_llm(streaming=False, max_tokens=1200)
     try:
         response = await llm.ainvoke([HumanMessage(content=prompt)])
     except Exception as exc:

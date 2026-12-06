@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from apps.agent_app.prompts import agent_prompt
-from apps.agent_app.runtime_options import AgentRuntimeOptions
+from apps.agent_app.agent_core.prompts import agent_prompt
+from apps.agent_app.agent_core.runtime_options import AgentRuntimeOptions
 
 # ---------------------------------------------------------------------------
 # build_unified_system_prompt

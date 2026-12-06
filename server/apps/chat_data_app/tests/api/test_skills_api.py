@@ -6,8 +6,8 @@ from typing import cast
 import pytest
 from fastapi import HTTPException, Request
 
-from apps.chat_data_app.routers import skills as skills_routes
-from apps.chat_data_app.schema import SkillCreateRequest, SkillFileUpsertRequest, SkillUpdateRequest
+from apps.agent_app.agent_admin.schema import SkillCreateRequest, SkillFileUpsertRequest, SkillUpdateRequest
+from apps.agent_app.routers.admin import skills as skills_routes
 from utils.error_codes import ErrorCode
 
 # 异常路径测试复用的空 Request（路由层捕获后返回对应错误码）

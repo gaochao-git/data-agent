@@ -6,8 +6,8 @@ service 行为由 unit 测试覆盖；这里验证请求解析、操作人透传
 
 import pytest
 
-from apps.chat_data_app.routers import evaluation as evaluation_routes
-from apps.chat_data_app.services.evaluation_service import EvaluationNotFoundError
+from apps.agent_app.agent_admin.services.evaluation_service import EvaluationNotFoundError
+from apps.agent_app.routers.admin import evaluation as evaluation_routes
 from utils.error_codes import ErrorCode
 
 API_PREFIX = "/api/chatdata/admin/agent-evaluations"

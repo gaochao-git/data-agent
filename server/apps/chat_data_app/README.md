@@ -83,7 +83,7 @@ SQL 查询（人工写 SQL）──────────────┐
 | `editor` | SQL 查询 | `SqlEditor.vue` |
 | `dashboard` | 看板查询 | `Dashboard/DashboardEditor.vue` |
 
-前端接口统一从 `web-vue/src/views/chat-data/api/` 发起。代码中 URL 写为 `/agents/api/chatdata/...`；开发环境通常由 `VITE_APP_BASE_API=/dev-api` 拼成 `/dev-api/agents/api/chatdata/...`，再经 `web-vue/vite.config.ts` 代理转发到后端。后端实际挂载入口是 `server/main.py -> apps.chat_data_app.router`，路由总前缀是 `/api/chatdata`，聚合文件是 `server/apps/chat_data_app/routes.py`。
+前端接口统一从 `web-vue/src/views/chat-data/api/` 发起。代码中 URL 写为 `/agents/api/chatdata/...`；开发环境通常由 `VITE_APP_BASE_API=/dev-api` 拼成 `/dev-api/agents/api/chatdata/...`，再经 `web-vue/vite.config.ts` 代理转发到后端。后端实际挂载入口是 `server/main.py -> bootstrap.initialize_chat_data_app`，路由总前缀是 `/api/chatdata`；聚合文件是组合根 `server/routes.py`，本域路由在 `server/apps/chat_data_app/routers/`。
 
 ### 1. 数据智能体
 
@@ -122,9 +122,9 @@ index.vue
   -> composables/useSqlGenerator.ts
   -> api/index.ts: streamCompletion()
   -> POST /agents/api/chatdata/conversations/{conversation_id}/completion
-  -> routers/conversations.py: completion()
-  -> agent_stream.py: sql_completion_handler()
-  -> agent_app/data_agent.py
+  -> apps/agent_app/routers/runtime/conversations.py: completion()
+  -> agent_app/agent_service/conversation/agent_stream.py: sql_completion_handler()
+  -> agent_app/agent_core/data_agent.py
   -> 语义查询 MCP（mcp_semantic_query_dsl / mcp_semantic_query_sql）
   -> mcp_servers/semantic_query_server
   -> POST /internal/query/actions
@@ -497,21 +497,24 @@ dsl = {
 ### 文件结构
 
 ```
-server/apps/
-├── agent_app/
-│   ├── data_agent.py      # Agent 声明式装配入口
-│   ├── agent_runtime.py   # 问数和分析共用运行时工具
-│   ├── middleware/        # create_agent middleware、上下文编辑和 token usage
-│   ├── tools/             # 工具包
-│   ├── config.py          # 模式配置
-│   ├── prompts/           # 提示词模板和 system prompt builder
-│   └── skills/            # 系统技能源目录；运行时直读，不再复制到数据根
-└── chat_data_app/
-    ├── services/                      # 语义、查询、数据源、Agent Run 等领域服务
-    ├── routers/                       # /api/chatdata/** 与 /internal/query/**
-    ├── evaluate/accuracy/             # 页面/API 准确率评测执行器
-    ├── tests/
-    └── agent_stream.py                # SSE 流式响应
+server/
+├── main.py                              # 进程入口
+├── bootstrap.py                         # 应用装配（端口注册、Agent 注册）
+├── routes.py                            # /api/chatdata/** 路由聚合
+├── apps/
+│   ├── agent_app/
+│   │   ├── agent_core/                  # Agent 内核：运行时、中间件、提示词、技能、工具、工作区
+│   │   ├── agent_service/               # 会话、Run、工作区等领域服务
+│   │   ├── agent_service/workspace/     # 会话工作区服务
+│   │   ├── agent_admin/                 # 模型、技能、插件、项目、评测后台
+│   │   └── routers/                     # Agent 域 HTTP 入口（runtime/ + admin/）
+│   └── chat_data_app/
+│       ├── services/                    # 语义、查询、数据源、看板等业务服务
+│       │   ├── runtime_settings_adapter.py  # 运行期配置端口实现（端口契约在 server/utils）
+│       │   └── agent_run/               # Run 事件流设计契约（实现已迁入 agent_app）
+│       ├── routers/                     # /api/chatdata/** 与 /internal/query/**
+│       └── tests/
+└── utils/                               # 公共基础设施（被各层共享，不反向依赖 app 层）
 ```
 
 ### 关键组件说明

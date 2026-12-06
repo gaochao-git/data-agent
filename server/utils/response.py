@@ -4,13 +4,14 @@
 """
 
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Response
 from fastapi import status as http_status
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
@@ -18,6 +19,32 @@ from utils.error_codes import ErrorCode, chatdata_http_exception_business_code, 
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+class ApiResponse(BaseModel):
+    """JSON 接口统一响应包络（OpenAPI 声明用）。"""
+
+    status: Literal["success", "error"]
+    msg: str
+    code: int
+    data: Any | None = None
+
+
+# 显式对齐 FastAPI responses 参数签名（dict[int | str, dict[str, Any]]），避免各 router 逐一报 arg-type。
+JSON_API_RESPONSES: dict[int | str, dict[str, Any]] = {200: {"model": ApiResponse}}
+SSE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "Server-sent event stream",
+        "content": {"text/event-stream": {"schema": {"type": "string"}}},
+    }
+}
+BINARY_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "Binary file response",
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+    }
+}
+
 
 SAFE_INTERNAL_ERROR_MESSAGE = "后端服务异常，请稍后重试"
 

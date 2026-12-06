@@ -17,19 +17,18 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+import auth as auth_module
+from apps.agent_app.agent_admin.schema import SkillCreateRequest, SkillFileUpsertRequest, SkillUpdateRequest
+from apps.agent_app.routers.admin import skills as skills_routes
 from apps.chat_data_app.routers import datasource_public as datasource_public_routes
 from apps.chat_data_app.routers import dependencies as dependencies_routes
 from apps.chat_data_app.routers import query_execution as query_execution_routes
 from apps.chat_data_app.routers import query_favorites as favorites_routes
 from apps.chat_data_app.routers import semantic_config as semantic_config_routes
-from apps.chat_data_app.routers import skills as skills_routes
 from apps.chat_data_app.schema import (
     QueryFavoriteCreateRequest,
     QueryFavoriteUpdateRequest,
     SemanticConfigCreateRequest,
-    SkillCreateRequest,
-    SkillFileUpsertRequest,
-    SkillUpdateRequest,
 )
 from auth import AuthenticationError
 from utils.error_codes import ErrorCode
@@ -168,7 +167,7 @@ def test_get_current_user_translates_authentication_error(monkeypatch):
     def _raise_authentication_error(_request):
         raise AuthenticationError("token expired", status_code=401)
 
-    monkeypatch.setattr(dependencies_routes, "get_forwarded_user", _raise_authentication_error)
+    monkeypatch.setattr(auth_module, "get_forwarded_user", _raise_authentication_error)
 
     with pytest.raises(HTTPException) as exc_info:
         dependencies_routes._get_current_user(REQUEST)

@@ -21,25 +21,25 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.workspace import (
+from apps.agent_app.agent_core.workspace import (
     workspace_ops as we_ops,
 )
-from apps.agent_app.workspace import (
+from apps.agent_app.agent_core.workspace import (
     workspace_sandbox_api as we_api,
 )
-from apps.agent_app.workspace import (
+from apps.agent_app.agent_core.workspace import (
     workspace_sandbox_paths as we_paths,
 )
-from apps.agent_app.workspace import (
+from apps.agent_app.agent_core.workspace import (
     workspace_search as we_search,
 )
-from apps.agent_app.workspace import (
+from apps.agent_app.agent_core.workspace import (
     workspace_session as we_session,
 )
-from apps.agent_app.workspace import (
+from apps.agent_app.agent_core.workspace import (
     workspace_sync as we_sync,
 )
-from apps.agent_app.workspace.workspace_sandbox_api import (
+from apps.agent_app.agent_core.workspace.workspace_sandbox_api import (
     SandboxExecutionSession,
     SandboxExecutionSessionRef,
 )

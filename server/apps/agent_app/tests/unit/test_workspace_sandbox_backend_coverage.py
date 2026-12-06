@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.workspace import workspace_sandbox_backend as backend_mod
-from apps.agent_app.workspace.workspace_sandbox_api import SandboxExecutionSessionRef
-from apps.agent_app.workspace.workspace_sandbox_backend import SandboxWorkspaceBackend
+from apps.agent_app.agent_core.workspace import workspace_sandbox_backend as backend_mod
+from apps.agent_app.agent_core.workspace.workspace_sandbox_api import SandboxExecutionSessionRef
+from apps.agent_app.agent_core.workspace.workspace_sandbox_backend import SandboxWorkspaceBackend
 
 
 class FakeRuntime:
@@ -361,7 +361,7 @@ def test_renew_before_tool_is_throttled_and_session_ref_triggers_it(monkeypatch)
 
 def test_read_sandbox_lifetime_seconds_default_and_env(monkeypatch):
     """创建与续期共用同一配置读取入口。"""
-    from apps.agent_app.workspace.workspace_session import read_sandbox_lifetime_seconds
+    from apps.agent_app.agent_core.workspace.workspace_session import read_sandbox_lifetime_seconds
 
     monkeypatch.delenv("OPENSANDBOX_TIMEOUT_SECONDS", raising=False)
     assert read_sandbox_lifetime_seconds() == 900

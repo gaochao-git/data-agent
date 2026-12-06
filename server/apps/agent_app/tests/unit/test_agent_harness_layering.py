@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-AGENT_DIR = Path(__file__).resolve().parents[3] / "agent_app"
+AGENT_DIR = Path(__file__).resolve().parents[3] / "agent_app" / "agent_core"
 
 # 当前基线：允许存在的包级依赖边（只许减少，不许新增）。
 KNOWN_EDGES = {
@@ -80,13 +80,13 @@ def _imported_agent_packages(path: Path, package: str, packages: set[str]) -> se
                 if node.module:
                     base.extend(node.module.split("."))
                 modules.append(".".join(base))
-            elif node.module and node.module.startswith("apps.agent_app"):
-                modules.append(node.module.removeprefix("apps.agent_app."))
+            elif node.module and node.module.startswith("apps.agent_app.agent_core"):
+                modules.append(node.module.removeprefix("apps.agent_app.agent_core."))
         elif isinstance(node, ast.Import):
             modules.extend(
-                alias.name.removeprefix("apps.agent_app.")
+                alias.name.removeprefix("apps.agent_app.agent_core.")
                 for alias in node.names
-                if alias.name.startswith("apps.agent_app.")
+                if alias.name.startswith("apps.agent_app.agent_core.")
             )
         for module in modules:
             target = module.split(".")[0]
@@ -149,10 +149,24 @@ def test_harness_package_graph_is_acyclic():
         _visit(node)
 
 
+def test_core_does_not_depend_on_service_or_admin():
+    """agent_core 是底座：不得反向依赖应用服务层或后台管理层。"""
+    forbidden = ("apps.agent_app.agent_service", "apps.agent_app.agent_admin")
+    violations: list[str] = []
+    for path in AGENT_DIR.rglob("*.py"):
+        if "__pycache__" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for marker in forbidden:
+            if marker in text:
+                violations.append(f"{path.relative_to(AGENT_DIR)}: {marker}")
+    assert violations == [], f"agent_core 不得依赖 agent_service/agent_admin: {violations}"
+
+
 def test_explicit_port_configuration_is_idempotent():
-    from apps.agent_app.contracts import mcp_display
-    from apps.agent_app.contracts.workspace_preview import get_workspace_preview_source
-    from apps.agent_app.port_config import configure_default_harness_ports
+    from apps.agent_app.agent_core.contracts import mcp_display
+    from apps.agent_app.agent_core.contracts.workspace_preview import get_workspace_preview_source
+    from apps.agent_app.agent_core.port_config import configure_default_harness_ports
 
     configure_default_harness_ports()
     configure_default_harness_ports()

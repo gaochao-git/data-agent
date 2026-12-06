@@ -8,12 +8,15 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessageChunk, ToolMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
 
-from apps.agent_app.run.agent_stream_request import AgentStreamRequest
-from apps.chat_data_app.routers import conversations as conversation_router
-from apps.chat_data_app.services.agent_run.agent_inbox_service import ClaimedAgentMessages
+from apps.agent_app.agent_service.conversation import conversation_service
+from apps.agent_app.agent_service.run.agent_inbox_service import ClaimedAgentMessages, agent_inbox_service
+from apps.agent_app.agent_service.run.agent_run_event_service import agent_run_event_service
+from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime
+from apps.agent_app.agent_service.run.agent_stream_request import AgentStreamRequest
+from apps.agent_app.agent_service.run.conversation_event_service import conversation_event_service
+from apps.agent_app.routers.runtime import conversations as conversation_router
 from apps.chat_data_app.services.query import actions as query_actions
 from apps.chat_data_app.services.semantic.run import (
-    semantic_conversation_context,
     semantic_model_repository,
     semantic_query_service,
 )
@@ -30,8 +33,8 @@ def _stub_conversation_event_writes(monkeypatch):
     async def noop_event_write(**_kwargs):
         return None
 
-    monkeypatch.setattr(handler_module.conversation_event_service, "persist_user_message", noop_event_write)
-    monkeypatch.setattr(handler_module.conversation_event_service, "persist_turn", noop_event_write)
+    monkeypatch.setattr(conversation_event_service, "persist_user_message", noop_event_write)
+    monkeypatch.setattr(conversation_event_service, "persist_turn", noop_event_write)
 
     async def start_run(*_args, **_kwargs):
         runtime_context = _args[3] if len(_args) > 3 else _kwargs.get("runtime_context") or {}
@@ -91,14 +94,14 @@ def _stub_conversation_event_writes(monkeypatch):
 
         asyncio.create_task(run())
 
-    monkeypatch.setattr(handler_module.agent_inbox_service, "start_run", start_run)
-    monkeypatch.setattr(handler_module.agent_inbox_service, "claim_pending_messages", no_messages)
-    monkeypatch.setattr(handler_module.agent_inbox_service, "mark_consumed", noop)
-    monkeypatch.setattr(handler_module.agent_inbox_service, "finish_run", noop)
-    monkeypatch.setattr(handler_module.agent_inbox_service, "complete_run", noop)
-    monkeypatch.setattr(handler_module.agent_inbox_service, "assert_run_owner", noop)
-    monkeypatch.setattr(handler_module.agent_run_runtime, "submit", submit)
-    monkeypatch.setattr(conversation_router.agent_run_event_service, "stream", stream)
+    monkeypatch.setattr(agent_inbox_service, "start_run", start_run)
+    monkeypatch.setattr(agent_inbox_service, "claim_pending_messages", no_messages)
+    monkeypatch.setattr(agent_inbox_service, "mark_consumed", noop)
+    monkeypatch.setattr(agent_inbox_service, "finish_run", noop)
+    monkeypatch.setattr(agent_inbox_service, "complete_run", noop)
+    monkeypatch.setattr(agent_inbox_service, "assert_run_owner", noop)
+    monkeypatch.setattr(agent_run_runtime, "submit", submit)
+    monkeypatch.setattr(agent_run_event_service, "stream", stream)
 
 
 def FakeMessageChunk(
@@ -159,8 +162,8 @@ def _patch_completion_dependencies(monkeypatch, graph):
 
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", fake_get_agent_id)
     monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", fake_get_datasource_id)
-    monkeypatch.setattr(handler_module.conversation, "resolve_datasource_binding", fake_resolve_datasource_binding)
-    monkeypatch.setattr(handler_module.conversation, "get_or_create_conversation", fake_get_or_create_conversation)
+    monkeypatch.setattr(conversation_service, "resolve_datasource_binding", fake_resolve_datasource_binding)
+    monkeypatch.setattr(conversation_service, "get_or_create_conversation", fake_get_or_create_conversation)
     monkeypatch.setattr(handler_module, "get_checkpointer", lambda: fake_checkpointer())
     monkeypatch.setattr(handler_module, "create_default_agent", lambda *_args, **_kwargs: graph)
 
@@ -411,7 +414,7 @@ def test_completion_api_runs_real_validate_dsl_action_with_structured_having(cli
             "order_by": [],
         },
     }
-    for module in (semantic_query_service, semantic_conversation_context, semantic_model_repository):
+    for module in (semantic_query_service, semantic_model_repository):
         monkeypatch.setattr(module, "get_datasource_manager", lambda: manager)
     monkeypatch.setattr(semantic_query_service, "get_semantic_config_service", lambda: semantic_service)
     monkeypatch.setattr(semantic_model_repository, "get_semantic_config_service", lambda: semantic_service)

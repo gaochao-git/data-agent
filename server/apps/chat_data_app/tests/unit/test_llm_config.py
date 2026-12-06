@@ -11,8 +11,8 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.services import llm_config
-from apps.chat_data_app.services.llm_config import EffortLevel, ThinkingCapability
+from apps.agent_app.agent_admin.services import llm_config
+from apps.agent_app.agent_admin.services.llm_config import EffortLevel, ThinkingCapability
 from apps.chat_data_app.services.runtime_config import get_chat_data_runtime_config
 
 # ---------------------------------------------------------------------------
@@ -254,7 +254,7 @@ def test_unknown_model_id_raises_instead_of_fallback(monkeypatch, tmp_path):
 
 def test_normalize_model_id_downgrades_stale_model(monkeypatch, tmp_path):
     """历史会话携带已删/停用 model_id 时降级默认模型；有效 id 与 None 原样透传。"""
-    from apps.agent_app import data_agent
+    from apps.agent_app.agent_core import data_agent
 
     _set_registry(monkeypatch, tmp_path, [_ox_alpha()])
     assert data_agent._normalize_model_id("stealth/ox-alpha") == "stealth/ox-alpha"
@@ -612,10 +612,10 @@ def test_runtime_config_exposes_user_semantic_model_flag(monkeypatch):
 
 
 def test_data_agent_uses_configured_model_without_fallback(monkeypatch, tmp_path):
-    from apps.agent_app import data_agent
-    from apps.agent_app.agent_state import ChatDataAgentState
-    from apps.agent_app.runtime_options import AgentRuntimeOptions
-    from apps.chat_data_app.services.agent_run.conversation_workspace import ConversationWorkspaceRuntime
+    from apps.agent_app.agent_core import data_agent
+    from apps.agent_app.agent_core.agent_state import ChatDataAgentState
+    from apps.agent_app.agent_core.runtime_options import AgentRuntimeOptions
+    from apps.agent_app.agent_service.workspace.conversation_workspace import ConversationWorkspaceRuntime
 
     created_models = []
     created_temperatures = []

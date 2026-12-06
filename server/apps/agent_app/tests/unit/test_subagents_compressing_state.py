@@ -7,7 +7,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from apps.agent_app.middleware import subagents as subagents_module
+from apps.agent_app.agent_core.middleware import subagents as subagents_module
 
 
 def test_progress_snapshot_carries_running_compaction_count():

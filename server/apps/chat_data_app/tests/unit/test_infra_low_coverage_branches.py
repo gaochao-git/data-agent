@@ -12,20 +12,19 @@ from langchain_core.exceptions import ModelConnectionError, ModelRateLimitError,
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 import auth
-from apps.agent_app.contracts import skill_metadata as skill_metadata_module
-from apps.agent_app.skills import loader
-from apps.agent_app.tools import calculator
-from apps.chat_data_app.routers import (  # noqa: F401  # 测试按模块属性引用 conversation_workspace，属有意重导出
-    conversation_workspace,
+from apps.agent_app.agent_core.contracts import skill_metadata as skill_metadata_module
+from apps.agent_app.agent_core.skills import loader
+from apps.agent_app.agent_core.tools import calculator
+from apps.agent_app.agent_service.workspace import (
+    conversation_workspace as conversation_workspace_service,  # noqa: F401  # 测试按模块属性引用 conversation_workspace，属有意重导出
+)
+from apps.agent_app.agent_service.workspace.conversation_workspace import (
+    ConversationWorkspaceRuntime,  # noqa: F401  # 测试按模块属性引用 ConversationWorkspaceRuntime，属有意重导出
+)
+from apps.chat_data_app.routers import (
     dependencies,
 )
 from apps.chat_data_app.schema import DatasourceSourceItem
-from apps.chat_data_app.services.agent_run import (
-    conversation_workspace as conversation_workspace_service,  # noqa: F401  # 测试按模块属性引用 conversation_workspace，属有意重导出
-)
-from apps.chat_data_app.services.agent_run.conversation_workspace import (
-    ConversationWorkspaceRuntime,  # noqa: F401  # 测试按模块属性引用 ConversationWorkspaceRuntime，属有意重导出
-)
 from apps.chat_data_app.services.semantic.core.common import build_table_columns_map
 from middleware import api_logging as api_logging_module
 from utils import alarm as alarm_module
@@ -1373,15 +1372,11 @@ def test_route_common_and_schema_edge_branches(monkeypatch):
     success = _payload(response_module.business_response(msg=internal_error, status="success"))
     assert success["msg"] == internal_error
 
-    monkeypatch.setattr(
-        dependencies, "get_forwarded_user", lambda _request: SimpleNamespace(user_id="", username="用户")
-    )
+    monkeypatch.setattr(auth, "get_forwarded_user", lambda _request: SimpleNamespace(user_id="", username="用户"))
     with pytest.raises(dependencies.HTTPException, match="Missing user_id"):
         dependencies._get_current_user(SimpleNamespace(headers={}))
 
-    monkeypatch.setattr(
-        dependencies, "get_forwarded_user", lambda _request: SimpleNamespace(user_id="u1", username="用户")
-    )
+    monkeypatch.setattr(auth, "get_forwarded_user", lambda _request: SimpleNamespace(user_id="u1", username="用户"))
     assert dependencies._get_current_user(SimpleNamespace(headers={})).user_id == "u1"
 
     assert build_table_columns_map(

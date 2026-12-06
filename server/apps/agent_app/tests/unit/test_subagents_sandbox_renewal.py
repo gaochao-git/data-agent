@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage
 
-from apps.agent_app.middleware.sandbox_renewal import create_sandbox_renewal_middleware
-from apps.agent_app.middleware.subagents import (
+from apps.agent_app.agent_core.middleware.sandbox_renewal import create_sandbox_renewal_middleware
+from apps.agent_app.agent_core.middleware.subagents import (
     _SUBAGENT_TOOL_DESCRIPTION_TEMPLATE,
     DispatchArgs,
     _default_system_prompt,
@@ -15,7 +15,7 @@ from apps.agent_app.middleware.subagents import (
 
 def _rendered_tool_description() -> str:
     """按生产装配的真实类型描述渲染，门禁对齐实际注入体积。"""
-    from apps.agent_app.data_agent import (
+    from apps.agent_app.agent_core.data_agent import (
         EXPLORE_SUBAGENT_DESCRIPTION,
         GENERAL_SUBAGENT_DESCRIPTION,
     )

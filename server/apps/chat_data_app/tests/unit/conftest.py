@@ -12,10 +12,30 @@ import time
 import pytest
 
 
+class _TestRuntimeSettings:
+    """最小运行期配置 Provider：返回调用方默认值，保证 Agent 端口单测可独立运行。"""
+
+    async def get_runtime_setting(self, key: str, default=None):
+        return default
+
+    async def get_upload_size_limit(self) -> tuple[int, int]:
+        return 50, 50 * 1024 * 1024
+
+
+@pytest.fixture(autouse=True)
+def _agent_runtime_ports(monkeypatch):
+    """Agent 端口在本目录单测独立可用，不依赖 api 测试先注册业务适配器。"""
+    from apps.agent_app.agent_service import registry
+    from utils import runtime_settings
+
+    monkeypatch.setattr(runtime_settings, "_provider", _TestRuntimeSettings())
+    monkeypatch.setattr(registry, "_default_agent_id", "chat_data")
+
+
 @pytest.fixture()
 def harness(monkeypatch, tmp_path):
     """子智能体账本测试环境；仅在用例显式声明 ``harness`` 时创建。"""
-    from apps.chat_data_app.tests.unit.subagent_test_support import create_subagent_harness
+    from apps.agent_app.tests.unit.subagent_test_support import create_subagent_harness
 
     with create_subagent_harness(monkeypatch, tmp_path) as environment:
         yield environment
@@ -101,7 +121,7 @@ def _default_models_registry(monkeypatch, tmp_path_factory):
     if str(__import__("os").getenv("CHAT_DATA_MODELS_FILE") or "").strip():
         yield
         return
-    from apps.chat_data_app.services import llm_config
+    from apps.agent_app.agent_admin.services import llm_config
 
     path = tmp_path_factory.mktemp("registry") / "default_models.json"
     path.write_text(json.dumps(_DEFAULT_MODELS, ensure_ascii=False), encoding="utf-8")
@@ -115,16 +135,44 @@ def _default_models_registry(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def _default_conversation_runtime(monkeypatch):
-    """单元测试默认装配 ChatData 对话运行期端口，避免走真实组合根。
+def _default_agent_runtime_settings(monkeypatch):
+    """对话应用层经公共运行期端口读取配置；单元测试装配最小实现。"""
+    from utils import runtime_settings
 
-    端口实现按调用时转发到业务单例，因此既有对 ``conversation_event_service`` 等
-    单例的打桩仍然生效；需要完全替换端口的用例可自行 monkeypatch。
-    """
-    from apps.agent_app.contracts import conversation_runtime
-    from apps.chat_data_app.services.agent_run.conversation_runtime_adapter import ChatDataConversationRuntime
+    class _RuntimeSettings:
+        _defaults = {
+            "CHAT_DATA_MAX_IMAGE_SIZE_MB": 5,
+            "CHAT_DATA_MAX_SCAN_PDF_PAGES": 10,
+            "CHAT_DATA_MAX_UPLOAD_SIZE_MB": 50,
+            "CHAT_DATA_AGENT_RECURSION_LIMIT": 40,
+        }
 
-    monkeypatch.setattr(conversation_runtime, "_provider", ChatDataConversationRuntime())
+        async def get_runtime_setting(self, key, default=None):
+            raw = str(__import__("os").getenv(key) or "").strip()
+            if not raw:
+                return self._defaults.get(key, default)
+            if raw.lower() in {"true", "false"}:
+                return raw.lower() == "true"
+            try:
+                return int(raw)
+            except ValueError:
+                # 与真实配置注册表一致：非法 env 回退注册默认值，而非原样返回字符串。
+                return self._defaults.get(key, default)
+
+        async def get_upload_size_limit(self):
+            size_mb = await self.get_runtime_setting("CHAT_DATA_MAX_UPLOAD_SIZE_MB", 50)
+            return size_mb, int(size_mb) * 1024 * 1024
+
+    monkeypatch.setattr(runtime_settings, "_provider", _RuntimeSettings())
+
+
+@pytest.fixture(autouse=True)
+def _default_model_runtime(monkeypatch):
+    """单元测试默认装配模型运行时，避免依赖 api 测试先经 main 完成注册。"""
+    from apps.agent_app.agent_admin.adapters.model_runtime_adapter import ChatDataModelRuntime
+    from utils import model_runtime
+
+    monkeypatch.setattr(model_runtime, "_provider", ChatDataModelRuntime())
 
 
 @pytest.fixture(autouse=True)
@@ -135,9 +183,9 @@ def _no_db_workspace_date(monkeypatch):
     ``conversation_workspace`` 内部直调（如 async wrapper 委托测试）与
     日期解析本身的专项测试不受影响，由各用例自行控制。
     """
-    import apps.agent_app.conversation.agent_run_support as agent_run_support_module
-    from apps.chat_data_app.routers import conversation_workspace as cw_routes
-    from apps.chat_data_app.services.agent_run import uploaded_file_service
+    import apps.agent_app.agent_service.conversation.agent_run_support as agent_run_support_module
+    import apps.agent_app.agent_service.uploaded_file_service as uploaded_file_service
+    from apps.agent_app.routers.runtime import conversation_workspace as cw_routes
 
     async def _stub_date(conversation_id, *, user_id):
         return None
@@ -150,7 +198,7 @@ def _no_db_workspace_date(monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_project_binding_db(monkeypatch):
     """单元测试默认不查 user_threads 项目绑定；项目专项用例显式覆盖。"""
-    from apps.chat_data_app.services import conversation_service
+    from apps.agent_app.agent_service.conversation import conversation_service
 
     async def _no_binding(_conversation_id, _user_id):
         return None

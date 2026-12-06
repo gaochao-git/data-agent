@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from apps.chat_data_app.routers import projects as projects_router
-from apps.chat_data_app.services import project_service
+from apps.agent_app.agent_admin.services import project_service
+from apps.agent_app.routers.admin import projects as projects_router
 
 
 def test_project_api_contract(client, auth_headers, monkeypatch):

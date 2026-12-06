@@ -10,9 +10,9 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from sqlalchemy import select
 
-from apps.agent_app.middleware import subagents as subagents_module
-from apps.chat_data_app.services.agent_run import subagent_task_service as service_module
-from apps.chat_data_app.tests.unit.subagent_test_support import CONV, USER
+from apps.agent_app.agent_core.middleware import subagents as subagents_module
+from apps.agent_app.agent_service.run import subagent_task_service as service_module
+from apps.agent_app.tests.unit.subagent_test_support import CONV, USER
 from apps.chat_data_app.tests.unit.test_subagents_background import (
     _create_task,
     _expire_task,

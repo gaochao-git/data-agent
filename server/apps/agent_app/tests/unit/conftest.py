@@ -111,6 +111,37 @@ class _TestModelRuntime:
 
 
 class _TestRuntimeSettings:
+    # 与业务侧 SETTING_REGISTRY 保持同口径的默认值子集；智能体测试不依赖业务库。
+    _defaults: dict[str, Any] = {
+        "CHAT_DATA_MAX_UPLOAD_SIZE_MB": 50,
+        "CHAT_DATA_MAX_IMAGE_SIZE_MB": 5,
+        "CHAT_DATA_MAX_SCAN_PDF_PAGES": 10,
+        "CHAT_DATA_WORKSPACE_MAX_MB": 100,
+        "CHAT_DATA_TEXT_PREVIEW_MAX_MB": 5,
+        "CHAT_DATA_OFFICE_PREVIEW_SOURCE_MAX_MB": 50,
+        "CHAT_DATA_WORKSPACE_ARCHIVE_MAX_MB": 50,
+        "CHAT_DATA_QUERY_CACHE_ENABLED": False,
+        "CHATDATA_ROW_LIMIT": 100,
+        "CHAT_DATA_AGENT_MAX_CONCURRENCY": 4,
+        "CHAT_DATA_AGENT_EXECUTOR_NODES": "",
+        "CHAT_DATA_PENDING_RUN_MAX_AGE_SECONDS": 300,
+        "CHAT_DATA_RUN_LEASE_SECONDS": 30,
+        "CHAT_DATA_AGENT_RECURSION_LIMIT": 40,
+        "CHAT_DATA_DEFAULT_EXPLORE_SUBAGENT_ENABLED": False,
+        "CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED": False,
+        "CHAT_DATA_SUBAGENT_TASK_TIMEOUT_SECONDS": 1800,
+        "CHAT_DATA_SUBAGENT_TASK_LEASE_SECONDS": 30,
+        "CHAT_DATA_SUBAGENT_TASK_MAX_ACTIVE": 5,
+        "CHAT_DATA_SUBAGENT_MAX_PER_CONVERSATION": 20,
+        "CHAT_DATA_SCHEDULE_POLL_SECONDS": 30,
+        "CHAT_DATA_SCHEDULE_DISPATCH_BATCH_SIZE": 10,
+        "CHAT_DATA_SCHEDULE_USER_MAX_CONCURRENCY": 2,
+        "CHAT_DATA_SCHEDULE_MAX_JOBS_PER_USER": 20,
+        "CHAT_DATA_TOOL_CALL_RATE_ALERT_THRESHOLD": 100,
+        "CHAT_DATA_TOOL_CALL_RATE_ALERT_WINDOW_SECONDS": 60,
+        "CHAT_DATA_USER_SEMANTIC_MODEL_ENABLED": False,
+    }
+
     async def get_runtime_setting(self, key: str, default: Any = None) -> Any:
         if key in os.environ:
             raw = str(os.environ[key]).strip()
@@ -120,11 +151,7 @@ class _TestRuntimeSettings:
                 return int(raw)
             except ValueError:
                 return raw
-        return {
-            "CHAT_DATA_MAX_IMAGE_SIZE_MB": 10,
-            "CHAT_DATA_MAX_SCAN_PDF_PAGES": 10,
-            "CHAT_DATA_MAX_UPLOAD_SIZE_MB": 50,
-        }.get(key, default)
+        return self._defaults.get(key, default)
 
     async def get_upload_size_limit(self) -> tuple[int, int]:
         size_mb = int(await self.get_runtime_setting("CHAT_DATA_MAX_UPLOAD_SIZE_MB", 50))
@@ -134,7 +161,33 @@ class _TestRuntimeSettings:
 @pytest.fixture(autouse=True)
 def _agent_runtime_providers(monkeypatch):
     """Agent 测试独立装配最小 Provider，不借用 ChatData 测试环境。"""
-    from apps.agent_app import model_runtime, runtime_settings
+    from apps.agent_app.agent_service import registry
+    from utils import model_runtime, runtime_settings
 
     monkeypatch.setattr(model_runtime, "_provider", _TestModelRuntime())
     monkeypatch.setattr(runtime_settings, "_provider", _TestRuntimeSettings())
+    monkeypatch.setattr(registry, "_default_agent_id", "chat_data")
+
+
+@pytest.fixture()
+def harness(monkeypatch, tmp_path):
+    """子智能体账本测试环境；仅在用例显式声明 ``harness`` 时创建。"""
+    from apps.agent_app.tests.unit.subagent_test_support import create_subagent_harness
+
+    with create_subagent_harness(monkeypatch, tmp_path) as environment:
+        yield environment
+
+
+@pytest.fixture(autouse=True)
+def _no_db_workspace_date(monkeypatch):
+    """单元测试不连真实 DB：工作区日期解析的消费方回退为无创建日期。"""
+    import apps.agent_app.agent_service.conversation.agent_run_support as agent_run_support_module
+    import apps.agent_app.agent_service.uploaded_file_service as uploaded_file_service
+    from apps.agent_app.routers.runtime import conversation_workspace as cw_routes
+
+    async def _stub_date(conversation_id, *, user_id):
+        return None
+
+    monkeypatch.setattr(agent_run_support_module, "get_conversation_created_date", _stub_date)
+    monkeypatch.setattr(cw_routes, "get_conversation_created_date", _stub_date)
+    monkeypatch.setattr(uploaded_file_service, "get_conversation_created_date", _stub_date)

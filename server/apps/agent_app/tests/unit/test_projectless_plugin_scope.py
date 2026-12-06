@@ -1,6 +1,6 @@
 """普通对话没有项目时不得加载项目插件 MCP。"""
 
-from apps.agent_app import data_agent
+from apps.agent_app.agent_core import data_agent
 
 
 def test_projectless_agent_disables_implicit_plugin_mcp_loading():

@@ -30,3 +30,4 @@ select = ["F", "B", "SIM", "I", "W", "E711", "E712", "E722", "C4", "E731", "UP"]
 # FastAPI 依赖注入的惯用写法就是 `file: UploadFile = File(...)`，此处调函数是必须的，
 # B008 属误报（Octop 也对 api/** 忽略 B008）。注意 services/ 下出现的 B008 是真问题，不放宽。
 "server/apps/chat_data_app/routers/**" = ["B008"]
+"server/apps/agent_app/routers/**" = ["B008"]

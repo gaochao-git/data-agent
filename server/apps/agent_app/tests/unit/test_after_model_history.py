@@ -9,7 +9,7 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.middleware.after_model_history import (
+from apps.agent_app.agent_core.middleware.after_model_history import (
     create_after_model_history_middleware,
 )
 
@@ -34,7 +34,7 @@ async def test_after_model_history_does_not_break_agent_when_persistence_fails(m
         raise RuntimeError("event store unavailable")
 
     monkeypatch.setattr(
-        "apps.agent_app.middleware.after_model_history.logger.warning",
+        "apps.agent_app.agent_core.middleware.after_model_history.logger.warning",
         lambda *args, **kwargs: errors.append(args),
     )
     middleware = create_after_model_history_middleware(fail)

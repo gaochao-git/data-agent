@@ -15,26 +15,26 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from langchain.agents.middleware import ToolErrorMiddleware
 
-from apps.agent_app import agent_runtime, data_agent
-from apps.agent_app.agent_runtime import normalize_response_tool_call_names
-from apps.agent_app.context.context_budget import (
+from apps.agent_app.agent_core import agent_runtime, data_agent
+from apps.agent_app.agent_core.agent_runtime import normalize_response_tool_call_names
+from apps.agent_app.agent_core.context.context_budget import (
     ContextBudget,
     build_runtime_context_summary_message,
     count_messages_tokens,
 )
-from apps.agent_app.middleware import (
+from apps.agent_app.agent_core.middleware import (
     context_compression,
     context_usage,
     message_integrity,
     tool_call_history_repair,
 )
-from apps.agent_app.middleware.context_compression import (
+from apps.agent_app.agent_core.middleware.context_compression import (
     build_context_compression_update,
     compress_messages_for_state,
 )
-from apps.agent_app.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
-from apps.agent_app.prompts.context_compression import build_context_compression_summary_prompt
-from apps.agent_app.tool_results import build_tool_result_recovery, merge_tool_result_recovery_artifact
+from apps.agent_app.agent_core.middleware.tool_call_normalizer import create_tool_call_name_normalizer_middleware
+from apps.agent_app.agent_core.prompts.context_compression import build_context_compression_summary_prompt
+from apps.agent_app.agent_core.tool_results import build_tool_result_recovery, merge_tool_result_recovery_artifact
 
 
 class FakeChatModel:
@@ -157,7 +157,7 @@ async def test_context_compression_compresses_completed_old_rounds_and_logs_toke
     logs = []
 
     monkeypatch.setattr(
-        "apps.agent_app.middleware.context_compression.logger.info", lambda *args, **kwargs: logs.append(args)
+        "apps.agent_app.agent_core.middleware.context_compression.logger.info", lambda *args, **kwargs: logs.append(args)
     )
     messages = []
     for index in range(6):
@@ -225,7 +225,7 @@ async def test_context_compression_update_replaces_persisted_messages():
 async def test_context_compression_replaces_history_even_when_summary_does_not_reduce_tokens(monkeypatch):
     logs = []
     monkeypatch.setattr(
-        "apps.agent_app.middleware.context_compression.logger.info",
+        "apps.agent_app.agent_core.middleware.context_compression.logger.info",
         lambda *args, **kwargs: logs.append(args),
     )
     messages = [
@@ -883,7 +883,7 @@ async def _fake_summary(text: str) -> str:
 
 @pytest.mark.asyncio
 async def test_chat_data_context_usage_middleware_keeps_tool_messages(monkeypatch):
-    from apps.agent_app.middleware import context_usage
+    from apps.agent_app.agent_core.middleware import context_usage
 
     original_tool_content = "订单 " * 5000
     recent_tool_content = "结果 " * 1000
@@ -938,7 +938,7 @@ async def test_chat_data_context_usage_middleware_keeps_tool_messages(monkeypatc
 
 @pytest.mark.asyncio
 async def test_chat_data_context_usage_middleware_merges_persisted_compression_summary(monkeypatch):
-    from apps.agent_app.middleware import context_usage
+    from apps.agent_app.agent_core.middleware import context_usage
 
     messages = []
     messages.append(
@@ -1099,7 +1099,7 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", fake_create_streaming_chat_model)
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
 
-    from apps.agent_app.runtime_options import AgentRuntimeOptions
+    from apps.agent_app.agent_core.runtime_options import AgentRuntimeOptions
 
     agent = data_agent.create_default_agent(
         agent_id="chat_data",

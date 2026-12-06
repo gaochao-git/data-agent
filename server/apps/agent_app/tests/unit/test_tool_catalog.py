@@ -2,9 +2,9 @@
 
 from types import SimpleNamespace
 
-from apps.agent_app.tools import catalog as catalog_module
-from apps.agent_app.tools.catalog import build_tool_catalog
-from apps.agent_app.tools.registry import SYSTEM_TOOL_APPROVALS
+from apps.agent_app.agent_core.tools import catalog as catalog_module
+from apps.agent_app.agent_core.tools.catalog import build_tool_catalog
+from apps.agent_app.agent_core.tools.registry import SYSTEM_TOOL_APPROVALS
 
 
 def test_tool_catalog_covers_builtin_and_middleware_tools():

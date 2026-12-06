@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from apps.agent_app import runtime_config as rc
-from apps.agent_app import runtime_options as ro
+from apps.agent_app.agent_core import runtime_config as rc
+from apps.agent_app.agent_core import runtime_options as ro
 
 
 def test_defaults_are_local_without_bash():

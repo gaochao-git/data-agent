@@ -7,6 +7,7 @@ import os
 from typing import Literal, cast
 
 from utils.logger import get_logger
+from utils.model_runtime import DEFAULT_CONTEXT_WINDOW  # noqa: F401  业务侧按模块属性引用，属有意重导出
 
 logger = get_logger(__name__)
 
@@ -101,7 +102,6 @@ OFFICE_PREVIEW_SOURCE_MAX_MB = read_positive_int_env("CHAT_DATA_OFFICE_PREVIEW_S
 # （压缩率不可控，限源大小无法预测产物；用户拍板 2026-09-19 限压缩后大小）。默认 50。
 # 消费者为 conversation_workspace 的目录打包下载，打包过程中边写边计量、超限即中止。
 WORKSPACE_ARCHIVE_MAX_MB = read_positive_int_env("CHAT_DATA_WORKSPACE_ARCHIVE_MAX_MB", 50)
-DEFAULT_CONTEXT_WINDOW = 128000
 
 # ---- 单一 ChatData Agent 运行配置 ----
 # ``workspace_backend``（隔离模式：本地/沙箱）只决定文件与执行环境；工具启停由
@@ -165,16 +165,14 @@ LLM_FIRST_TOKEN_TIMEOUT_SECONDS = read_positive_int_env("CHAT_DATA_LLM_FIRST_TOK
 
 
 def get_context_window(model_id: str | None) -> int:
-    """按模型名返回上下文窗口大小。
+    """按模型名返回上下文窗口大小（复用 Agent 模型运行时端口）。
 
-    无可用模型（注册表为空或全部停用）时回退缺省窗口：/config 是页面初始化
+    无可用模型（注册表为空或全部停用）时由端口回退缺省窗口：/config 是页面初始化
     请求，空清单必须正常返回（前端入口显示「请配置模型」），不得 500。
     """
-    from .llm_config import get_chat_data_model_config, get_chat_data_model_configs
+    from utils.model_runtime import get_context_window as _get_context_window
 
-    if not get_chat_data_model_configs():
-        return DEFAULT_CONTEXT_WINDOW
-    return int(get_chat_data_model_config(model_id).get("context_window") or DEFAULT_CONTEXT_WINDOW)
+    return _get_context_window(model_id)
 
 
 def get_context_compression_config() -> dict:
@@ -192,10 +190,11 @@ def is_context_usage_system_prompt_visible() -> bool:
 
 async def get_chat_data_runtime_config() -> dict:
     """读取智能问数前端运行时配置。"""
-    from .llm_config import get_chat_data_model_options
+    from utils.model_runtime import get_model_options
+
     from .setting_service import get_runtime_setting
 
-    model_options = get_chat_data_model_options()
+    model_options = get_model_options()
     default_model = model_options.get("default_model")
     return {
         "models": model_options["models"],

@@ -2,8 +2,8 @@
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from apps.agent_app.context import context_budget as cb
-from apps.agent_app.middleware import context_usage as cu
+from apps.agent_app.agent_core.context import context_budget as cb
+from apps.agent_app.agent_core.middleware import context_usage as cu
 
 
 def test_compact_token_usage_for_state_rejects_non_mapping():

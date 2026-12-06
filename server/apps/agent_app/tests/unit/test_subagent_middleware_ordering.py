@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.middleware.assembly import assemble_middleware
-from apps.agent_app.middleware.subagent_assembly import (
+from apps.agent_app.agent_core.middleware.assembly import assemble_middleware
+from apps.agent_app.agent_core.middleware.subagent_assembly import (
     SUBAGENT_MIDDLEWARE_CANONICAL_ORDER,
     assemble_subagent_middleware,
 )

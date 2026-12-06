@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage
 
-from apps.agent_app.middleware import subagents as subagents_module
+from apps.agent_app.agent_core.middleware import subagents as subagents_module
 
 
 def test_anonymous_equal_messages_keep_distinct_ids_across_live_and_snapshot():

@@ -4,8 +4,6 @@
 - semantic_quality_checker：跨模型辅助函数、声明键收集与关系边去噪；
 - chat_data_ossie_importer：旧根形状、无定位信息的 YAML 错误、枚举清洗、
   字典去重、空关联条件与校验清单计数；
-- semantic_conversation_context：空数据源上下文、未启用指标集、授权回退与
-  查询命中重叠去重；
 - semantic_ai_query_adapter / semantic_bi_query_adapter / query_plan_compiler /
   filter_compiler / query_plan / formatter / plan builder / repository 的
   单点防御分支。
@@ -32,7 +30,6 @@ from apps.chat_data_app.services.semantic.core.semantic_sql import filter_compil
 from apps.chat_data_app.services.semantic.run import chat_data_ossie_importer as importer
 from apps.chat_data_app.services.semantic.run import semantic_ai_query_adapter as ai_adapter
 from apps.chat_data_app.services.semantic.run import semantic_bi_query_adapter as bi_adapter
-from apps.chat_data_app.services.semantic.run import semantic_conversation_context as context_module
 from apps.chat_data_app.services.semantic.run import semantic_model_repository as repository
 from apps.chat_data_app.services.semantic.run import semantic_quality_checker as quality_checker
 from apps.chat_data_app.services.semantic.run import semantic_query_plan_builder as plan_builder
@@ -200,36 +197,6 @@ def test_append_dict_row_summarizes_more_than_five_items():
     importer._append_dict_row(checklist, item, plan)
 
     assert "等 6 项" in checklist[-1]["message"]
-
-
-# ---------------------------------------------------------------- conversation context
-
-
-def test_resolved_semantic_config_id_backfills_resolved_config():
-    assert context_module._resolved_semantic_config_id(None, {"semantic_config_id": "cfg"}) == "cfg"
-
-
-@pytest.mark.asyncio
-async def test_prepare_context_without_datasource_returns_empty_context(monkeypatch):
-    def _unexpected_manager():
-        raise AssertionError("空数据源不应加载数据源管理器")
-
-    monkeypatch.setattr(context_module, "get_datasource_manager", _unexpected_manager)
-
-    context = await context_module.prepare_semantic_conversation_context(
-        datasource_id="  ",
-        semantic_config_id="cfg",
-        user_id="u",
-    )
-
-    assert context.datasource_id is None
-    assert context.semantic_config_error == "未找到可用指标集: cfg"
-
-
-def test_semantic_config_error_reports_disabled_config():
-    assert context_module._semantic_config_error(semantic_config_id="cfg", resolved_config={"enabled": False}) == (
-        "当前指标集未启用: cfg"
-    )
 
 
 @pytest.fixture

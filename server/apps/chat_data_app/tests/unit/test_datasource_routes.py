@@ -2739,7 +2739,7 @@ def test_generate_datasource_column_dict_uses_llm(monkeypatch):
     manager = _FakeDatasourceManager()
     _mock_authenticated_user(monkeypatch, user_id="dict_generator", username="字典生成人")
     _mock_datasource_manager(monkeypatch, manager)
-    monkeypatch.setattr(column_dict_generate, "get_chat_data_llm", lambda **_kwargs: _FakeLlm())
+    monkeypatch.setattr(column_dict_generate, "create_llm", lambda **_kwargs: _FakeLlm())
 
     body = DatasourceColumnDictGenerateRequest(text="status 字段：1 表示有效，0 表示无效")
     resp = asyncio.run(generate_datasource_column_dict("ds_a", "t_a", "status", body, SimpleNamespace()))
@@ -2761,7 +2761,7 @@ def test_generate_datasource_column_dict_accepts_non_message_response(monkeypatc
     manager = _FakeDatasourceManager()
     _mock_authenticated_user(monkeypatch, user_id="dict_generator", username="字典生成人")
     _mock_datasource_manager(monkeypatch, manager)
-    monkeypatch.setattr(column_dict_generate, "get_chat_data_llm", lambda **_kwargs: _FakeLlm())
+    monkeypatch.setattr(column_dict_generate, "create_llm", lambda **_kwargs: _FakeLlm())
 
     resp = asyncio.run(
         generate_datasource_column_dict(
@@ -5151,7 +5151,7 @@ def test_routes_more_missing_branches_for_health_dict_cancel_and_tasks(monkeypat
             raise RuntimeError("llm failed")
 
     _mock_datasource_manager(monkeypatch, GenerateManager())
-    monkeypatch.setattr(column_dict_generate, "get_chat_data_llm", lambda **_kwargs: BadLlm())
+    monkeypatch.setattr(column_dict_generate, "create_llm", lambda **_kwargs: BadLlm())
     generated = _payload(
         asyncio.run(
             datasource_admin_routes.generate_datasource_column_dict(

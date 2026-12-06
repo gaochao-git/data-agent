@@ -8,7 +8,7 @@ from redis.exceptions import ResponseError
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.agent_app.run.redis_event_bus import (
+from apps.agent_app.agent_service.run.redis_event_bus import (
     RedisEventBus,
     RedisRunOwnerMismatchError,
     _is_stale_transport_error,
@@ -72,7 +72,7 @@ async def test_claim_owner_rebuilds_closed_transport_and_retries(monkeypatch):
     bus = RedisEventBus()
     bus._redis = current["client"]
     monkeypatch.setattr(
-        "apps.agent_app.run.redis_event_bus.RedisEventBus.redis",
+        "apps.agent_app.agent_service.run.redis_event_bus.RedisEventBus.redis",
         property(lambda _self: current["client"]),
     )
 
@@ -91,7 +91,7 @@ async def test_operation_runtime_error_is_not_retried(monkeypatch):
     bus = RedisEventBus()
     bus._redis = BrokenRedis()
     monkeypatch.setattr(
-        "apps.agent_app.run.redis_event_bus.RedisEventBus.redis",
+        "apps.agent_app.agent_service.run.redis_event_bus.RedisEventBus.redis",
         property(lambda _self: _self._redis),
     )
     with pytest.raises(RuntimeError, match="real logic error"):
@@ -140,7 +140,7 @@ async def test_read_run_rebuilds_closed_transport_and_retries(monkeypatch):
     bus = RedisEventBus()
     bus._read_redis = current["client"]
     monkeypatch.setattr(
-        "apps.agent_app.run.redis_event_bus.RedisEventBus.read_redis",
+        "apps.agent_app.agent_service.run.redis_event_bus.RedisEventBus.read_redis",
         property(lambda _self: current["client"]),
     )
 
@@ -158,7 +158,7 @@ async def test_read_run_does_not_retry_non_transport_error(monkeypatch):
     bus = RedisEventBus()
     bus._read_redis = BrokenReadRedis()
     monkeypatch.setattr(
-        "apps.agent_app.run.redis_event_bus.RedisEventBus.read_redis",
+        "apps.agent_app.agent_service.run.redis_event_bus.RedisEventBus.read_redis",
         property(lambda _self: _self._read_redis),
     )
     with pytest.raises(ValueError, match="bad read"):
@@ -324,7 +324,7 @@ def test_sentinel_mode_resolves_master_via_sentinel(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_REDIS_PASSWORD", encrypt_password("secret"))
 
     bus = RedisEventBus()
-    with patch("apps.agent_app.run.redis_event_bus.Sentinel") as sentinel_cls:
+    with patch("apps.agent_app.agent_service.run.redis_event_bus.Sentinel") as sentinel_cls:
         sentinel_cls.return_value.master_for.return_value = object()
         assert bus.redis is not None
 
@@ -357,7 +357,7 @@ def test_sentinel_mode_read_client_uses_relaxed_blocking_profile(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_REDIS_MASTER_NAME", "chatdata-master")
 
     bus = RedisEventBus()
-    with patch("apps.agent_app.run.redis_event_bus.Sentinel") as sentinel_cls:
+    with patch("apps.agent_app.agent_service.run.redis_event_bus.Sentinel") as sentinel_cls:
         sentinel_cls.return_value.master_for.return_value = object()
         _ = bus.redis
         _ = bus.read_redis
@@ -371,7 +371,7 @@ def test_sentinel_mode_read_client_uses_relaxed_blocking_profile(monkeypatch):
 
 def test_read_socket_timeout_always_exceeds_block_invariant():
     """读档 socket 超时下限恒大于 block，正常阻塞等待不会被误判超时。"""
-    from apps.agent_app.run.redis_event_bus import (
+    from apps.agent_app.agent_service.run.redis_event_bus import (
         REDIS_READ_BLOCK_SECONDS,
         REDIS_READ_SOCKET_TIMEOUT_SECONDS,
     )
@@ -387,7 +387,7 @@ def test_sentinel_mode_supports_distinct_encrypted_sentinel_password(monkeypatch
     monkeypatch.setenv("CHAT_DATA_REDIS_SENTINEL_PASSWORD", encrypt_password("sentinel-pwd"))
 
     bus = RedisEventBus()
-    with patch("apps.agent_app.run.redis_event_bus.Sentinel") as sentinel_cls:
+    with patch("apps.agent_app.agent_service.run.redis_event_bus.Sentinel") as sentinel_cls:
         sentinel_cls.return_value.master_for.return_value = object()
         assert bus.redis is not None
 
@@ -405,7 +405,7 @@ def test_sentinel_mode_without_sentinel_password_skips_sentinel_auth(monkeypatch
     monkeypatch.delenv("CHAT_DATA_REDIS_SENTINEL_PASSWORD", raising=False)
 
     bus = RedisEventBus()
-    with patch("apps.agent_app.run.redis_event_bus.Sentinel") as sentinel_cls:
+    with patch("apps.agent_app.agent_service.run.redis_event_bus.Sentinel") as sentinel_cls:
         sentinel_cls.return_value.master_for.return_value = object()
         assert bus.redis is not None
 
@@ -422,7 +422,7 @@ def test_sentinel_mode_supports_no_password(monkeypatch):
     monkeypatch.delenv("CHAT_DATA_REDIS_SENTINEL_PASSWORD", raising=False)
 
     bus = RedisEventBus()
-    with patch("apps.agent_app.run.redis_event_bus.Sentinel") as sentinel_cls:
+    with patch("apps.agent_app.agent_service.run.redis_event_bus.Sentinel") as sentinel_cls:
         sentinel_cls.return_value.master_for.return_value = object()
         assert bus.redis is not None
 
@@ -437,7 +437,7 @@ def test_sentinel_mode_selects_db(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_REDIS_DB", "3")
 
     bus = RedisEventBus()
-    with patch("apps.agent_app.run.redis_event_bus.Sentinel") as sentinel_cls:
+    with patch("apps.agent_app.agent_service.run.redis_event_bus.Sentinel") as sentinel_cls:
         sentinel_cls.return_value.master_for.return_value = object()
         assert bus.redis is not None
 
@@ -466,7 +466,7 @@ def test_invalid_sentinel_addr_raises(monkeypatch):
 
 
 def test_socket_keepalive_options_linux_keys(monkeypatch):
-    from apps.agent_app.run import redis_event_bus
+    from apps.agent_app.agent_service.run import redis_event_bus
 
     monkeypatch.setattr(redis_event_bus.socket, "TCP_KEEPIDLE", 4, raising=False)
     monkeypatch.setattr(redis_event_bus.socket, "TCP_KEEPINTVL", 5, raising=False)
@@ -475,7 +475,7 @@ def test_socket_keepalive_options_linux_keys(monkeypatch):
 
 
 def test_socket_keepalive_options_macos_fallback(monkeypatch):
-    from apps.agent_app.run import redis_event_bus
+    from apps.agent_app.agent_service.run import redis_event_bus
 
     monkeypatch.delattr(redis_event_bus.socket, "TCP_KEEPIDLE", raising=False)
     monkeypatch.setattr(redis_event_bus.socket, "TCP_KEEPALIVE", 16, raising=False)

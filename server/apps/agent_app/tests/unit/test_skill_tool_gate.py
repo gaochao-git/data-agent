@@ -5,10 +5,13 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import ToolMessage
 
-from apps.agent_app.contracts.mcp_tools import MCP_TOOL_CALL_TOOL_NAME
-from apps.agent_app.middleware.skill_prerequisite import SkillPrerequisiteMiddleware, merged_tool_required_skills
-from apps.agent_app.tools.skill import SKILL_TOOL_NAME, create_skill_tool
-from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime
+from apps.agent_app.agent_core.contracts.mcp_tools import MCP_TOOL_CALL_TOOL_NAME
+from apps.agent_app.agent_core.middleware.skill_prerequisite import (
+    SkillPrerequisiteMiddleware,
+    merged_tool_required_skills,
+)
+from apps.agent_app.agent_core.tools.skill import SKILL_TOOL_NAME, create_skill_tool
+from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 
 
 def _runtime(tmp_path) -> ConversationWorkspaceRuntime:
@@ -191,7 +194,7 @@ async def test_skill_gate_uses_state_through_real_agent_tool_node():
     from langchain_core.messages import AIMessage, HumanMessage
     from langchain_core.tools import tool as lc_tool
 
-    from apps.agent_app.agent_state import merge_loaded_skill_names
+    from apps.agent_app.agent_core.agent_state import merge_loaded_skill_names
 
     class _State(AgentState, total=False):
         loaded_skills: Annotated[list[str], merge_loaded_skill_names]

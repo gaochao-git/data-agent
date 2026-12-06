@@ -22,12 +22,12 @@ _RUNTIME_ENV = load_runtime_env(_SERVER_DIR)
 # 必须在导入应用模块前合并：部分模块导入期就会创建 HTTP 客户端/读取代理配置。
 merge_no_proxy()
 
-from apps.agent_app.context.context_budget import validate_context_budget_startup_config  # noqa: E402
-from apps.chat_data_app.bootstrap import initialize_chat_data_app  # noqa: E402
+from apps.agent_app.agent_core.context.context_budget import validate_context_budget_startup_config  # noqa: E402
+from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime  # noqa: E402
+from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_runtime  # noqa: E402
 from apps.chat_data_app.routers.dashboard_internal import router as chat_data_dashboard_internal_router  # noqa: E402
 from apps.chat_data_app.routers.query_internal import router as chat_data_internal_router  # noqa: E402
-from apps.chat_data_app.services.agent_run.agent_run_runtime import agent_run_runtime  # noqa: E402
-from apps.chat_data_app.services.agent_run.agent_schedule_runtime import agent_schedule_runtime  # noqa: E402
+from bootstrap import initialize_chat_data_app  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware
 from utils.checkpoint import probe_checkpoint_health, setup_checkpointer
 from utils.database import get_engine  # noqa: E402
@@ -45,7 +45,7 @@ chat_data_router = initialize_chat_data_app()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期管理"""
-    from apps.chat_data_app.services.llm_config import refresh_registry_cache
+    from apps.agent_app.agent_admin.services.llm_config import refresh_registry_cache
     from apps.chat_data_app.services.sql_run.runtime import interrupt_stale_query_tasks
     from utils.database import close_database
     from utils.logger import LoggerManager, configure_third_party_loggers
@@ -80,14 +80,14 @@ async def lifespan(app: FastAPI):
         await setup_checkpointer()
         await agent_run_runtime.start()
         run_started = True
-        await agent_schedule_runtime.start()
+        await get_agent_schedule_runtime().start()
         schedule_started = True
         yield
     finally:
         # 启动失败/正常退出都按相反顺序收口，单步失败不阻断后续清理。
         if schedule_started:
             try:
-                await agent_schedule_runtime.stop()
+                await get_agent_schedule_runtime().stop()
             except Exception:
                 logger.warning("agent_schedule_runtime 停止失败", exc_info=True)
         if run_started:
