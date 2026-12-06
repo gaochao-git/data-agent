@@ -1,10 +1,8 @@
 """chat_data 系统提示词数据上下文区的固化测试。
 
-2026-09-24 起静态注入链路下线（执行对象清单/方言改为 ``list_execution_targets``
-按需实时获取，语义模型选中信息并入当轮 Human 消息）；2026-11-10 恢复数据源组
-智能问数说明（``query_context``）静态注入——用户按数据源组维护的业务上下文，
-规则性内容每轮需遵守。本文件固化当前口径：数据上下文区 = 问数说明（可选） +
-项目上下文与问数说明（可选），其余历史注入字段（方言块/选中模型/旧 key）一律不出现。
+执行对象清单、方言与数据源组说明由查询 MCP 按需实时获取；语义模型选中信息
+并入当轮 Human 消息。数据上下文区只保留项目上下文，历史注入字段（方言块/
+选中模型/问数说明/旧 key）一律不出现。
 """
 
 from __future__ import annotations
@@ -26,38 +24,19 @@ def test_format_conversation_context_rejects_non_dict():
 def test_format_conversation_context_ignores_retired_context_keys():
     """旧上下文键都不再渲染。
 
-    执行对象清单/方言走 list_execution_targets，语义模型指定由输入框 @ 引用挂在
-    当轮 Human 消息；问数说明走新 key query_context（见带说明用例）。
+    执行对象清单/方言与数据源组说明走查询 MCP，语义模型指定由输入框 @ 引用挂在
+    当轮 Human 消息；系统提示词只保留项目上下文。
     """
     data_context = {
         "datasource_group_context": "数据源组说明",
         "legacy_context_note": "旧上下文说明",
+        "query_context": "本数据源组按机构分库，机构范围用 member_datasource_ids 控制",
         "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
     }
 
     text = agent_prompt._format_conversation_context(data_context)
 
     assert text == ""
-
-
-def test_format_conversation_context_includes_query_context():
-    """数据源组智能问数说明（2026-11-10 恢复静态注入）：带旧口径标题。"""
-    text = agent_prompt._format_conversation_context(
-        {
-            "query_context": "本数据源组按机构分库，机构范围用 member_datasource_ids 控制",
-        }
-    )
-
-    assert "### 数据源组智能问数说明" in text
-    assert "本数据源组按机构分库" in text
-    assert text == "### 数据源组智能问数说明\n本数据源组按机构分库，机构范围用 member_datasource_ids 控制"
-
-
-def test_format_conversation_context_query_context_only():
-    """只有问数说明时单独成段、不产生多余空行。"""
-    text = agent_prompt._format_conversation_context({"query_context": "只有一段约束"})
-
-    assert text == "### 数据源组智能问数说明\n只有一段约束"
 
 
 def test_format_conversation_context_empty_without_note():
@@ -121,13 +100,17 @@ def test_memory_block_only_in_main_agent_prompt():
 def test_system_prompt_uses_provided_skills_xml_or_empty_fallback():
     custom_xml = '<available_skills>\n  <skill name="demo" />\n</available_skills>'
 
-    assert custom_xml in agent_prompt.build_unified_system_prompt(AgentRuntimeOptions(), available_skills_xml=custom_xml)
+    assert custom_xml in agent_prompt.build_unified_system_prompt(
+        AgentRuntimeOptions(), available_skills_xml=custom_xml
+    )
     assert agent_prompt.EMPTY_AVAILABLE_SKILLS_XML in agent_prompt.build_unified_system_prompt(AgentRuntimeOptions())
 
 
 def test_system_prompt_environment_block_ignores_workspace_root():
     """环境块是纯静态目录树（含项目映射与 /mnt/skills），workspace_root 入参不参与拼装。"""
-    with_root = agent_prompt.build_unified_system_prompt(AgentRuntimeOptions(), workspace_root="/mnt/user-data/workspace")
+    with_root = agent_prompt.build_unified_system_prompt(
+        AgentRuntimeOptions(), workspace_root="/mnt/user-data/workspace"
+    )
 
     assert "## 环境" in with_root
     assert "├── workspace/   中间文件写入该工作区" in with_root
@@ -143,35 +126,23 @@ def test_system_prompt_environment_block_ignores_workspace_root():
 
 
 def test_system_prompt_omits_static_injection_content():
-    """历史静态注入字段仍不进系统提示词：方言块、语义模型选中段、旧 key 数据源组段。"""
+    """历史静态注入字段不进系统提示词：方言块、语义模型、问数说明、旧 key。"""
     prompt = agent_prompt.build_unified_system_prompt(
         AgentRuntimeOptions(),
         data_context={
             "datasource_group_context": "数据源组说明",
+            "query_context": "机构范围通过 member_datasource_ids 控制",
             "semantic_configs": [{"id": "cfg_1", "name": "交易域", "selected": True}],
         },
     )
 
     assert "### 数据源组智能问数说明" not in prompt
     assert "数据源组说明" not in prompt
+    assert "机构范围通过 member_datasource_ids 控制" not in prompt
     assert "## 方言上下文" not in prompt
     assert "当前数据库方言" not in prompt
     assert "## 当前语义模型" not in prompt
     assert "cfg_1" not in prompt
-
-
-def test_system_prompt_inlines_query_context():
-    """新 key query_context 渲染进数据上下文区（恢复注入的端到端形态）。"""
-    prompt = agent_prompt.build_unified_system_prompt(
-        AgentRuntimeOptions(),
-        data_context={
-            "query_context": "机构范围通过 member_datasource_ids 控制",
-        },
-    )
-
-    assert "# 数据上下文" in prompt
-    assert "### 数据源组智能问数说明" in prompt
-    assert "机构范围通过 member_datasource_ids 控制" in prompt
 
 
 def test_system_prompt_is_stable():

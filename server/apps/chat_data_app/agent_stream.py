@@ -119,6 +119,8 @@ from utils.logger import get_logger
 from utils.tool_call_markup import sanitize_message_payload
 from utils.workspace_system_paths import project_virtual_root
 
+from . import AGENT_ID
+
 # 运行准备与历史持久化层（源模块：agent_run_support），以下均为 handlers 内部直接使用的符号。
 from .agent_run_support import (
     USER_INPUT_OFFLOAD_THRESHOLD,
@@ -182,7 +184,6 @@ from .services.agent_run.message_compose import (
     build_file_attachment_text,
     select_vision_attachments,
 )
-from .services.datasource.manager import get_datasource_manager
 from .services.memory.conversation_memory_service import (
     after_agent_turn_with_memory,
     render_session_memory_block,
@@ -191,8 +192,6 @@ from .services.runtime_config import LLM_FIRST_TOKEN_TIMEOUT_SECONDS
 from .services.setting_service import get_runtime_setting
 
 logger = get_logger(__name__)
-
-AGENT_ID = "chat_data"
 
 
 class AgentRunStreamFailedError(RuntimeError):
@@ -1635,11 +1634,9 @@ async def _run_chat_data_agent_stream(
                 thread_id=thread_id,
             )
 
-    # 数据上下文区承载当前项目与数据源组说明。
+    # 数据上下文区只承载当前项目；数据源组说明由查询 MCP 随工具结果返回。
     data_context: Any = {}
     data_context.update(_project_data_context(project_context))
-    if query_context := await get_datasource_manager().get_query_context(datasource_id):
-        data_context["query_context"] = query_context
     available_skills_xml = await _load_runtime_skills_xml(
         user_id or "system",
         thread_id,

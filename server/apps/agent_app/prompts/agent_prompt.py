@@ -4,25 +4,16 @@ from ..runtime_options import AgentRuntimeOptions
 from .security_prompt import SECURITY_PROMPT
 
 # ---------------------------------------------------------------------------
-# 数据上下文格式化（问数与分析两套输入形态统一为一段文本）
+# 项目上下文格式化
 # ---------------------------------------------------------------------------
 
-# 2026-09-24 起静态注入链路下线：可用执行对象清单/方言由当前启用的查询插件
-# 通过 MCP 按需实时获取；语义模型选中信息由 agent_stream 并入当轮 Human
-# 消息（未选中即智能选择，按技能检索）。
-# 2026-11-10 恢复数据源组智能问数说明（query_context）静态注入：它是用户按
-# 数据源组维护的业务信息（datasource_group.query_context），属于每轮对话都要
-# 遵守的规则性内容，与执行对象清单（list_execution_targets）是两个独立功能、
-# 互不降级；只随会话绑定的数据源组出现、体量恒定。data_analyzing 工具返回里
-# 的 query_context 字段只是同一信息的透传，供查数现场引用；此处保证不查数的
-# 轮次也始终可见。
+# 执行对象清单、方言与数据源组说明均由查询 MCP 在调用时实时返回；
+# 语义模型选中信息由 agent_stream 并入当轮 Human 消息（未选中即智能选择，按技能检索）。
+# 系统提示词只保留与查询无关的项目上下文，避免重复投递业务口径。
 
 
 def _format_conversation_context(data_context: dict) -> str:
-    """格式化注入系统提示词的会话数据上下文。
-
-    项目上下文与智能问数说明相互独立，可各自存在；仅剩一段时不加空行。
-    """
+    """格式化注入系统提示词的项目上下文；无项目时返回空串。"""
     if not isinstance(data_context, dict):
         return "{}"
     parts: list[str] = []
@@ -36,9 +27,6 @@ def _format_conversation_context(data_context: dict) -> str:
             f"### 当前项目\n- 名称：{project_name}\n- 根目录：{project_root}"
             f"\n- 项目规则：{project_root}/AGENTS.md（存在时先读取）"
         )
-    query_context = str(data_context.get("query_context") or "").strip()
-    if query_context:
-        parts.append("### 数据源组智能问数说明\n" + query_context)
     return "\n\n".join(parts)
 
 

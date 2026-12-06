@@ -38,7 +38,7 @@ metadata:
 3. 只读取命中对象类型的 `file`（固定为 `object_types/<object_type>.yaml`）。
 4. 按对象类型文件 `source_tables[].file` 读取涉及的全部 `tables/<physical_table>.yaml`。
 5. 读取 `relation_types.yaml` 与 `query-guide.md`。
-6. 调用 `mcp_ontology_list_targets` 获取当前用户可查机构（`member_datasource_id`）。
+6. 调用 `mcp_ontology_list_targets` 获取当前用户可查机构（`member_datasource_id`），同时读取返回的 `dialect` 与 `query_context`；`query_context` 中的业务规则在本轮查询中必须遵守。
 
 项目没有定义的对象类型、关系或口径时先说明缺失，不要自行补造业务语义。
 一个对象类型文件只能定义一个对象类型；不得创建或读取聚合的 `object-types.yaml`。

@@ -143,15 +143,7 @@ def _stub_semantic_conversation_context(monkeypatch):
             size_mb = int(await self.get_runtime_setting("CHAT_DATA_MAX_UPLOAD_SIZE_MB", 50))
             return size_mb, size_mb * 1024 * 1024
 
-    class _DatasourceManager:
-        async def get_query_context(self, _datasource_id):
-            return ""
-
     monkeypatch.setattr(runtime_settings, "_provider", _RuntimeSettings())
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.get_datasource_manager",
-        lambda: _DatasourceManager(),
-    )
 
     async def noop_event_write(**_kwargs):
         return None
