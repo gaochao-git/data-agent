@@ -108,8 +108,9 @@ def user_runtime_dir(user_id: str) -> Path:
 def project_dir(project_directory: str) -> Path:
     """项目根目录：``CHAT_DATA_HOME/projects/<project_directory>``。
 
-    项目目录名直接使用创建时的项目名，保留中文等真实字符。路径段规则与智能体
-    工作区挂载共用 ``validate_project_directory_name``，避免两处口径漂移。
+    ``project_directory`` 是用户上传的一级目录名，同时作为智能体挂载名。
+    路径段规则与智能体工作区挂载共用 ``validate_project_directory_name``，
+    避免两处口径漂移。
     """
     return PROJECTS_DIR / validate_project_directory_name(project_directory)
 

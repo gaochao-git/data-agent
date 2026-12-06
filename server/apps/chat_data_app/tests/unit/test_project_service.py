@@ -1,8 +1,10 @@
 import asyncio
 import base64
 import io
+import shutil
 import zipfile
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -387,6 +389,95 @@ async def test_write_project_file_establishes_uploaded_directory(project_db):
         user_id="u1",
     )
     assert (project_dir("ontology") / "AGENTS.md").read_text(encoding="utf-8") == "root rules"
+
+
+@pytest.mark.asyncio
+async def test_update_project_establishes_uploaded_directory(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="更新导入项目"),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+
+    with pytest.raises(project_service.ProjectValidationError, match="同一个一级目录"):
+        await project_service.update_project(
+            project_id,
+            ProjectUpdateRequest(
+                project_name="更新导入项目",
+                project_files={"AGENTS.md": "root", "ontology/AGENTS.md": "rules"},
+            ),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+    updated = await project_service.update_project(
+        project_id,
+        ProjectUpdateRequest(
+            project_name="更新导入项目",
+            project_files={"ontology/AGENTS.md": "rules"},
+        ),
+        user_id="u1",
+        user_name="用户一",
+    )
+    assert updated["project_directory"] == "ontology"
+    assert (project_dir("ontology") / "AGENTS.md").read_text(encoding="utf-8") == "rules"
+    runtime = await project_service.get_runtime_context(project_id, user_id="u1")
+    assert runtime is not None
+    assert runtime.project_directory_name == "ontology"
+
+
+@pytest.mark.asyncio
+async def test_write_project_file_keeps_legacy_project_data_when_directory_is_empty(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="旧数据项目", project_files={"AGENTS.md": "old"}),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project_id = created["project_id"]
+    legacy_root = project_dir(project_id)
+    shutil.move(str(project_dir(created["project_name"])), str(legacy_root))
+    await project_service.project_dao.update_project_directory(
+        project_id=project_id,
+        project_directory="",
+        operator_id="system",
+        operator_name="system",
+        now=datetime.now(),
+    )
+
+    await project_service.write_project_file(
+        project_id,
+        file_path="ontology/new.md",
+        content="new",
+        user_id="u1",
+    )
+
+    assert (legacy_root / "AGENTS.md").read_text(encoding="utf-8") == "old"
+    assert (legacy_root / "ontology" / "new.md").read_text(encoding="utf-8") == "new"
+    project = await project_service.project_dao.get_project(project_id)
+    assert project is not None
+    assert project.project_directory == ""
+
+
+@pytest.mark.asyncio
+async def test_establish_project_directory_refuses_non_empty_root(project_db):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="非空项目", project_files={"AGENTS.md": "old"}),
+        user_id="u1",
+        user_name="用户一",
+    )
+    project = await project_service.project_dao.get_project(created["project_id"])
+    assert project is not None
+
+    with pytest.raises(project_service.ProjectValidationError, match="项目目录已有内容"):
+        await project_service._establish_project_directory(
+            project,
+            "ontology",
+            user_id="u1",
+            user_name="用户一",
+        )
+
+    assert (project_dir(created["project_name"]) / "AGENTS.md").read_text(encoding="utf-8") == "old"
 
 
 def test_project_mount_replaces_fixed_name_and_removes_renamed_link(tmp_path):

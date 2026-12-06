@@ -607,11 +607,10 @@ def _is_project_directory_established(project: ChatDataProject) -> bool:
     """项目存储根下是否已有内容。
 
     新建的空项目在首次导入目录时用上传文件夹名确定 ``project_directory``；
-    一旦根下已有内容（含旧项目），就保持现有目录，不再改名。
+    一旦根下已有内容（含 ``project_directory`` 为空、回退到 ``project_id`` 的
+    旧项目），就保持现有目录，不再改名。
     """
-    if not project.project_directory:
-        return False
-    root = project_dir(project.project_directory)
+    root = project_dir(_project_storage_directory(project))
     if not root.is_dir():
         return False
     return any(not entry.name.startswith(".") and not _is_project_system_file(entry.name) for entry in root.iterdir())
@@ -637,6 +636,11 @@ async def _establish_project_directory(
         if target.exists():
             raise ProjectValidationError(f"项目目录已存在: {name}")
         if current.exists():
+            if any(
+                not entry.name.startswith(".") and not _is_project_system_file(entry.name)
+                for entry in current.iterdir()
+            ):
+                raise ProjectValidationError("项目目录已有内容，无法确定上传目录")
             await asyncio.to_thread(shutil.rmtree, current)
         await project_dao.update_project_directory(
             project_id=project.project_id,
@@ -822,6 +826,87 @@ async def _apply_project_file_mutations(
         await _delete_project_file_locked(project_directory, path)
 
 
+async def _ensure_project_mount_for_update(
+    project: ChatDataProject,
+    *,
+    full_replace: dict[str, str] | None,
+    file_changes: list[dict[str, str]],
+    user_id: str,
+    user_name: str,
+) -> str:
+    """更新文件前确定上传目录；空项目首次带目录更新时自动定名。"""
+    mount_name = project.project_directory or ""
+    if _is_project_directory_established(project):
+        return mount_name
+    candidate_paths = list(full_replace) if full_replace is not None else [change["path"] for change in file_changes]
+    upload_directory = _project_upload_top_directory(candidate_paths) if candidate_paths else ""
+    if not upload_directory:
+        return mount_name
+    if any(len(PurePosixPath(path).parts) == 1 for path in candidate_paths):
+        raise ProjectValidationError("项目文件必须位于同一个一级目录下")
+    return await _establish_project_directory(project, upload_directory, user_id=user_id, user_name=user_name)
+
+
+def _strip_project_update_paths(
+    mount_name: str,
+    full_replace: dict[str, str] | None,
+    file_changes: list[dict[str, str]],
+    delete_paths: list[str],
+) -> tuple[dict[str, str] | None, list[dict[str, str]], list[str]]:
+    """把更新请求里的上传目录前缀剥掉，统一按项目根内相对路径落盘。"""
+    if not mount_name:
+        return full_replace, file_changes, delete_paths
+    if full_replace is not None:
+        full_replace = {_strip_upload_prefix(path, mount_name): content for path, content in full_replace.items()}
+    if file_changes:
+        file_changes = [
+            {
+                **change,
+                "path": _strip_upload_prefix(change["path"], mount_name),
+                "original_path": _strip_upload_prefix(change.get("original_path", ""), mount_name),
+            }
+            for change in file_changes
+        ]
+    if delete_paths:
+        delete_paths = [_strip_upload_prefix(path, mount_name) for path in delete_paths]
+    return full_replace, file_changes, delete_paths
+
+
+async def _apply_project_update_locked(
+    project_id: str,
+    project_directory: str,
+    data: dict[str, Any],
+    *,
+    full_replace: dict[str, str] | None,
+    file_changes: list[dict[str, str]],
+    delete_paths: list[str],
+    user_id: str,
+    user_name: str,
+) -> ChatDataProject:
+    """在项目锁内应用文件变更与元信息；失败时恢复原文件目录。"""
+    previous_files = await _read_project_files(project_directory)
+    try:
+        await _apply_project_file_mutations(
+            project_directory,
+            full_replace=full_replace,
+            file_changes=file_changes,
+            delete_paths=delete_paths,
+        )
+        updated = await _persist_project_update(
+            project_id,
+            data,
+            user_id=user_id,
+            user_name=user_name,
+        )
+    except Exception:
+        await _replace_project_files(project_directory, previous_files)
+        raise
+    if updated is None:
+        await _replace_project_files(project_directory, previous_files)
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    return updated
+
+
 async def _update_project_with_files(
     project: ChatDataProject,
     data: dict[str, Any],
@@ -834,43 +919,33 @@ async def _update_project_with_files(
 ) -> ChatDataProject:
     """在同一项目锁内写入文件和元信息；失败时恢复原文件目录。"""
     project_id = project.project_id
-    project_directory = _project_storage_directory(project)
-    mount_name = project.project_directory or ""
-    if full_replace is not None and mount_name:
-        full_replace = {_strip_upload_prefix(path, mount_name): content for path, content in full_replace.items()}
-    if file_changes and mount_name:
-        file_changes = [
-            {
-                **change,
-                "path": _strip_upload_prefix(change["path"], mount_name),
-                "original_path": _strip_upload_prefix(change.get("original_path", ""), mount_name),
-            }
-            for change in file_changes
-        ]
-    if delete_paths and mount_name:
-        delete_paths = [_strip_upload_prefix(path, mount_name) for path in delete_paths]
     async with _project_write_lock(project_id):
-        previous_files = await _read_project_files(project_directory)
-        try:
-            await _apply_project_file_mutations(
-                project_directory,
-                full_replace=full_replace,
-                file_changes=file_changes,
-                delete_paths=delete_paths,
-            )
-            updated = await _persist_project_update(
-                project_id,
-                data,
-                user_id=user_id,
-                user_name=user_name,
-            )
-        except Exception:
-            await _replace_project_files(project_directory, previous_files)
-            raise
-        if updated is None:
-            await _replace_project_files(project_directory, previous_files)
+        current = await project_dao.get_project(project_id)
+        if current is None:
             raise ProjectNotFoundError(f"项目不存在: {project_id}")
-        return updated
+        mount_name = await _ensure_project_mount_for_update(
+            current,
+            full_replace=full_replace,
+            file_changes=file_changes,
+            user_id=user_id,
+            user_name=user_name,
+        )
+        full_replace, file_changes, delete_paths = _strip_project_update_paths(
+            mount_name,
+            full_replace,
+            file_changes,
+            delete_paths,
+        )
+        return await _apply_project_update_locked(
+            project_id,
+            _project_storage_directory(current),
+            data,
+            full_replace=full_replace,
+            file_changes=file_changes,
+            delete_paths=delete_paths,
+            user_id=user_id,
+            user_name=user_name,
+        )
 
 
 async def update_project(
