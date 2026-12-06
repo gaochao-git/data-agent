@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from auth import AuthenticationError
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response, error_response
@@ -16,11 +15,9 @@ from ..schema import (
     SemanticConfigBatchToggleRequest,
     SemanticConfigCreateRequest,
     SemanticConfigUpdateRequest,
-    SemanticHistoryLearningRequest,
     SemanticOssieImportRequest,
 )
 from ..services.datasource.manager import get_datasource_manager
-from ..services.llm_config import get_chat_data_llm
 from ..services.semantic.run.chat_data_ossie_importer import build_model_checklist, plan_column_dict_fills
 from ..services.semantic.run.semantic_config_service import (
     OssieImportWriteError as _OssieImportWriteError,
@@ -40,23 +37,11 @@ from ..services.semantic.run.semantic_config_service import (
 from ..services.semantic.run.semantic_config_service import (
     load_semantic_physical_columns as _load_physical_columns,
 )
-from ..services.semantic.run.semantic_history_learning_service import (
-    SemanticHistoryLearningService,
-    _load_history_conversation_context,
-    build_semantic_history_learning_service,
-)
-from ..services.semantic.run.semantic_history_learning_service import (
-    _generate_history_learning_suggestions_by_llm as _service_generate_history_learning_suggestions_by_llm,
-)
-from ..services.semantic.run.semantic_history_learning_service import (
-    _history_belongs_to_config as _service_history_belongs_to_config,
-)
 from ..services.semantic.run.semantic_quality_checker import (
     check_cross_model_metrics,
     get_semantic_quality_checker,
     grade_for_score,
 )
-from ..services.sql_run.parser import SqlParseResult, extract_physical_tables
 from .dependencies import _get_current_user
 
 logger = get_logger(__name__)
@@ -116,53 +101,6 @@ async def _get_admin_semantic_configs(
         for config in (configs or [])
         if is_public_semantic_config(config)
     ]
-
-
-def _history_table_parser(sql: str, source_type: str) -> SqlParseResult:
-    return extract_physical_tables(sql, source_type=source_type)
-
-
-def _history_belongs_to_config(
-    query_type: str,
-    task_payload: dict[str, Any],
-    sql: str,
-    config_id: str,
-    config: dict[str, Any],
-    source_type: str,
-) -> tuple[bool, str, list[str], str]:
-    """判断历史记录是否属于当前指标集。"""
-    return _service_history_belongs_to_config(
-        query_type,
-        task_payload,
-        sql,
-        config_id,
-        config,
-        source_type,
-        table_parser=_history_table_parser,
-    )
-
-
-async def _generate_history_learning_suggestions_by_llm(
-    datasource: dict[str, Any],
-    config: dict[str, Any],
-    samples: list[dict[str, Any]],
-) -> dict[str, list[dict[str, Any]]]:
-    """调用大模型基于历史生成指标集维护建议。"""
-    return await _service_generate_history_learning_suggestions_by_llm(
-        datasource,
-        config,
-        samples,
-        llm_factory=get_chat_data_llm,
-    )
-
-
-def _build_history_learning_service() -> SemanticHistoryLearningService:
-    """构建历史学习服务。"""
-    return build_semantic_history_learning_service(
-        context_loader=_load_history_conversation_context,
-        suggestion_loader=_generate_history_learning_suggestions_by_llm,
-        history_matcher=_history_belongs_to_config,
-    )
 
 
 @router.get("/datasources/{datasource_id}/semantic-configs")
@@ -598,82 +536,6 @@ def _normalize_conflict_actions(payload: SemanticOssieImportRequest) -> tuple[di
     if invalid_actions:
         return actions, f"conflict_actions 只支持 replace/skip，收到: {'、'.join(invalid_actions)}"
     return actions, None
-
-
-async def _learn_semantic_config_from_history_route(
-    datasource_id: str,
-    config_id: str,
-    payload: SemanticHistoryLearningRequest,
-    request: Request,
-    *,
-    admin_manage: bool = False,
-) -> JSONResponse:
-    """基于当前指标集的智能问数/可视化查询历史生成维护建议。"""
-    try:
-        current_user = _get_current_user(request)
-        user_id = str(current_user.user_id)
-        ds_manager = get_datasource_manager()
-        datasource = await ds_manager.get_datasource_async(datasource_id)
-        if not datasource:
-            return business_response(
-                msg=f"数据源不存在: {datasource_id}", code=ErrorCode.CHATDATA_NOT_FOUND, status="error"
-            )
-        config = await get_semantic_config_service().get_config_async(datasource_id, config_id)
-        if not config:
-            return business_response(
-                msg=f"语义配置不存在: {config_id}", code=ErrorCode.CHATDATA_NOT_FOUND, status="error"
-            )
-        if not can_mutate_semantic_config(config, user_id, admin_manage):
-            return business_response(
-                msg="无权限操作该指标集", code=ErrorCode.CHATDATA_SEMANTIC_CONFIG_PERMISSION_DENIED, status="error"
-            )
-
-        data = await _build_history_learning_service().learn(
-            datasource_id=datasource_id,
-            config_id=config_id,
-            user_id=user_id,
-            datasource=datasource,
-            config=config,
-            days=payload.days,
-            limit=payload.limit,
-            sources=payload.sources,
-            include_failed=payload.include_failed,
-        )
-        return business_response(data=data, msg="学习完成")
-    except AuthenticationError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message) from e
-    except ValueError as e:
-        return business_response(msg=str(e), code=ErrorCode.CHATDATA_VALIDATION_FAILED, status="error")
-    except Exception as e:
-        logger.error("历史学习失败: datasource_id=%s config_id=%s error=%s", datasource_id, config_id, e, exc_info=True)
-        return error_response(e, fallback="历史学习失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
-
-
-@router.post("/datasources/{datasource_id}/semantic-configs/{config_id}/history-learning")
-async def learn_semantic_config_from_history(
-    datasource_id: str,
-    config_id: str,
-    payload: SemanticHistoryLearningRequest,
-    request: Request,
-) -> JSONResponse:
-    """基于个人指标集的查询历史生成维护建议。"""
-    return await _learn_semantic_config_from_history_route(
-        datasource_id, config_id, payload, request, admin_manage=False
-    )
-
-
-@router.post("/admin/datasources/{datasource_id}/semantic-configs/{config_id}/history-learning")
-async def learn_admin_semantic_config_from_history(
-    datasource_id: str,
-    config_id: str,
-    payload: SemanticHistoryLearningRequest,
-    request: Request,
-) -> JSONResponse:
-    """后台基于公共指标集的查询历史生成维护建议。"""
-    _get_current_user(request)
-    return await _learn_semantic_config_from_history_route(
-        datasource_id, config_id, payload, request, admin_manage=True
-    )
 
 
 _SEMANTIC_UPDATE_PLAIN_FIELDS = ("name", "description", "business_notes", "enabled")

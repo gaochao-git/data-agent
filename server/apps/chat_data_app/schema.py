@@ -864,24 +864,6 @@ class SemanticConfigBatchToggleRequest(BaseModel):
     enabled: bool = Field(..., description="目标启用状态")
 
 
-_ALL_LEARNING_SOURCES: list[Literal["agent", "builder", "sql"]] = ["agent", "builder", "sql"]
-
-
-def _all_learning_sources() -> list[Literal["agent", "builder", "sql"]]:
-    return list(_ALL_LEARNING_SOURCES)
-
-
-class SemanticHistoryLearningRequest(BaseModel):
-    """从当前指标集查询历史生成维护建议。"""
-
-    days: int = Field(default=7, ge=1, le=90, description="学习最近多少天的历史")
-    limit: int = Field(default=50, ge=1, le=200, description="最大学习历史条数")
-    sources: list[Literal["agent", "builder", "sql"]] = Field(
-        default_factory=_all_learning_sources, description="学习来源"
-    )
-    include_failed: bool = Field(default=True, description="是否包含失败的智能问数/可视化查询")
-
-
 class AgentEvaluationCaseItem(BaseModel):
     """评测集单条用例。"""
 

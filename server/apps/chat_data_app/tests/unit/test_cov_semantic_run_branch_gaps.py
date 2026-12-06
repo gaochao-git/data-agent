@@ -2,8 +2,6 @@
 
 覆盖目标（均来自全量覆盖率审计的缺失弧）：
 - semantic_quality_checker：跨模型辅助函数、声明键收集与关系边去噪；
-- semantic_history_learning_service：表达式字段提取、人工复核原因、样本组装、
-  跳过计数与 LLM 失败透传；
 - chat_data_ossie_importer：旧根形状、无定位信息的 YAML 错误、枚举清洗、
   字典去重、空关联条件与校验清单计数；
 - semantic_conversation_context：空数据源上下文、未启用指标集、授权回退与
@@ -35,7 +33,6 @@ from apps.chat_data_app.services.semantic.run import chat_data_ossie_importer as
 from apps.chat_data_app.services.semantic.run import semantic_ai_query_adapter as ai_adapter
 from apps.chat_data_app.services.semantic.run import semantic_bi_query_adapter as bi_adapter
 from apps.chat_data_app.services.semantic.run import semantic_conversation_context as context_module
-from apps.chat_data_app.services.semantic.run import semantic_history_learning_service as history_module
 from apps.chat_data_app.services.semantic.run import semantic_model_repository as repository
 from apps.chat_data_app.services.semantic.run import semantic_quality_checker as quality_checker
 from apps.chat_data_app.services.semantic.run import semantic_query_plan_builder as plan_builder
@@ -132,84 +129,6 @@ def test_cross_model_helpers_ignore_blank_model_and_non_dict_config():
     assert quality_checker._collect_metric_owners(
         ["junk", {"name": "m", "metrics": [{"name": "x", "expression": "SUM(a)"}]}]
     ) == {"x": {"m": "SUM(A)"}}
-
-
-# ---------------------------------------------------------------- history learning
-
-
-def test_extract_expression_columns_skips_blank_backtick_token():
-    assert history_module._extract_expression_columns("` `") == set()
-
-
-def test_dimension_review_reasons_flags_missing_column():
-    assert history_module._dimension_review_reasons({"name": "d"}, "", {}) == ["缺少字段名，需要人工确认"]
-
-
-def test_metric_review_reasons_flags_missing_expression():
-    assert history_module._metric_review_reasons({"name": "m"}, "", {}) == ["缺少指标表达式，需要人工确认"]
-
-
-def test_history_suggestion_review_reasons_flags_missing_table():
-    reasons = history_module._history_suggestion_review_reasons({"name": "m"}, "metrics", {})
-    assert reasons[0] == "缺少表名，需要人工确认"
-
-
-def test_build_sample_attaches_builder_config():
-    execution = SimpleNamespace(
-        execution_id="e1",
-        task_id="t1",
-        sql_status="succeeded",
-        sql_text="select 1",
-        error_message=None,
-        finished_time=None,
-        started_time=None,
-        create_time=None,
-    )
-    task = SimpleNamespace(error_message="")
-    payload = {"conversation_id": "c1", "query_text": "q", "builder_config": {"mainTable": "orders"}}
-
-    sample = history_module.SemanticHistoryLearningService._build_sample(
-        execution, task, payload, "builder", ["orders"]
-    )
-
-    assert sample["builder_config"] == {"mainTable": "orders"}
-
-
-def test_record_config_skip_ignores_unknown_reason():
-    skipped = {"semantic_config": 0}
-    stats = {"builder": {"scanned": 0, "matched": 0, "skipped": 0}}
-
-    history_module.SemanticHistoryLearningService._record_config_skip(
-        "builder",
-        "unknown_reason",
-        skipped,
-        stats,
-        "ds",
-        "cfg",
-        SimpleNamespace(sql_text="select 1"),
-        "",
-    )
-
-    assert skipped == {"semantic_config": 1}
-    assert stats["builder"]["skipped"] == 1
-
-
-@pytest.mark.asyncio
-async def test_generate_history_suggestions_reraises_llm_failure():
-    class _FailingLLM:
-        async def ainvoke(self, _messages):
-            raise RuntimeError("llm down")
-
-    def factory(**_kwargs):
-        return _FailingLLM()
-
-    with pytest.raises(RuntimeError, match="llm down"):
-        await history_module._generate_history_learning_suggestions_by_llm(
-            {"id": "ds", "ds_tables": []},
-            {"id": "cfg", "metrics": [], "dimensions": []},
-            [{"execution_id": "e1", "source": "sql", "sql": "select 1"}],
-            llm_factory=factory,
-        )
 
 
 # ---------------------------------------------------------------- ossie importer

@@ -4508,48 +4508,6 @@
         "title": "SemanticDimension",
         "type": "object"
       },
-      "SemanticHistoryLearningRequest": {
-        "description": "从当前指标集查询历史生成维护建议。",
-        "properties": {
-          "days": {
-            "default": 7,
-            "description": "学习最近多少天的历史",
-            "maximum": 90.0,
-            "minimum": 1.0,
-            "title": "Days",
-            "type": "integer"
-          },
-          "include_failed": {
-            "default": true,
-            "description": "是否包含失败的智能问数/可视化查询",
-            "title": "Include Failed",
-            "type": "boolean"
-          },
-          "limit": {
-            "default": 50,
-            "description": "最大学习历史条数",
-            "maximum": 200.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "sources": {
-            "description": "学习来源",
-            "items": {
-              "enum": [
-                "agent",
-                "builder",
-                "sql"
-              ],
-              "type": "string"
-            },
-            "title": "Sources",
-            "type": "array"
-          }
-        },
-        "title": "SemanticHistoryLearningRequest",
-        "type": "object"
-      },
       "SemanticMetric": {
         "description": "语义层指标定义",
         "properties": {
@@ -7173,73 +7131,6 @@
           }
         ],
         "summary": "Update Admin Semantic Config",
-        "tags": [
-          "ChatData 语义模型"
-        ]
-      }
-    },
-    "/api/chatdata/admin/datasources/{datasource_id}/semantic-configs/{config_id}/history-learning": {
-      "post": {
-        "description": "后台基于公共指标集的查询历史生成维护建议。",
-        "operationId": "learn_admin_semantic_config_from_history_api_chatdata_admin_datasources__datasource_id__semantic_configs__config_id__history_learning_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SemanticHistoryLearningRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Learn Admin Semantic Config From History",
         "tags": [
           "ChatData 语义模型"
         ]
@@ -16376,73 +16267,6 @@
           }
         ],
         "summary": "Update Semantic Config",
-        "tags": [
-          "ChatData 语义模型"
-        ]
-      }
-    },
-    "/api/chatdata/datasources/{datasource_id}/semantic-configs/{config_id}/history-learning": {
-      "post": {
-        "description": "基于个人指标集的查询历史生成维护建议。",
-        "operationId": "learn_semantic_config_from_history_api_chatdata_datasources__datasource_id__semantic_configs__config_id__history_learning_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "datasource_id",
-            "required": true,
-            "schema": {
-              "title": "Datasource Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SemanticHistoryLearningRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Learn Semantic Config From History",
         "tags": [
           "ChatData 语义模型"
         ]

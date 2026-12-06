@@ -4,12 +4,10 @@ from .context_compression import (
     CONTEXT_COMPRESSION_SUMMARY_PROMPT,
     build_context_compression_summary_prompt,
 )
-from .history_learning import build_history_learning_prompt
 from .security_prompt import SECURITY_PROMPT
 
 __all__ = [
     "CONTEXT_COMPRESSION_SUMMARY_PROMPT",
     "SECURITY_PROMPT",
     "build_context_compression_summary_prompt",
-    "build_history_learning_prompt",
 ]

@@ -2,7 +2,7 @@
 
 覆盖 2026-09-18 审计出的 15 条未覆盖分支弧：
 列表路由数据源不存在出口、Ossie 预览错误透传、质量检查路由的 modeled_tables
-收集循环各分支、导入路由 replace 写入失败回滚、历史学习权限拒绝。
+收集循环各分支、导入路由 replace 写入失败回滚。
 """
 
 import json
@@ -168,29 +168,3 @@ async def test_import_route_rolls_back_when_replace_write_fails(monkeypatch):
     payload = SimpleNamespace(conflict_actions={"产品分类模型": "replace"})
     resp = await semantic_config.import_admin_ossie_semantic_configs("ds_a", payload, _REQUEST)
     assert "更新配置失败" in _body(resp)["msg"]
-
-
-# ---------------------------------------------------------------- 历史学习：权限拒绝
-
-
-@pytest.mark.asyncio
-async def test_history_learning_rejects_without_permission(monkeypatch):
-    """can_mutate_semantic_config=False → 权限拒绝出口（933->934）。"""
-    _patch_user(monkeypatch)
-
-    class _Mgr:
-        async def get_datasource_async(self, _ds_id):
-            return {"id": "ds_a"}
-
-    class _Service:
-        async def get_config_async(self, _ds_id, _cfg_id):
-            return {"id": "cfg_a"}
-
-    monkeypatch.setattr(semantic_config, "get_datasource_manager", lambda: _Mgr())
-    monkeypatch.setattr(semantic_config, "get_semantic_config_service", lambda: _Service())
-    monkeypatch.setattr(semantic_config, "can_mutate_semantic_config", lambda _c, _u, _admin: False)
-
-    resp = await semantic_config._learn_semantic_config_from_history_route(
-        "ds_a", "cfg_a", SimpleNamespace(), _REQUEST, admin_manage=True
-    )
-    assert _body(resp)["msg"] == "无权限操作该指标集"

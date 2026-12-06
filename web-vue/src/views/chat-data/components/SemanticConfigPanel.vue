@@ -35,9 +35,8 @@ import {
   normalizeSemanticRelationship,
   syncRelationshipColumnsFromConditions,
 } from '../utils'
-import type { DatasourceColumnDictPayload, DatasourceSemanticHealthResult, SemanticHistoryLearningSuggestion } from '../api'
+import type { DatasourceColumnDictPayload, DatasourceSemanticHealthResult } from '../api'
 import SemanticHealthModal from './semantic/SemanticHealthModal.vue'
-import SemanticHistoryLearningDialog from './semantic/SemanticHistoryLearningDialog.vue'
 import BusinessNotesDialog from './semantic/BusinessNotesDialog.vue'
 import ColumnDictEditDialog from './semantic/ColumnDictEditDialog.vue'
 import TablePreviewDialog from './semantic/TablePreviewDialog.vue'
@@ -74,7 +73,6 @@ import {
   canManageConfig,
   copyDimensionRuntimeConfig,
   deriveScopeFromConfig,
-  extractExpressionColumns,
   formatConfigOperator,
   formatJoinTypeLabel,
   formatRelationshipTypeLabel,
@@ -156,7 +154,6 @@ const sourceTablePanelCollapsed = ref(false)
 const resizingSourcePanel = ref(false)
 let resizeStartX = 0
 let resizeStartWidth = 0
-const showHistoryLearningDialog = ref(false)
 // 空态引导：管理员=自助建模型；用户侧按后台功能开关决定「引导建模型」还是「联系管理员」
 const emptyStateHint = computed(() => {
   if (props.adminMode) return '手动创建模型，或根据物理表一键初始化基础模型'
@@ -198,9 +195,6 @@ const isActiveConfigDirty = computed(() => {
   if (!saved) return false
   return buildConfigSignature(activeConfig.value) !== saved
 })
-
-// 历史学习入口开关：当前阶段暂停暴露（组件与后端 API 均保留，置 true 即恢复）
-const SHOW_HISTORY_LEARNING_ENTRY = false
 
 // 语义模型健康校验（管理员入口，校验范围=当前数据源的缓存表结构 + 全部语义模型）
 const checkingHealth = ref(false)
@@ -1333,11 +1327,6 @@ const hasMultiTables = (configId: string) => {
   return getScopeEntries(configId).length > 1
 }
 
-const getFirstPhysicalColumnFromExpression = (tableName: string, expression: string) => {
-  const columns = extractExpressionColumns(expression)
-  return columns.find(column => hasPhysicalColumn(tableName, column)) || ''
-}
-
 const getTableColumnType = (tableName: string, columnName: string) => {
   const normalizedColumn = (columnName || '').trim()
   if (!tableName || !normalizedColumn) return ''
@@ -1701,109 +1690,6 @@ const confirmMetricExpand = () => {
   ElMessage.success(`已扩展 ${selectedOptions.length} 个原子指标，保存后生效`)
 }
 
-const openHistoryLearningDialog = () => {
-  if (!activeConfig.value) return
-  showHistoryLearningDialog.value = true
-}
-
-const getFirstScopeEntryByPhysicalTable = (tableName: string) => {
-  const configId = activeConfig.value?.id
-  if (!configId) return null
-  return getScopeEntries(configId).find(entry => entry.table === tableName) || null
-}
-
-const buildHistoryFieldKey = (entry: TableScopeEntry, suggestion: SemanticHistoryLearningSuggestion, mode: 'metric' | 'dimension') => {
-  const fieldName = normalizeFieldName(suggestion.field_name || suggestion.column || suggestion.name || '')
-  return buildFieldRowKey(entry.alias, fieldName, `#learn_${mode}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
-}
-
-const acceptHistoryMetric = (suggestion: SemanticHistoryLearningSuggestion) => {
-  const tableName = (suggestion.table || '').trim()
-  const fieldName = normalizeFieldName(suggestion.field_name || suggestion.name || '')
-  const displayName = (suggestion.name || '').trim()
-  const expression = (suggestion.expression || '').trim()
-  const sourceColumn = getFirstPhysicalColumnFromExpression(tableName, expression)
-  if (!displayName) {
-    ElMessage.warning('候选指标缺少名称')
-    return
-  }
-  if (suggestion.needs_review || !tableName || !fieldName || !sourceColumn) {
-    ElMessage.warning(suggestion.review_reason || '候选指标缺少表或表达式物理字段，请人工确认后再采纳')
-    return
-  }
-  const entry = getFirstScopeEntryByPhysicalTable(tableName)
-  if (!entry) {
-    ElMessage.warning('候选指标所属表不在当前模型配置中')
-    return
-  }
-  if (isDisplayNameTaken(displayName)) {
-    ElMessage.warning(`指标名称重复：${displayName}`)
-    return
-  }
-  const config = derivedMetricConfig.value
-  if (!config) {
-    ElMessage.warning('未找到当前模型配置')
-    return
-  }
-  const columnType = getTableColumnType(tableName, sourceColumn)
-  const metric: SemanticMetric = {
-    name: displayName,
-    field_name: getUniqueMetricFieldName(entry.alias, fieldName),
-    table: tableName,
-    table_alias: entry.alias,
-    expression: expression || buildMetricExpression(isNumericColumnType(columnType) ? 'SUM' : 'COUNT', sourceColumn),
-    data_type: getMetricDataType(columnType),
-    filter: '',
-    description: '',
-    metadata_supplement: '',
-  }
-  updateConfig(config.id, { metrics: [...config.metrics, metric] })
-  void refreshFieldColumnDictVisibleMap()
-  ElMessage.success('已采纳到指标列表，保存后生效')
-}
-
-const acceptHistoryDimension = (suggestion: SemanticHistoryLearningSuggestion) => {
-  const tableName = (suggestion.table || '').trim()
-  const columnName = normalizeFieldName(suggestion.column || suggestion.field_name || '')
-  const displayName = (suggestion.name || '').trim()
-  if (!displayName) {
-    ElMessage.warning('候选维度缺少名称')
-    return
-  }
-  if (suggestion.needs_review || !tableName || !columnName) {
-    ElMessage.warning(suggestion.review_reason || '候选维度缺少表或字段，请人工确认后再采纳')
-    return
-  }
-  const entry = getFirstScopeEntryByPhysicalTable(tableName)
-  if (!entry) {
-    ElMessage.warning('候选维度所属表不在当前模型配置中')
-    return
-  }
-  if (fieldRows.value.some(row => ((row.displayName || '').trim() || row.column) === displayName)) {
-    ElMessage.warning(`显示名称重复：${displayName}`)
-    return
-  }
-  const columnType = getTableColumnType(tableName, columnName)
-  fieldRows.value.push({
-    key: buildHistoryFieldKey(entry, suggestion, 'dimension'),
-    table: tableName,
-    tableAlias: entry.alias,
-    column: getUniqueCustomFieldName(entry.alias, columnName),
-    sourceColumn: columnName,
-    columnType,
-    displayName,
-    columnComment: getTableColumnComment(tableName, columnName),
-    description: '',
-    metadataSupplement: '',
-    logicalType: suggestion.logical_type || inferLogicalType(columnType),
-    expression: (suggestion.expression || quoteIdentifier(columnName)).trim(),
-    isDimension: true,
-    isCustom: true,
-  })
-  void refreshFieldColumnDictVisibleMap()
-  ElMessage.success('已采纳到字段配置草稿，保存后生效')
-}
-
 const removeFieldRow = (row: FieldConfigRow) => {
   fieldRows.value = fieldRows.value.filter(item => item.key !== row.key)
 }
@@ -2160,14 +2046,6 @@ defineExpose({
                   <template v-else>
                     <i :class="['fa-solid mr-1', activeConfig.enabled ? 'fa-circle-check' : 'fa-circle-pause']"></i>{{ activeConfig.enabled ? '已启用' : '已禁用' }}
                   </template>
-                </button>
-                <button
-                  v-if="SHOW_HISTORY_LEARNING_ENTRY"
-                  class="px-3 py-1.5 rounded-md text-xs whitespace-nowrap border border-gray-200 bg-white text-gray-600 transition-all duration-150 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                  :disabled="!activeConfig || !canManageConfig(activeConfig)"
-                  @click="openHistoryLearningDialog"
-                >
-                  <i class="fa-solid fa-graduation-cap mr-1"></i>历史学习
                 </button>
                 <button
                   :class="[
@@ -2748,15 +2626,6 @@ defineExpose({
       :configs="configs"
       :enabled="batchToggleEnabled"
       @confirm="applyBatchToggle"
-    />
-
-    <SemanticHistoryLearningDialog
-      v-model:visible="showHistoryLearningDialog"
-      :datasource-id="props.datasourceId"
-      :config="activeConfig"
-      :admin-mode="props.adminMode"
-      @accept-metric="acceptHistoryMetric"
-      @accept-dimension="acceptHistoryDimension"
     />
 
     <AddFieldDialog
