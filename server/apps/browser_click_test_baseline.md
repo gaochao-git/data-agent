@@ -1,6 +1,6 @@
 # ChatData 浏览器点击测试基线
 
-> 本文档只维护浏览器测试用例、前置条件和判定标准，不记录每轮执行结果。执行结果写入 `browser_click_test_runs/<date>.md`。
+> 本文档只维护浏览器测试用例、前置条件和判定标准，不记录每轮执行结果。执行结果写入 `../../browser_click_test_runs/<date>.md`。
 >
 > 每条用例都必须通过页面操作完成；执行时记录页面结果、关键请求路径和最终状态到执行报告。
 >
@@ -694,7 +694,7 @@ ChatData
 
 - 角色：`USER_A`
 - 前置：打开数据智能体。
-- 操作：点击“新建会话”但不发送消息；在不选择执行对象的情况下发送“这个项目是干什么的”等不触发数据查询的项目说明问题；点击推荐问题发送，或输入需要数据查询的问题发送第一条消息；在输入框粘贴一张剪贴板图片（合成 `ClipboardEvent` 并用 `Object.defineProperty` 注入 `clipboardData` 文件，见 `browser_click_test_runs/2026-11-02.md` §5.14 手法），再粘贴一段纯文本对照；点击图片芯片上的移除按钮。
+- 操作：点击“新建会话”但不发送消息；在不选择执行对象的情况下发送“这个项目是干什么的”等不触发数据查询的项目说明问题；点击推荐问题发送，或输入需要数据查询的问题发送第一条消息；在输入框粘贴一张剪贴板图片（合成 `ClipboardEvent` 并用 `Object.defineProperty` 注入 `clipboardData` 文件，见 `../../browser_click_test_runs/2026-11-02.md` §5.14 手法），再粘贴一段纯文本对照；点击图片芯片上的移除按钮。
 - 预期：仅点击新建不创建服务端会话；项目切换和普通提问不依赖执行对象，不出现“请选择执行对象”，执行对象只在查询工具真正执行时参与范围选择；推荐问题点击后按入口设计回填或发送，内容来自当前语义模型配置；发送后创建会话，消息、标题和流式状态正常；空消息不能提交；粘贴图片后输入框上方出现以剪贴板文件名命名的图片芯片（无扩展名图片按 MIME 补名 `clipboard-<时间戳>.<扩展名>`），芯片可移除且不影响已输入文本，发送后图片随消息上送；纯文本粘贴不被拦截、正常进入输入框。
 
 #### AG-02 DSL 模式查询
@@ -807,8 +807,8 @@ ChatData
 - 预期：
   - 模型首次调用 `write_todos` 后任务条出现在输入框上方；运行中不转圈，显示「N 已完成 · X 进行中 · Y 待处理」分段计数，随模型更新实时刷新；
   - 展开后显示全部步骤，三态图标正确（已完成绿勾、进行中加载环、待处理虚线圆）；展开区高度有上限并在内部滚动，不挤压输入框和消息区；
-  - 全部完成后任务条只显示「N 已完成」，不再出现进行中/待处理段；
-  - 任务条出现后常驻本会话：无关追问不使其消失，也不替换旧计划内容；模型再次更新计划时整体替换为新计划；
+  - 全部完成后任务条由父组件隐藏（`shouldShowAnalysisProgress` 在未完成项清零时返回 false），完整清单保留在 `write_todos` 工具卡片中可回看；
+  - 存在未完成项时任务条常驻本会话：无关追问不使其消失，也不替换旧计划内容；全部完成后隐藏（2026-12-06 浏览器实测与代码一致，旧文案「完成后显示 N 已完成」已过期）；模型再次更新计划时整体替换为新计划；
   - 切换历史会话时任务条跟随各会话数据恢复、互不串台；刷新页面后按最后一次 `write_todos` 状态恢复；
   - 消息流中的 `write_todos` 工具卡片（「更新任务计划」+ 步骤列表）正常展示，与进度条数据一致；历史回放同样可见。
 - 边界：简单问答（模型未调用 `write_todos`）不出现任务条；`ask_user_question` 等待输入期间任务条保持可见；卡片展开状态为本地交互状态，刷新后回到默认折叠。
@@ -1679,12 +1679,12 @@ ChatData
 ## 5. 当前已知限制与执行报告
 
 > 本文件只维护用例、前置条件和判定标准，不记录每轮 PASS/FAIL。
-> 历史执行记录已迁至 `browser_click_test_runs/2026-11-02.md`。
+> 历史执行记录已迁至 `../../browser_click_test_runs/2026-11-02.md`。
 
 ### 5.1 执行协议
 
 - 执行智能体读本文件中的用例和判定标准，逐条在浏览器操作
-- 执行结果写入 `browser_click_test_runs/<date>.md`，不修改本文件中的用例结论
+- 执行结果写入 `../../browser_click_test_runs/<date>.md`，不修改本文件中的用例结论
 - 只有产品功能变化时才更新本文件的用例、前置条件或覆盖矩阵
 - 执行报告至少记录：日期、环境、commit、角色、覆盖用例、PASS/FAIL、失败原因、缺陷编号、未覆盖项、截图/录屏路径
 
@@ -1699,18 +1699,18 @@ ChatData
 
 ### 5.3 最近执行记录
 
-- `browser_click_test_runs/2026-12-05.md` §「语义/本体查询插件与 MCP 工具重命名定向验证」（真实点击：插件管理列出 `semantic-query`（4 工具）与 `ontology-query`（5 工具）且无 `chatdata-*`；语义查询项目对话出现 `mcp_semantic_list_targets` / `mcp_semantic_query_dsl` 并返回订单总数 5000；本体查询项目对话出现 `mcp_ontology_query_dsl` / `mcp_ontology_help` 并返回客户前 5 条。3 项 PASS。验证期本地默认模型未启动，临时切换 `glm-5.3-flash` 后恢复，属环境限制）
-- `browser_click_test_runs/2026-12-05.md`（**项目管理深度点击**：`fa7515aa` 迁移写接口至 `/admin/projects`、移除角色模型后的 PROJ-01 定向回归。真实点击：管理接口全部走 `/admin/projects`、固定根节点、文本编辑保存 42B→80B 且持久化、空名/路径穿越/`.system` 三种拒绝、新建多级目录、分层上传保留相对路径、重命名内容不变、拖拽跨目录+拖回根目录、删除文件/目录各取消与确认、删除 QA 临时项目清理——10 项 PASS；目录导入因 agent-browser 无法构造 `webkitdirectory` 的 `webkitRelativePath` BLOCKED（工具限制）；零 pageerror、零失败 XHR。**口径已同步（2026-12-06）**：PROJ-01 原写 owner/admin/member/viewer，`fa7515aa` 删除角色模型后已改写为「成员可写 / 非成员被拒」。其余编号未全量执行，发布前仍需全量执行）
-- `browser_click_test_runs/2026-12-04.md` §「补验：普通对话模式（AG-10.1）与 V6.6 13 卡上限」（`fb94c752` 定向补验，agent-browser 真实点击：AG-10.1 入口/发消息无 project_id 与拦截/技能菜单按项目范围（普通对话仅系统技能、项目对话含插件技能）/按上下文分组/刷新保持普通对话不回切项目/双向切换新建任务不改绑、V6.6 13 卡规格层整体驳回含「cards 最多 12 张，当前 13 张」共 7 项全 PASS，零 pageerror；服务全程稳定无重启。其余编号未全量执行，发布前仍需全量执行）
-- `browser_click_test_runs/2026-12-04.md` §「通用智能体项目化重构 P0 浏览器验证（V1–V6）」（**大重构定向回归**：agent-browser 真实点击，入口带 `parentComponentName=执法检查`。V1 部分项/分隔条拖动/未保存提示、V2 项目上下文与只读映射、V3 三插件启用与三 MCP 工具集逐一核对、V4 Query MCP 查询与共享结果组件、V5 Ontology MCP 本体查询、V6 看板 validate→预览卡→写入→`POST /dashboards/from-spec` 的 datasource_id 绑定值均 PASS；V6.6 13 卡上限与 V1 部分写操作因验证期服务两次重启 BLOCKED，代码/单测层已确认拒绝逻辑。无 FAIL、无产品缺陷。其余编号未全量执行，发布前仍需全量执行）
-- `browser_click_test_runs/2026-12-04.md`（**项目管理文件目录管理定向回归**：新增 `PROJ-01`。真实页面完成新建两级目录、上传文件到当前目录、文件拖回项目根目录、目录重命名、递归删除目录和删除文件，API 状态逐步核验通过；测试目录与文件全部清理，浏览器无 pageerror/console error。后端项目 API/服务 29 项定向测试、前端目录路径单测和 type-check/build 通过；全量 `./scripts/verify --fast` 后端 5060 passed。其余 162 条编号未全量执行，发布前仍需全量执行）
-- `browser_click_test_runs/2026-11-18.md`（**子智能体代码大量改动后定向回归 + 深度测试**：覆盖 `de178e81` 快照续传 / `807633d6` 分层修正 / `6f7fa34d` 槽位装配 / `6bf0e5a3` 并发写控制四提交，线上 OpenAPI 已含 trail 新路由确认后端已加载。定向 11 项浏览器判据全 PASS：运行角标 / 首连走 `GET .../trail` / 全部 `Last-Event-ID: 1-1` cursor 续传非 0-0 / 快照正文与压缩卡渲染 / 增量去重与 52 次高频重连不翻倍不叠加 / 无 paused 残留 / 卸载桩零残留。**深度测试**追加 4 个边界场景（快照不可用→0-0 全量重放、trail 500→不阻断、started→completed→重复 completed 时序、角标 N=1/4 收敛）与相邻交互回归全 PASS，全程零运行时错误、零后端写入。全量门禁：后端串行 **4815 passed**、覆盖率行 **97.03%** / 分支 **95.62%**（双 95 达标）、前端 type-check + 90 files / 739 passed + build-only 全绿、diff/OpenAPI 一致。**无新 DEF**。仍属针对改动的定向深挖，其余 162 条编号未全量执行，发布前仍需全量执行）
-- `browser_click_test_runs/2026-11-15.md`（**压缩链路整体 Review + 浏览器定向回归**：任务卡压缩次数 / 完成卡 / 异常终态清占位 / 压缩中占位与替换均 PASS；实测发现新任务压缩卡仍堆末尾，登记 `DEF-2026-11-15-01` 并修复 `subagent_trail` 插入逻辑，真实数据重算 [64,65,66] → [26,28,51]。后端定向 385 passed、前端 type-check + 73 passed。**§7 续修**：任务卡「正在压缩」按问题补齐（心跳 `compressing` + 终态清理 + 前端文案），后端 244 passed、前端 33 passed、ruff/复杂度/SSE 门禁全绿，仅代码级验证、未浏览器实测。**§8 浏览器验收 + 子智能体全量测试**（23:00 后）：7 项浏览器判据全 PASS，补齐「任务卡正在压缩文案」与「子任务 `subagent_context_compression` started 帧真实页面渲染」两条缺口（XHR 响应改写桩 + `ReadableStream` 事件流桩，零后端写入，截图 04/05/06）；后端子智能体定向 354 passed、前端全量 89 files / 733 tests、coverage 行 97.38% / 分支 95.46%；顺带收敛 `params`（`atask` 14→13 形参）与 `file-lines`（测试文件 2057→1990 行）两项门禁红。**定向回归不覆盖其余编号，发布前仍需全量执行**）
-- `browser_click_test_runs/2026-11-14_followup.md` §6（**DS-12 定向回归**：`SemanticHealthModal` 模型名修复后可打开 / 可关闭 / 可再次打开，FAIL → PASS，DEF-2026-11-13-01 关闭；`npm run type-check` 与 81 files / 648 tests 前端定向单测全绿。**定向回归不覆盖其余编号，发布前仍需全量执行**）
-- `browser_click_test_runs/2026-11-14_followup.md`（DEF-2026-11-13-01 隔离复核定性 + BLOCKED 补跑：SCHED-05/06/07、AG-26 转 PASS，SYS-05/06 补齐免写库子项）
-- `browser_click_test_runs/2026-11-13.md`（全量基线重跑 + 关键用例补漏：新增 AG-26 / CTX-09 / SKILL-07 / SYS-05 / SYS-06，157 → 162 条）
-- `browser_click_test_runs/2026-11-12.md`（feature/chat-data-storage-split 分支变更定向回归；含 FILE-11 新增与未覆盖项声明）
-- `browser_click_test_runs/2026-11-02.md`
+- `../../browser_click_test_runs/2026-12-05.md` §「语义/本体查询插件与 MCP 工具重命名定向验证」（真实点击：插件管理列出 `semantic-query`（4 工具）与 `ontology-query`（5 工具）且无 `chatdata-*`；语义查询项目对话出现 `mcp_semantic_list_targets` / `mcp_semantic_query_dsl` 并返回订单总数 5000；本体查询项目对话出现 `mcp_ontology_query_dsl` / `mcp_ontology_help` 并返回客户前 5 条。3 项 PASS。验证期本地默认模型未启动，临时切换 `glm-5.3-flash` 后恢复，属环境限制）
+- `../../browser_click_test_runs/2026-12-05.md`（**项目管理深度点击**：`fa7515aa` 迁移写接口至 `/admin/projects`、移除角色模型后的 PROJ-01 定向回归。真实点击：管理接口全部走 `/admin/projects`、固定根节点、文本编辑保存 42B→80B 且持久化、空名/路径穿越/`.system` 三种拒绝、新建多级目录、分层上传保留相对路径、重命名内容不变、拖拽跨目录+拖回根目录、删除文件/目录各取消与确认、删除 QA 临时项目清理——10 项 PASS；目录导入因 agent-browser 无法构造 `webkitdirectory` 的 `webkitRelativePath` BLOCKED（工具限制）；零 pageerror、零失败 XHR。**口径已同步（2026-12-06）**：PROJ-01 原写 owner/admin/member/viewer，`fa7515aa` 删除角色模型后已改写为「成员可写 / 非成员被拒」。其余编号未全量执行，发布前仍需全量执行）
+- `../../browser_click_test_runs/2026-12-04.md` §「补验：普通对话模式（AG-10.1）与 V6.6 13 卡上限」（`fb94c752` 定向补验，agent-browser 真实点击：AG-10.1 入口/发消息无 project_id 与拦截/技能菜单按项目范围（普通对话仅系统技能、项目对话含插件技能）/按上下文分组/刷新保持普通对话不回切项目/双向切换新建任务不改绑、V6.6 13 卡规格层整体驳回含「cards 最多 12 张，当前 13 张」共 7 项全 PASS，零 pageerror；服务全程稳定无重启。其余编号未全量执行，发布前仍需全量执行）
+- `../../browser_click_test_runs/2026-12-04.md` §「通用智能体项目化重构 P0 浏览器验证（V1–V6）」（**大重构定向回归**：agent-browser 真实点击，入口带 `parentComponentName=执法检查`。V1 部分项/分隔条拖动/未保存提示、V2 项目上下文与只读映射、V3 三插件启用与三 MCP 工具集逐一核对、V4 Query MCP 查询与共享结果组件、V5 Ontology MCP 本体查询、V6 看板 validate→预览卡→写入→`POST /dashboards/from-spec` 的 datasource_id 绑定值均 PASS；V6.6 13 卡上限与 V1 部分写操作因验证期服务两次重启 BLOCKED，代码/单测层已确认拒绝逻辑。无 FAIL、无产品缺陷。其余编号未全量执行，发布前仍需全量执行）
+- `../../browser_click_test_runs/2026-12-04.md`（**项目管理文件目录管理定向回归**：新增 `PROJ-01`。真实页面完成新建两级目录、上传文件到当前目录、文件拖回项目根目录、目录重命名、递归删除目录和删除文件，API 状态逐步核验通过；测试目录与文件全部清理，浏览器无 pageerror/console error。后端项目 API/服务 29 项定向测试、前端目录路径单测和 type-check/build 通过；全量 `./scripts/verify --fast` 后端 5060 passed。其余 162 条编号未全量执行，发布前仍需全量执行）
+- `../../browser_click_test_runs/2026-11-18.md`（**子智能体代码大量改动后定向回归 + 深度测试**：覆盖 `de178e81` 快照续传 / `807633d6` 分层修正 / `6f7fa34d` 槽位装配 / `6bf0e5a3` 并发写控制四提交，线上 OpenAPI 已含 trail 新路由确认后端已加载。定向 11 项浏览器判据全 PASS：运行角标 / 首连走 `GET .../trail` / 全部 `Last-Event-ID: 1-1` cursor 续传非 0-0 / 快照正文与压缩卡渲染 / 增量去重与 52 次高频重连不翻倍不叠加 / 无 paused 残留 / 卸载桩零残留。**深度测试**追加 4 个边界场景（快照不可用→0-0 全量重放、trail 500→不阻断、started→completed→重复 completed 时序、角标 N=1/4 收敛）与相邻交互回归全 PASS，全程零运行时错误、零后端写入。全量门禁：后端串行 **4815 passed**、覆盖率行 **97.03%** / 分支 **95.62%**（双 95 达标）、前端 type-check + 90 files / 739 passed + build-only 全绿、diff/OpenAPI 一致。**无新 DEF**。仍属针对改动的定向深挖，其余 162 条编号未全量执行，发布前仍需全量执行）
+- `../../browser_click_test_runs/2026-11-15.md`（**压缩链路整体 Review + 浏览器定向回归**：任务卡压缩次数 / 完成卡 / 异常终态清占位 / 压缩中占位与替换均 PASS；实测发现新任务压缩卡仍堆末尾，登记 `DEF-2026-11-15-01` 并修复 `subagent_trail` 插入逻辑，真实数据重算 [64,65,66] → [26,28,51]。后端定向 385 passed、前端 type-check + 73 passed。**§7 续修**：任务卡「正在压缩」按问题补齐（心跳 `compressing` + 终态清理 + 前端文案），后端 244 passed、前端 33 passed、ruff/复杂度/SSE 门禁全绿，仅代码级验证、未浏览器实测。**§8 浏览器验收 + 子智能体全量测试**（23:00 后）：7 项浏览器判据全 PASS，补齐「任务卡正在压缩文案」与「子任务 `subagent_context_compression` started 帧真实页面渲染」两条缺口（XHR 响应改写桩 + `ReadableStream` 事件流桩，零后端写入，截图 04/05/06）；后端子智能体定向 354 passed、前端全量 89 files / 733 tests、coverage 行 97.38% / 分支 95.46%；顺带收敛 `params`（`atask` 14→13 形参）与 `file-lines`（测试文件 2057→1990 行）两项门禁红。**定向回归不覆盖其余编号，发布前仍需全量执行**）
+- `../../browser_click_test_runs/2026-11-14_followup.md` §6（**DS-12 定向回归**：`SemanticHealthModal` 模型名修复后可打开 / 可关闭 / 可再次打开，FAIL → PASS，DEF-2026-11-13-01 关闭；`npm run type-check` 与 81 files / 648 tests 前端定向单测全绿。**定向回归不覆盖其余编号，发布前仍需全量执行**）
+- `../../browser_click_test_runs/2026-11-14_followup.md`（DEF-2026-11-13-01 隔离复核定性 + BLOCKED 补跑：SCHED-05/06/07、AG-26 转 PASS，SYS-05/06 补齐免写库子项）
+- `../../browser_click_test_runs/2026-11-13.md`（全量基线重跑 + 关键用例补漏：新增 AG-26 / CTX-09 / SKILL-07 / SYS-05 / SYS-06，157 → 162 条）
+- `../../browser_click_test_runs/2026-11-12.md`（feature/chat-data-storage-split 分支变更定向回归；含 FILE-11 新增与未覆盖项声明）
+- `../../browser_click_test_runs/2026-11-02.md`
 
 ## 6. 交测试人员回归的用例清单（本地开发环境不便执行）
 

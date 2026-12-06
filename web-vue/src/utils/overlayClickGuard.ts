@@ -4,7 +4,7 @@
  * 背景（推断）：窗口失焦期间 Chromium 可能暂停 rAF，Element Plus 弹窗过渡
  * （fade-in-linear）依赖 double-rAF 推进，极端时序下 enter/leave 类名叠加残留，
  * 留下 opacity:0 但 pointer-events:auto 的全屏遮罩，拦截整页点击且零 JS 报错
- * （证据：server/apps/chat_data_app/tests/browser_click_test_runs/2026-11-20-subagent-e2e-qwen36.md §3）。
+ * （证据：browser_click_test_runs/2026-11-20-subagent-e2e-qwen36.md §3）。
  *
  * 策略：不依赖过渡动画自己完成——窗口重新获得焦点/可见时扫描全部 .el-overlay，
  * 把不可见（opacity<0.01）的遮罩强制 pointer-events:none；若它随后恢复可见
