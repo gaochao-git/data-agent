@@ -12,9 +12,9 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from apps.agent_app.contracts.project_context import ProjectRuntimeContext
+from apps.agent_app.conversation.agent_run_support import _mount_project_files
 from apps.agent_app.workspace.runtime import resolve_workspace_path, to_visible_path
 from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
-from apps.chat_data_app.agent_run_support import _mount_project_files
 from apps.chat_data_app.daos.project_dao import ProjectDao
 from apps.chat_data_app.schema import (
     ProjectCreateRequest,

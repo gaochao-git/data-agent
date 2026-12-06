@@ -1,68 +1,86 @@
-"""Agent 运行支撑层：从 agent_stream.py（原 handlers.py）拆出的运行准备与历史持久化。
+"""Agent 运行支撑层：运行准备与历史持久化。
 
-- 运行准备：语义会话上下文、会话工作区、技能快照、附件解析、超长输入转文件、checkpoint 恢复对齐与初始状态解析
+- 运行准备：会话工作区、技能快照、附件解析、超长输入转文件、checkpoint 恢复对齐与初始状态解析
 - 历史持久化：轮次历史落盘、模型快照串行写入器、checkpoint 消息对齐工具
 - 回调持久化：_AgentRunStreamCallbacks 及 persist/flush/mark 系列回调
 
-依赖方向：本模块只依赖 services 层与 agent 域服务，不反向依赖 handlers
-（SSE 渲染层）；对 _AgentSseStreamAdapter 的引用仅为字符串注解（TYPE_CHECKING）。
+依赖方向：本模块只依赖智能体层实现与 ``ConversationRuntimePort`` 端口，
+不直接 import 业务模块，也不反向依赖 SSE 渲染层（agent_stream）。
 """
 
 import asyncio
-import os
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import Any, Protocol
 from uuid import uuid4
 
 from fastapi import Request
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from apps.agent_app import AgentRuntimeOptions
 from apps.agent_app.context.context_budget import compact_context_usage_for_history, sanitize_context_usage_for_response
+from apps.agent_app.contracts.conversation_runtime import get_conversation_runtime
 from apps.agent_app.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.middleware.steering import SteeringMessageTracker
+from apps.agent_app.run.message_history import (  # noqa: F401  纯助手移入智能体层，保留模块属性引用
+    _build_agent_context_state,
+    _failure_generation_stats,
+    _latest_ai_message_in_state,
+    _merge_archived_turn_messages,
+    _merge_generation_stats_into_latest_ai,
+    _merge_message_snapshots,
+    _messages_from_turn,
+    _patch_ai_message_in_state,
+    _replace_ai_message,
+    _resolve_agent_turn_id,
+    _resolve_history_turn_ids,
+    _stamp_ai_message,
+    _stream_message_id,
+    _stream_message_key,
+    _tool_call_ids_of,
+    _tool_message_key,
+)
+from apps.agent_app.run.stream_state import (  # noqa: F401  纯状态视图移入智能体层，保留模块属性引用
+    StreamStateView,
+    _AgentRunPreparationError,
+    finish_use_stream_state_enabled,
+    parse_agent_stream_event,
+)
 from apps.agent_app.skills import format_skills_prompt
+from apps.agent_app.streaming.agent_stream_events import _get_timestamp
 from apps.agent_app.streaming.sse_protocol import SSE_EVENT_CONVERSATION_TITLE_UPDATED, SSE_EVENT_ERROR, format_sse
+from apps.agent_app.workspace.runtime import ConversationWorkspaceRuntime, ensure_conversation_workspace
 from apps.agent_app.workspace.runtime_skill_snapshot import (
     list_snapshot_skill_metadata,
 )
 from apps.agent_app.workspace.workspace_project_mount import prepare_project_mount
-from apps.chat_data_app.services.agent_run.agent_inbox_service import agent_inbox_service
-from apps.chat_data_app.services.agent_run.agent_run_event_service import agent_run_event_service
-from apps.chat_data_app.services.agent_run.conversation_event_service import conversation_event_service
 from utils.logger import get_logger
 
-from .services import conversation_service as conversation
-from .services.agent_run.conversation_workspace import (
-    ConversationWorkspaceRuntime,
-    ensure_conversation_workspace,
-    get_conversation_created_date,
-)
-from .services.agent_run.uploaded_file_service import get_file_info
-from .services.semantic.run.semantic_conversation_context import (
-    SemanticConversationContext,
-    prepare_semantic_conversation_context,
-)
-
-if TYPE_CHECKING:
-    from .agent_stream import _AgentSseStreamAdapter
-
 logger = get_logger(__name__)
+
+
+class _StreamAdapterLike(Protocol):
+    """历史收口只读取流适配器的这些状态；避免反向依赖 SSE 渲染层类型。"""
+
+    state: Any
+    agent: Any
+    config: Any
+    archived_turn_messages: list[Any]
+    history_event_signatures: dict[str, str] | None
+    reasoning_segments: list[dict[str, Any]]
+    latest_token_usage: dict[str, Any] | None
+    graph_started: bool
+
+    def pending_interrupt(self) -> dict[str, Any] | None: ...
 
 
 # 用户输入超长时自动转为文件，阈值单位：字符数
 USER_INPUT_OFFLOAD_THRESHOLD = 4000
 USER_INPUT_PREVIEW_CHARS = 200
-
-
-def _get_timestamp() -> str:
-    """获取当前时间戳字符串，格式：YYYY-MM-DD HH:MM:SS"""
-    return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 async def prepare_conversation_workspace(
@@ -85,71 +103,6 @@ def _prepare_conversation_workspace_sync(
 ) -> dict[str, str]:
     """同步创建 ChatData 会话工作目录。"""
     return ensure_conversation_workspace(conversation_id, user_id, created_date=created_date)
-
-
-def _build_agent_context_state(
-    *,
-    conversation_id: str,
-    **extra_state: Any,
-) -> dict[str, Any]:
-    """构造单一 Agent 的状态字段。"""
-    state = {"conversation_id": conversation_id}
-    state.update(extra_state)
-    return state
-
-
-def _latest_ai_message_in_state(state: Any | None) -> Any | None:
-    """取 checkpoint 状态里最后一条 AIMessage；没有则 None。"""
-    values = getattr(state, "values", None) if state is not None else None
-    messages = values.get("messages") if isinstance(values, dict) else []
-    for message in reversed(messages or []):
-        if isinstance(message, AIMessage):
-            return message
-    return None
-
-
-def _stamp_ai_message(
-    patched: Any,
-    additional_kwargs: dict[str, Any],
-    *,
-    has_timestamp: bool,
-    completed_at_ms: int | None,
-    generation_stats: dict[str, Any] | None,
-) -> None:
-    patched.additional_kwargs = dict(additional_kwargs)
-    if not has_timestamp or completed_at_ms is not None:
-        if completed_at_ms is not None:
-            patched.additional_kwargs["timestamp"] = time.strftime(
-                "%Y-%m-%d %H:%M:%S", time.localtime(completed_at_ms / 1000)
-            )
-        else:
-            patched.additional_kwargs["timestamp"] = _get_timestamp()
-    if generation_stats:
-        patched.additional_kwargs["generation_stats"] = generation_stats
-
-
-def _replace_ai_message(messages: list[Any], latest: Any, patched: Any) -> list[Any] | None:
-    for index, message in enumerate(messages):
-        if message is latest:
-            replaced = list(messages)
-            replaced[index] = patched
-            return replaced
-    return None
-
-
-def _patch_ai_message_in_state(state: Any | None, latest: Any, patched: Any) -> Any | None:
-    if state is None:
-        return state
-    values = getattr(state, "values", None)
-    messages = values.get("messages") if isinstance(values, dict) else None
-    if not isinstance(messages, list):
-        return state
-    patched_messages = _replace_ai_message(messages, latest, patched)
-    if patched_messages is None or not hasattr(state, "_replace"):
-        return state
-    typed_values: dict[str, Any] = dict(cast(dict[str, Any], values))
-    typed_values["messages"] = patched_messages
-    return state._replace(values=typed_values)
 
 
 async def _persist_latest_ai_message_timestamp(
@@ -206,18 +159,7 @@ async def _persist_latest_ai_message_timestamp(
         return state
 
 
-def _resolve_history_turn_ids(messages: list[Any], turn_id: str) -> list[str]:
-    turn_ids = [
-        message_id
-        for message in messages
-        if isinstance(message, HumanMessage) and (message_id := _stream_message_id(message))
-    ]
-    if turn_id and turn_id not in turn_ids:
-        turn_ids.insert(0, turn_id)
-    return turn_ids
-
-
-def _resolve_history_usage(values: dict[str, Any] | None, stream_adapter: "_AgentSseStreamAdapter") -> Any:
+def _resolve_history_usage(values: dict[str, Any] | None, stream_adapter: "_StreamAdapterLike") -> Any:
     usage = (values or {}).get("token_usage")
     latest_usage = getattr(stream_adapter, "latest_token_usage", None)
     if isinstance(latest_usage, dict) and (latest_usage.get("breakdown") or latest_usage.get("llm_calls")):
@@ -234,43 +176,8 @@ def _resolve_history_stream_id(
     return stream_event_id_provider() if stream_event_id_provider else None
 
 
-def _merge_generation_stats_into_latest_ai(
-    messages: list[BaseMessage],
-    generation_stats: dict[str, Any] | None,
-) -> list[BaseMessage]:
-    """把失败轮次的统计补到最后一条 AI 消息，供部分历史回放展示。"""
-    if not generation_stats:
-        return messages
-    for index in range(len(messages) - 1, -1, -1):
-        message = messages[index]
-        if not isinstance(message, AIMessage):
-            continue
-        additional_kwargs = dict(getattr(message, "additional_kwargs", None) or {})
-        existing = additional_kwargs.get("generation_stats")
-        additional_kwargs["generation_stats"] = {
-            **(existing if isinstance(existing, dict) else {}),
-            **generation_stats,
-        }
-        patched = message.model_copy(update={"additional_kwargs": additional_kwargs})
-        return [*messages[:index], patched, *messages[index + 1 :]]
-    return messages
-
-
-def _failure_generation_stats(stream_adapter: Any | None) -> dict[str, Any]:
-    """失败轮次可观测统计：仅取已经完成推进的图步数，不补造未完成步骤。"""
-    supersteps = getattr(stream_adapter, "supersteps", 0)
-    if not isinstance(supersteps, int) or supersteps <= 0:
-        return {}
-    stats = {"supersteps": supersteps}
-    config = getattr(stream_adapter, "config", None)
-    recursion_limit = config.get("recursion_limit") if isinstance(config, dict) else None
-    if isinstance(recursion_limit, int) and recursion_limit > 0:
-        stats["recursion_limit"] = recursion_limit
-    return stats
-
-
 async def _persist_agent_turn_history(
-    stream_adapter: "_AgentSseStreamAdapter",
+    stream_adapter: "_StreamAdapterLike",
     *,
     conversation_id: str,
     user_id: str,
@@ -317,7 +224,7 @@ async def _persist_agent_turn_history(
         if run_id and stream_event_id_provider is not None:
             # persist_kwargs 为异构 dict 展开，mypy 无法把 dict[str, 联合类型] 对齐到
             # 具名 kwargs 签名（键值在上方逐一构造、与签名一一对应）；此为 mypy 已知限制。
-            await conversation_event_service.persist_turn_with_checkpoint(
+            await get_conversation_runtime().persist_turn_with_checkpoint(
                 **persist_kwargs,  # type: ignore[arg-type]
                 run_id=run_id,
                 owner_token=owner_token,
@@ -325,7 +232,7 @@ async def _persist_agent_turn_history(
                 persisted_signatures=history_signatures,
             )
         else:
-            await conversation_event_service.persist_turn(
+            await get_conversation_runtime().persist_turn(
                 **persist_kwargs,  # type: ignore[arg-type]
                 persisted_signatures=history_signatures,
             )
@@ -372,79 +279,8 @@ class _LatestModelSnapshotWriter:
                 logger.warning("模型调用完成后的会话历史快照写入失败", exc_info=True)
 
 
-def _merge_archived_turn_messages(
-    archived_messages: list[BaseMessage],
-    state_messages: list[BaseMessage],
-    *,
-    turn_id: str,
-) -> list[BaseMessage]:
-    """Merge pre-compression snapshots with the final checkpoint turn."""
-    current_state_turn = _messages_from_turn(state_messages, turn_id)
-    if not archived_messages:
-        return current_state_turn or state_messages
-    return _merge_message_snapshots(archived_messages, current_state_turn)
-
-
-def _messages_from_turn(messages: list[BaseMessage], turn_id: str) -> list[BaseMessage]:
-    for index, message in enumerate(messages):
-        if isinstance(message, HumanMessage) and _stream_message_id(message) == turn_id:
-            return list(messages[index:])
-    return []
-
-
-def _merge_message_snapshots(
-    existing: list[BaseMessage],
-    incoming: list[BaseMessage],
-) -> list[BaseMessage]:
-    """Merge monotonic turn snapshots while retaining original full payloads."""
-    merged = list(existing)
-    seen = {key for index, message in enumerate(merged) if (key := _stream_message_key(message, index)) is not None}
-    for index, message in enumerate(incoming):
-        key = _stream_message_key(message, index)
-        if key is not None and key in seen:
-            continue
-        merged.append(message)
-        if key is not None:
-            seen.add(key)
-    return merged
-
-
-def _tool_call_ids_of(message: AIMessage) -> tuple[str, ...]:
-    tool_call_ids = tuple(
-        str((tool_call or {}).get("id") or "").strip()
-        for tool_call in getattr(message, "tool_calls", None) or []
-        if str((tool_call or {}).get("id") or "").strip()
-    )
-    return tool_call_ids
-
-
-def _tool_message_key(message: ToolMessage) -> tuple[Any, ...] | None:
-    tool_call_id = str(getattr(message, "tool_call_id", "") or "").strip()
-    return ("tool", tool_call_id) if tool_call_id else None
-
-
-def _stream_message_key(message: BaseMessage, index: int) -> tuple[Any, ...] | None:
-    message_id = _stream_message_id(message)
-    if message_id:
-        return ("id", message_id)
-    if isinstance(message, ToolMessage):
-        return _tool_message_key(message)
-    if isinstance(message, AIMessage):
-        tool_call_ids = _tool_call_ids_of(message)
-        if tool_call_ids:
-            return ("ai_tools", *tool_call_ids)
-        return ("ai", str(message.content or ""))
-    if isinstance(message, HumanMessage):
-        return ("human", str(message.content or ""))
-    return (message.__class__.__name__, str(getattr(message, "content", "") or ""), index)
-
-
-def _stream_message_id(message: BaseMessage) -> str:
-    return str(getattr(message, "id", "") or "").strip()
-
-
 async def _persist_partial_agent_turn_history(
-    stream_adapter: "_AgentSseStreamAdapter | None",
+    stream_adapter: "_StreamAdapterLike | None",
     *,
     conversation_id: str,
     user_id: str,
@@ -476,69 +312,22 @@ async def _persist_partial_agent_turn_history(
         logger.warning("流异常后的会话历史补写失败: conversation_id=%s", conversation_id, exc_info=True)
 
 
-class _AgentRunPreparationError(Exception):
-    """Agent 流准备阶段致命失败；message 即下发前端的 error 文案。"""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = message
+async def get_conversation_created_date(conversation_id: str, *, user_id: str) -> str | None:
+    """经端口解析会话创建日期；保留模块级函数作为消费方命名空间打桩点。"""
+    return await get_conversation_runtime().get_conversation_created_date(conversation_id, user_id=user_id)
 
 
-def _resolve_agent_turn_id(
-    resume_turn_id: str | None,
-    turn_id: str | None,
-    user_message: HumanMessage | None,
-    adopted_messages: list[HumanMessage] | None,
-) -> str:
-    """当前轮次 ID：恢复轮 > 请求轮 > 用户消息 ID > 首条接管消息 ID。"""
-    return (
-        resume_turn_id
-        or turn_id
-        or str(user_message.id if user_message else (adopted_messages[0].id if adopted_messages else ""))
-        or ""
-    )
+async def get_file_info(file_id: str, *, user_id: str, thread_id: str) -> dict[str, Any] | None:
+    """经端口读取上传文件信息；保留模块级函数作为消费方命名空间打桩点。"""
+    return await get_conversation_runtime().get_file_info(file_id, user_id=user_id, thread_id=thread_id)
 
 
 async def _resolve_workspace_created_date(thread_id: str, user_id: str | None) -> str | None:
     """解析会话创建日期（工作区日期分层）；无依赖的准备项，供准备段并行调用。
 
-    经本模块命名空间转发 get_conversation_created_date，测试桩与既有口径一致。
+    经 ConversationRuntimePort 获取会话创建日期，与业务侧工作区分层口径一致。
     """
     return await get_conversation_created_date(thread_id, user_id=user_id or "system")
-
-
-async def _prepare_agent_semantic_context(
-    *,
-    thread_id: str,
-    datasource_id: str | None,
-    user_id: str | None,
-    semantic_config_id: str | None,
-) -> SemanticConversationContext:
-    """准备语义会话上下文并校验数据源绑定；致命失败抛 _AgentRunPreparationError。"""
-    semantic_context = await prepare_semantic_conversation_context(
-        datasource_id=datasource_id,
-        semantic_config_id=semantic_config_id,
-        user_id=user_id,
-    )
-    if semantic_context.semantic_config_error:
-        logger.warning("智能问数指标集准备失败: %s", semantic_context.semantic_config_error)
-        raise _AgentRunPreparationError(semantic_context.semantic_config_error)
-    if semantic_context.datasource_id and semantic_context.datasource_meta is not None:
-        bound_datasource_id = await conversation.resolve_datasource_binding(
-            thread_id,
-            user_id or "system",
-            semantic_context.datasource_id,
-        )
-        if bound_datasource_id != semantic_context.datasource_id:
-            raise _AgentRunPreparationError("当前会话已绑定其他数据源组，请新建会话后再切换。")
-    if semantic_context.semantic_config:
-        logger.info(
-            "智能问数使用手选指标集: %s",
-            semantic_context.semantic_config.get("name") or semantic_context.semantic_config.get("id"),
-        )
-    else:
-        logger.info("智能问数未手动选择指标集，将由模型按需调用选择工具")
-    return semantic_context
 
 
 async def _prepare_agent_workspace_runtime(
@@ -685,7 +474,6 @@ def _resolve_agent_initial_state(
     conversation_id: str,
     adopted_messages: list[HumanMessage] | None,
     user_message: HumanMessage | None,
-    semantic_context: SemanticConversationContext,
     runtime_options: AgentRuntimeOptions,
     workspace_root: str,
 ) -> Any:
@@ -700,33 +488,6 @@ def _resolve_agent_initial_state(
             "workspace_backend": runtime_options.workspace_backend,
         },
     )
-
-
-@dataclass
-class StreamStateView:
-    """从 astream(values) 捕获的最终状态视图，避免收尾再读完整 checkpoint。"""
-
-    values: dict[str, Any]
-    interrupts: tuple[Any, ...] = ()
-
-    def _replace(self, **kwargs: Any) -> "StreamStateView":
-        return StreamStateView(**{**self.__dict__, **kwargs})
-
-
-def finish_use_stream_state_enabled() -> bool:
-    raw = str(os.getenv("CHAT_DATA_FINISH_USE_STREAM_STATE") or "1").strip().lower()
-    return raw in {"1", "true", "yes", "on"}
-
-
-def parse_agent_stream_event(event: Any) -> tuple[str, Any]:
-    """解析 create_agent 的 stream_mode 二元组。"""
-    if isinstance(event, tuple) and len(event) == 2:
-        stream_mode, payload = event
-        if isinstance(stream_mode, str) and stream_mode in {"custom", "messages", "values"}:
-            return stream_mode, payload
-        message_chunk, metadata = event
-        return "messages", (message_chunk, metadata)
-    return "unknown", event
 
 
 @dataclass
@@ -753,7 +514,8 @@ class _AgentRunStreamCallbacks:
     workspace_root: str = ""
     adopted_messages: list[HumanMessage] | None = None
     user_message: HumanMessage | None = None
-    stream_adapter: "_AgentSseStreamAdapter | None" = None
+    # 运行期由 agent_stream 注入具体适配器；此处不强绑类型，避免反向依赖渲染层实例类型。
+    stream_adapter: Any = None
     model_snapshot_writer: "_LatestModelSnapshotWriter | None" = None
 
     @property
@@ -850,7 +612,7 @@ async def persist_early_user_message(
         additional_kwargs={"timestamp": _get_timestamp(), "reasoning_turn_id": run_id},
     )
     try:
-        await conversation_event_service.persist_user_message(
+        await get_conversation_runtime().persist_user_message(
             conversation_id=conversation_id,
             user_id=user_id,
             operator_name=operator_name,
@@ -869,7 +631,8 @@ async def persist_early_user_message(
 async def _persist_agent_user_message(callbacks: _AgentRunStreamCallbacks) -> None:
     if callbacks.user_message is None:
         return
-    await conversation_event_service.persist_user_message(
+    runtime = get_conversation_runtime()
+    await runtime.persist_user_message(
         conversation_id=callbacks.thread_id,
         user_id=callbacks.user_id,
         operator_name=callbacks.username or "",
@@ -877,7 +640,7 @@ async def _persist_agent_user_message(callbacks: _AgentRunStreamCallbacks) -> No
     )
     # 标题是会话元数据：用户消息落库后再异步生成，不阻塞主回答。
     # 每轮都调度，服务层只会在标题仍是占位符时真正调用模型。
-    conversation.schedule_title_generation(
+    runtime.schedule_title_generation(
         conversation_id=callbacks.thread_id,
         user_id=callbacks.user_id,
         model_id=callbacks.model_id,
@@ -895,7 +658,7 @@ async def _publish_agent_title_updated(callbacks: _AgentRunStreamCallbacks, titl
         {"conversation_id": callbacks.thread_id, "title": title},
     )
     try:
-        await agent_run_event_service.append(
+        await get_conversation_runtime().append_run_event(
             run_id=callbacks.run_id,
             conversation_id=callbacks.thread_id,
             user_id=callbacks.user_id,
@@ -947,7 +710,7 @@ async def _persist_agent_partial_history(callbacks: _AgentRunStreamCallbacks) ->
         and callbacks.stream_adapter.state is not None
         and not callbacks.stream_adapter.pending_interrupt()
     ):
-        await agent_inbox_service.mark_question_resume_started(callbacks.run_id, callbacks.owner_token)
+        await get_conversation_runtime().mark_question_resume_started(callbacks.run_id, callbacks.owner_token)
 
 
 class _TurnFailureRequest(Protocol):
@@ -983,7 +746,7 @@ async def _persist_agent_failure(
     stats = _failure_generation_stats(adapter)
     turn_id = callbacks.effective_turn_id if callbacks is not None else (req.turn_id or req.resume_turn_id or "")
     try:
-        await conversation_event_service.persist_turn_error(
+        await get_conversation_runtime().persist_turn_error(
             conversation_id=req.thread_id,
             user_id=req.user_id,
             operator_name=req.username or "",
@@ -1012,4 +775,4 @@ async def _mark_agent_resume_checkpointed(callbacks: _AgentRunStreamCallbacks) -
         and callbacks.stream_adapter.graph_started
         and not callbacks.stream_adapter.pending_interrupt()
     ):
-        await agent_inbox_service.mark_question_resume_started(callbacks.run_id, callbacks.owner_token)
+        await get_conversation_runtime().mark_question_resume_started(callbacks.run_id, callbacks.owner_token)

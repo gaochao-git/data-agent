@@ -14,12 +14,12 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from apps.agent_app.context.context_budget import ContextInputLimitExceededError
-from apps.agent_app.run.completion_options import normalize_enable_thinking
-from apps.chat_data_app import agent_stream as agent_stream_module
-from apps.chat_data_app.agent_run_support import (
+from apps.agent_app.conversation.agent_run_support import (
     _prepare_conversation_workspace_sync,
     prepare_conversation_workspace,
 )
+from apps.agent_app.run.completion_options import normalize_enable_thinking
+from apps.chat_data_app import agent_stream as agent_stream_module
 from apps.chat_data_app.agent_stream import (
     _append_reasoning_segment,
     _coerce_tool_args,
@@ -45,9 +45,8 @@ from apps.chat_data_app.tests.unit.agent_stream_stubs import (
     _fake_checkpointer,
     _FakeGraph,
     _FakeMessageChunk,
-    _override_semantic_context,
     # noqa 下行：autouse fixture，导入即对本模块生效
-    _stub_semantic_conversation_context,  # noqa: F401
+    _stub_agent_stream_dependencies,  # noqa: F401
 )
 
 
@@ -168,9 +167,9 @@ def test_reasoning_and_thinking_helper_branches():
     tool_thinking_event = _format_thinking_event(
         SimpleNamespace(additional_kwargs={"reasoning_content": "调用 mcp_chatdata_query_execute"})
     )
-    assert "执行数据查询" in tool_thinking_event
-    assert "mcp_chatdata_query_execute" not in tool_thinking_event
-    assert _format_reasoning_for_display("调用 mcp_chatdata_query_execute") == "调用 执行数据查询"
+    # MCP 工具名由插件动态提供，不做展示名映射，保持原样
+    assert "mcp_chatdata_query_execute" in tool_thinking_event
+    assert _format_reasoning_for_display("调用 mcp_chatdata_query_execute") == "调用 mcp_chatdata_query_execute"
     assert _format_reasoning_for_display("调用 get_current_time") == "调用 获取当前时间"
     # 工具名只按词边界替换，不能命中 subtask / task_id / tasks 等长词的子串
     assert _format_reasoning_for_display("派发 subagent 处理") == "派发 子智能体 处理"
@@ -185,10 +184,10 @@ def test_reasoning_and_thinking_helper_branches():
     _append_reasoning_segment(segments, "a", 0)
     _append_reasoning_segment(segments, "b", 0)
     _append_reasoning_segment(segments, "c", 1)
-    _append_reasoning_segment(segments, "调用 mcp_chatdata_query_execute", 1)
+    _append_reasoning_segment(segments, "调用 get_current_time", 1)
     assert segments == [
         {"id": "reasoning-0", "content": "ab", "tool_call_count": 0},
-        {"id": "reasoning-1", "content": "c调用 执行数据查询", "tool_call_count": 1},
+        {"id": "reasoning-1", "content": "c调用 获取当前时间", "tool_call_count": 1},
     ]
 
 
@@ -440,7 +439,7 @@ def test_prepare_conversation_workspace_sync_and_async(monkeypatch):
     calls = {}
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.ensure_conversation_workspace",
+        "apps.agent_app.conversation.agent_run_support.ensure_conversation_workspace",
         lambda conversation_id, user_id, *, created_date=None: calls.setdefault(
             "workspace", {"root": f"/tmp/{user_id}/{created_date}/{conversation_id}"}
         ),
@@ -475,18 +474,16 @@ def test_run_chat_data_agent_stream_forwards_unattended_flag(monkeypatch):
         return fake_graph
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
-    _override_semantic_context(monkeypatch)
 
     def _run_once(**request_kwargs):
         captured_agent_kwargs.clear()
         asyncio.run(
             _collect_async_iter(
                 _generate_chat_data_stream(
-                    ChatDataStreamRequest(
+                    AgentStreamRequest(
                         user_id="u_test",
                         thread_id="conv_unattended_flag",
                         user_query="查询订单数",
-                        datasource_id="ds_a",
                         **request_kwargs,
                     )
                 )
@@ -514,17 +511,14 @@ def test_generate_chat_data_stream_enters_agent_when_semantic_config_not_selecte
         return fake_graph
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
-    _override_semantic_context(monkeypatch)
 
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_auto_file_grep",
                     user_query="5+5等于多少",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
                 )
             )
         )
@@ -568,13 +562,15 @@ def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monke
         state=SimpleNamespace(tasks=[], values={}),
     )
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace)
+    monkeypatch.setattr(
+        "apps.agent_app.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+    )
 
     async def fake_ensure_runtime_skills(self):
         return snapshot_dir
 
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.ConversationWorkspaceRuntime.ensure_runtime_skills_async",
+        "apps.agent_app.conversation.agent_run_support.ConversationWorkspaceRuntime.ensure_runtime_skills_async",
         fake_ensure_runtime_skills,
     )
 
@@ -587,10 +583,9 @@ def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monke
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     thread_id="conv_snapshot",
                     user_query="查询订单",
-                    datasource_id="ds_a",
                     user_id="u1",
                 )
             )
@@ -652,11 +647,10 @@ def test_generate_chat_data_stream_streams_semantic_retrieval_tool_result(monkey
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_select_tool_event",
                     user_query="按机构查询交易金额",
-                    datasource_id="ds_a",
                 )
             )
         )
@@ -692,17 +686,18 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace)
+    monkeypatch.setattr(
+        "apps.agent_app.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+    )
     monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_file_selections",
                     user_query="分析这个文件",
-                    datasource_id="ds_a",
                     file_selections=["uploads/a.pdf", "uploads/missing.pdf", "workspace/.system/tool-result/r.json"],
                 )
             )
@@ -732,11 +727,10 @@ def test_generate_chat_data_stream_keeps_explicit_query_skill(monkeypatch):
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_query_skill_names",
                     user_query="查询金额",
-                    datasource_id="ds_a",
                     skill_names=["custom-query-skill", "risk-query-skill"],
                 )
             )
@@ -785,12 +779,10 @@ def test_generate_chat_data_stream_streams_multiple_semantic_configs_as_tool_res
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_multiple_file_grep_event",
                     user_query="查询金额",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
                 )
             )
         )
@@ -842,12 +834,10 @@ def test_generate_chat_data_stream_streams_retrieval_without_query_plan(monkeypa
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_retrieval_tool_event",
                     user_query="查询订单金额和用户数",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
                 )
             )
         )
@@ -897,12 +887,10 @@ def test_generate_chat_data_stream_streams_retrieval_without_cross_config_decisi
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_cross_config_retrieval",
                     user_query="按用户等级关联订单金额",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
                 )
             )
         )
@@ -929,12 +917,10 @@ def test_generate_chat_data_stream_uses_selected_config_without_precheck(monkeyp
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_selected_semantic_no_precheck",
                     user_query="查询明细",
-                    datasource_id="ds_a",
-                    semantic_config_id="cfg_order",
                 )
             )
         )
@@ -960,12 +946,10 @@ def test_generate_chat_data_stream_keeps_supported_selected_config(monkeypatch):
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_keep_semantic",
                     user_query="查询订单金额",
-                    datasource_id="ds_a",
-                    semantic_config_id="cfg_order",
                 )
             )
         )
@@ -991,12 +975,10 @@ def test_generate_chat_data_stream_runs_after_user_selects_ambiguous_candidate(m
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_selected_ambiguous_semantic",
                     user_query="商品数量是多少",
-                    datasource_id="ds_a",
-                    semantic_config_id="cfg_order",
                 )
             )
         )
@@ -1021,12 +1003,10 @@ def test_generate_chat_data_stream_does_not_preblock_selected_config(monkeypatch
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_no_preblock_semantic",
                     user_query="查询退款金额",
-                    datasource_id="ds_a",
-                    semantic_config_id="cfg_order",
                 )
             )
         )
@@ -1073,12 +1053,10 @@ def test_generate_chat_data_stream_does_not_block_multiple_semantic_configs(monk
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_multiple_semantic",
                     user_query="查询金额",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
                 )
             )
         )
@@ -1127,12 +1105,10 @@ def test_generate_chat_data_stream_does_not_block_cross_config_retrieval(monkeyp
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_cross_semantic_retrieval",
                     user_query="查询订单金额和商品库存",
-                    datasource_id="ds_a",
-                    semantic_config_id=None,
                 )
             )
         )
@@ -1176,10 +1152,9 @@ def test_generate_chat_data_stream_emits_tool_message_usage_and_done(monkeypatch
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     thread_id="conv_a",
                     user_query="查订单数",
-                    datasource_id="ds_a",
                     user_id="user_a",
                     username="测试用户",
                 )
@@ -1220,11 +1195,10 @@ def test_generate_chat_data_stream_emits_error_when_graph_fails(monkeypatch):
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_error",
                     user_query="查订单数",
-                    datasource_id="ds_a",
                 )
             )
         )
@@ -1264,11 +1238,10 @@ def test_generate_chat_data_stream_reports_graph_recursion_limit(monkeypatch):
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_recursion_limit",
                     user_query="查订单数",
-                    datasource_id="ds_a",
                 )
             )
         )
@@ -1306,11 +1279,10 @@ def test_generate_chat_data_stream_keeps_context_limit_error_actionable(monkeypa
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_context_limit",
                     user_query="查订单数",
-                    datasource_id="ds_a",
                 )
             )
         )
@@ -1323,31 +1295,6 @@ def test_generate_chat_data_stream_keeps_context_limit_error_actionable(monkeypa
     assert failure is not None  # 失败异常抛给 Runtime 收口
     assert persisted["error"] == "当前输入内容过长，请拆分问题后重试。"
     assert persisted["error_type"] == "ContextInputLimitExceededError"
-
-
-def test_generate_chat_data_stream_semantic_config_missing(monkeypatch):
-    import asyncio
-
-    _override_semantic_context(
-        monkeypatch,
-        semantic_config=None,
-        semantic_config_error="未找到可用指标集: cfg_missing",
-    )
-    missing_events, failure = asyncio.run(
-        _collect_async_iter_until_failure(
-            _generate_chat_data_stream(
-                ChatDataStreamRequest(
-                    user_id="u_test",
-                    thread_id="conv_missing_semantic",
-                    user_query="查订单",
-                    datasource_id="ds_a",
-                    semantic_config_id="cfg_missing",
-                )
-            )
-        )
-    )
-    assert "未找到可用指标集: cfg_missing" in "".join(missing_events)
-    assert failure is not None  # 失败异常抛给 Runtime 收口
 
 
 def test_generate_chat_data_stream_handles_disconnect_and_cached_tables(monkeypatch):
@@ -1368,11 +1315,10 @@ def test_generate_chat_data_stream_handles_disconnect_and_cached_tables(monkeypa
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_disconnect",
                     user_query="查订单",
-                    datasource_id="ds_a",
                     request=DisconnectRequest(),
                 )
             )
@@ -1407,11 +1353,10 @@ def test_generate_chat_data_stream_handles_state_lookup_failure_and_chunk_withou
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_state_fail",
                     user_query="查订单",
-                    datasource_id="ds_a",
                 )
             )
         )
@@ -1460,9 +1405,7 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
             conversation_id="conv_sql",
             query="查订单",
             options={
-                "datasource_id": "ds_a",
                 "mode": "query",
-                "semantic_config_id": "cfg",
                 "model_id": "m1",
                 "member_datasource_ids": ["m1"],
             },
@@ -1480,7 +1423,6 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
     runtime_context = captured["start_run_args"][3]
     assert captured["start_run_args"][:3] == ("conv_sql", "u1", "测试用户")
     assert "member_datasource_ids" not in runtime_context
-    assert runtime_context["semantic_config_id"] == "cfg"
     assert runtime_context["model_id"] == "m1"
     # 请求到达墙钟随 Run 行透传（harness 首 token / 任务总耗时起点）
     assert captured["start_run_kwargs"]["stream_started_wall_ms"] > 0
@@ -1496,14 +1438,14 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
 
 # ---- 图片附件准入（vision_attachments 路径标记，base64 由 middleware 请求层装载） ----
 
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_text_content
-from apps.chat_data_app.services.agent_run.message_compose import (
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
+from apps.agent_app.run.message_compose import (
     is_image_attachment as _is_image_attachment,
 )
-from apps.chat_data_app.services.agent_run.message_compose import (
+from apps.agent_app.run.message_compose import (
     select_vision_attachments as _select_vision_attachments,
 )
+from apps.chat_data_app.services.agent_run.conversation_event_service import _extract_text_content
 from apps.chat_data_app.services.agent_run.uploaded_file_service import MAX_IMAGES_PER_MESSAGE
 
 # 图片大小上限（字节）：与注册表默认值（CHAT_DATA_MAX_IMAGE_SIZE_MB=5）一致，显式传参。

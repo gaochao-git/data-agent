@@ -14,14 +14,14 @@ from docx.document import Document
 from docx.table import Table, _Cell
 from markitdown import MarkItDown
 
+from apps.agent_app.contracts.attachment_limits import IMAGE_EXTENSIONS  # noqa: F401  兼容既有导入路径
 from apps.agent_app.runtime_settings import get_runtime_setting
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# 图片读取/注入的扩展名（agent 视觉链路唯一口径）。单张大小上限（MB）运行期
-# 读取配置服务（表覆盖 > env > 默认），见 get_image_size_limit。
-IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
+# 图片读取/注入的扩展名统一由 contracts/attachment_limits 提供；单张大小上限（MB）
+# 运行期读取配置服务（表覆盖 > env > 默认），见 get_image_size_limit。
 
 
 async def get_image_size_limit() -> tuple[int, int]:

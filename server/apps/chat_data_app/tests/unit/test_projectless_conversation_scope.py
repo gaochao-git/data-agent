@@ -2,8 +2,8 @@
 
 import pytest
 
+from apps.agent_app.conversation import agent_run_support
 from apps.agent_app.runtime_options import AgentRuntimeOptions
-from apps.chat_data_app import agent_run_support
 from apps.chat_data_app.routers import conversations as conversation_router
 
 

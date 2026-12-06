@@ -13,8 +13,6 @@ from typing import Any
 class CompletionRunOptions:
     """sql_completion_handler 从 options 中解析出的本轮运行参数。"""
 
-    datasource_id: str | None
-    semantic_config_id: str | None
     model_id: Any
     enable_thinking: Any
     thinking_effort: Any
@@ -203,8 +201,6 @@ def parse_completion_run_options(options: dict[str, Any] | None) -> CompletionRu
     else:
         skill_names = []
     return CompletionRunOptions(
-        datasource_id=str(options_data.get("datasource_id") or "").strip() or None,
-        semantic_config_id=str(options_data.get("semantic_config_id") or "").strip() or None,
         model_id=options_data.get("model_id"),
         enable_thinking=normalize_enable_thinking(options_data.get("enable_thinking")),
         thinking_effort=normalize_thinking_effort(options_data.get("thinking_effort")),

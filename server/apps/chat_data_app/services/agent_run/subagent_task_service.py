@@ -49,6 +49,19 @@ from apps.agent_app.contracts.subagent_task import (
     SubagentTaskView,
     parse_task_status_filter,
 )
+from apps.agent_app.run.subagent_notification_text import (
+    NOTIFICATION_REPORT_PREVIEW_CHARS,
+    terminal_notification_text,
+)
+from apps.agent_app.run.subagent_notification_text import (
+    resumed_notification_text as _resumed_notification_text,
+)
+from apps.agent_app.run.subagent_notification_text import (
+    suspension_notification_text as _suspension_notification_text,
+)
+from apps.agent_app.run.subagent_notification_text import (
+    user_message_notification_text as _user_message_notification_text,
+)
 from apps.agent_app.run.subagent_recovery import (
     MAX_TASK_RECOVERY_ATTEMPTS,
     TASK_RECOVERY_RUNNER_WAIT_SECONDS,
@@ -90,19 +103,6 @@ from .subagent_event_service import (
     lifecycle_event_id,
     subagent_event_service,
     terminal_event_id,
-)
-from .subagent_notification_text import (
-    NOTIFICATION_REPORT_PREVIEW_CHARS,
-    terminal_notification_text,
-)
-from .subagent_notification_text import (
-    resumed_notification_text as _resumed_notification_text,
-)
-from .subagent_notification_text import (
-    suspension_notification_text as _suspension_notification_text,
-)
-from .subagent_notification_text import (
-    user_message_notification_text as _user_message_notification_text,
 )
 from .subagent_task_event_service import (
     SubagentTaskStreamWriter,

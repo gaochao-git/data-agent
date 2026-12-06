@@ -1,4 +1,4 @@
-"""ChatData Agent 流式执行的入参契约。
+"""Agent 流式执行的入参契约。
 
 放在中立模块是为了打破环：``agent_stream`` 会导入 ``agent_run_runtime``（注册 stream
 generator），而 runtime 在装配 stream 时又要构造这份请求对象——两边都从本模块取，
@@ -16,8 +16,8 @@ from langchain_core.messages import HumanMessage
 
 
 @dataclass(frozen=True)
-class ChatDataStreamRequest:
-    """一次 ChatData Agent 流式执行的完整入参描述。
+class AgentStreamRequest:
+    """一次 Agent 流式执行的完整入参描述。
 
     AgentRunRuntime 装配 与 定时任务/API 直调共用同一份描述：此前这些字段逐字铺在
     ``_generate_chat_data_stream`` / ``_run_chat_data_agent_stream`` 两个函数的签名上，
@@ -27,15 +27,14 @@ class ChatDataStreamRequest:
       - 字段默认值集中在此（frozen 结构不可变），调用方无需重复写 ``None`` 兜底；
       - 单元测试可以直接构造一份请求并复用。
 
+    业务参数统一走 ``options`` 参数袋，本契约只保留通用运行控制与对话能力字段。
     ``request`` 字段是 FastAPI 的 Request（可能为 None：定时任务链路无 HTTP 请求）。
     """
 
     thread_id: str
     user_query: str
     user_id: str
-    datasource_id: str | None = None
     username: str | None = None
-    semantic_config_id: str | None = None
     request: Request | None = None
     model_id: str | None = None
     file_selections: Any | None = None

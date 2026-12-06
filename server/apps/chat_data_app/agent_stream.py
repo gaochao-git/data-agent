@@ -35,9 +35,39 @@ from apps.agent_app.context.context_budget import (
     sanitize_context_usage_for_response,
 )
 from apps.agent_app.contracts.project_context import ProjectRuntimeContext
+
+# 运行准备与历史持久化层（已迁入智能体层 conversation/agent_run_support），以下均为 handlers 内部直接使用的符号。
+from apps.agent_app.conversation.agent_run_support import (
+    USER_INPUT_OFFLOAD_THRESHOLD,
+    StreamStateView,
+    _AgentRunPreparationError,
+    _AgentRunStreamCallbacks,
+    _get_timestamp,
+    _LatestModelSnapshotWriter,
+    _load_runtime_skills_xml,
+    _mark_agent_resume_checkpointed,
+    _merge_message_snapshots,
+    _offload_oversized_user_input,
+    _persist_agent_failure,
+    _persist_agent_model_snapshot,
+    _persist_agent_partial_history,
+    _persist_agent_turn_history_snapshot,
+    _persist_agent_user_message,
+    _persist_latest_ai_message_timestamp,
+    _prepare_agent_workspace_runtime,
+    _resolve_agent_initial_state,
+    _resolve_file_attachments,
+    _resolve_workspace_created_date,
+    _write_agent_model_snapshot,
+    finish_use_stream_state_enabled,
+    parse_agent_stream_event,
+)
+from apps.agent_app.conversation.agent_run_support import (
+    persist_early_user_message_if_needed as _persist_early_user_message_if_needed,
+)
 from apps.agent_app.middleware.context_usage import _usage_aux_stats, per_call_decode_stats
 from apps.agent_app.middleware.steering import SteeringMessageTracker
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
 from apps.agent_app.run.completion_options import (
     parse_completion_run_options,
     parse_document_annotations,
@@ -50,6 +80,10 @@ from apps.agent_app.run.conversation_runtime import (
     TurnResourceOptions,
     stream_agent_turn,
 )
+from apps.agent_app.run.message_compose import (
+    build_file_attachment_text,
+    select_vision_attachments,
+)
 from apps.agent_app.run.run_context import RunSource, build_run_context
 from apps.agent_app.run.sse_heartbeat import stream_sse_with_heartbeat
 from apps.agent_app.run.user_message_suffixes import (
@@ -60,6 +94,33 @@ from apps.agent_app.run.user_message_suffixes import (
 )
 from apps.agent_app.run.user_message_suffixes import (
     quote_snippets_suffix as _quote_snippets_suffix,
+)
+
+# 思考流/工具事件/工具参数运行态格式化助手（源模块：agent_stream_events，agent_stream 行数红线拆出）。
+from apps.agent_app.streaming.agent_stream_events import (  # noqa: F401  # 部分为有意重导出，供测试按模块属性引用
+    REASONING_TOOL_DISPLAY_NAMES,
+    _append_reasoning_segment,
+    _coerce_tool_args,
+    _collect_reasoning_candidates,
+    _compile_reasoning_tool_name_patterns,
+    _extract_reasoning_content,
+    _extract_reasoning_from_candidates,
+    _extract_status_error_message,
+    _finish_running_tool,
+    _format_reasoning_for_display,
+    _format_thinking_event,
+    _format_tool_event,
+    _format_tool_lifecycle_event,
+    _graph_recursion_failure_message,
+    _GraphStepTracker,
+    _is_omlx_prefill_memory_rejected,
+    _is_tool_result_error,
+    _model_failure_user_message,
+    _parse_tool_args_buffer,
+    _register_running_tool,
+    _resolve_active_tool_call_id,
+    _ToolStreamState,
+    _visible_tool_count,
 )
 from apps.agent_app.streaming.generation_speed import (
     SPEED_EMIT_INTERVAL_MS as _SPEED_EMIT_INTERVAL_MS,  # noqa: F401  # 测试按模块属性读取
@@ -120,70 +181,8 @@ from utils.tool_call_markup import sanitize_message_payload
 from utils.workspace_system_paths import project_virtual_root
 
 from . import AGENT_ID
-
-# 运行准备与历史持久化层（源模块：agent_run_support），以下均为 handlers 内部直接使用的符号。
-from .agent_run_support import (
-    USER_INPUT_OFFLOAD_THRESHOLD,
-    StreamStateView,
-    _AgentRunPreparationError,
-    _AgentRunStreamCallbacks,
-    _get_timestamp,
-    _LatestModelSnapshotWriter,
-    _load_runtime_skills_xml,
-    _mark_agent_resume_checkpointed,
-    _merge_message_snapshots,
-    _offload_oversized_user_input,
-    _persist_agent_failure,
-    _persist_agent_model_snapshot,
-    _persist_agent_partial_history,
-    _persist_agent_turn_history_snapshot,
-    _persist_agent_user_message,
-    _persist_latest_ai_message_timestamp,
-    _prepare_agent_semantic_context,
-    _prepare_agent_workspace_runtime,
-    _resolve_agent_initial_state,
-    _resolve_file_attachments,
-    _resolve_workspace_created_date,
-    _write_agent_model_snapshot,
-    finish_use_stream_state_enabled,
-    parse_agent_stream_event,
-)
-from .agent_run_support import (
-    persist_early_user_message_if_needed as _persist_early_user_message_if_needed,
-)
-
-# 思考流/工具事件/工具参数运行态格式化助手（源模块：agent_stream_events，agent_stream 行数红线拆出）。
-from .agent_stream_events import (  # noqa: F401  # 部分为有意重导出，供测试按模块属性引用
-    REASONING_TOOL_DISPLAY_NAMES,
-    _append_reasoning_segment,
-    _coerce_tool_args,
-    _collect_reasoning_candidates,
-    _compile_reasoning_tool_name_patterns,
-    _extract_reasoning_content,
-    _extract_reasoning_from_candidates,
-    _extract_status_error_message,
-    _finish_running_tool,
-    _format_reasoning_for_display,
-    _format_thinking_event,
-    _format_tool_event,
-    _format_tool_lifecycle_event,
-    _graph_recursion_failure_message,
-    _GraphStepTracker,
-    _is_omlx_prefill_memory_rejected,
-    _is_tool_result_error,
-    _model_failure_user_message,
-    _parse_tool_args_buffer,
-    _register_running_tool,
-    _resolve_active_tool_call_id,
-    _ToolStreamState,
-    _visible_tool_count,
-)
 from .services import conversation_service as conversation
 from .services import project_service
-from .services.agent_run.message_compose import (
-    build_file_attachment_text,
-    select_vision_attachments,
-)
 from .services.memory.conversation_memory_service import (
     after_agent_turn_with_memory,
     render_session_memory_block,
@@ -1020,17 +1019,15 @@ def _is_chat_data_visible_stream_message(message_chunk: Any, metadata: dict[str,
 
 
 async def _generate_chat_data_stream(
-    req: ChatDataStreamRequest,
+    req: AgentStreamRequest,
 ) -> AsyncIterator[str]:
     """流式执行单一 ChatData Agent。"""
     # 入参对象在此拆成局部变量：函数体与拆分前保持一致，避免大范围表达式改写造成的
     # 语义漂移；签名的收窄已经让「一次执行的完整入参」成为可复用的一等公民。
     thread_id = req.thread_id
     user_query = req.user_query
-    datasource_id = req.datasource_id
     user_id = req.user_id
     username = req.username
-    semantic_config_id = req.semantic_config_id
     request = req.request
     model_id = req.model_id
     file_selections = req.file_selections
@@ -1064,14 +1061,12 @@ async def _generate_chat_data_stream(
         )
         last_phase_at = now
 
-    datasource_id = str(datasource_id or "").strip() or None
-    semantic_config_id = str(semantic_config_id or "").strip() or None
     normalized_skill_names = []
     for item in skill_names or []:
         skill_name = str(item or "").strip()
         if skill_name and skill_name not in normalized_skill_names:
             normalized_skill_names.append(skill_name)
-    logger.info(f"开始执行智能问数，thread_id: {thread_id}, semantic_config_id: {semantic_config_id}")
+    logger.info(f"开始执行智能问数，thread_id: {thread_id}")
 
     owner_task = asyncio.current_task()
     heartbeat_task = asyncio.create_task(_heartbeat_agent_run(run_id, owner_task, owner_token)) if run_id else None
@@ -1080,13 +1075,11 @@ async def _generate_chat_data_stream(
     # done 发布统一由 AgentRunRuntime（唯一生命周期 owner）完成。
     try:
         async for event in _run_chat_data_agent_stream(
-            req=ChatDataStreamRequest(
+            req=AgentStreamRequest(
                 thread_id=thread_id,
                 user_query=user_query,
-                datasource_id=datasource_id,
                 user_id=user_id,
                 username=username,
-                semantic_config_id=semantic_config_id,
                 request=request,
                 model_id=model_id,
                 file_selections=file_selections,
@@ -1395,8 +1388,6 @@ class TurnRuntimeContext:
     user_id: str | None
     username: str | None
     thread_id: str
-    datasource_id: str | None
-    semantic_context: Any
     runtime_options: Any
     workspace_root: str
     context_extra: str
@@ -1429,7 +1420,6 @@ async def _resolve_agent_turn_inputs(
     resume_answer = resume.resume_answer
     turn_id = resume.turn_id
     thread_id = runtime.thread_id
-    semantic_context = runtime.semantic_context
     runtime_options = runtime.runtime_options
     workspace_root = runtime.workspace_root
     context_extra = runtime.context_extra
@@ -1457,7 +1447,6 @@ async def _resolve_agent_turn_inputs(
         conversation_id=thread_id,
         adopted_messages=adopted_messages,
         user_message=user_message,
-        semantic_context=semantic_context,
         runtime_options=runtime_options,
         workspace_root=workspace_root,
     )
@@ -1523,9 +1512,7 @@ def _project_context_extra(project_context: ProjectRuntimeContext | None) -> str
 @dataclass(frozen=True)
 class _ChatDataRunPreparation:
     project_context: ProjectRuntimeContext | None
-    semantic_context: Any
     model_id: str | None
-    datasource_id: str | None
     runtime_options: Any
     workspace_paths: dict[str, str]
     workspace_runtime: Any
@@ -1533,23 +1520,16 @@ class _ChatDataRunPreparation:
 
 
 async def _prepare_chat_data_run(
-    req: ChatDataStreamRequest,
+    req: AgentStreamRequest,
     log_phase: Callable[[str], None],
 ) -> _ChatDataRunPreparation:
     project_context = await _resolve_project_runtime_context(req.thread_id, req.user_id or "system")
-    semantic_context, hot_defaults, created_date, file_attachments = await asyncio.gather(
-        _prepare_agent_semantic_context(
-            thread_id=req.thread_id,
-            datasource_id=None if project_context is not None else req.datasource_id,
-            user_id=req.user_id,
-            semantic_config_id=req.semantic_config_id,
-        ),
+    hot_defaults, created_date, file_attachments = await asyncio.gather(
         get_subagent_hot_defaults(),
         _resolve_workspace_created_date(req.thread_id, req.user_id),
         _resolve_file_attachments(req.file_ids, user_id=req.user_id, thread_id=req.thread_id),
     )
     model_id = req.model_id
-    datasource_id = semantic_context.datasource_id
     runtime_options = resolve_agent_runtime_options(user_id=req.user_id, **hot_defaults)
     log_phase("prepare_inputs")
     workspace_paths, workspace_runtime = await _prepare_agent_workspace_runtime(
@@ -1563,9 +1543,7 @@ async def _prepare_chat_data_run(
     log_phase("workspace_runtime")
     return _ChatDataRunPreparation(
         project_context=project_context,
-        semantic_context=semantic_context,
         model_id=model_id,
-        datasource_id=datasource_id,
         runtime_options=runtime_options,
         workspace_paths=workspace_paths,
         workspace_runtime=workspace_runtime,
@@ -1575,14 +1553,13 @@ async def _prepare_chat_data_run(
 
 async def _run_chat_data_agent_stream(
     *,
-    req: ChatDataStreamRequest,
+    req: AgentStreamRequest,
     log_phase: Callable[[str], None],
 ) -> AsyncIterator[str]:
     """执行已注册 active run 的 Agent 流，生命周期由外层统一收口。"""
     # 与 _generate_chat_data_stream 同一口径：入参对象在此还原为局部变量，函数体保持不变。
     thread_id = req.thread_id
     user_query = req.user_query
-    datasource_id = req.datasource_id
     user_id = req.user_id
     username = req.username
     request = req.request
@@ -1611,9 +1588,7 @@ async def _run_chat_data_agent_stream(
         yield await _persist_agent_failure(req, None, exc, exc.message)
         raise AgentRunStreamFailedError from None
     project_context = prepared.project_context
-    semantic_context = prepared.semantic_context
     model_id = prepared.model_id
-    datasource_id = prepared.datasource_id
     runtime_options = prepared.runtime_options
     workspace_paths = prepared.workspace_paths
     workspace_runtime = prepared.workspace_runtime
@@ -1700,8 +1675,6 @@ async def _run_chat_data_agent_stream(
                         user_id=user_id,
                         username=username,
                         thread_id=thread_id,
-                        datasource_id=datasource_id,
-                        semantic_context=semantic_context,
                         runtime_options=runtime_options,
                         workspace_root=workspace_paths["root"],
                         context_extra=context_extra,
@@ -1749,8 +1722,6 @@ async def _run_chat_data_agent_stream(
                 ),
                 business_context=BusinessContext(
                     values={
-                        "datasource_id": datasource_id,
-                        "source_type": str((semantic_context.datasource_meta or {}).get("source_type") or ""),
                         "project": project_context,
                         "query_text": user_query,
                     }

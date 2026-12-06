@@ -861,7 +861,7 @@ def test_job_options_degrades_on_broken_json():
 
 
 def test_build_runtime_context_reuses_completion_options_parsing():
-    """派发上下文复用 chat 完成链路的 options 解析口径（数据源/模型/skill 归一化）。"""
+    """派发上下文复用 chat 完成链路的 options 解析口径（模型/skill 归一化）。"""
     runtime = AgentScheduleRuntime(
         enabled=True,
         dao=AgentScheduleDao(),
@@ -877,7 +877,6 @@ def test_build_runtime_context_reuses_completion_options_parsing():
     )
     assert context["query"] == "汇总昨日数据"
     assert context["model_id"] == "m1"
-    assert context["datasource_id"] == "ds-1"
     # 单字符串形态的 skill_names 也要归一化成列表
     assert context["skill_names"] == ["officecli"]
     assert context["operator_name"] == "用户一"

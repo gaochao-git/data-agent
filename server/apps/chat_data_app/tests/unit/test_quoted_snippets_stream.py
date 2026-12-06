@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
 from apps.chat_data_app import agent_stream
 from apps.chat_data_app.agent_stream import _generate_chat_data_stream
 from apps.chat_data_app.tests.unit.agent_stream_stubs import (
@@ -26,7 +26,7 @@ from apps.chat_data_app.tests.unit.agent_stream_stubs import (
     _fake_checkpointer,
     _FakeGraph,
     _FakeMessageChunk,
-    _stub_semantic_conversation_context,  # noqa: F401  autouse fixture，导入即生效
+    _stub_agent_stream_dependencies,  # noqa: F401  autouse fixture，导入即生效
 )
 
 
@@ -139,7 +139,7 @@ async def test_resolve_inbox_message_references_resolves_refs(tmp_path, monkeypa
 def test_generate_chat_data_stream_passes_quoted_snippets_to_inner(monkeypatch, tmp_path):
     """划选引用：quoted_snippets 必须经生成器 re-wrap 透传到内层。
 
-    回归防线：_generate_chat_data_stream 拆包重建 ChatDataStreamRequest 时若漏带
+    回归防线：_generate_chat_data_stream 拆包重建 AgentStreamRequest 时若漏带
     quoted_snippets，内层 parse 永远拿到 None——模型看不到标记块、
     additional_kwargs 不留痕（历史回放 chip 消失）。本用例从公开生成器入口
     驱动到消息断言，专防这类 wiring 断点。
@@ -160,17 +160,18 @@ def test_generate_chat_data_stream_passes_quoted_snippets_to_inner(monkeypatch, 
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace)
+    monkeypatch.setattr(
+        "apps.agent_app.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+    )
     monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
             _generate_chat_data_stream(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     user_id="u_test",
                     thread_id="conv_quoted_snippets",
                     user_query="这个结论怎么得出的",
-                    datasource_id="ds_a",
                     quoted_snippets=[{"text": "户表与订单表通过用户ID关联（一对多）"}],
                 )
             )

@@ -8,7 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessageChunk, ToolMessageChunk
 from langgraph.checkpoint.memory import InMemorySaver
 
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
 from apps.chat_data_app.routers import conversations as conversation_router
 from apps.chat_data_app.services.agent_run.agent_inbox_service import ClaimedAgentMessages
 from apps.chat_data_app.services.query import actions as query_actions
@@ -65,13 +65,11 @@ def _stub_conversation_event_writes(monkeypatch):
             status = "finished"
             try:
                 async for payload in handler_module._generate_chat_data_stream(
-                    ChatDataStreamRequest(
+                    AgentStreamRequest(
                         thread_id=conversation_id,
                         user_query=context.get("query") or "",
-                        datasource_id=context.get("datasource_id"),
                         user_id=user_id,
                         username=operator_name,
-                        semantic_config_id=context.get("semantic_config_id"),
                         request=None,
                         model_id=context.get("model_id"),
                         file_selections=context.get("file_selections"),

@@ -115,6 +115,19 @@ def _default_models_registry(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _default_conversation_runtime(monkeypatch):
+    """单元测试默认装配 ChatData 对话运行期端口，避免走真实组合根。
+
+    端口实现按调用时转发到业务单例，因此既有对 ``conversation_event_service`` 等
+    单例的打桩仍然生效；需要完全替换端口的用例可自行 monkeypatch。
+    """
+    from apps.agent_app.contracts import conversation_runtime
+    from apps.chat_data_app.services.agent_run.conversation_runtime_adapter import ChatDataConversationRuntime
+
+    monkeypatch.setattr(conversation_runtime, "_provider", ChatDataConversationRuntime())
+
+
+@pytest.fixture(autouse=True)
 def _no_db_workspace_date(monkeypatch):
     """单元测试不连真实 DB：把工作区日期解析的消费方打桩为回退当前日期。
 
@@ -122,7 +135,7 @@ def _no_db_workspace_date(monkeypatch):
     ``conversation_workspace`` 内部直调（如 async wrapper 委托测试）与
     日期解析本身的专项测试不受影响，由各用例自行控制。
     """
-    import apps.chat_data_app.agent_run_support as agent_run_support_module
+    import apps.agent_app.conversation.agent_run_support as agent_run_support_module
     from apps.chat_data_app.routers import conversation_workspace as cw_routes
     from apps.chat_data_app.services.agent_run import uploaded_file_service
 

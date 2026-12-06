@@ -11,9 +11,15 @@ from langchain_core.messages import (
     ToolMessageChunk,
 )
 
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.chat_data_app import agent_run_support, agent_stream, agent_stream_events
-from apps.chat_data_app.services.semantic.run.semantic_conversation_context import SemanticConversationContext
+from apps.agent_app.contracts import conversation_runtime
+from apps.agent_app.conversation import agent_run_support
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
+from apps.agent_app.streaming import agent_stream_events
+from apps.chat_data_app import agent_stream
+
+
+def _install_conversation_runtime(monkeypatch, **methods):
+    monkeypatch.setattr(conversation_runtime, "_provider", SimpleNamespace(**methods))
 
 
 @pytest.fixture(autouse=True)
@@ -27,31 +33,6 @@ def _stub_datasource_binding(monkeypatch):
     monkeypatch.setattr(agent_stream.conversation, "resolve_datasource_binding", resolve_binding)
     monkeypatch.setattr(agent_stream.conversation_event_service, "persist_user_message", noop_event_write)
     monkeypatch.setattr(agent_stream.conversation_event_service, "persist_turn", noop_event_write)
-
-
-def _semantic_context_from_request(**kwargs) -> SemanticConversationContext:
-    datasource_id = str(kwargs.get("datasource_id") or "").strip() or None
-    semantic_config_id = str(kwargs.get("semantic_config_id") or "").strip() or None
-    semantic_config = (
-        {"id": semantic_config_id, "name": semantic_config_id, "metrics": [], "dimensions": []}
-        if semantic_config_id
-        else None
-    )
-    return SemanticConversationContext(
-        datasource_id=datasource_id,
-        datasource_meta={"query_context": ""} if datasource_id else None,
-        semantic_config_id=semantic_config_id,
-        semantic_config=semantic_config,
-    )
-
-
-def _override_semantic_context(monkeypatch, **overrides):
-    async def prepare_context(**kwargs):
-        context = _semantic_context_from_request(**kwargs)
-        values = {key: value(context, kwargs) if callable(value) else value for key, value in overrides.items()}
-        return context.__class__(**{**context.__dict__, **values})
-
-    monkeypatch.setattr(agent_run_support, "prepare_semantic_conversation_context", prepare_context)
 
 
 def tool_event_contents(events: list[str]) -> list[str]:
@@ -75,14 +56,14 @@ def sse_event_name(event: str) -> str:
 @pytest.mark.asyncio
 async def test_generate_stream_emits_terminal_error_before_prepare_finishes(monkeypatch):
     async def fail_prepare(**_kwargs):
-        raise RuntimeError("semantic context failed")
+        raise RuntimeError("workspace prepare failed")
 
-    monkeypatch.setattr(agent_run_support, "prepare_semantic_conversation_context", fail_prepare)
+    monkeypatch.setattr(agent_stream, "_prepare_agent_workspace_runtime", fail_prepare)
     events = []
 
-    with pytest.raises(RuntimeError, match="semantic context failed"):
+    with pytest.raises(RuntimeError, match="workspace prepare failed"):
         async for event in agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv-1",
                 user_query="查询订单",
@@ -427,7 +408,6 @@ async def test_agent_sse_stream_adapter_emits_shared_events_and_message_end():
 
     assert "event: token_usage" in text
     assert "event: context_compression" in text
-    assert "执行数据查询" in text
     assert "event: tool" in text
     assert "mcp_chatdata_query_execute" in text
     assert "event: message" in text
@@ -594,7 +574,7 @@ async def test_partial_turn_history_persists_checkpoint_state_without_masking_er
     async def persist_turn(**kwargs):
         persisted.append(kwargs)
 
-    monkeypatch.setattr(agent_stream.conversation_event_service, "persist_turn", persist_turn)
+    _install_conversation_runtime(monkeypatch, persist_turn=persist_turn)
 
     await agent_run_support._persist_partial_agent_turn_history(
         adapter,
@@ -691,7 +671,7 @@ async def test_persist_turn_history_merges_pre_compression_tools_with_final_stat
     async def persist_turn(**kwargs):
         persisted.append(kwargs)
 
-    monkeypatch.setattr(agent_stream.conversation_event_service, "persist_turn", persist_turn)
+    _install_conversation_runtime(monkeypatch, persist_turn=persist_turn)
 
     await agent_run_support._persist_agent_turn_history(
         adapter,
@@ -846,10 +826,9 @@ async def test_generate_chat_data_stream_tool_chunks_retrieval_completes(monkeyp
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 thread_id="conv",
                 user_query="查销售额",
-                datasource_id="ds",
                 user_id="u1",
             )
         )
@@ -887,10 +866,9 @@ async def test_generate_chat_data_stream_emits_thinking_event(monkeypatch):
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 thread_id="conv",
                 user_query="你好",
-                datasource_id="ds",
                 user_id="u1",
             )
         )
@@ -903,26 +881,7 @@ async def test_generate_chat_data_stream_emits_thinking_event(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_generate_chat_data_stream_missing_semantic_config_and_graph_error(monkeypatch):
-    _override_semantic_context(
-        monkeypatch,
-        semantic_config=None,
-        semantic_config_error="未找到可用指标集: missing",
-    )
-    chunks, failure = await _collect_stream_until_failure(
-        agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
-                user_id="u_test",
-                thread_id="conv",
-                user_query="查销售额",
-                datasource_id="ds",
-                semantic_config_id="missing",
-            )
-        )
-    )
-    assert "未找到可用指标集: missing" in "".join(chunks)
-    assert failure is not None  # 失败异常抛给 Runtime 收口，不被 Handler 吞掉
-
+async def test_generate_chat_data_stream_graph_error(monkeypatch):
     class BadCheckpointer:
         async def __aenter__(self):
             raise RuntimeError("checkpoint down")
@@ -930,13 +889,12 @@ async def test_generate_chat_data_stream_missing_semantic_config_and_graph_error
         async def __aexit__(self, *_args):
             return False
 
-    _override_semantic_context(monkeypatch)
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: BadCheckpointer())
     # checkpointer 失败发生在图执行守卫段内：补发 error 后按流失败契约抛
     # AgentRunStreamFailedError，由 Runtime 收口为 failed。
     chunks, failure = await _collect_stream_until_failure(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="hello",
@@ -972,11 +930,10 @@ async def test_generate_chat_data_stream_disconnect_uses_clean_query_state(monke
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查订单",
-                datasource_id="ds_a",
                 request=DisconnectAfterFirst(),
             )
         )
@@ -1006,14 +963,13 @@ async def test_resume_disconnect_before_graph_restores_pending_question(monkeypa
         calls.append((run_id, user_id, operator_name))
 
     graph = Graph()
-    _override_semantic_context(monkeypatch)
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
     monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
     monkeypatch.setattr(agent_stream.agent_inbox_service, "restore_question_answer", restore)
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 thread_id="conv",
                 user_query="查订单",
                 user_id="u1",
@@ -1142,11 +1098,10 @@ async def test_generate_chat_data_stream_initial_state_uses_context_groups(monke
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查订单",
-                datasource_id="ds_a",
             )
         )
     )
@@ -1186,11 +1141,10 @@ async def test_generate_chat_data_stream_injects_adopted_queue_messages(monkeypa
     adopted = [HumanMessage(content="遗留排队消息", id="adopted-1")]
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="",
-                datasource_id="ds_a",
                 adopted_messages=adopted,
             )
         )
@@ -1223,11 +1177,10 @@ async def test_generate_chat_data_stream_tool_chunk_missing_id_and_bad_json(monk
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查",
-                datasource_id="ds_a",
             )
         )
     )
@@ -1235,46 +1188,6 @@ async def test_generate_chat_data_stream_tool_chunk_missing_id_and_bad_json(monk
     assert "semantic_query_tool" in text
     assert "tool done" in text
     assert '"accumulated_args": {}' in text
-
-
-@pytest.mark.asyncio
-async def test_generate_chat_data_stream_non_query_missing_semantic_config_and_no_selected_tables(monkeypatch):
-    class Graph:
-        def __init__(self):
-            self.initial_state = None
-
-        async def aget_state(self, _config):
-            return SimpleNamespace(values={}, tasks=[])
-
-        async def astream(self, initial_state, *_args, **_kwargs):
-            self.initial_state = initial_state
-            yield FakeChunk(content="fallback answer", msg_type="ai"), {"langgraph_node": "model"}
-
-    graph = Graph()
-
-    _override_semantic_context(
-        monkeypatch,
-        semantic_config=None,
-        semantic_config_error="未找到可用指标集: missing",
-    )
-    monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
-
-    chunks, failure = await _collect_stream_until_failure(
-        agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
-                user_id="u_test",
-                thread_id="conv",
-                user_query="查",
-                datasource_id="ds_a",
-                semantic_config_id="missing",
-            )
-        )
-    )
-
-    assert "未找到可用指标集: missing" in "".join(chunks)
-    assert graph.initial_state is None
-    assert failure is not None  # 失败异常抛给 Runtime 收口，不被 Handler 吞掉
 
 
 @pytest.mark.asyncio
@@ -1308,11 +1221,10 @@ async def test_generate_chat_data_stream_tool_call_duplicate_missing_name_and_em
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查",
-                datasource_id="ds_a",
             )
         )
     )
@@ -1355,11 +1267,10 @@ async def test_generate_chat_data_stream_forced_missing_buffer_and_empty_selecti
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查",
-                datasource_id="ds_a",
             )
         )
     )
@@ -1408,11 +1319,10 @@ async def test_generate_chat_data_stream_thinking_with_content_and_untracked_too
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查",
-                datasource_id="ds_a",
             )
         )
     )
@@ -1445,11 +1355,10 @@ async def test_generate_chat_data_stream_message_end_without_token_usage(monkeyp
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查",
-                datasource_id="ds_a",
             )
         )
     )
@@ -1475,7 +1384,7 @@ async def test_lease_lost_cancellation_publishes_nothing(monkeypatch):
     events = []
     with pytest.raises(asyncio.CancelledError):
         async for event in agent_stream._generate_chat_data_stream(
-            ChatDataStreamRequest(
+            AgentStreamRequest(
                 user_id="u_test",
                 thread_id="conv",
                 user_query="查",

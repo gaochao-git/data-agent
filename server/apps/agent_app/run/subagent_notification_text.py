@@ -1,17 +1,17 @@
-"""ChatData 子智能体生命周期通知文案。
+"""子智能体生命周期通知文案。
 
-通知是主智能体感知后台任务状态的唯一业务入口，文案必须明确区分终态类型
+通知是主智能体感知后台任务状态的唯一入口，文案必须明确区分终态类型
 与取消来源；单独成模块，避免任务账本服务继续膨胀。
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from apps.agent_app.contracts.subagent_task import CANCEL_ORIGIN_AGENT, CANCEL_ORIGIN_USER, TASK_STATUS_LABELS
-
-if TYPE_CHECKING:
-    from .subagent_task_service import SubagentTaskRecord
+from apps.agent_app.contracts.subagent_task import (
+    CANCEL_ORIGIN_AGENT,
+    CANCEL_ORIGIN_USER,
+    TASK_STATUS_LABELS,
+    SubagentTaskView,
+)
 
 NOTIFICATION_REPORT_PREVIEW_CHARS = 1600
 
@@ -27,7 +27,7 @@ def _preview(text: str, max_chars: int = NOTIFICATION_REPORT_PREVIEW_CHARS) -> s
     )
 
 
-def suspension_notification_text(task: SubagentTaskRecord) -> str:
+def suspension_notification_text(task: SubagentTaskView) -> str:
     """等待审批的冒泡文本：只陈述待审批操作，不代替用户做决定。"""
     payload = task.meta.get("pending_interrupt")
     items = payload.get("approval_items") if isinstance(payload, dict) else None
@@ -50,7 +50,7 @@ def suspension_notification_text(task: SubagentTaskRecord) -> str:
     )
 
 
-def resumed_notification_text(task: SubagentTaskRecord) -> str:
+def resumed_notification_text(task: SubagentTaskView) -> str:
     return (
         "## 后台子智能体审批完成并恢复执行（内部消息）\n"
         f"task_id={task.task_id}\n"
@@ -59,7 +59,7 @@ def resumed_notification_text(task: SubagentTaskRecord) -> str:
     )
 
 
-def user_message_notification_text(task: SubagentTaskRecord, excerpt: str) -> str:
+def user_message_notification_text(task: SubagentTaskView, excerpt: str) -> str:
     return (
         "## 用户直接联系了子智能体（内部消息）\n"
         f"task_id={task.task_id}\n"
@@ -79,7 +79,7 @@ def _terminal_header(cancelled: bool, user_cancelled: bool) -> str:
     return "后台子智能体完成通知"
 
 
-def _cancel_source_line(task: SubagentTaskRecord, cancelled: bool, user_cancelled: bool) -> str:
+def _cancel_source_line(task: SubagentTaskView, cancelled: bool, user_cancelled: bool) -> str:
     if user_cancelled:
         return "取消来源=用户主动停止\n"
     if cancelled and task.meta.get("cancel_origin") == CANCEL_ORIGIN_AGENT:
@@ -87,7 +87,7 @@ def _cancel_source_line(task: SubagentTaskRecord, cancelled: bool, user_cancelle
     return ""
 
 
-def _terminal_guidance(task: SubagentTaskRecord, cancelled: bool, user_cancelled: bool) -> str:
+def _terminal_guidance(task: SubagentTaskView, cancelled: bool, user_cancelled: bool) -> str:
     if user_cancelled:
         return (
             "这是用户主动停止，不是任务失败，也不是让你继续推进的信号；不需要汇报完成结论。"
@@ -105,7 +105,7 @@ def _terminal_guidance(task: SubagentTaskRecord, cancelled: bool, user_cancelled
     )
 
 
-def terminal_notification_text(task: SubagentTaskRecord) -> str:
+def terminal_notification_text(task: SubagentTaskView) -> str:
     cancelled = task.status == "cancelled"
     user_cancelled = cancelled and task.meta.get("cancel_origin") == CANCEL_ORIGIN_USER
     outcome = TASK_STATUS_LABELS.get(task.status, task.status)

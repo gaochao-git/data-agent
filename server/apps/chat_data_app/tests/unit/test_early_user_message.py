@@ -9,7 +9,16 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.chat_data_app import agent_run_support
+from apps.agent_app.contracts import conversation_runtime
+from apps.agent_app.conversation import agent_run_support
+
+
+class _FakeRuntime:
+    def __init__(self, persist):
+        self._persist = persist
+
+    async def persist_user_message(self, **kwargs):
+        await self._persist(**kwargs)
 
 
 @pytest.fixture()
@@ -19,7 +28,7 @@ def capture(monkeypatch):
     async def persist(**kwargs):
         calls.append(kwargs)
 
-    monkeypatch.setattr(agent_run_support.conversation_event_service, "persist_user_message", persist)
+    monkeypatch.setattr(conversation_runtime, "_provider", _FakeRuntime(persist))
     return calls
 
 
@@ -47,7 +56,7 @@ async def test_persist_early_user_message_swallows_failure(monkeypatch):
     async def fail(**_kwargs):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(agent_run_support.conversation_event_service, "persist_user_message", fail)
+    monkeypatch.setattr(conversation_runtime, "_provider", _FakeRuntime(fail))
     # 提前落库失败不能阻塞 Run 启动
     await agent_run_support.persist_early_user_message("conv-1", "user-1", "用户一", "run-1", "删除文件")
 

@@ -15,12 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from apps.agent_app.contracts.attachment_limits import IMAGE_EXTENSIONS, MAX_IMAGES_PER_MESSAGE
 from utils.logger import get_logger
-
-from .uploaded_file_service import (
-    IMAGE_EXTENSIONS,
-    MAX_IMAGES_PER_MESSAGE,
-)
 
 logger = get_logger(__name__)
 

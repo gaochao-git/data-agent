@@ -17,13 +17,11 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from contextlib import asynccontextmanager
-from dataclasses import replace
 from types import SimpleNamespace
 
 from langchain_core.messages import AIMessageChunk, HumanMessageChunk, ToolMessageChunk
 
 from apps.chat_data_app.agent_stream import AgentRunStreamFailedError
-from apps.chat_data_app.services.semantic.run.semantic_conversation_context import SemanticConversationContext
 
 
 def _FakeMessageChunk(
@@ -90,36 +88,8 @@ async def _collect_async_iter_until_failure(async_iterable):
     return events, failure
 
 
-def _semantic_context_from_request(**kwargs) -> SemanticConversationContext:
-    datasource_id = str(kwargs.get("datasource_id") or "").strip() or None
-    semantic_config_id = str(kwargs.get("semantic_config_id") or "").strip() or None
-    semantic_config = (
-        {"id": semantic_config_id, "name": semantic_config_id, "metrics": [], "dimensions": []}
-        if semantic_config_id
-        else None
-    )
-    return SemanticConversationContext(
-        datasource_id=datasource_id,
-        datasource_meta={"query_context": ""} if datasource_id else None,
-        semantic_config_id=semantic_config_id,
-        semantic_config=semantic_config,
-    )
-
-
-def _override_semantic_context(monkeypatch, **overrides):
-    async def prepare_context(**kwargs):
-        context = _semantic_context_from_request(**kwargs)
-        values = {key: value(context, kwargs) if callable(value) else value for key, value in overrides.items()}
-        return replace(context, **values)
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.prepare_semantic_conversation_context",
-        prepare_context,
-    )
-
-
 @pytest.fixture(autouse=True)
-def _stub_semantic_conversation_context(monkeypatch):
+def _stub_agent_stream_dependencies(monkeypatch):
     from apps.agent_app import runtime_settings
 
     class _RuntimeSettings:
@@ -148,21 +118,6 @@ def _stub_semantic_conversation_context(monkeypatch):
     async def noop_event_write(**_kwargs):
         return None
 
-    async def prepare_context(**kwargs):
-        return _semantic_context_from_request(**kwargs)
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_run_support.prepare_semantic_conversation_context",
-        prepare_context,
-    )
-
-    async def resolve_datasource_binding(_conversation_id, _user_id, requested_datasource_id):
-        return requested_datasource_id
-
-    monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.conversation.resolve_datasource_binding",
-        resolve_datasource_binding,
-    )
     monkeypatch.setattr(
         "apps.chat_data_app.agent_stream.conversation_event_service.persist_user_message",
         noop_event_write,

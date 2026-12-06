@@ -11,7 +11,23 @@ from langchain_core.messages import HumanMessage
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
-from apps.chat_data_app import agent_run_support
+from apps.agent_app.contracts import conversation_runtime
+from apps.agent_app.conversation import agent_run_support
+
+
+class _FakeRuntime:
+    """按用例覆盖端口方法的假实现；未覆盖的方法调用即失败。"""
+
+    def __init__(self, **methods):
+        self.__dict__.update(methods)
+
+
+@pytest.fixture()
+def install_runtime(monkeypatch):
+    def _install(**methods):
+        monkeypatch.setattr(conversation_runtime, "_provider", _FakeRuntime(**methods))
+
+    return _install
 
 
 @pytest.mark.asyncio
@@ -57,7 +73,7 @@ async def test_persist_agent_user_message_without_message_is_noop():
 
 
 @pytest.mark.asyncio
-async def test_persist_agent_user_message_schedules_title_after_persistence(monkeypatch):
+async def test_persist_agent_user_message_schedules_title_after_persistence(install_runtime):
     calls: list[tuple] = []
     phases: list[str] = []
 
@@ -67,8 +83,7 @@ async def test_persist_agent_user_message_schedules_title_after_persistence(monk
     def fake_schedule(**kwargs):
         calls.append(("title", kwargs))
 
-    monkeypatch.setattr(agent_run_support.conversation_event_service, "persist_user_message", fake_persist)
-    monkeypatch.setattr(agent_run_support.conversation, "schedule_title_generation", fake_schedule)
+    install_runtime(persist_user_message=fake_persist, schedule_title_generation=fake_schedule)
     callbacks = SimpleNamespace(
         user_message=HumanMessage(content="分析销售额", id="turn-1"),
         thread_id="conv-1",
@@ -95,14 +110,13 @@ async def test_persist_agent_user_message_schedules_title_after_persistence(monk
 
 
 @pytest.mark.asyncio
-async def test_persist_agent_user_message_does_not_put_user_id_in_operator_name(monkeypatch):
+async def test_persist_agent_user_message_does_not_put_user_id_in_operator_name(install_runtime):
     captured: dict = {}
 
     async def fake_persist(**kwargs):
         captured.update(kwargs)
 
-    monkeypatch.setattr(agent_run_support.conversation_event_service, "persist_user_message", fake_persist)
-    monkeypatch.setattr(agent_run_support.conversation, "schedule_title_generation", lambda **_kwargs: None)
+    install_runtime(persist_user_message=fake_persist, schedule_title_generation=lambda **_kwargs: None)
     callbacks = SimpleNamespace(
         user_message=HumanMessage(content="分析销售额", id="turn-1"),
         thread_id="conv-1",
@@ -121,13 +135,13 @@ async def test_persist_agent_user_message_does_not_put_user_id_in_operator_name(
 
 
 @pytest.mark.asyncio
-async def test_publish_agent_title_updated_appends_title_sse(monkeypatch):
+async def test_publish_agent_title_updated_appends_title_sse(install_runtime):
     captured: dict = {}
 
     async def fake_append(**kwargs):
         captured.update(kwargs)
 
-    monkeypatch.setattr(agent_run_support.agent_run_event_service, "append", fake_append)
+    install_runtime(append_run_event=fake_append)
     callbacks = SimpleNamespace(
         thread_id="conv-1",
         user_id="user-1",
@@ -147,7 +161,7 @@ async def test_publish_agent_title_updated_appends_title_sse(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_persist_agent_partial_history_marks_question_resume_started(monkeypatch):
+async def test_persist_agent_partial_history_marks_question_resume_started(monkeypatch, install_runtime):
     """异常收口时若 resume 答案已写入且图已推进，必须把旧问题标记为已恢复。"""
     marked: list[tuple] = []
 
@@ -158,7 +172,7 @@ async def test_persist_agent_partial_history_marks_question_resume_started(monke
         marked.append((run_id, owner_token))
 
     monkeypatch.setattr(agent_run_support, "_persist_partial_agent_turn_history", fake_partial_history)
-    monkeypatch.setattr(agent_run_support.agent_inbox_service, "mark_question_resume_started", fake_mark)
+    install_runtime(mark_question_resume_started=fake_mark)
 
     callbacks = SimpleNamespace(
         model_snapshot_writer=None,
@@ -182,7 +196,7 @@ async def test_persist_agent_partial_history_marks_question_resume_started(monke
 
 
 @pytest.mark.asyncio
-async def test_persist_agent_partial_history_skips_mark_when_interrupt_pending(monkeypatch):
+async def test_persist_agent_partial_history_skips_mark_when_interrupt_pending(monkeypatch, install_runtime):
     """仍在等待用户回答（pending interrupt）时不能标记恢复。"""
     marked: list[tuple] = []
 
@@ -193,7 +207,7 @@ async def test_persist_agent_partial_history_skips_mark_when_interrupt_pending(m
         marked.append((run_id, owner_token))
 
     monkeypatch.setattr(agent_run_support, "_persist_partial_agent_turn_history", fake_partial_history)
-    monkeypatch.setattr(agent_run_support.agent_inbox_service, "mark_question_resume_started", fake_mark)
+    install_runtime(mark_question_resume_started=fake_mark)
 
     callbacks = SimpleNamespace(
         model_snapshot_writer=None,
@@ -217,13 +231,13 @@ async def test_persist_agent_partial_history_skips_mark_when_interrupt_pending(m
 
 
 @pytest.mark.asyncio
-async def test_persist_agent_failure_forwards_stats_and_returns_error_sse(monkeypatch):
+async def test_persist_agent_failure_forwards_stats_and_returns_error_sse(install_runtime):
     captured: dict = {}
 
     async def fake_persist(**kwargs):
         captured.update(kwargs)
 
-    monkeypatch.setattr(agent_run_support.conversation_event_service, "persist_turn_error", fake_persist)
+    install_runtime(persist_turn_error=fake_persist)
     adapter = SimpleNamespace(supersteps=7, config={"recursion_limit": 7})
     req = SimpleNamespace(
         thread_id="conv-1", user_id="user-1", username=None, turn_id="turn-1", resume_turn_id=None, run_id="run-1"
@@ -256,14 +270,14 @@ async def test_persist_agent_turn_history_snapshot_without_adapter_is_noop():
 
 
 @pytest.mark.asyncio
-async def test_mark_agent_resume_checkpointed_invoked(monkeypatch):
+async def test_mark_agent_resume_checkpointed_invoked(install_runtime):
     """恢复段把答案写入检查点后，旧问题要标记为已恢复，避免下个 worker 复活。"""
     marked: list[tuple] = []
 
     async def fake_mark(run_id, owner_token):
         marked.append((run_id, owner_token))
 
-    monkeypatch.setattr(agent_run_support.agent_inbox_service, "mark_question_resume_started", fake_mark)
+    install_runtime(mark_question_resume_started=fake_mark)
 
     callbacks = SimpleNamespace(
         resume_answer={"cancelled": True},
@@ -276,13 +290,13 @@ async def test_mark_agent_resume_checkpointed_invoked(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mark_agent_resume_checkpointed_skips_when_interrupt_pending(monkeypatch):
+async def test_mark_agent_resume_checkpointed_skips_when_interrupt_pending(install_runtime):
     marked: list[tuple] = []
 
     async def fake_mark(run_id, owner_token):
         marked.append((run_id, owner_token))
 
-    monkeypatch.setattr(agent_run_support.agent_inbox_service, "mark_question_resume_started", fake_mark)
+    install_runtime(mark_question_resume_started=fake_mark)
 
     callbacks = SimpleNamespace(
         resume_answer={"cancelled": True},

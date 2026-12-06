@@ -41,8 +41,6 @@ class RunContext(_RunContextRequired, total=False):
     运行期字段不在此声明，避免把入口契约与运行期状态混在一起。
     """
 
-    datasource_id: str | None
-    semantic_config_id: str | None
     model_id: Any
     file_selections: list[str]
     quoted_snippets: list[dict[str, str]]
@@ -76,8 +74,6 @@ def build_run_context(
     context: RunContext = {
         "task_source": source.value,
         "query": query,
-        "datasource_id": run_options.datasource_id,
-        "semantic_config_id": run_options.semantic_config_id,
         "model_id": run_options.model_id,
         "file_selections": run_options.file_selections,
         "quoted_snippets": run_options.quoted_snippets,

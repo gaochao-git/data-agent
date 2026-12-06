@@ -24,5 +24,5 @@ def test_parse_defaults_to_attended_without_flag():
 
 
 def test_parse_unattended_flag_passthrough():
-    options = parse_completion_run_options({"datasource_id": "ds_a", "disable_user_interaction": True})
+    options = parse_completion_run_options({"disable_user_interaction": True})
     assert options.disable_user_interaction is True

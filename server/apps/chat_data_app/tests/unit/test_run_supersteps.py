@@ -22,11 +22,16 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 
+from apps.agent_app.contracts import conversation_runtime
+from apps.agent_app.conversation import agent_run_support
 from apps.agent_app.middleware import subagent_stream
 from apps.agent_app.middleware.subagents import _build_task_result_artifacts
-from apps.chat_data_app import agent_run_support
 from apps.chat_data_app import agent_stream as agent_stream_module
 from apps.chat_data_app.services.agent_run.conversation_event_service import _serialize_subagent_artifacts
+
+
+def _install_conversation_runtime(monkeypatch, **methods):
+    monkeypatch.setattr(conversation_runtime, "_provider", SimpleNamespace(**methods))
 
 
 def _adapter(config=None):
@@ -223,7 +228,7 @@ async def test_partial_history_keeps_failure_supersteps(monkeypatch):
     async def persist_turn(**kwargs):
         persisted.append(kwargs)
 
-    monkeypatch.setattr(agent_stream_module.conversation_event_service, "persist_turn", persist_turn)
+    _install_conversation_runtime(monkeypatch, persist_turn=persist_turn)
 
     await agent_run_support._persist_partial_agent_turn_history(
         adapter,

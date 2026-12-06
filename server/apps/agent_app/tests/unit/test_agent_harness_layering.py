@@ -22,6 +22,15 @@ KNOWN_EDGES = {
     ("(root)", "skills"),
     ("(root)", "tools"),
     ("(root)", "workspace"),
+    # 对话应用层承载一轮对话的运行准备与历史收口，组合 harness 各实现包，
+    # 业务持久化只经 contracts 端口；反向禁止 conversation ← 其它实现包。
+    ("conversation", "context"),
+    ("conversation", "contracts"),
+    ("conversation", "middleware"),
+    ("conversation", "run"),
+    ("conversation", "skills"),
+    ("conversation", "streaming"),
+    ("conversation", "workspace"),
     ("mcp", "contracts"),
     ("middleware", "context"),
     ("middleware", "contracts"),
@@ -35,6 +44,9 @@ KNOWN_EDGES = {
     ("run", "contracts"),
     ("run", "streaming"),
     ("skills", "contracts"),
+    # 流式事件只依赖纯 MCP 展示名端口，不直接持有 mcp 实现；方向 streaming→contracts
+    # 为有意设计，禁止 streaming→mcp。
+    ("streaming", "contracts"),
     # 运行技能源枚举包含插件提供的技能（skill_service._append_runtime_user_skill_source
     # 读取 plugins.loader 的启用清单）；方向 skills→plugins 为有意设计，反向禁止。
     ("skills", "plugins"),

@@ -614,7 +614,7 @@ def _no_db_workspace_date(monkeypatch):
     与单元测试 conftest 同口径：仅覆盖 agent_run_support / 路由 / 上传服务三个导入方，
     会话归属等已有各自的 fake/monkeypatch 通道。
     """
-    import apps.chat_data_app.agent_run_support as agent_run_support_module
+    import apps.agent_app.conversation.agent_run_support as agent_run_support_module
     from apps.chat_data_app.routers import conversation_workspace as cw_routes
     from apps.chat_data_app.services.agent_run import uploaded_file_service
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
 from apps.agent_app.run.executor_gate import configured_node_id, is_executor_allowed
 from apps.agent_app.run.redis_event_bus import RedisEventBus
 from apps.agent_app.runtime_settings import get_runtime_setting
@@ -324,20 +324,18 @@ class AgentRunRuntime:
             raise RuntimeError("AgentRunRuntime 未装配 stream_generator，请在启动时调用 set_stream_generator()")
 
         def factory() -> AsyncIterator[str]:
-            # 流式执行入参统一走 ChatDataStreamRequest：字段列表/默认值单一来源，
+            # 流式执行入参统一走 AgentStreamRequest：字段列表/默认值单一来源，
             # 生成器签名收窄后无需再在这里罗列二十余个关键字参数。
             return stream_generator(
-                ChatDataStreamRequest(
+                AgentStreamRequest(
                     thread_id=prepared["conversation_id"],
                     user_query=str(context.get("query") or ""),
-                    datasource_id=context.get("datasource_id"),
                     user_id=prepared["user_id"],
                     username=str(prepared.get("operator_name") or "").strip(),
                     # 请求到达墙钟：优先取 completion/claim 写入 Run 行的盖章
                     # （用户气泡对齐口径）；缺失（定时任务/continuation）回退
                     # 派发时刻，保持原行为。
                     stream_started_wall_ms=prepared.get("stream_started_wall_ms") or int(time.time() * 1000),
-                    semantic_config_id=context.get("semantic_config_id"),
                     request=None,
                     model_id=context.get("model_id"),
                     file_selections=context.get("file_selections"),

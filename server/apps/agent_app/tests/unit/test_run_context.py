@@ -13,8 +13,6 @@ from apps.agent_app.run.run_context import (
 
 def _options(**overrides):
     payload = {
-        "datasource_id": "ds-1",
-        "semantic_config_id": "sc-1",
         "model_id": "model-a",
         "enable_thinking": "true",
         "thinking_effort": "high",
@@ -48,7 +46,6 @@ def test_user_context_contains_all_entry_fields_and_source():
 
     assert context["task_source"] == "user"
     assert context["query"] == "查一下订单"
-    assert context["datasource_id"] == "ds-1"
     assert context["model_id"] == "model-a"
     assert context["skill_names"] == ["officecli"]
     assert context["operator_name"] == "用户一"
@@ -81,7 +78,6 @@ def test_inherit_context_keeps_parent_choices_and_overrides_source():
         "task_source": "user",
         "query": "原始问题",
         "model_id": "model-a",
-        "datasource_id": "ds-1",
         "annotations": [{"quote": "父引用"}],
         "disable_user_interaction": False,
     }
@@ -99,7 +95,6 @@ def test_inherit_context_keeps_parent_choices_and_overrides_source():
     assert context["query"] == ""
     assert context["disable_user_interaction"] is True
     assert context["model_id"] == "model-a"
-    assert context["datasource_id"] == "ds-1"
     assert context["annotations"] == [{"quote": "父引用"}]
     assert context["subagent_notification_event_id"] == "evt-1"
     validate_run_context(context)

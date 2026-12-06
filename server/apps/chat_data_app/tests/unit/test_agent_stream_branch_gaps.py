@@ -16,9 +16,16 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage, ToolMessageChunk
 
+from apps.agent_app.contracts import conversation_runtime
+from apps.agent_app.conversation import agent_run_support
 from apps.agent_app.run.completion_options import normalize_thinking_effort
-from apps.chat_data_app import agent_run_support, agent_stream
+from apps.chat_data_app import agent_stream
 from apps.chat_data_app.services.agent_run.agent_inbox_service import AgentRunLeaseLostError
+
+
+def _install_conversation_runtime(monkeypatch, **methods):
+    monkeypatch.setattr(conversation_runtime, "_provider", SimpleNamespace(**methods))
+
 
 # --------------------------------------------------------------------------- #
 # _normalize_thinking_effort（291-296）
@@ -1042,11 +1049,7 @@ async def test_persist_turn_history_uses_checkpoint_writer_when_run_id_present(m
     async def persist_turn_with_checkpoint(**kwargs):
         captured.update(kwargs)
 
-    monkeypatch.setattr(
-        agent_stream.conversation_event_service,
-        "persist_turn_with_checkpoint",
-        persist_turn_with_checkpoint,
-    )
+    _install_conversation_runtime(monkeypatch, persist_turn_with_checkpoint=persist_turn_with_checkpoint)
 
     await agent_run_support._persist_agent_turn_history(
         _turn_history_adapter(),
@@ -1075,11 +1078,7 @@ async def test_persist_turn_history_prefers_snapshot_stream_id(monkeypatch):
     async def persist_turn_with_checkpoint(**kwargs):
         captured.update(kwargs)
 
-    monkeypatch.setattr(
-        agent_stream.conversation_event_service,
-        "persist_turn_with_checkpoint",
-        persist_turn_with_checkpoint,
-    )
+    _install_conversation_runtime(monkeypatch, persist_turn_with_checkpoint=persist_turn_with_checkpoint)
 
     await agent_run_support._persist_agent_turn_history(
         _turn_history_adapter(),

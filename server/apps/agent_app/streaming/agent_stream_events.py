@@ -19,7 +19,7 @@ import openai
 from langchain_core.callbacks import AsyncCallbackHandler
 from langgraph.errors import GraphRecursionError
 
-from apps.agent_app.mcp.manager import get_mcp_tool_display_name
+from apps.agent_app.contracts.mcp_display import get_mcp_tool_display_name
 from apps.agent_app.streaming.sse_protocol import (
     SSE_EVENT_THINKING,
     SSE_EVENT_TOOL,
@@ -38,18 +38,17 @@ from apps.agent_app.streaming.tool_stream_progress import (
 from utils.logger import get_logger
 from utils.tool_call_args import coerce_tool_call_args
 
-from .agent_run_support import _get_timestamp
-
 logger = get_logger(__name__)
 
+
+def _get_timestamp() -> str:
+    """获取当前时间戳字符串，格式：YYYY-MM-DD HH:MM:SS"""
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+# 仅内置工具需要展示名映射；MCP 工具名由插件动态提供，不在此硬编码，
+# 未命中映射时思考流直接展示原始工具名。
 REASONING_TOOL_DISPLAY_NAMES = {
-    "mcp_semantic_query_dsl": "执行语义查询",
-    "mcp_semantic_query_sql": "执行只读 SQL",
-    "mcp_ontology_query_dsl": "查询对象数据",
-    "mcp_ontology_query_sql": "执行原始 SQL",
-    "mcp_ontology_object_detail": "查询单个对象",
-    # 历史会话：旧插件工具名仍用于历史回放展示。
-    "mcp_chatdata_query_execute": "执行数据查询",
     "calculator_tool": "精确计算",
     "file_read": "读取文件",
     "file_edit": "修改文件",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from apps.chat_data_app.services.agent_run import message_compose as mc
+from apps.agent_app.run import message_compose as mc
 
 # 图片大小上限（字节）：与注册表默认值（CHAT_DATA_MAX_IMAGE_SIZE_MB=5）一致；
 # 上限由调用方运行期经配置服务解析后传参，这里显式传入等价值。

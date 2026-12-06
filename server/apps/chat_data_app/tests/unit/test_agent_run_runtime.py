@@ -713,7 +713,7 @@ def test_set_stream_generator_is_used_by_stream_factory():
     captured = {}
 
     def fake_stream_generator(request):
-        # 流式执行入参已收敛为 ChatDataStreamRequest（单一对象）
+        # 流式执行入参已收敛为 AgentStreamRequest（单一对象）
         captured.update(
             {
                 "thread_id": request.thread_id,

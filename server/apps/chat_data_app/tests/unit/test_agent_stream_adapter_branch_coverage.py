@@ -19,8 +19,9 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.agent_app.run.chat_data_stream_request import ChatDataStreamRequest
-from apps.chat_data_app import agent_run_support, agent_stream
+from apps.agent_app.conversation import agent_run_support
+from apps.agent_app.run.agent_stream_request import AgentStreamRequest
+from apps.chat_data_app import agent_stream
 from apps.chat_data_app.agent_stream import AgentRunStreamFailedError
 
 
@@ -281,26 +282,11 @@ async def test_resume_handler_submits_and_streams_run_events(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 流式入口前段：指标集准备失败 / 数据源绑定冲突 / 附件 / 超长输入
+# 流式入口前段：附件 / 超长输入
 # ---------------------------------------------------------------------------
 
 
-def _semantic_context(**overrides):
-    base = {
-        "semantic_config_error": "",
-        "datasource_id": None,
-        "datasource_meta": None,
-        "semantic_config_id": None,
-        "semantic_config": None,
-    }
-    base.update(overrides)
-    return SimpleNamespace(**base)
-
-
-def _patch_stream_preamble(monkeypatch, semantic_context, *, workspace_root, runtime_cls=None):
-    async def fake_prepare_semantic(**_kwargs):
-        return semantic_context
-
+def _patch_stream_preamble(monkeypatch, *, workspace_root, runtime_cls=None):
     async def fake_workspace(*_args, **_kwargs):
         return {"root": workspace_root}
 
@@ -308,7 +294,6 @@ def _patch_stream_preamble(monkeypatch, semantic_context, *, workspace_root, run
         return None
 
     # 运行准备逻辑已下沉 agent_run_support：相关桩打在消费方命名空间。
-    monkeypatch.setattr(agent_run_support, "prepare_semantic_conversation_context", fake_prepare_semantic)
     monkeypatch.setattr(agent_run_support, "prepare_conversation_workspace", fake_workspace)
     monkeypatch.setattr(
         agent_stream,
@@ -356,80 +341,6 @@ class _ExplodingCheckpointer:
 
 
 @pytest.mark.asyncio
-async def test_stream_fails_fast_on_semantic_config_error(monkeypatch):
-    _patch_stream_preamble(
-        monkeypatch,
-        _semantic_context(semantic_config_error="指标集不存在"),
-        workspace_root="/tmp/unused",
-    )
-    events = await _drain_until_checkpointer_failure(
-        agent_stream._run_chat_data_agent_stream(
-            req=ChatDataStreamRequest(
-                thread_id="t1",
-                user_query="今天销量",
-                datasource_id=None,
-                user_id="u1",
-                username="张三",
-                semantic_config_id=None,
-                request=None,
-                model_id=None,
-                file_selections=None,
-                enable_thinking=None,
-                thinking_effort=None,
-                skill_names=[],
-                options={},
-                file_ids=None,
-                run_id=None,
-            ),
-            log_phase=lambda *_a, **_k: None,
-        )
-    )
-    assert any("指标集不存在" in event for event in events)
-
-
-@pytest.mark.asyncio
-async def test_stream_rejects_datasource_binding_conflict(monkeypatch, tmp_path):
-    _patch_stream_preamble(
-        monkeypatch,
-        _semantic_context(datasource_id="ds-2", datasource_meta={}),
-        workspace_root=str(tmp_path),
-    )
-
-    async def fake_binding(*_args, **_kwargs):
-        return "ds-1"  # 会话已绑定另一个数据源组
-
-    checkpointer = _ExplodingCheckpointer("绑定冲突时应提前退出")
-    monkeypatch.setattr(agent_stream.conversation, "resolve_datasource_binding", fake_binding)
-    monkeypatch.setattr(agent_stream, "get_checkpointer", checkpointer)
-
-    events = await _drain_until_checkpointer_failure(
-        agent_stream._run_chat_data_agent_stream(
-            req=ChatDataStreamRequest(
-                thread_id="t1",
-                user_query="今天销量",
-                datasource_id="ds-2",
-                user_id="u1",
-                username="张三",
-                semantic_config_id=None,
-                request=None,
-                model_id=None,
-                file_selections=None,
-                enable_thinking=None,
-                thinking_effort=None,
-                skill_names=[],
-                options={},
-                file_ids=None,
-                run_id=None,
-            ),
-            log_phase=lambda *_a, **_k: None,
-        )
-    )
-    assert any("已绑定其他数据源组" in event for event in events)
-    # 必须在 checkpointer 之前退出
-    assert checkpointer.entered is False
-
-
-@pytest.mark.asyncio
 async def test_stream_resolves_attachments_and_offloads_long_input(monkeypatch, tmp_path):
     written = {}
 
@@ -445,7 +356,6 @@ async def test_stream_resolves_attachments_and_offloads_long_input(monkeypatch, 
 
     _patch_stream_preamble(
         monkeypatch,
-        _semantic_context(),
         workspace_root=str(tmp_path),
         runtime_cls=RecordingRuntime,
     )
@@ -478,13 +388,11 @@ async def test_stream_resolves_attachments_and_offloads_long_input(monkeypatch, 
     long_query = "销" * (agent_stream.USER_INPUT_OFFLOAD_THRESHOLD + 10)
     events = await _drain_until_checkpointer_failure(
         agent_stream._run_chat_data_agent_stream(
-            req=ChatDataStreamRequest(
+            req=AgentStreamRequest(
                 thread_id="t1",
                 user_query=long_query,
-                datasource_id=None,
                 user_id="u1",
                 username="张三",
-                semantic_config_id=None,
                 request=None,
                 model_id=None,
                 file_selections=None,
@@ -524,7 +432,6 @@ async def test_stream_without_attachments_skips_offload(monkeypatch, tmp_path):
 
     _patch_stream_preamble(
         monkeypatch,
-        _semantic_context(),
         workspace_root=str(tmp_path),
         runtime_cls=RecordingRuntime,
     )
@@ -533,13 +440,11 @@ async def test_stream_without_attachments_skips_offload(monkeypatch, tmp_path):
     monkeypatch.setattr(agent_stream, "get_checkpointer", checkpointer)
     await _drain_until_checkpointer_failure(
         agent_stream._run_chat_data_agent_stream(
-            req=ChatDataStreamRequest(
+            req=AgentStreamRequest(
                 thread_id="t1",
                 user_query="短问题",
-                datasource_id=None,
                 user_id="u1",
                 username="张三",
-                semantic_config_id=None,
                 request=None,
                 model_id=None,
                 file_selections=None,
