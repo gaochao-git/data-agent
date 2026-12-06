@@ -716,15 +716,19 @@ _THIRD_PARTY_LOGGER_LEVELS = {
     "uvicorn.error": logging.INFO,
     "httpx": logging.WARNING,
     "aiomysql": logging.WARNING,
+    # MCP SDK 的 server/transport 日志都挂在 mcp.* 命名空间下；
+    # 内置 MCP 与独立 server 共用该接管，避免出现 SDK 自带的 Rich 格式。
+    "mcp": logging.INFO,
 }
 _third_party_configured = False
 
 
 def configure_third_party_loggers() -> None:
-    """把 uvicorn/httpx/aiomysql 等库日志接入统一文件/格式/脱敏。
+    """把 uvicorn/httpx/aiomysql/mcp 等库日志接入统一文件/格式/脱敏。
 
     只接管白名单，避免 sqlalchemy/httpx 逐请求日志刷屏；gunicorn master 进程日志
     早于应用启动，仍由 gunicorn 自己输出，这里只管 worker 内应用可见的库 logger。
+    MCP SDK 自带 RichHandler，接管时一并清除，保证内置 MCP 与项目日志格式一致。
     """
     global _third_party_configured
     if _third_party_configured:
@@ -739,6 +743,13 @@ def configure_third_party_loggers() -> None:
     ]
     if get_current_console_output():
         handlers.append(LoggerManager._get_console_handler())
+
+    # MCP SDK 在 MCPServer 初始化时用 logging.basicConfig 给 root 装 RichHandler；
+    # 这里移除，防止同一进程出现「项目管道格式 + Rich 格式」两套日志。
+    root_logger = logging.getLogger()
+    for handler in list(root_logger.handlers):
+        if type(handler).__module__.split(".", 1)[0] == "rich":
+            root_logger.removeHandler(handler)
 
     for name, level in _THIRD_PARTY_LOGGER_LEVELS.items():
         lib_logger = logging.getLogger(name)

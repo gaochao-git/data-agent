@@ -35,13 +35,12 @@ def _build_servers() -> dict[str, MCPServer]:
 
 
 def _build_apps(servers: dict[str, MCPServer]):
-    # host="0.0.0.0" 关闭 SDK 的 localhost-only DNS rebinding 白名单；
-    # 生产环境应在网关侧做 Host/Origin 校验。
+    # 不传 transport_security：SDK 默认只对 localhost 启用 Host/Origin 校验。
+    # 本项目 MCP 调用方是同机智能体（127.0.0.1），跨机部署时再按部署域名显式配置。
     stateless = str(os.getenv("MCP_STATELESS_HTTP", "true")).strip().lower() in {"1", "true", "yes", "y", "on"}
     return {
         name: server.streamable_http_app(
             streamable_http_path="/",
-            host="0.0.0.0",
             stateless_http=stateless,
         )
         for name, server in servers.items()
