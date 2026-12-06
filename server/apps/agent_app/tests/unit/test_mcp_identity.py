@@ -234,12 +234,3 @@ async def test_retained_mcp_servers_support_jwt_verification(monkeypatch, rsa_ke
     token = jwt.encode(_claims(aud=audience), private_key, algorithm="RS256")
 
     assert await verifier.verify_token(token) is not None
-
-
-def test_startup_validation_requires_public_key(monkeypatch):
-    from apps.chat_data_app.mcp import auth as main_mcp_auth
-
-    monkeypatch.delenv(main_mcp_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
-    monkeypatch.delenv(main_mcp_auth.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
-    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY"):
-        main_mcp_auth.validate_auth_configuration()

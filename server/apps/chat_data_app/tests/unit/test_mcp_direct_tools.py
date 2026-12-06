@@ -18,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.routing import Mount
 
+from apps.chat_data_app.mcp import auth as auth_module
 from apps.chat_data_app.mcp import caller as caller_module
 from apps.chat_data_app.mcp import tools as tools_module
 from apps.chat_data_app.mcp.auth import JwtAccessTokenVerifier, build_bearer_auth
@@ -204,6 +205,14 @@ def test_build_bearer_auth_binds_audience() -> None:
     auth, verifier = build_bearer_auth("dashboard")
     assert str(auth.resource_server_url).startswith("http")
     assert isinstance(verifier, JwtAccessTokenVerifier)
+
+
+def test_startup_validation_requires_public_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
+    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
+
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY"):
+        auth_module.validate_auth_configuration()
 
 
 def test_semantic_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPatch) -> None:
