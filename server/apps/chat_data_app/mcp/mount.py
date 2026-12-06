@@ -35,12 +35,14 @@ def _build_servers() -> dict[str, MCPServer]:
 
 
 def _build_apps(servers: dict[str, MCPServer]):
-    # 不传 transport_security：SDK 默认只对 localhost 启用 Host/Origin 校验。
-    # 本项目 MCP 调用方是同机智能体（127.0.0.1），跨机部署时再按部署域名显式配置。
+    # host 不是监听地址（监听由 gunicorn 负责）；传 0.0.0.0 让 SDK 关闭
+    # localhost-only 的 Host/Origin 白名单，即允许所有 Host。
+    # MCP 入口由 JWT 鉴权保护；如需限制来源，在网关或部署层配置。
     stateless = str(os.getenv("MCP_STATELESS_HTTP", "true")).strip().lower() in {"1", "true", "yes", "y", "on"}
     return {
         name: server.streamable_http_app(
             streamable_http_path="/",
+            host="0.0.0.0",
             stateless_http=stateless,
         )
         for name, server in servers.items()
