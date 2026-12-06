@@ -24,18 +24,19 @@
 - 过滤值必须与真实入库值一致，不凭用户原词或常识猜测存储格式：带 `column_dict.enum_values` 的维度只能使用字典内的 value；开放维度（城市、渠道、名称等无法穷举）不确定真实存储格式时（如用户说“北京”，库里可能存“北京市”或任意格式），先定向探查真实值域，探查确认后再写过滤条件。探查可将用户原词的常见变体（全称、简称、英文、编码）用 OR 合并为一次查询，每个 `LIKE` 必须独立完整，模式取紧凑变体、不用单字宽模式（`%京%` 会误捞“南京”），`LIMIT` 保留：`SELECT DISTINCT 字段 FROM 原始表 WHERE 字段 LIKE '%北京%' OR 字段 LIKE '%beijing%' OR 字段 LIKE '%BJ%' LIMIT 20`。英文变体注意方言大小写敏感性（MySQL 默认不敏感，PostgreSQL/Oracle 敏感，必要时按方言资料用 `LOWER()`）。禁止全表摸底。
 - 一次查询执行只能使用一个 `semantic_config_id`，不能混合多个模型的字段、分组或 JOIN。
 - 机构范围由 `member_datasource_ids` 控制，不在 DSL 过滤机构名称、编码或 ID。
-- 可用执行对象清单不进系统提示词：查询前先用 `mcp_semantic_list_targets` 实时获取当前用户可用清单，`member_datasource_ids` 只能从返回清单中选，不要凭记忆或历史轮次假设。
+- 可用执行对象清单不进系统提示词：查询前先用 `mcp_semantic_list_datasources` 获取当前用户可用数据源组，再对选定的 `datasource_id` 调用 `mcp_semantic_list_targets` 实时获取执行对象清单；`member_datasource_ids` 只能从返回清单中选，不要凭记忆或历史轮次假设。
 
 ## 标准流程
 
-### 1. 获取执行对象清单
+### 1. 获取数据源组与执行对象清单
 
-1. 标准流程第一步：调用 `mcp_semantic_list_targets` 实时获取当前用户可用执行对象清单（机构名称、编码与 `member_datasource_id`）；返回同时携带当前方言 `dialect` 与智能问数说明 `query_context`。`query_context` 是数据源组维护的业务规则，本轮所有检索与查询必须遵守，不得忽略；清单、方言与规则均以工具当次返回为准。清单为空时直接向用户说明无可用执行对象，不继续查询。
-2. 用户明确指定一个机构：只传该机构对应的 `member_datasource_ids`。
-3. 用户明确指定多个机构：只传这些机构对应的多个 ID。
-4. 只有用户明确说全部机构、各机构或所有执行对象时，才传全部可用 ID。
-5. 未指定机构且有多个可用机构时，默认传系统列表第 1 个机构，并在最终回答说明默认机构。
-6. 机构名称或编码无法唯一匹配时，先澄清范围。
+1. 标准流程第一步：调用 `mcp_semantic_list_datasources` 实时获取当前用户可查询的数据源组（`datasource_id`、名称、方言）。用户明确指定数据源组时按名称或 ID 匹配；未指定时按项目/会话上下文选择唯一匹配项，无法唯一确定时先澄清。
+2. 对选定的 `datasource_id` 调用 `mcp_semantic_list_targets(datasource_id=...)` 获取执行对象清单（机构名称、编码与 `member_datasource_id`）；返回同时携带当前方言 `dialect` 与智能问数说明 `query_context`。`query_context` 是该数据源组维护的业务规则，本轮所有检索与查询必须遵守，不得忽略；清单、方言与规则均以工具当次返回为准。清单为空时直接向用户说明无可用执行对象，不继续查询。
+3. 用户明确指定一个机构：只传该机构对应的 `member_datasource_ids`。
+4. 用户明确指定多个机构：只传这些机构对应的多个 ID。
+5. 只有用户明确说全部机构、各机构或所有执行对象时，才传全部可用 ID。
+6. 未指定机构且有多个可用机构时，默认传系统列表第 1 个机构，并在最终回答说明默认机构。
+7. 机构名称或编码无法唯一匹配时，先澄清范围。
 
 机构 ID 只放 `member_datasource_ids`，不要添加机构维度或机构过滤条件。
 
@@ -181,16 +182,16 @@ DSL 顶层只使用以下字段：
 ### DSL 模式
 
 1. 生成完整 DSL。
-2. 调用 `mcp_semantic_query_dsl(dsl=<完整 DSL>, semantic_config_id="<同一模型>", member_datasource_ids=["<清单里的 member_datasource_id>"])`。
+2. 调用 `mcp_semantic_query_dsl(datasource_id="<数据源组ID>", dsl=<完整 DSL>, semantic_config_id="<同一模型>", member_datasource_ids=["<清单里的 member_datasource_id>"])`。
    - `member_datasource_ids` 必须是 ID 字符串**数组**：单个机构传 `["ORG_CODE1"]`，多个机构传 `["ORG_CODE1", "ORG_CODE2"]`。
 3. 工具返回编译或执行错误时，按错误信息修正 DSL 后重新调用；不要直接修改工具生成的 SQL。
 4. 不确定 DSL 字段或参数时先调用 `mcp_semantic_help`。
 
 ## SQL 模式
 
-SQL 模式是 DSL 模式无法表达查询结构时的回退模式。只有满足该条件，才可以使用 `mcp_semantic_query_sql(sql="...")`。典型结构包括 CTE、子查询、窗口函数、多阶段聚合、自连接、`UNION`、`EXISTS`、复杂 `CASE WHEN` 或 DSL 无法表达的中间结果计算。
+SQL 模式是 DSL 模式无法表达查询结构时的回退模式。只有满足该条件，才可以使用 `mcp_semantic_query_sql(datasource_id="<数据源组ID>", sql="...")`。典型结构包括 CTE、子查询、窗口函数、多阶段聚合、自连接、`UNION`、`EXISTS`、复杂 `CASE WHEN` 或 DSL 无法表达的中间结果计算。
 
-SQL 模式只传 `sql` 和 `member_datasource_ids`，不传 `dsl`，也不做编译校验。
+SQL 模式只传 `datasource_id`、`sql` 和 `member_datasource_ids`，不传 `dsl`，也不做编译校验。
 
 SQL 只能是只读查询。规划 SQL 时只能使用当前语义模型维度中维护的原始表名、原始列名和 `relationships` 中确认的关联关系；关联字段只用于连接路径，不能当作未暴露业务字段随意查询或过滤。已维护指标的表达式代表业务口径，不能擅自改写。不能因为指标、维度或口径不清就回退 SQL。
 

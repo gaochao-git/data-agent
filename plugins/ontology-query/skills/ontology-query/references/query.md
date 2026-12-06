@@ -18,10 +18,11 @@
 ## 调用形状
 
 ```text
-mcp_ontology_object_detail  object_type: string, object_key: string, member_datasource_id?: string
-mcp_ontology_query_dsl      object_type: string, dsl: object, member_datasource_ids?: string[]
-mcp_ontology_list_targets   （无参数）
-mcp_ontology_query_sql      sql: string, member_datasource_ids?: string[]
+mcp_ontology_list_datasources  （无参数）
+mcp_ontology_object_detail  datasource_id: string, object_type: string, object_key: string, member_datasource_id?: string
+mcp_ontology_query_dsl      datasource_id: string, object_type: string, dsl: object, member_datasource_ids?: string[]
+mcp_ontology_list_targets   datasource_id: string
+mcp_ontology_query_sql      datasource_id: string, sql: string, member_datasource_ids?: string[]
 ```
 
 不确定字段时先调用 `mcp_ontology_help`；不认识的字段会被拒绝。
@@ -29,15 +30,16 @@ mcp_ontology_query_sql      sql: string, member_datasource_ids?: string[]
 ## 标准流程
 
 ```text
-1. 读 _catalog.yaml，定位 object_type 与 file
+1. 读 _catalog.yaml，定位 object_type 与 file；datasource_group_id 即 datasource_id
 2. 读 object_types/<object_type>.yaml，确认 properties[].property_name 与标识属性
 3. 读 source_tables[].file 指向的 tables/<physical_table>.yaml，核对字段与类型
-4. mcp_ontology_list_targets                拿当前用户可查机构（member_datasource_id），并读取 dialect/query_context
-5. mcp_ontology_object_detail               按主键读单个对象属性与一跳 links
-6. mcp_ontology_query_dsl                   按属性过滤/排序/分页查对象集，或做分组聚合
+4. mcp_ontology_list_targets(datasource_id=...)
+   拿当前用户可查机构（member_datasource_id），并读取 dialect/query_context
+5. mcp_ontology_object_detail(datasource_id=...)  按主键读单个对象属性与一跳 links
+6. mcp_ontology_query_dsl(datasource_id=...)      按属性过滤/排序/分页查对象集，或做分组聚合
 ```
 
-`member_datasource_ids` 只能来自 `list_targets` 返回清单；不传表示由服务端在授权成员内选择。
+`datasource_id` 取 `_catalog.yaml` 的 `datasource_group_id`；`member_datasource_ids` 只能来自 `list_targets` 返回清单，不传表示由服务端在授权成员内选择。
 返回的 `query_context` 是数据源组维护的业务规则，本轮查询必须遵守。
 
 ## 对象集 DSL

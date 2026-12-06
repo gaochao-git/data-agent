@@ -12,11 +12,12 @@ MCP 只负责执行对象查询。
 - `query_sql` 只在对象视图无法覆盖时使用，执行单条只读 SQL，复用成员授权；
 - 不提供 `catalog`、`relations` 和 Action 工具：对象目录、属性、关系与绑定只从项目
   `_catalog.yaml`、`object_types/*.yaml`、`tables/*.yaml`、`relation_types.yaml` 读取；
-- 端点：`plugin.json` 的 `mcp_servers[].url`，默认 `http://127.0.0.1:3007/mcp`；
-- 一个实例只服务一个数据源组，`QUERY_DATASOURCE_ID` 必须指向本体所在数据源组。
+- 端点：`plugin.json` 的 `mcp_servers[].url`，默认 `http://127.0.0.1:5001/mcp/ontology`；
+- 数据源组由调用时传入的 `datasource_id` 指定（取 `_catalog.yaml` 的
+  `datasource_group_id`），服务端按当前用户校验访问权限，同一实例可服务多个数据源组。
 
-该端点由 `mcp_servers/ontology_query_server/` 提供，JWT audience 为 `ontology`；
-协议适配代码全部位于该 server 目录。
+该端点由主进程内置 MCP 提供（`server/apps/chat_data_app/mcp`），JWT audience 为 `ontology`；
+工具直接调用 ChatData service，不经过独立 MCP 进程。
 
 ## 项目文件
 

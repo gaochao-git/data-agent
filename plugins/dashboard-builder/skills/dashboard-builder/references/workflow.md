@@ -50,7 +50,7 @@
 4. 为每张卡片确认只读 SQL；无法唯一判断表、字段或口径时先澄清，不自行猜测或读取项目文件兜底
 5. 如枚举、状态、类型、时间或金额等字段存储口径不明确，通过查询工具做抽样确认
 6. 内部构建完整 `dashboard_spec`，每张卡片必须包含 `sql`
-7. **一次批量校验整份规格**：调用 `mcp_dashboard_validate(dashboard_spec=dashboard_spec)`，参数必须是包含 `dashboard_name` 和完整 `cards` 数组的整个规格。
+7. **一次批量校验整份规格**：先调用 `mcp_dashboard_list_datasources` 确认本次使用的 `datasource_id`，再调用 `mcp_dashboard_validate(datasource_id="<数据源组ID>", dashboard_spec=dashboard_spec)`，`dashboard_spec` 必须是包含 `dashboard_name` 和完整 `cards` 数组的整个规格。
 8. 工具返回绑定数据源、`valid_count`、逐卡 `panels` 和 `warnings`；不要为每张卡片单独调用校验。如果有卡片失败，修正完整 `dashboard_spec` 后再次整体提交，不能拆卡片重试。
 9. 校验通过后用 `file_write(file_path="/mnt/user-data/workspace/dashboard_draft.json", content=dashboard_spec)` 写入草稿
 10. 校验完成后用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将草稿移入最终产物区；不要再次用 `file_write` 重写相同内容
@@ -67,7 +67,7 @@
 具体规格、布局、图表选择、SQL 规则和失败处理以 `references/guide.md` 为准。这里保留必须遵守的底线：
 
 - 每张卡片必须提供一条已经确认的只读 SQL；不能凭模型名称、文件名或字段相似性猜测。
-- 每张卡片只能使用当前会话绑定的同一个数据源组；卡片内不写 `datasource_id`。
+- 每张卡片只能使用同一次校验传入的同一个数据源组；`datasource_id` 由 `mcp_dashboard_list_datasources` 返回或取自当前项目上下文，卡片内不写 `datasource_id`。
 - SQL 只允许单条 `SELECT` / `WITH ... SELECT`，禁止 DML、DDL、多语句和结果写出。
 - 默认生成最小可用看板，优先覆盖总览、趋势、结构 / 对比、排行 / 诊断等核心视角。
 - 每张卡片必须包含 `title`、`chart_type`、`layout`、`sql`。

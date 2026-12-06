@@ -38,7 +38,7 @@ metadata:
 3. 只读取命中对象类型的 `file`（固定为 `object_types/<object_type>.yaml`）。
 4. 按对象类型文件 `source_tables[].file` 读取涉及的全部 `tables/<physical_table>.yaml`。
 5. 读取 `relation_types.yaml` 与 `query-guide.md`。
-6. 调用 `mcp_ontology_list_targets` 获取当前用户可查机构（`member_datasource_id`），同时读取返回的 `dialect` 与 `query_context`；`query_context` 中的业务规则在本轮查询中必须遵守。
+6. 调用 `mcp_ontology_list_targets(datasource_id=<_catalog.yaml 的 datasource_group_id>)` 获取当前用户可查机构（`member_datasource_id`），同时读取返回的 `dialect` 与 `query_context`；`query_context` 中的业务规则在本轮查询中必须遵守。
 
 项目没有定义的对象类型、关系或口径时先说明缺失，不要自行补造业务语义。
 一个对象类型文件只能定义一个对象类型；不得创建或读取聚合的 `object-types.yaml`。
@@ -57,10 +57,10 @@ metadata:
 参数已经是各自工具的显式字段，不需要再传 `operation` 或 `params`：
 
 ```text
-object_detail  object_type: string, object_key: string, member_datasource_id?: string
-query_dsl      object_type: string, dsl: object, member_datasource_ids?: string[]
-list_targets   （无参数）
-query_sql      sql: string, member_datasource_ids?: string[]
+object_detail  datasource_id: string, object_type: string, object_key: string, member_datasource_id?: string
+query_dsl      datasource_id: string, object_type: string, dsl: object, member_datasource_ids?: string[]
+list_targets   datasource_id: string
+query_sql      datasource_id: string, sql: string, member_datasource_ids?: string[]
 ```
 
 不存在对象目录、关系清单和 Action 定义工具：不要期待工具返回对象类型或关系清单。
@@ -70,17 +70,17 @@ query_sql      sql: string, member_datasource_ids?: string[]
 
 ```text
 路径前缀：/mnt/user-data/workspace/.system/<项目目录>/
-1. 读取 _catalog.yaml                    定位对象类型与文件引用
+1. 读取 _catalog.yaml                    定位对象类型、文件引用与 datasource_group_id
 2. 读取 object_types/<name>.yaml         确认属性、标识属性与 source_tables
 3. 读取 tables/<table>.yaml              确认物理字段、类型与查询落点
 4. 读取 relation_types.yaml              确认关系方向与 join 物理列
-5. mcp_ontology_list_targets               拿当前用户可查机构（member_datasource_id）
-6. mcp_ontology_object_detail              按主键读单个对象属性与一跳 links
-7. mcp_ontology_query_dsl                  按属性过滤/排序/分页查对象集，或做分组聚合
-8. mcp_ontology_query_sql                  对象视图无法覆盖的粒度和报表口径，按 tables/ 文件写只读 SQL
+5. mcp_ontology_list_targets(datasource_id=...)  拿当前用户可查机构（member_datasource_id）
+6. mcp_ontology_object_detail(datasource_id=...) 按主键读单个对象属性与一跳 links
+7. mcp_ontology_query_dsl(datasource_id=...)     按属性过滤/排序/分页查对象集，或做分组聚合
+8. mcp_ontology_query_sql(datasource_id=...)     对象视图无法覆盖的粒度和报表口径，按 tables/ 文件写只读 SQL
 ```
 
-`member_datasource_ids` 只能来自 `list_targets` 返回清单；不传表示由服务端在授权成员内选择。
+`datasource_id` 取 `_catalog.yaml` 的 `datasource_group_id`；`member_datasource_ids` 只能来自 `list_targets` 返回清单，不传表示由服务端在授权成员内选择。
 
 原始 SQL 只作为对象查询的补充：先读对应的 `tables/<physical_table>.yaml` 确认字段，再执行
 单条只读 SELECT；不写 DML/DDL、不做多语句拼接、不查询项目文件之外的表。明细默认带时间范围和

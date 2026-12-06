@@ -25,6 +25,7 @@ merge_no_proxy()
 from apps.agent_app.agent_core.context.context_budget import validate_context_budget_startup_config  # noqa: E402
 from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime  # noqa: E402
 from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_runtime  # noqa: E402
+from apps.chat_data_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
 from apps.chat_data_app.routers.dashboard_internal import router as chat_data_dashboard_internal_router  # noqa: E402
 from apps.chat_data_app.routers.query_internal import router as chat_data_internal_router  # noqa: E402
 from bootstrap import initialize_chat_data_app  # noqa: E402
@@ -62,44 +63,45 @@ async def lifespan(app: FastAPI):
     )
     schedule_started = False
     run_started = False
-    try:
-        # 模型注册表启动预热必须最先执行：DB 是唯一真值，后续 context budget 校验
-        # 等启动逻辑都要读注册表；预热失败时服务路径明确报错而非回落配置文件
-        await refresh_registry_cache()
+    async with mcp_lifespan():
         try:
-            await interrupt_stale_query_tasks()
-        except Exception:
-            # 对账失败意味着任务状态无法正确收口，保持 fail-fast，但补充明确上下文。
-            logger.error(
-                "启动对账失败：查询任务状态无法收口，拒绝启动；"
-                "请检查 chat_data_query_task/query_execution 表与数据库连接",
-                exc_info=True,
-            )
-            raise
-        validate_context_budget_startup_config()
-        await setup_checkpointer()
-        await agent_run_runtime.start()
-        run_started = True
-        await get_agent_schedule_runtime().start()
-        schedule_started = True
-        yield
-    finally:
-        # 启动失败/正常退出都按相反顺序收口，单步失败不阻断后续清理。
-        if schedule_started:
+            # 模型注册表启动预热必须最先执行：DB 是唯一真值，后续 context budget 校验
+            # 等启动逻辑都要读注册表；预热失败时服务路径明确报错而非回落配置文件
+            await refresh_registry_cache()
             try:
-                await get_agent_schedule_runtime().stop()
+                await interrupt_stale_query_tasks()
             except Exception:
-                logger.warning("agent_schedule_runtime 停止失败", exc_info=True)
-        if run_started:
+                # 对账失败意味着任务状态无法正确收口，保持 fail-fast，但补充明确上下文。
+                logger.error(
+                    "启动对账失败：查询任务状态无法收口，拒绝启动；"
+                    "请检查 chat_data_query_task/query_execution 表与数据库连接",
+                    exc_info=True,
+                )
+                raise
+            validate_context_budget_startup_config()
+            await setup_checkpointer()
+            await agent_run_runtime.start()
+            run_started = True
+            await get_agent_schedule_runtime().start()
+            schedule_started = True
+            yield
+        finally:
+            # 启动失败/正常退出都按相反顺序收口，单步失败不阻断后续清理。
+            if schedule_started:
+                try:
+                    await get_agent_schedule_runtime().stop()
+                except Exception:
+                    logger.warning("agent_schedule_runtime 停止失败", exc_info=True)
+            if run_started:
+                try:
+                    await agent_run_runtime.stop()
+                except Exception:
+                    logger.warning("agent_run_runtime 停止失败", exc_info=True)
+            LoggerManager.stop_async_listeners()
             try:
-                await agent_run_runtime.stop()
+                await close_database()
             except Exception:
-                logger.warning("agent_run_runtime 停止失败", exc_info=True)
-        LoggerManager.stop_async_listeners()
-        try:
-            await close_database()
-        except Exception:
-            logger.warning("数据库关闭失败", exc_info=True)
+                logger.warning("数据库关闭失败", exc_info=True)
 
 
 def _env_flag(key: str, default: bool = True) -> bool:
@@ -113,23 +115,45 @@ def _env_flag(key: str, default: bool = True) -> bool:
     return trimmed.lower() in {"1", "true", "yes", "y", "on"}
 
 
+class _MCPGZipMiddleware(GZipMiddleware):
+    """MCP 可能返回流式响应，跳过压缩避免 GZip 缓冲导致响应挂起。"""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and str(scope.get("path") or "").startswith("/mcp"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
 app = FastAPI(title="data-agent", lifespan=lifespan)
 # Starlette 的 handler 泛型签名比实际注册粒度宽（按异常类分发后入参必然匹配），框架类型噪音
 app.add_exception_handler(StarletteHTTPException, chatdata_http_exception_handler)  # type: ignore[arg-type]
 app.add_exception_handler(RequestValidationError, chatdata_validation_exception_handler)  # type: ignore[arg-type]
 # add_middleware 后加的在外层：CORS 必须最外层，保证异常/错误响应也带 CORS 头。
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(_MCPGZipMiddleware, minimum_size=1000)
 app.add_middleware(APIAccessLogMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
-    allow_headers=["Content-Type", "Authorization", "X-Service-Token", "X-User-Id", "X-Username", "Last-Event-ID"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-Service-Token",
+        "X-User-Id",
+        "X-Username",
+        "Last-Event-ID",
+        "Mcp-Protocol-Version",
+        "Mcp-Method",
+        "Mcp-Name",
+        "Mcp-Session-Id",
+    ],
     expose_headers=["X-ChatData-Run-Id"],
 )
 app.include_router(chat_data_router)
 app.include_router(chat_data_dashboard_internal_router)
 app.include_router(chat_data_internal_router)
+mount_mcp_servers(app)
 
 
 @app.get("/health", include_in_schema=False)

@@ -10,9 +10,17 @@
     {
       "id": "ontology",
       "transport": "streamable_http",
-      "url": "http://127.0.0.1:3007/mcp",
+      "url": "http://127.0.0.1:5001/mcp/ontology",
       "required": true,
       "tools": {
+        "mcp_ontology_list_datasources": {
+          "label": "查询可用数据源组",
+          "approval": "allow",
+          "timeout_ms": 30000,
+          "required_skills": [
+            "ontology-query"
+          ]
+        },
         "mcp_ontology_list_targets": {
           "label": "查看可查询成员",
           "approval": "allow",

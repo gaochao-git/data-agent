@@ -10,9 +10,16 @@
     {
       "id": "semantic",
       "transport": "streamable_http",
-      "url": "http://127.0.0.1:3004/mcp",
+      "url": "http://127.0.0.1:5001/mcp/semantic",
       "required": true,
       "tools": {
+        "mcp_semantic_list_datasources": {
+          "label": "查询可用数据源组",
+          "approval": "allow",
+          "required_skills": [
+            "semantic-query"
+          ]
+        },
         "mcp_semantic_list_targets": {
           "label": "查询执行对象",
           "approval": "allow",

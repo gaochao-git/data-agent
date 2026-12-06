@@ -1,6 +1,6 @@
 # 看板构建插件
 
-`dashboard-builder` 提供独立看板技能，并声明 `mcp_servers/dashboard_server`。
+`dashboard-builder` 提供独立看板技能，并声明内置 Dashboard MCP（端点 `/mcp/dashboard`）。
 插件不包含查询执行实现，也不借用 Query MCP 的看板校验工具。
 
 MCP 端点通过 `plugin.json` 的 `mcp_servers[].url` 声明，不依赖宿主环境变量。

@@ -10,9 +10,16 @@
     {
       "id": "dashboard",
       "transport": "streamable_http",
-      "url": "http://127.0.0.1:3006/mcp",
+      "url": "http://127.0.0.1:5001/mcp/dashboard",
       "required": true,
       "tools": {
+        "mcp_dashboard_list_datasources": {
+          "label": "查询可用数据源组",
+          "approval": "allow",
+          "required_skills": [
+            "dashboard-builder"
+          ]
+        },
         "mcp_dashboard_validate": {
           "label": "校验看板规格",
           "approval": "allow",

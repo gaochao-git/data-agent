@@ -22,17 +22,17 @@ plugins/<plugin-name>/
 {
   "id": "semantic",
   "transport": "streamable_http",
-  "url": "http://127.0.0.1:3004/mcp"
+  "url": "http://127.0.0.1:5001/mcp/semantic"
 }
 ```
 
 ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE` 和 `MCP_IDENTITY_TTL_SECONDS`；
-语义查询 MCP 侧的 `MCP_IDENTITY_AUDIENCE` 必须等于插件声明的 server `id`。
+内置 MCP 端点由主进程提供，audience 固定为插件声明的 server `id`。
 JWT `iss` 固定为 `chatdata`，不需要配置。
 
-当前每个查询 MCP 实例只绑定一个数据源组，数据源组 ID 配置在
-`mcp_servers/semantic_query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
-不维护数据源组 ID。
+数据源组不绑定在进程上：工具参数显式传 `datasource_id`，服务端校验当前用户权限，
+因此同一部署可服务多个数据源组。调用前先用对应插件的
+`mcp_*_list_datasources` 获取当前用户可用清单。
 
 工具：`mcp_semantic_list_targets` / `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` / `mcp_semantic_help`。
 
@@ -55,16 +55,17 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
   `_catalog.yaml` 自行探索；MCP 不提供 `catalog` / `relations` 工具；
 - 工具：`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
   `mcp_ontology_object_detail` / `mcp_ontology_help`；
-- 端点独立（默认 `http://127.0.0.1:3007/mcp`）与独立 JWT `audience`（`ontology`），
-  避免和语义查询插件（3004 / `semantic`）冲突；
-- 该实例的 `QUERY_DATASOURCE_ID` 必须指向本体所在数据源组；未启用本体时工具直接报错，
+- 端点（默认 `http://127.0.0.1:5001/mcp/ontology`）与独立 JWT `audience`（`ontology`），
+  与语义查询插件（`/mcp/semantic` / `semantic`）共用主 API 端口、按路径区分；
+- 数据源组由工具参数 `datasource_id` 传入（取 `_catalog.yaml` 的 `datasource_group_id`），
+  服务端校验当前用户访问权限，同一实例可服务多个数据源组；未启用本体时工具直接报错，
   不回退语义查询。
 
 ## dashboard-builder 看板插件
 
-`dashboard-builder/plugin.json` 提供 `dashboard-builder` 技能，并声明独立 Dashboard MCP
-（server id 为 `dashboard`，工具 `mcp_dashboard_validate`）。MCP 地址和工具策略由插件 manifest
-直接声明。
+`dashboard-builder/plugin.json` 提供 `dashboard-builder` 技能，并声明内置 Dashboard MCP
+（server id 为 `dashboard`，工具 `mcp_dashboard_validate`，端点 `/mcp/dashboard`）。
+MCP 地址和工具策略由插件 manifest 直接声明。
 
 看板卡片全部使用直接只读 SQL，不接收 `semantic_config_id`、DSL 或查询结果数据。
 需要生成 SQL 时，项目同时绑定 `semantic-query` 或 `ontology-query` 插件。

@@ -30,7 +30,7 @@ references/
 - 语义文件只来自当前项目文件。系统提示词“当前项目”给出项目根目录；进入项目后先读取根目录的 `AGENTS.md`（存在时），再读取 `semantic/_semantic_catalog.yaml`。该目录文件是语义资产目录（每个启用模型一条 file/description/business_notes），模型 YAML 只从当前项目的 `semantic/` 子目录读取。没有当前项目或 `semantic/_semantic_catalog.yaml` 时，直接说明当前项目未提供语义模型，不读取其他目录兜底。
 - 模型文件名通常为 `{模型名}__{id后缀}.yaml`。先用 `file_read` 整读 `semantic/_semantic_catalog.yaml` 定位候选模型，再用 `file_grep(path="<当前项目路径>/semantic", ...)` 按业务关键词定位细节（宽泛词命中过多时先 `output_mode="files_with_matches"` 收敛到文件），只有命中候选才 `file_read` 分页精读。**禁止为找模型逐个读取项目里的 YAML，也不要读取 `semantic/` 之外的目录。**
 - 指标、维度、业务口径不明确时必须澄清，不能凭常识编造，也不能用 SQL 绕过。
-- 当前用户的可用执行对象清单不进系统提示词：涉及查询时先调用 `mcp_semantic_list_targets` 实时获取，`member_datasource_ids` 只能从返回清单中选（细则见 `references/analysis/query.md`「1. 获取执行对象清单」）。
+- 当前用户的可用执行对象清单不进系统提示词：涉及查询时先调用 `mcp_semantic_list_datasources` 选择数据源组，再调用 `mcp_semantic_list_targets(datasource_id=...)` 实时获取执行对象清单，`member_datasource_ids` 只能从返回清单中选（细则见 `references/analysis/query.md`「1. 获取数据源组与执行对象清单」）。
 - 一次查询执行只使用一个 `semantic_config_id`，不混合多个模型的字段、分组或 JOIN。
 
 ## 查询工具

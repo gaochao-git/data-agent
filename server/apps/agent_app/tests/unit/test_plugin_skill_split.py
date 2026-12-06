@@ -31,16 +31,18 @@ def test_semantic_plugin_manifest_declares_required_mcp_and_four_tools():
     assert manifest.skills == ("semantic-query",)
     assert len(manifest.mcp_servers) == 1
     server = manifest.mcp_servers[0]
-    assert server["url"] == "http://127.0.0.1:3004/mcp"
+    assert server["url"] == "http://127.0.0.1:5001/mcp/semantic"
     assert server["required"] is True
     assert server["id"] == "semantic"
     assert set(server["tools"]) == {
+        "mcp_semantic_list_datasources",
         "mcp_semantic_list_targets",
         "mcp_semantic_query_dsl",
         "mcp_semantic_query_sql",
         "mcp_semantic_help",
     }
     query_tool_names = {
+        "mcp_semantic_list_datasources",
         "mcp_semantic_list_targets",
         "mcp_semantic_query_dsl",
         "mcp_semantic_query_sql",
@@ -56,10 +58,10 @@ def test_dashboard_plugin_manifest_declares_required_mcp_and_tool():
     assert manifest.skills == ("dashboard-builder",)
     assert len(manifest.mcp_servers) == 1
     server = manifest.mcp_servers[0]
-    assert server["url"] == "http://127.0.0.1:3006/mcp"
+    assert server["url"] == "http://127.0.0.1:5001/mcp/dashboard"
     assert server["required"] is True
     assert server["id"] == "dashboard"
-    assert set(server["tools"]) == {"mcp_dashboard_validate"}
+    assert set(server["tools"]) == {"mcp_dashboard_list_datasources", "mcp_dashboard_validate"}
     assert server["tools"]["mcp_dashboard_validate"]["required_skills"] == ["dashboard-builder"]
 
 
@@ -70,10 +72,11 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
     assert manifest.skills == ("ontology-query",)
     assert len(manifest.mcp_servers) == 1
     server = manifest.mcp_servers[0]
-    assert server["url"] == "http://127.0.0.1:3007/mcp"
+    assert server["url"] == "http://127.0.0.1:5001/mcp/ontology"
     assert server["required"] is True
     assert server["id"] == "ontology"
     assert set(server["tools"]) == {
+        "mcp_ontology_list_datasources",
         "mcp_ontology_list_targets",
         "mcp_ontology_query_dsl",
         "mcp_ontology_query_sql",
