@@ -32,7 +32,7 @@
 
 - **内置工具**：`tools/registry.py` 单一事实源，随发版；
 - **MCP 工具**：当前由插件 `plugin.json` 声明（独立挂载/管理页面后续提供），agent 装配时动态枚举
-  （工具名 `mcp_<server>_<tool>`），主智能体可用，`general` 子智能体继承实体工具，
+  （完整工具名由 MCP server 定义，形如 `mcp_<server>_<tool>`），主智能体可用，`general` 子智能体继承实体工具，
   `explore` 仍按只读白名单隔离；工具数量大时
   按 `AgentAssemblySpec.mcp_tool_search` 两级加载（目录 + 按需检索），见 `mcp/README.md`；
 - **插件技能**：插件 `skills/` 声明经 `chat_data_app.services.skill_service.list_runtime_skill_sources_async`

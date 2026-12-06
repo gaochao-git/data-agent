@@ -324,7 +324,7 @@ def _collect_manifest_conflicts(
 def _validate_cross_plugin_conflicts(manifest: PluginManifest) -> None:
     """拒绝与已安装插件冲突的 MCP server id 与技能名。
 
-    server id 同时是 JWT audience 与工具名前缀，技能名用于运行时加载；
+    server id 同时是 JWT audience，工具完整名由 server 自身定义；技能名用于运行时加载；
     重复会在运行期被静默丢弃或覆盖，因此在安装期 fail-fast。
     """
     server_ids, skill_names = _collect_installed_names(load_plugins_metadata(), manifest.name)

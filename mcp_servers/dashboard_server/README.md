@@ -8,7 +8,7 @@ ChatData `/internal/dashboard/validate` 处理。
 
 ## Tools
 
-- `validate`：校验 SQL 看板规格，返回绑定数据源、逐卡执行结果和写入前警告。
+- `mcp_dashboard_validate`：校验 SQL 看板规格，返回绑定数据源、逐卡执行结果和写入前警告。
 
 调用链：
 

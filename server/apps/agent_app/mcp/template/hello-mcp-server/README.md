@@ -3,9 +3,9 @@
 最小可运行的 MCP Server 示例，基于官方 `mcp>=2.2.0` 的 `MCPServer`，
 使用 **MCP 2026-07-28 + streamable_http + RS256 JWT** 鉴权。包含三个工具：
 
-- `hello(name)`：返回一句问候；
-- `add(a, b)`：返回两个整数之和；
-- `caller_context()`：在服务端读取验签后的调用者上下文，不把用户 ID/用户名回传给模型。
+- `mcp_hello_http_hello(name)`：返回一句问候；
+- `mcp_hello_http_add(a, b)`：返回两个整数之和；
+- `mcp_hello_http_caller_context()`：在服务端读取验签后的调用者上下文，不把用户 ID/用户名回传给模型。
 
 `mcp_auth.py` 单独承载 JWT 验签，`server.py` 只负责组装与启动。
 正常接入不需要修改 `mcp_auth.py`，只需配置 `.env` 并在 `server.py` 中注册工具；
@@ -66,16 +66,16 @@ JWT issuer 固定为 `chatdata`。缺少公钥或 audience 时 server 启动失�
       "url": "https://your-host/mcp",
       "required": true,
       "tools": {
-        "hello": {
+        "mcp_hello_http_hello": {
           "label": "问候",
           "approval": "allow",
           "timeout_ms": 5000
         },
-        "add": {
+        "mcp_hello_http_add": {
           "label": "加法",
           "approval": "allow"
         },
-        "caller_context": {
+        "mcp_hello_http_caller_context": {
           "label": "查看调用者上下文",
           "approval": "allow"
         }

@@ -94,7 +94,7 @@ def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, default=str)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_dashboard_validate")
 async def validate(dashboard_spec: dict[str, Any], ctx: Context) -> str:
     """Validate a SQL dashboard spec and return per-card execution results."""
     return _json(await _call_internal(ctx, dashboard_spec=dashboard_spec))

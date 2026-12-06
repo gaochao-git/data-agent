@@ -26,19 +26,19 @@ mcp = MCPServer(
 )
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_hello_http_hello")
 def hello(name: str = "world") -> str:
     """返回一句 Hello，用于验证工具发现与调用。"""
     return f"Hello, {name}!"
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_hello_http_add")
 def add(a: int, b: int) -> int:
     """返回两个整数之和，用于演示多个工具和结构化参数。"""
     return a + b
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_hello_http_caller_context")
 def caller_context(ctx: Context) -> dict[str, str | bool]:
     """在服务端读取并校验调用者身份，不把用户 ID/用户名返回给模型。"""
     meta = ctx.request_context.meta or {}

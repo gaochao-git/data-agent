@@ -8,15 +8,14 @@
 
 | 工具 | 作用 |
 |---|---|
-| `list_targets` | 列出当前用户可查询的执行成员 |
-| `query_dsl` | 用对象 DSL 查询对象集明细或聚合 |
-| `query_sql` | 对象视图无法覆盖时执行单条只读 SQL |
-| `object_detail` | 按主键读取单个对象属性与一跳 links |
-| `help` | 返回 operation 契约、参数与参考文档位置 |
+| `mcp_ontology_list_targets` | 列出当前用户可查询的执行成员 |
+| `mcp_ontology_query_dsl` | 用对象 DSL 查询对象集明细或聚合 |
+| `mcp_ontology_query_sql` | 对象视图无法覆盖时执行单条只读 SQL |
+| `mcp_ontology_object_detail` | 按主键读取单个对象属性与一跳 links |
+| `mcp_ontology_help` | 返回 operation 契约、参数与参考文档位置 |
 
-插件 manifest 中的 server `id` 为 `ontology`，因此运行时全名为
-`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
-`mcp_ontology_object_detail` / `mcp_ontology_help`。
+工具在 server 定义时即使用完整名（`@mcp.tool(name="mcp_ontology_*")`），
+manager 不再运行时拼接或清洗。
 
 调用链：
 

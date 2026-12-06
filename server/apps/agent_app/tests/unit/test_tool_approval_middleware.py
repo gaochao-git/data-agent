@@ -89,14 +89,14 @@ def test_resolve_approval_policies_covers_system_mcp_and_control_tools():
 
     policies = resolve_approval_policies(
         [
-            SimpleNamespace(name="mcp_fault-db_db_mysql_info", metadata={"origin": "mcp"}),
-            SimpleNamespace(name="mcp_fault-db_db_readonly", metadata={"origin": "mcp", "approval": "allow"}),
+            SimpleNamespace(name="mcp_fault_db_db_mysql_info", metadata={"origin": "mcp"}),
+            SimpleNamespace(name="mcp_fault_db_db_readonly", metadata={"origin": "mcp", "approval": "allow"}),
         ]
     )
     assert policies["file_delete"] == "ask"
     assert policies["file_read"] == "allow"
-    assert policies["mcp_fault-db_db_mysql_info"] == "ask"
-    assert policies["mcp_fault-db_db_readonly"] == "allow"
+    assert policies["mcp_fault_db_db_mysql_info"] == "ask"
+    assert policies["mcp_fault_db_db_readonly"] == "allow"
     assert policies["mcp_tool_search"] == "allow"
     assert policies["mcp_tool_call"] == "allow"
 
@@ -111,10 +111,10 @@ async def test_mcp_tool_triggers_approval_with_display_metadata(monkeypatch):
 
     monkeypatch.setattr(tool_approval, "interrupt", fake_interrupt)
     middleware = create_tool_approval_middleware(
-        [SimpleNamespace(name="mcp_fault-db_db_mysql_info", metadata={"approval": "ask"})]
+        [SimpleNamespace(name="mcp_fault_db_db_mysql_info", metadata={"approval": "ask"})]
     )
     request = SimpleNamespace(
-        tool_call={"id": "call-mcp", "name": "mcp_fault-db_db_mysql_info", "args": {"host": "db1"}},
+        tool_call={"id": "call-mcp", "name": "mcp_fault_db_db_mysql_info", "args": {"host": "db1"}},
         tool=SimpleNamespace(
             metadata={
                 "origin": "mcp",
@@ -135,7 +135,7 @@ async def test_mcp_tool_triggers_approval_with_display_metadata(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_without_metadata_falls_back_to_qualified_name(monkeypatch):
+async def test_mcp_tool_without_metadata_falls_back_to_tool_name(monkeypatch):
     payloads: list[dict] = []
 
     def fake_interrupt(payload: dict) -> dict:
@@ -231,7 +231,7 @@ async def test_after_model_batches_parallel_approvals(monkeypatch):
     middleware = create_tool_approval_middleware(
         [
             SimpleNamespace(name="file_delete", metadata={}),
-            SimpleNamespace(name="mcp_fault-db_db_info", metadata={"approval": "ask"}),
+            SimpleNamespace(name="mcp_fault_db_db_info", metadata={"approval": "ask"}),
         ]
     )
     state = {
@@ -244,7 +244,7 @@ async def test_after_model_batches_parallel_approvals(monkeypatch):
                         "name": "file_delete",
                         "args": {"path": "/a", "intent": "删除 a"},
                     },
-                    {"id": "c2", "type": "tool_call", "name": "mcp_fault-db_db_info", "args": {}},
+                    {"id": "c2", "type": "tool_call", "name": "mcp_fault_db_db_info", "args": {}},
                 ]
             )
         ]
@@ -256,7 +256,7 @@ async def test_after_model_batches_parallel_approvals(monkeypatch):
     assert update["approval_decisions"] == {"c1": "allow", "c2": "deny"}
     assert "approval_grants" not in update
     items = payloads[0]["approval_items"]
-    assert [item["tool_name"] for item in items] == ["file_delete", "mcp_fault-db_db_info"]
+    assert [item["tool_name"] for item in items] == ["file_delete", "mcp_fault_db_db_info"]
     assert items[0]["args_summary"] == {"path": "/a"}
     assert items[0]["intent"] == "删除 a"
     assert [item["call_id"] for item in items] == ["c1", "c2"]
@@ -289,7 +289,7 @@ async def test_after_model_uses_mcp_display_label(monkeypatch):
 
     monkeypatch.setattr(tool_approval, "interrupt", fake_interrupt)
     tool = SimpleNamespace(
-        name="mcp_fault-db_db_info",
+        name="mcp_fault_db_db_info",
         metadata={
             "origin": "mcp",
             "mcp_server_id": "fault-db",
@@ -298,7 +298,7 @@ async def test_after_model_uses_mcp_display_label(monkeypatch):
         },
     )
     middleware = create_tool_approval_middleware([tool])
-    state = {"messages": [_ai_message([{"id": "c1", "type": "tool_call", "name": "mcp_fault-db_db_info", "args": {}}])]}
+    state = {"messages": [_ai_message([{"id": "c1", "type": "tool_call", "name": "mcp_fault_db_db_info", "args": {}}])]}
 
     update = await middleware.aafter_model(state, None)
 

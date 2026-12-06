@@ -137,7 +137,7 @@ const DSL_TAG_COLORS: Record<string, { bg: string; text: string }> = {
   order_by: { bg: 'rgba(236, 72, 153, 0.1)', text: '#db2777' }
 }
 
-// 标题链：subagent 管理动作的专用名 → 后端展示名（MCP tools.<name>.label）→ 内置映射表/限定名兜底
+// 标题链：subagent 管理动作的专用名 → 后端展示名（MCP tools.<name>.label）→ 内置映射表/完整工具名兜底
 const displayName = computed(() => {
   const args = props.toolCall.args || {}
   const taskActionName = getSubagentActionDisplayName(props.toolCall.tool_name, args)

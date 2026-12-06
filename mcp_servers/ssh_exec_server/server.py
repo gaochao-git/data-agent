@@ -351,7 +351,7 @@ def _error_result(action: str, exc: Exception) -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_fault_ssh_ssh_exec")
 async def ssh_exec(
     action: str,
     ctx: Context,

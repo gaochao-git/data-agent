@@ -35,9 +35,9 @@
    拿到命中工具摘要（JSON：`results[].name/server_id/description`），再按
    `name` 直接调用；命中名单由发现中间件并入 state 的 `discovered_tool_names`
    （会话累积、随 checkpoint 持久），后续轮次免检索直出。
-3. **始终挂载**：规格 `always_mounted_tools` 声明的 MCP 限定工具名
-   （`mcp_<server>_<tool>`）免检索始终可见，用于核心高频工具。
-4. **目录失效**：`MCPCatalog.sync` 按工具清单内容指纹（qualified_name +
+3. **始终挂载**：规格 `always_mounted_tools` 声明的 MCP 完整工具名
+   （server 定义时的 `mcp_...`）免检索始终可见，用于核心高频工具。
+4. **目录失效**：`MCPCatalog.sync` 按工具清单内容指纹（完整工具名 +
    描述 + 入参 schema + 展示名 + 必需技能）判断是否重建索引；枚举结果沿用 manager 的 TTL 缓存
    与插件变更 reset 机制，本模块不新增缓存。
 5. `mcp_server_ids`：server 白名单（`None` 全量），在 `MCPToolInfo` 层按
@@ -48,11 +48,14 @@ token 估算；MCP 工具描述超过 500 字符时告警（提示插件作者�
 
 ## 工具命名
 
-挂到模型的工具名统一为 `mcp_<server_id>_<tool>`（清洗为 `[A-Za-z0-9_-]`，上限 64 字符），
-与内置工具名空间隔离，杜绝撞名。MCP 实体工具会随 general 子智能体的默认继承
-进入子图（explore 只读白名单不含 MCP）；`mcp_tool_search` / `mcp_tool_call`
-检索网关依赖主图发现中间件，不下发子图。两级检索模式只收敛主图模型可见工具，
-子图直接继承实体工具，见 `data_agent.create_agent_from_spec`。
+工具完整名由 MCP server 在定义时给出（约定 `mcp_<server>_<tool>`，全部下划线分割），
+manager 原样使用，不做前缀拼接、字符清洗或重名改名。完整名必须匹配
+`^mcp_[A-Za-z0-9_]+$` 且长度不超过 64，并在全局唯一；非法或冲突时该 server
+整体跳过并记录错误。完整名与内置工具名空间隔离，杜绝撞名。MCP 实体工具会随
+general 子智能体的默认继承进入子图（explore 只读白名单不含 MCP）；
+`mcp_tool_search` / `mcp_tool_call` 检索网关依赖主图发现中间件，不下发子图。
+两级检索模式只收敛主图模型可见工具，子图直接继承实体工具，见
+`data_agent.create_agent_from_spec`。
 
 ## 配置
 

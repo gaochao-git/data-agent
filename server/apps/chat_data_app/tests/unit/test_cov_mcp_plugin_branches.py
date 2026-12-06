@@ -142,8 +142,7 @@ class _FakeManager:
 def _info(name: str) -> MCPToolInfo:
     return MCPToolInfo(
         server_id="ssh",
-        name=name,
-        qualified_name=f"mcp_ssh_{name}",
+        name=f"mcp_ssh_{name}",
         description="查看主机状态",
         input_schema={"type": "object", "properties": {}},
     )

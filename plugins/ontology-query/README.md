@@ -6,9 +6,9 @@ MCP 只负责执行对象查询。
 
 ## MCP server
 
-- server `id`：`ontology`（同时是 JWT `audience` 与工具名前缀）；
-- 工具：`list_targets` / `query_dsl` / `query_sql` / `object_detail` / `help`，
-  全名统一为 `mcp_ontology_<tool>`；
+- server `id`：`ontology`（同时是 JWT `audience`；工具完整名以 `mcp_ontology_` 开头）；
+- 工具在 server 定义时即使用完整名：`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` /
+  `mcp_ontology_query_sql` / `mcp_ontology_object_detail` / `mcp_ontology_help`；
 - `query_sql` 只在对象视图无法覆盖时使用，执行单条只读 SQL，复用成员授权；
 - 不提供 `catalog`、`relations` 和 Action 工具：对象目录、属性、关系与绑定只从项目
   `_catalog.yaml`、`object_types/*.yaml`、`tables/*.yaml`、`relation_types.yaml` 读取；

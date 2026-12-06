@@ -32,7 +32,7 @@ if str(os.getenv("CHAT_DATA_MCP_SERVERS") or "").strip():
 
 VALID_MCP_TRANSPORTS = frozenset({"streamable_http"})
 
-# server id 只用于日志、缓存键与工具名前缀，约束成安全的标识符片段。
+# server id 只用于日志、缓存键与 JWT audience，约束成安全的标识符片段。
 _SERVER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$")
 
 # 每工具审批档位（B 端固定策略）：ask=执行前必须人工确认（缺省）；allow=无需人工确认。
@@ -75,7 +75,7 @@ class MCPServerConfig:
     transport: str  # streamable_http
     url: str = ""
     headers: dict[str, str] = field(default_factory=dict)
-    # MCP 原始工具名 → 工具策略（label/approval/timeout_ms）；未配置的工具走默认值。
+    # MCP 完整工具名（mcp_...）→ 工具策略（label/approval/timeout_ms）；未配置的工具走默认值。
     tools: dict[str, MCPToolPolicy] = field(default_factory=dict)
     enabled: bool = True
     required: bool = False

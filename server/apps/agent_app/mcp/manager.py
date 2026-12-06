@@ -11,8 +11,8 @@
   不需要重启，也不依赖跨 worker 广播。
 - 任一 MCP 枚举失败都只跳过该 server；``required=true`` 仅在插件安装/管理阶段严格校验，
   运行期不阻断智能体基础问答和其它工具装配。
-- 挂到 LangChain 的工具名统一加 ``mcp_`` 前缀并拼接 server id
-  （``mcp_<server_id>_<tool>``），与内置注册表名空间隔离，杜绝撞名。
+- 挂到 LangChain 的工具名由 MCP server 在定义时直接给出完整名（``mcp_...``），
+  manager 原样使用，不再运行时拼接 server id；完整名必须全局唯一。
 - ``ping`` 已随 2026-07-28 移除：健康检查改为 initialize/discover + 一次
   ``tools/list`` 探针（新旧 server 通吃）。
 """
@@ -42,7 +42,11 @@ from apps.agent_app.mcp_identity import issue_mcp_access_token
 from apps.agent_app.runtime_config import read_positive_int_env
 from utils.logger import get_logger
 
-from .admission import MCPAdmissionError, max_tool_description_chars, validate_mcp_server_tools
+from .admission import (
+    MCPAdmissionError,
+    max_tool_description_chars,
+    validate_mcp_server_tools,
+)
 from .config import (
     MCPServerConfig,
     default_mcp_connect_timeout_seconds,
@@ -51,9 +55,6 @@ from .config import (
 )
 
 logger = get_logger(__name__)
-
-MCP_TOOL_NAME_PREFIX = "mcp_"
-MCP_TOOL_NAME_MAX_LENGTH = 64
 
 _MCP_TOOLS_CACHE_TTL_ENV = "CHAT_DATA_MCP_TOOLS_CACHE_TTL_SECONDS"
 MCP_REQUEST_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -104,11 +105,10 @@ class MCPToolInfo:
     """枚举得到的一个 MCP 工具描述。"""
 
     server_id: str
-    name: str  # MCP server 声明的原始工具名
-    qualified_name: str  # 挂到 LangChain 的工具名（mcp_<server>_<tool>）
+    name: str  # MCP server 定义的完整工具名（mcp_...）
     description: str
     input_schema: dict[str, Any]
-    label: str = ""  # 用户可见友好名（plugin.json tools.<name>.label，缺省回退原始工具名）
+    label: str = ""  # 用户可见友好名（plugin.json tools.<name>.label，缺省回退完整工具名）
     approval: str = "ask"  # 审批档位（plugin.json tools.<name>.approval：ask/allow）
     timeout_ms: int = 0  # 最终生效超时（ms）
     configured: bool = False  # 是否在 plugin.json 的 tools 中显式配置
@@ -154,38 +154,7 @@ async def open_mcp_session(
         yield client
 
 
-def sanitize_mcp_tool_name(server_id: str, tool_name: str) -> str:
-    """生成 LangChain 可用的限定工具名（``mcp_<server>_<tool>``）。"""
-    raw = f"{MCP_TOOL_NAME_PREFIX}{server_id}_{str(tool_name or 'tool').strip()}"
-    return re.sub(r"[^A-Za-z0-9_-]", "_", raw)[:MCP_TOOL_NAME_MAX_LENGTH]
-
-
-def _dedupe_qualified_names(tools: list[MCPToolInfo]) -> list[MCPToolInfo]:
-    """限定名超长截断后可能撞名，后到者追加序号保证唯一。"""
-    seen: dict[str, int] = {}
-    out: list[MCPToolInfo] = []
-    for info in tools:
-        count = seen.get(info.qualified_name, 0)
-        seen[info.qualified_name] = count + 1
-        if count:
-            suffix = f"_{count}"
-            info = MCPToolInfo(
-                server_id=info.server_id,
-                name=info.name,
-                qualified_name=f"{info.qualified_name[: MCP_TOOL_NAME_MAX_LENGTH - len(suffix)]}{suffix}",
-                description=info.description,
-                input_schema=info.input_schema,
-                label=info.label,
-                approval=info.approval,
-                timeout_ms=info.timeout_ms,
-                configured=info.configured,
-                required_skills=info.required_skills,
-            )
-        out.append(info)
-    return out
-
-
-def _schema_to_args_model(qualified_name: str, schema: dict[str, Any]) -> type[BaseModel]:
+def _schema_to_args_model(tool_name: str, schema: dict[str, Any]) -> type[BaseModel]:
     """把 MCP 工具的 JSON Schema 转成 pydantic 模型作为 LangChain args_schema。"""
     properties = schema.get("properties") if isinstance(schema, dict) else None
     required = set(schema.get("required") or []) if isinstance(schema, dict) else set()
@@ -199,8 +168,27 @@ def _schema_to_args_model(qualified_name: str, schema: dict[str, Any]) -> type[B
             fields[prop_name] = (annotation, Field(description=description))
         else:
             fields[prop_name] = (annotation | None, Field(default=None, description=description))
-    safe_model_name = re.sub(r"[^A-Za-z0-9_]", "_", qualified_name)
+    safe_model_name = re.sub(r"[^A-Za-z0-9_]", "_", tool_name)
     return create_model(f"{safe_model_name}_args", **fields)
+
+
+def _validate_unique_server_tools(
+    server_id: str,
+    server_tools: list[MCPToolInfo],
+    seen: dict[str, str],
+) -> None:
+    """完整名必须全局唯一；冲突时拒绝整个 server，不自动改名。"""
+    names = [tool.name for tool in server_tools]
+    if len(set(names)) != len(names):
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        raise MCPAdmissionError(f"MCP server {server_id} 工具名重复: {duplicates}")
+    conflicts = [name for name in names if name in seen]
+    if conflicts:
+        raise MCPAdmissionError(
+            f"MCP server {server_id} 工具名与其他 server 冲突: {[(name, seen[name]) for name in conflicts]}"
+        )
+    for name in names:
+        seen[name] = server_id
 
 
 def _extract_call_result_text(result: Any) -> str:
@@ -385,6 +373,7 @@ class MCPToolManager:
         if not normalized_user_id:
             raise RuntimeError("JWT identity mode requires user_id")
         tools: list[MCPToolInfo] = []
+        seen_tool_names: dict[str, str] = {}
         server_ttls: list[int] = []
         for config in configs:
             try:
@@ -396,6 +385,7 @@ class MCPToolManager:
                     conversation_id=normalized_conversation_id,
                 )
                 server_tools, ttl_ms = await self._list_server_tools(effective_config)
+                _validate_unique_server_tools(config.server_id, server_tools, seen_tool_names)
                 tools.extend(server_tools)
                 if ttl_ms is not None:
                     server_ttls.append(ttl_ms)
@@ -407,7 +397,6 @@ class MCPToolManager:
                     config.required,
                     err,
                 )
-        tools = _dedupe_qualified_names(tools)
         self._tools_cache = tools
         self._cache_time = time.monotonic()
         self._cache_signature = signature
@@ -431,12 +420,12 @@ class MCPToolManager:
         ttl_ms = getattr(result, "ttlMs", None)
         tools: list[MCPToolInfo] = []
         for tool in list(getattr(result, "tools", None) or []):
-            policy = config.resolve_tool(tool.name, self._tool_timeout * 1_000)
+            name = str(tool.name or "").strip()
+            policy = config.resolve_tool(name, self._tool_timeout * 1_000)
             tools.append(
                 MCPToolInfo(
                     server_id=config.server_id,
-                    name=tool.name,
-                    qualified_name=sanitize_mcp_tool_name(config.server_id, tool.name),
+                    name=name,
                     description=str(getattr(tool, "description", None) or ""),
                     # mcp 2.x MCPTool 字段名为 input_schema（inputSchema 仅为序列化 alias），
                     # 误取 alias 会恒为 None，导致全部工具 schema 退化为空、模型入参被丢弃
@@ -445,7 +434,7 @@ class MCPToolManager:
                     label=policy.label,
                     approval=policy.approval,
                     timeout_ms=policy.timeout_ms or 0,
-                    configured=tool.name in config.tools,
+                    configured=name in config.tools,
                     required_skills=policy.required_skills,
                 )
             )
@@ -490,13 +479,13 @@ class MCPToolManager:
             )
         )
 
-    def get_display_name(self, qualified_name: str) -> str:
-        """按限定名查展示名（只读 TTL 缓存，不触发网络枚举）；未命中返回空串。"""
-        name = str(qualified_name or "").strip()
+    def get_display_name(self, tool_name: str) -> str:
+        """按完整工具名查展示名（只读 TTL 缓存，不触发网络枚举）；未命中返回空串。"""
+        name = str(tool_name or "").strip()
         if not name:
             return ""
         for info in self._tools_cache or []:
-            if info.qualified_name == name:
+            if info.name == name:
                 return info.label
         return ""
 
@@ -661,15 +650,15 @@ def reset_mcp_tool_manager(**kwargs: Any) -> MCPToolManager:
     return _manager
 
 
-def get_mcp_tool_display_name(qualified_name: str) -> str:
-    """事件序列化用：按限定名解析用户可见展示名（只读进程级缓存，不触发枚举）。
+def get_mcp_tool_display_name(tool_name: str) -> str:
+    """事件序列化用：按完整工具名解析用户可见展示名（只读进程级缓存，不触发枚举）。
 
     仅命中 MCP 工具时返回非空；内置工具/缓存未热时返回空串，由前端内置
-    映射表与限定名兜底展示。
+    映射表与完整工具名兜底展示。
     """
     if _manager is None:
         return ""
-    return _manager.get_display_name(qualified_name)
+    return _manager.get_display_name(tool_name)
 
 
 def build_langchain_tools(
@@ -692,9 +681,9 @@ def build_langchain_tools(
 
         wrapped.append(
             StructuredTool(
-                name=info.qualified_name,
-                description=info.description or info.qualified_name,
-                args_schema=_schema_to_args_model(info.qualified_name, info.input_schema),
+                name=info.name,
+                description=info.description or info.name,
+                args_schema=_schema_to_args_model(info.name, info.input_schema),
                 coroutine=_acall,
                 # 展示名与来源随工具对象透传：审批卡据此展示 "MCP server / 工具"，
                 # 而不是把 mcp_<server>_<tool> 原始名直接抛给用户；approval 供
@@ -724,7 +713,7 @@ def load_mcp_tools(
     """agent 装配入口：枚举 MCP 工具并包装为 LangChain 工具；未配置时零开销返回空。
 
     ``server_ids`` 为装配规格声明的 server 白名单（``None`` 表示全部允许）；
-    过滤发生在 MCPToolInfo 层（server_id 精确匹配），不依赖限定名前缀。
+    过滤发生在 MCPToolInfo 层（server_id 精确匹配），不依赖工具名拼接。
     """
     if not load_mcp_server_configs(username):
         return []
@@ -767,5 +756,4 @@ __all__ = [
     "load_mcp_tools",
     "open_mcp_session",
     "reset_mcp_tool_manager",
-    "sanitize_mcp_tool_name",
 ]

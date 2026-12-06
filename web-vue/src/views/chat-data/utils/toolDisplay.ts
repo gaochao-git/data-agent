@@ -87,7 +87,7 @@ export function getToolDisplayName(toolName?: string | null, args: ToolArgs = {}
   if (taskActionName) return taskActionName
   const backendName = backendToolDisplayNames.value[name]
   if (backendName) return backendName
-  // 普通 MCP 限定名由后端 tools.<name>.label / display_name 下发；缺失时展示限定名。
+  // 普通 MCP 完整工具名由后端 tools.<name>.label / display_name 下发；缺失时展示完整名。
   if (name.startsWith('mcp_')) return name
   return '工具调用'
 }

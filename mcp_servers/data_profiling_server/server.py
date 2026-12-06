@@ -231,7 +231,7 @@ def _error_result(action: str, exc: Exception) -> dict[str, Any]:
     return result
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_ontology_profiling_data_profiling")
 async def data_profiling(
     action: str,
     ctx: Context,

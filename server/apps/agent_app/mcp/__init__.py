@@ -32,7 +32,6 @@ from .manager import (
     load_mcp_tools,
     open_mcp_session,
     reset_mcp_tool_manager,
-    sanitize_mcp_tool_name,
 )
 
 __all__ = [
@@ -53,6 +52,5 @@ __all__ = [
     "open_mcp_session",
     "parse_mcp_server_config",
     "reset_mcp_tool_manager",
-    "sanitize_mcp_tool_name",
     "warn_long_mcp_descriptions",
 ]

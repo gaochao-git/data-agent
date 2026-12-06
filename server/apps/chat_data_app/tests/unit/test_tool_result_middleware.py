@@ -209,8 +209,7 @@ async def test_mcp_tool_result_over_budget_is_offloaded(monkeypatch, tmp_path):
         [
             MCPToolInfo(
                 server_id="srv",
-                name="market_snapshot",
-                qualified_name="mcp_srv_market_snapshot",
+                name="mcp_srv_market_snapshot",
                 description="行情快照",
                 input_schema={"type": "object", "properties": {"limit": {"type": "integer"}}},
             )

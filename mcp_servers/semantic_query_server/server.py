@@ -35,14 +35,14 @@ mcp = MCPServer(
 )
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_semantic_list_targets")
 async def list_targets(ctx: Context) -> str:
     """List execution members authorized for the current datasource group."""
     result = await call_internal(ctx, action="list_execution_targets", action_payload={})
     return json_text(filter_execution_targets(result["payload"], await allowed_member_ids(ctx)))
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_semantic_query_dsl")
 async def query_dsl(
     ctx: Context,
     dsl: dict[str, Any],
@@ -62,7 +62,7 @@ async def query_dsl(
     return query_result(result)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_semantic_query_sql")
 async def query_sql(
     ctx: Context,
     sql: str,
@@ -80,7 +80,7 @@ async def query_sql(
     return query_result(result)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_semantic_help")
 async def help(ctx: Context) -> str:
     """Get the semantic query contract, tool parameters and reference docs."""
     return json_text(

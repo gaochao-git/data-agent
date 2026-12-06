@@ -35,12 +35,17 @@ def test_semantic_plugin_manifest_declares_required_mcp_and_four_tools():
     assert server["required"] is True
     assert server["id"] == "semantic"
     assert set(server["tools"]) == {
-        "list_targets",
-        "query_dsl",
-        "query_sql",
-        "help",
+        "mcp_semantic_list_targets",
+        "mcp_semantic_query_dsl",
+        "mcp_semantic_query_sql",
+        "mcp_semantic_help",
     }
-    query_tool_names = {"list_targets", "query_dsl", "query_sql", "help"}
+    query_tool_names = {
+        "mcp_semantic_list_targets",
+        "mcp_semantic_query_dsl",
+        "mcp_semantic_query_sql",
+        "mcp_semantic_help",
+    }
     assert all(server["tools"][name]["required_skills"] == ["semantic-query"] for name in query_tool_names)
 
 
@@ -54,8 +59,8 @@ def test_dashboard_plugin_manifest_declares_required_mcp_and_tool():
     assert server["url"] == "http://127.0.0.1:3006/mcp"
     assert server["required"] is True
     assert server["id"] == "dashboard"
-    assert set(server["tools"]) == {"validate"}
-    assert server["tools"]["validate"]["required_skills"] == ["dashboard-builder"]
+    assert set(server["tools"]) == {"mcp_dashboard_validate"}
+    assert server["tools"]["mcp_dashboard_validate"]["required_skills"] == ["dashboard-builder"]
 
 
 def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
@@ -69,11 +74,11 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
     assert server["required"] is True
     assert server["id"] == "ontology"
     assert set(server["tools"]) == {
-        "list_targets",
-        "query_dsl",
-        "query_sql",
-        "object_detail",
-        "help",
+        "mcp_ontology_list_targets",
+        "mcp_ontology_query_dsl",
+        "mcp_ontology_query_sql",
+        "mcp_ontology_object_detail",
+        "mcp_ontology_help",
     }
     assert all(tool["required_skills"] == ["ontology-query"] for tool in server["tools"].values())
     assert "list_action_types" not in server["tools"]

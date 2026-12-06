@@ -8,8 +8,8 @@ LangChain tool-retrieval agent），把"枚举目录"与"请求挂载"分离：
   检索域 = 工具名 + 描述 + 参数文档；指纹（内容 hash）未变化时不重建。
 - ``MCPToolSearchService``：目录的会话内持有者，负责从 manager 同步枚举
   结果（TTL 缓存复用，不新增失效机制）并产出模型可读的检索结果 JSON。
-- ``mcp_tool_search`` 内置工具：模型在检索模式下先检索、后按命中
-  ``qualified_name`` 直接调用；发现结果由
+- ``mcp_tool_search`` 内置工具：模型在检索模式下先检索、后按命中的完整工具名
+  直接调用；发现结果由
   ``agent_app/middleware/mcp_tool_discovery.py`` 并入后续请求的工具列表。
 
 当前规模（工具数少 / token 占用低于窗口阈值）时装配走全量挂载，本模块
@@ -77,9 +77,8 @@ def _param_docs(input_schema: dict[str, Any]) -> str:
 class ToolCatalogEntry:
     """目录里的一个可检索工具条目。"""
 
-    qualified_name: str
+    name: str  # MCP server 定义的完整工具名（mcp_...）
     server_id: str
-    name: str
     description: str
     param_docs: str
     input_schema: dict[str, Any]
@@ -89,7 +88,7 @@ class ToolCatalogEntry:
     def summary(self) -> dict[str, Any]:
         """检索结果里给模型看的单条摘要。"""
         summary: dict[str, Any] = {
-            "name": self.qualified_name,
+            "name": self.name,
             "server_id": self.server_id,
             "description": self.description[:_RESULT_DESCRIPTION_MAX_CHARS],
         }
@@ -102,10 +101,10 @@ class ToolCatalogEntry:
 
 
 def _catalog_fingerprint(tools_info: list[MCPToolInfo]) -> str:
-    """工具清单内容指纹：qualified_name + 描述 + 入参 schema + 展示名任一变化即失效。"""
+    """工具清单内容指纹：完整名 + 描述 + 入参 schema + 展示名任一变化即失效。"""
     digest = hashlib.sha1()
     for info in tools_info:
-        digest.update(info.qualified_name.encode("utf-8"))
+        digest.update(info.name.encode("utf-8"))
         digest.update(b"\x00")
         digest.update(info.description.encode("utf-8"))
         digest.update(b"\x00")
@@ -173,8 +172,8 @@ class MCPCatalog:
     def entries(self) -> list[ToolCatalogEntry]:
         return list(self._entries)
 
-    def entry(self, qualified_name: str) -> ToolCatalogEntry | None:
-        return self._entries_by_name.get(qualified_name)
+    def entry(self, tool_name: str) -> ToolCatalogEntry | None:
+        return self._entries_by_name.get(tool_name)
 
     def sync(self, tools_info: list[MCPToolInfo]) -> bool:
         """按枚举结果同步目录；指纹变化才重建索引。返回是否发生重建。"""
@@ -185,22 +184,21 @@ class MCPCatalog:
         docs: list[list[str]] = []
         for info in tools_info:
             entry = ToolCatalogEntry(
-                qualified_name=info.qualified_name,
-                server_id=info.server_id,
                 name=info.name,
-                description=info.description or info.qualified_name,
+                server_id=info.server_id,
+                description=info.description or info.name,
                 param_docs=_param_docs(info.input_schema),
                 input_schema=info.input_schema,
                 label=info.label,
                 required_skills=info.required_skills,
             )
             entries.append(entry)
-            name_tokens = _tokenize(entry.qualified_name) * _NAME_TOKEN_REPEAT
+            name_tokens = _tokenize(entry.name) * _NAME_TOKEN_REPEAT
             docs.append(
                 name_tokens + _tokenize(entry.label) + _tokenize(entry.description) + _tokenize(entry.param_docs)
             )
         self._entries = entries
-        self._entries_by_name = {entry.qualified_name: entry for entry in entries}
+        self._entries_by_name = {entry.name: entry for entry in entries}
         self._index = _BM25Index(docs)
         self._fingerprint = fingerprint
         return True
@@ -230,7 +228,7 @@ class MCPCatalog:
             (
                 (score, entry)
                 for score, entry in zip(scores, self._entries, strict=True)
-                if score > 0.0 and entry.qualified_name not in excluded_names
+                if score > 0.0 and entry.name not in excluded_names
             ),
             key=lambda pair: pair[0],
             reverse=True,
@@ -305,7 +303,7 @@ class MCPToolSearchService:
             if not name:
                 continue
             entry = catalog.entry(name)
-            if entry is None or entry.qualified_name in blocked:
+            if entry is None or entry.name in blocked:
                 missing.append(name)
             elif entry not in found:
                 found.append(entry)

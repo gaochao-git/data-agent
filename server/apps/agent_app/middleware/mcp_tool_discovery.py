@@ -176,7 +176,7 @@ class MCPToolDiscoveryMiddleware(AgentMiddleware):
 
 
 def _names_from_tool_result(result: Any) -> list[str]:
-    """从检索工具的 ToolMessage 内容解析命中的 qualified_name 列表。"""
+    """从检索工具的 ToolMessage 内容解析命中的完整工具名列表。"""
     message = result
     if isinstance(result, Command):
         messages = (result.update or {}).get("messages")

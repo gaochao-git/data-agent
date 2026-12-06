@@ -34,7 +34,7 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 `mcp_servers/semantic_query_server/.env` 的 `QUERY_DATASOURCE_ID`。项目和 Agent 只绑定插件，
 不维护数据源组 ID。
 
-工具：`list_targets` / `query_dsl` / `query_sql` / `help`。
+工具：`mcp_semantic_list_targets` / `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` / `mcp_semantic_help`。
 
 技能边界：
 
@@ -49,11 +49,12 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 ## ontology-query 本体查询插件
 
 `ontology-query/plugin.json` 提供独立的 `ontology-query` 技能，并声明本体查询 MCP
-（server id 为 `ontology`，工具全名 `mcp_ontology_<tool>`）。
+（server id 为 `ontology`，工具完整名由 server 定义，形如 `mcp_ontology_<tool>`）。
 
 - 对象类型、属性、关系与物理表口径由项目根下的本体文件提供，智能体按
   `_catalog.yaml` 自行探索；MCP 不提供 `catalog` / `relations` 工具；
-- 工具：`list_targets` / `query_dsl` / `query_sql` / `object_detail` / `help`；
+- 工具：`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
+  `mcp_ontology_object_detail` / `mcp_ontology_help`；
 - 端点独立（默认 `http://127.0.0.1:3007/mcp`）与独立 JWT `audience`（`ontology`），
   避免和语义查询插件（3004 / `semantic`）冲突；
 - 该实例的 `QUERY_DATASOURCE_ID` 必须指向本体所在数据源组；未启用本体时工具直接报错，
@@ -84,7 +85,7 @@ server `id`（`fault-db` / `fault-ssh`），server 侧 `MCP_IDENTITY_AUDIENCE` �
 注意事项：
 
 - server 未启动或鉴权失败时 agent 装配 fail-soft（告警跳过该 server）；
-- `tools.<工具名>.label`（可选）：原始工具名 → 用户可见中文友好名，作用于前端工具卡片
+- `tools.<工具名>.label`（可选）：完整工具名（`mcp_...`）→ 用户可见中文友好名，作用于前端工具卡片
   标题与 MCP 工具检索目录；`approval` 控制审批档位，`required_skills` 声明调用前必须加载的技能；
 - `fault-ssh` 上游按 `mcp_servers/ssh_exec_server/config.py` 使用本 server 的 SSH 私钥配置连接目标机
   （`ip` 由模型在工具调用时指定）；目标机 22 端口不可达时返回结构化错误，由 agent 如实转述；
@@ -104,7 +105,7 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 
 安装后经 `PUT /admin/plugins/<name>/enabled` 启停、`DELETE /admin/plugins/<name>` 卸载；
 插件技能对新会话生效（进入会话 runtime-skills 快照），声明了 `mcp_servers` 的插件
-同时参与 agent 装配的 MCP 工具枚举（工具名 `mcp_<id>_<tool>`）。校验规则与生效
+同时参与 agent 装配的 MCP 工具枚举（工具完整名由 server 定义，形如 `mcp_<id>_<tool>`）。校验规则与生效
 链路见 `server/apps/agent_app/plugins/README.md`。
 
 

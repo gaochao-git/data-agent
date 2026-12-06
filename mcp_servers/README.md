@@ -10,12 +10,12 @@
 
 | server | 端口（默认） | 工具 | 职责 |
 | --- | --- | --- | --- |
-| `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `db_query` | MySQL 只读诊断 |
-| `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `ssh_exec` | Linux 只读巡检 |
-| `data_profiling_server` | `MCP_PORT`（3003） | `data_profiling` | 单物理库 MySQL/Hive 只读剖析 |
-| `semantic_query_server` | `QUERY_MCP_PORT`（3004） | `list_targets` / `query_dsl` / `query_sql` / `help` | `plugins/semantic-query` 的语义查询边界 |
-| `ontology_query_server` | `QUERY_MCP_PORT`（3007） | `list_targets` / `query_dsl` / `query_sql` / `object_detail` / `help` | `plugins/ontology-query` 的本体查询边界 |
-| `dashboard_server` | `DASHBOARD_MCP_PORT`（3006） | `validate` | `plugins/dashboard-builder` 的独立 SQL 看板校验边界 |
+| `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `mcp_fault_db_db_query` | MySQL 只读诊断 |
+| `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `mcp_fault_ssh_ssh_exec` | Linux 只读巡检 |
+| `data_profiling_server` | `MCP_PORT`（3003） | `mcp_ontology_profiling_data_profiling` | 单物理库 MySQL/Hive 只读剖析 |
+| `semantic_query_server` | `QUERY_MCP_PORT`（3004） | `mcp_semantic_list_targets` / `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` / `mcp_semantic_help` | `plugins/semantic-query` 的语义查询边界 |
+| `ontology_query_server` | `QUERY_MCP_PORT`（3007） | `mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` / `mcp_ontology_object_detail` / `mcp_ontology_help` | `plugins/ontology-query` 的本体查询边界 |
+| `dashboard_server` | `DASHBOARD_MCP_PORT`（3006） | `mcp_dashboard_validate` | `plugins/dashboard-builder` 的独立 SQL 看板校验边界 |
 
 单工具命令模型：
 

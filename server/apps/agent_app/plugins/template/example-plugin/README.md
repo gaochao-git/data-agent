@@ -51,12 +51,12 @@ metadata:
   "url": "https://mcp.example.com/mcp",
   "enabled": true,
   "tools": {
-    "read_data": {
+    "mcp_demo_http_read_data": {
       "label": "读取数据",
       "approval": "allow",
       "timeout_ms": 10000
     },
-    "write_data": {
+    "mcp_demo_http_write_data": {
       "label": "写入数据",
       "approval": "ask"
     }
@@ -66,11 +66,11 @@ metadata:
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `id` | 是 | server 全局唯一标识；同时作为工具名前缀（`mcp_<id>_<tool>`）与 JWT `audience`。插件内、跨插件都不能重复。 |
+| `id` | 是 | server 全局唯一标识；同时作为 JWT `audience`。插件内、跨插件都不能重复。工具完整名由 server 定义，约定 `mcp_<id>_<tool>`（全部下划线分割）。 |
 | `transport` | 是 | 固定 `streamable_http`，其他值安装时直接拒绝。 |
 | `url` | 是 | MCP 实际地址，必须 `http(s)`，远程必须 HTTPS；示例地址仅占位，安装前务必替换。 |
 | `enabled` | 否 | `true`（默认）参与装配并连接；`false` 只保留声明、不连接。不使用 MCP 时改为 `false` 或删除 `mcp_servers`。 |
-| `tools` | 否 | 按 MCP 原始工具名配置；未配置的工具走默认策略。 |
+| `tools` | 否 | 按 MCP 完整工具名（`mcp_...`）配置；未配置的工具走默认策略。 |
 | `tools.<name>.label` | 否 | 展示名，默认取工具名。 |
 | `tools.<name>.approval` | 否 | `ask`（默认，执行前人工确认）/ `allow`（免确认）。 |
 | `tools.<name>.timeout_ms` | 否 | 单次工具调用超时（毫秒），缺省用全局值。 |

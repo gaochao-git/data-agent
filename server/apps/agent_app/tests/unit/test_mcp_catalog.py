@@ -38,10 +38,10 @@ from apps.agent_app.middleware.mcp_tool_discovery import (  # noqa: E402
 
 
 def _info(server_id: str, name: str, description: str, schema: dict | None = None, label: str = "") -> MCPToolInfo:
+    """构造完整名工具：``name`` 参数是 server 内短名，用于拼出契约要求的完整名。"""
     return MCPToolInfo(
         server_id=server_id,
-        name=name,
-        qualified_name=f"mcp_{server_id}_{name}",
+        name=f"mcp_{server_id}_{name}",
         description=description,
         input_schema=schema or {"type": "object", "properties": {}},
         label=label,
@@ -118,16 +118,16 @@ def test_catalog_sync_rebuilds_only_on_fingerprint_change():
 def test_catalog_search_ranks_relevant_tool_first():
     catalog = MCPCatalog()
     catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
-    hits = [entry.qualified_name for entry in catalog.search("CPU 内存 状态")]
+    hits = [entry.name for entry in catalog.search("CPU 内存 状态")]
     assert hits and hits[0] == "mcp_ssh_system_overview"
-    hits = [entry.qualified_name for entry in catalog.search("日志 错误 检索")]
+    hits = [entry.name for entry in catalog.search("日志 错误 检索")]
     assert hits and hits[0] == "mcp_fault_log_grep"
 
 
 def test_catalog_search_param_docs_participate_in_retrieval():
     catalog = MCPCatalog()
     catalog.sync([SSH_OVERVIEW(), LOG_GREP()])
-    hits = [entry.qualified_name for entry in catalog.search("目标主机地址")]
+    hits = [entry.name for entry in catalog.search("目标主机地址")]
     assert hits and hits[0] == "mcp_ssh_system_overview"
 
 
@@ -143,8 +143,8 @@ def test_catalog_search_respects_limit_and_excluded_names():
     catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
     hits = catalog.search("查询 语句 检索 状态", limit=2)
     assert len(hits) <= 2
-    excluded = frozenset({entry.qualified_name for entry in catalog.search("查询", limit=1)})
-    assert all(entry.qualified_name not in excluded for entry in catalog.search("查询", excluded_names=excluded))
+    excluded = frozenset({entry.name for entry in catalog.search("查询", limit=1)})
+    assert all(entry.name not in excluded for entry in catalog.search("查询", excluded_names=excluded))
 
 
 def test_catalog_describe_servers_counts_tools():
@@ -173,7 +173,7 @@ def test_catalog_label_participates_in_retrieval_and_summary():
     catalog = MCPCatalog()
     catalog.sync([labeled, other])
     # 仅按中文展示名检索也能命中（描述里没有"巡检"二字）
-    hits = [entry.qualified_name for entry in catalog.search("概览 巡检")]
+    hits = [entry.name for entry in catalog.search("概览 巡检")]
     assert hits and hits[0] == "mcp_ssh_system_overview"
     entry = catalog.entry("mcp_ssh_system_overview")
     assert entry.label == "系统概览巡检"
@@ -466,7 +466,7 @@ async def _async_identity(value):
 def test_catalog_select_query_loads_exact_names_in_order():
     catalog = MCPCatalog()
     catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
-    hits = [entry.qualified_name for entry in catalog.search("select:mcp_db_slow_query,mcp_ssh_system_overview")]
+    hits = [entry.name for entry in catalog.search("select:mcp_db_slow_query,mcp_ssh_system_overview")]
     assert hits == ["mcp_db_slow_query", "mcp_ssh_system_overview"]
 
 
@@ -480,20 +480,20 @@ def test_mcp_tool_reminder_lists_names_without_always_mounted():
 
     reminder = _mcp_tool_reminder(
         [
-            _Tool("mcp_fault-ssh_system_disk_usage", "磁盘用量"),
-            _Tool("mcp_fault-ssh_system_overview", "系统概览"),
+            _Tool("mcp_fault_ssh_system_disk_usage", "磁盘用量"),
+            _Tool("mcp_fault_ssh_system_overview", "系统概览"),
         ]
     )
-    assert "mcp_fault-ssh_system_disk_usage" in reminder
-    assert "mcp_fault-ssh_system_overview" in reminder
+    assert "mcp_fault_ssh_system_disk_usage" in reminder
+    assert "mcp_fault_ssh_system_overview" in reminder
     assert "<system-reminder>" in reminder
 
 
-def test_catalog_search_accepts_exact_qualified_name():
+def test_catalog_search_accepts_exact_name():
     catalog = MCPCatalog()
     catalog.sync([SSH_OVERVIEW(), LOG_GREP()])
     hits = catalog.search("mcp_ssh_system_overview")
-    assert [entry.qualified_name for entry in hits] == ["mcp_ssh_system_overview"]
+    assert [entry.name for entry in hits] == ["mcp_ssh_system_overview"]
 
 
 @pytest.mark.asyncio
@@ -502,7 +502,7 @@ async def test_mcp_tool_call_proxy_requires_searched_state_and_propagates_errors
         return f"ok={query}"
 
     target = StructuredTool(
-        name="mcp_fault-ssh_system_disk_usage",
+        name="mcp_fault_ssh_system_disk_usage",
         description="磁盘用量",
         args_schema=_Args,
         coroutine=_target,

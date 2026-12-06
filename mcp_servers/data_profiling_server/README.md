@@ -67,14 +67,14 @@ PID 和日志位于本目录 `.run/`。启动时会校验公钥、audience 和�
 
 ## 工具
 
-工具名为 `data_profiling`，支持：
+工具完整名为 `mcp_ontology_profiling_data_profiling`，支持：
 
 ```text
-data_profiling(action="help")
-data_profiling(action="list_schemas")
-data_profiling(action="list_tables", action_payload={"database": "orders"})
-data_profiling(action="describe_table", action_payload={"table_name": "orders"})
-data_profiling(
+mcp_ontology_profiling_data_profiling(action="help")
+mcp_ontology_profiling_data_profiling(action="list_schemas")
+mcp_ontology_profiling_data_profiling(action="list_tables", action_payload={"database": "orders"})
+mcp_ontology_profiling_data_profiling(action="describe_table", action_payload={"table_name": "orders"})
+mcp_ontology_profiling_data_profiling(
   action="execute_readonly_query",
   action_payload={"sql": "SELECT COUNT(*) FROM orders", "max_rows": 100}
 )
@@ -96,7 +96,7 @@ SQL 结构校验是第二层保护。
   "url": "http://127.0.0.1:3003/mcp",
   "enabled": true,
   "tools": {
-    "data_profiling": {
+    "mcp_ontology_profiling_data_profiling": {
       "label": "物理库只读分析",
       "approval": "allow",
       "timeout_ms": 900000

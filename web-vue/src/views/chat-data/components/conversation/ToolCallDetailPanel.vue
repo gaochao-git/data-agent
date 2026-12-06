@@ -32,7 +32,7 @@ const prettyJsonIfPossible = (raw: string): string => {
   }
 }
 
-// 标题链：后端下发展示名（MCP tools.<name>.label）优先，内置映射/限定名兜底，与 ToolCallCard 口径一致
+// 标题链：后端下发展示名（MCP tools.<name>.label）优先，内置映射/完整工具名兜底，与 ToolCallCard 口径一致
 const toolDisplayName = computed(() => props.toolCall?.display_name?.trim() || getToolDisplayName(props.toolCall?.tool_name, props.toolCall?.args))
 const toolDescription = computed(() => {
   const toolCall = props.toolCall

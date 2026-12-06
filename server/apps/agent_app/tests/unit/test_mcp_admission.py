@@ -29,8 +29,9 @@ def _config(**overrides: Any) -> MCPServerConfig:
 
 
 def _tool(name: str, schema: dict | None = None, description: str = "") -> dict:
+    """构造工具清单条目：非空名按契约补全为 ``mcp_srv_<name>`` 完整名。"""
     return {
-        "name": name,
+        "name": f"mcp_srv_{name}" if name else name,
         "description": description,
         "input_schema": {"type": "object", "properties": {}} if schema is None else schema,
     }
@@ -127,6 +128,16 @@ def test_tool_name_too_long():
     assert "tool_name_too_long" in report.error_codes()
 
 
+def test_tool_name_must_be_complete_mcp_name():
+    report = validate_mcp_server_tools("srv", [{"name": "echo", "input_schema": {}}])
+    assert "tool_name_not_complete" in report.error_codes()
+
+
+def test_tool_name_rejects_hyphen():
+    report = validate_mcp_server_tools("srv", [{"name": "mcp_fault-db_db_query", "input_schema": {}}])
+    assert "tool_name_not_complete" in report.error_codes()
+
+
 def test_tool_schema_not_object():
     report = validate_mcp_server_tools("srv", [{"name": "a", "input_schema": "nope"}])
     assert "tool_schema_invalid" in report.error_codes()
@@ -160,7 +171,7 @@ def test_tool_schema_required_none_treated_as_absent():
 
 
 def test_tool_schema_none_treated_as_empty():
-    report = validate_mcp_server_tools("srv", [{"name": "a", "input_schema": None}])
+    report = validate_mcp_server_tools("srv", [{"name": "mcp_srv_a", "input_schema": None}])
     assert report.ok
 
 
@@ -259,9 +270,9 @@ async def test_manager_skips_server_with_empty_tools():
 
 @pytest.mark.asyncio
 async def test_manager_keeps_server_with_valid_tools():
-    manager = _make_manager_with_tools([SimpleNamespace(name="echo", description="回显", input_schema={})])
+    manager = _make_manager_with_tools([SimpleNamespace(name="mcp_srv_echo", description="回显", input_schema={})])
     infos = await manager.list_tools_async(user_id="10001")
-    assert [info.qualified_name for info in infos] == ["mcp_srv_echo"]
+    assert [info.name for info in infos] == ["mcp_srv_echo"]
 
 
 def test_report_summary_lists_error_codes():

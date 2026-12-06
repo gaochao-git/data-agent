@@ -13,7 +13,7 @@
       "url": "http://127.0.0.1:3007/mcp",
       "required": true,
       "tools": {
-        "list_targets": {
+        "mcp_ontology_list_targets": {
           "label": "查看可查询成员",
           "approval": "allow",
           "timeout_ms": 30000,
@@ -21,7 +21,7 @@
             "ontology-query"
           ]
         },
-        "query_dsl": {
+        "mcp_ontology_query_dsl": {
           "label": "查询对象数据",
           "approval": "allow",
           "timeout_ms": 120000,
@@ -29,7 +29,7 @@
             "ontology-query"
           ]
         },
-        "query_sql": {
+        "mcp_ontology_query_sql": {
           "label": "执行原始 SQL",
           "approval": "allow",
           "timeout_ms": 120000,
@@ -37,7 +37,7 @@
             "ontology-query"
           ]
         },
-        "object_detail": {
+        "mcp_ontology_object_detail": {
           "label": "查询单个对象",
           "approval": "allow",
           "timeout_ms": 60000,
@@ -45,7 +45,7 @@
             "ontology-query"
           ]
         },
-        "help": {
+        "mcp_ontology_help": {
           "label": "查看本体查询说明",
           "approval": "allow",
           "timeout_ms": 30000,

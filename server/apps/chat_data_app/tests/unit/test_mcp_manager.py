@@ -31,7 +31,6 @@ from apps.agent_app.mcp.manager import (  # noqa: E402
     build_langchain_tools,
     get_mcp_tool_display_name,
     reset_mcp_tool_manager,
-    sanitize_mcp_tool_name,
 )
 
 
@@ -98,9 +97,9 @@ def _fake_client(response_builder):
             return response_builder()
 
         async def call_tool(self, name, arguments, *, meta=None):
-            if name == "echo":
+            if name in {"echo", "mcp_srv_echo"}:
                 return _call_result(f"echo: {arguments.get('text', '')}")
-            if name == "greet":
+            if name in {"greet", "mcp_srv_greet"}:
                 return _call_result(f"{arguments.get('greeting', 'hello')}, {arguments.get('name', '')}")
             return _call_result(f"unknown tool: {name}")
 
@@ -119,12 +118,12 @@ def _make_manager(*, config_loader=None, cache_ttl=60):
             lambda: _list_result(
                 [
                     _tool_obj(
-                        "echo",
+                        "mcp_srv_echo",
                         "回显输入文本",
                         {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
                     ),
                     _tool_obj(
-                        "greet",
+                        "mcp_srv_greet",
                         "必选+可选参数",
                         {
                             "type": "object",
@@ -374,18 +373,6 @@ def test_load_required_plugin_mcp_server_skips_invalid_config(monkeypatch):
     assert load_mcp_server_configs() == []
 
 
-# ============ 工具名 ============
-
-
-def test_sanitize_mcp_tool_name():
-    assert sanitize_mcp_tool_name("srv", "read_file") == "mcp_srv_read_file"
-    assert sanitize_mcp_tool_name("中文", "读文件") == "mcp_______"
-    long = sanitize_mcp_tool_name("s" * 80, "t" * 80)
-    assert len(long) <= 64
-    assert long.startswith("mcp_")
-    assert sanitize_mcp_tool_name("srv", "1tool") == "mcp_srv_1tool"
-
-
 # ============ 枚举 / 调用 / 健康检查 ============
 
 
@@ -394,12 +381,11 @@ async def test_list_tools_async_enumerates_and_caches():
     manager, opens = _make_manager()
     tools = await manager.list_tools_async(user_id="10001")
     assert opens["count"] == 1
-    names = {tool.qualified_name for tool in tools}
+    names = {tool.name for tool in tools}
     assert "mcp_srv_echo" in names
     assert "mcp_srv_greet" in names
-    echo_info = next(t for t in tools if t.qualified_name == "mcp_srv_echo")
+    echo_info = next(t for t in tools if t.name == "mcp_srv_echo")
     assert echo_info.server_id == "srv"
-    assert echo_info.name == "echo"
     assert "回显" in echo_info.description
     # schema 必须从 input_schema 字段透传（回归：误取序列化 alias 会退化为空 properties）
     assert echo_info.input_schema["properties"] == {"text": {"type": "string"}}
@@ -407,7 +393,7 @@ async def test_list_tools_async_enumerates_and_caches():
     # 命中缓存不再打开会话
     again = await manager.list_tools_async(user_id="10001")
     assert opens["count"] == 1
-    assert {t.qualified_name for t in again} == names
+    assert {t.name for t in again} == names
     # 强刷重新枚举
     await manager.list_tools_async(user_id="10001", force_refresh=True)
     assert opens["count"] == 2
@@ -460,25 +446,72 @@ async def test_list_tools_async_skips_failed_required_server():
 
 
 @pytest.mark.asyncio
-async def test_list_tools_async_dedupes_colliding_qualified_names():
+async def test_list_tools_async_skips_server_with_duplicate_tool_names():
+    """同一 server 内完整名重复时拒绝整个 server，不自动改名。"""
+
+    @asynccontextmanager
+    async def factory(_config):
+        yield _fake_client(
+            lambda: _list_result(
+                [
+                    _tool_obj("mcp_dup_tool", "第一个", {"type": "object", "properties": {}}),
+                    _tool_obj("mcp_dup_tool", "第二个", {"type": "object", "properties": {}}),
+                ]
+            )
+        )
+
+    manager = MCPToolManager(
+        tool_timeout_seconds=10,
+        cache_ttl_seconds=60,
+        session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
+        config_loader=lambda _username: [
+            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+        ],
+    )
+
+    assert await manager.list_tools_async(user_id="10001") == []
+
+
+@pytest.mark.asyncio
+async def test_list_tools_async_skips_server_with_incomplete_tool_name():
+    """未按 mcp_<server>_<tool> 定义的工具名直接拒绝，不做前缀拼接。"""
+
+    @asynccontextmanager
+    async def factory(_config):
+        yield _fake_client(lambda: _list_result([_tool_obj("echo", "回显", {"type": "object", "properties": {}})]))
+
+    manager = MCPToolManager(
+        tool_timeout_seconds=10,
+        cache_ttl_seconds=60,
+        session_factory=factory,
+        identity_provider=_TestIdentityProvider(),
+        config_loader=lambda _username: [
+            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://mcp.example.com/mcp")
+        ],
+    )
+
+    assert await manager.list_tools_async(user_id="10001") == []
+
+
+@pytest.mark.asyncio
+async def test_list_tools_async_skips_conflicting_server():
+    """跨 server 完整名冲突时保留先到 server，后到 server 整体跳过。"""
+
     def config_loader(_username):
         return [
-            MCPServerConfig(
-                server_id="s" * 80,
-                transport="streamable_http",
-                url="https://long.example.com/mcp",
-            )
+            MCPServerConfig(server_id="srv", transport="streamable_http", url="https://a.example.com/mcp"),
+            MCPServerConfig(server_id="srv2", transport="streamable_http", url="https://b.example.com/mcp"),
         ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
     tools = await manager.list_tools_async(user_id="10001")
-    qualified = [t.qualified_name for t in tools]
-    assert len(qualified) == len(set(qualified))
+    assert {tool.server_id for tool in tools} == {"srv"}
 
 
 @pytest.mark.asyncio
 async def test_list_tools_async_tools_config_and_fallback():
-    """tools 命中原始工具名时透传 label/approval/timeout，未配置的工具走默认。"""
+    """tools 命中完整工具名时透传 label/approval/timeout，未配置的工具走默认。"""
 
     def config_loader(_username):
         return [
@@ -486,20 +519,20 @@ async def test_list_tools_async_tools_config_and_fallback():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                tools={"echo": MCPToolPolicy(label="回显输入", approval="allow", timeout_ms=12000)},
+                tools={"mcp_srv_echo": MCPToolPolicy(label="回显输入", approval="allow", timeout_ms=12000)},
             ),
         ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
     tools = await manager.list_tools_async(user_id="10001")
-    by_qualified = {t.qualified_name: t for t in tools}
-    assert by_qualified["mcp_srv_echo"].label == "回显输入"
-    assert by_qualified["mcp_srv_echo"].approval == "allow"
-    assert by_qualified["mcp_srv_echo"].timeout_ms == 12000
-    assert by_qualified["mcp_srv_echo"].configured is True
-    assert by_qualified["mcp_srv_greet"].label == "greet"
-    assert by_qualified["mcp_srv_greet"].timeout_ms == 10000
-    assert by_qualified["mcp_srv_greet"].configured is False
+    by_name = {t.name: t for t in tools}
+    assert by_name["mcp_srv_echo"].label == "回显输入"
+    assert by_name["mcp_srv_echo"].approval == "allow"
+    assert by_name["mcp_srv_echo"].timeout_ms == 12000
+    assert by_name["mcp_srv_echo"].configured is True
+    assert by_name["mcp_srv_greet"].label == "mcp_srv_greet"
+    assert by_name["mcp_srv_greet"].timeout_ms == 10000
+    assert by_name["mcp_srv_greet"].configured is False
 
 
 @pytest.mark.asyncio
@@ -513,16 +546,16 @@ async def test_list_tools_async_invalidates_on_config_change():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                tools={"echo": MCPToolPolicy(approval=state["approval"])},
+                tools={"mcp_srv_echo": MCPToolPolicy(approval=state["approval"])},
             ),
         ]
 
     manager, opens = _make_manager(config_loader=config_loader)
-    first = {t.qualified_name: t for t in await manager.list_tools_async(user_id="10001")}
+    first = {t.name: t for t in await manager.list_tools_async(user_id="10001")}
     assert first["mcp_srv_echo"].approval == "allow"
 
     state["approval"] = "ask"
-    second = {t.qualified_name: t for t in await manager.list_tools_async(user_id="10001")}
+    second = {t.name: t for t in await manager.list_tools_async(user_id="10001")}
     assert second["mcp_srv_echo"].approval == "ask"
     assert opens["count"] == 2
 
@@ -537,41 +570,9 @@ def test_session_timeout_covers_longest_tool_timeout():
         server_id="srv",
         transport="streamable_http",
         url="https://mcp.example.com/mcp",
-        tools={"slow": MCPToolPolicy(timeout_ms=120_000)},
+        tools={"mcp_srv_slow": MCPToolPolicy(timeout_ms=120_000)},
     )
     assert manager._session_timeout_seconds(config) == 120
-
-
-def test_dedupe_qualified_names_preserves_timeout_and_configured():
-    from apps.agent_app.mcp.manager import _dedupe_qualified_names
-
-    infos = [
-        MCPToolInfo(
-            server_id="s",
-            name="t",
-            qualified_name="mcp_s_t",
-            description="",
-            input_schema={},
-            label="甲",
-            timeout_ms=1000,
-            configured=True,
-        ),
-        MCPToolInfo(
-            server_id="s",
-            name="t",
-            qualified_name="mcp_s_t",
-            description="",
-            input_schema={},
-            label="乙",
-            timeout_ms=2000,
-            configured=False,
-        ),
-    ]
-    out = _dedupe_qualified_names(infos)
-    assert [t.qualified_name for t in out] == ["mcp_s_t", "mcp_s_t_1"]
-    assert [t.label for t in out] == ["甲", "乙"]
-    assert [t.timeout_ms for t in out] == [1000, 2000]
-    assert [t.configured for t in out] == [True, False]
 
 
 @pytest.mark.asyncio
@@ -814,7 +815,7 @@ async def test_mcp_tools_and_calls_are_scoped_by_username():
 
     assert await manager.list_tools_async(username="李四", user_id="10002") == []
     assert opens["count"] == 0
-    assert {tool.qualified_name for tool in await manager.list_tools_async(username="张三", user_id="10001")} >= {
+    assert {tool.name for tool in await manager.list_tools_async(username="张三", user_id="10001")} >= {
         "mcp_srv_echo",
         "mcp_srv_greet",
     }
@@ -878,7 +879,7 @@ async def test_list_tools_async_adopts_server_ttl_hint():
     async def factory(config: MCPServerConfig):
         yield _fake_client(
             lambda: _list_result(
-                [_tool_obj("echo", "回显", {"type": "object", "properties": {}})],
+                [_tool_obj("mcp_srv_echo", "回显", {"type": "object", "properties": {}})],
                 ttl_ms=30_000,
             )
         )
@@ -922,7 +923,7 @@ def test_sync_bridge_list_tools():
     """同步入口（装配路径）：无事件循环时直接 asyncio.run。"""
     manager, _opens = _make_manager()
     tools = manager.list_tools(user_id="10001")
-    assert {t.qualified_name for t in tools} >= {"mcp_srv_echo", "mcp_srv_greet"}
+    assert {t.name for t in tools} >= {"mcp_srv_echo", "mcp_srv_greet"}
 
 
 # ============ LangChain 包装 ============
@@ -956,16 +957,14 @@ async def test_build_langchain_tools_metadata_display_name():
     tools_info = [
         MCPToolInfo(
             server_id="srv",
-            name="echo",
-            qualified_name="mcp_srv_echo",
+            name="mcp_srv_echo",
             description="回显输入文本",
             input_schema={"type": "object", "properties": {}},
             label="回显输入",
         ),
         MCPToolInfo(
             server_id="srv",
-            name="raw",
-            qualified_name="mcp_srv_raw",
+            name="mcp_srv_raw",
             description="",
             input_schema={"type": "object", "properties": {}},
         ),
@@ -979,14 +978,14 @@ async def test_build_langchain_tools_metadata_display_name():
     assert by_name["mcp_srv_echo"].metadata == {
         "origin": "mcp",
         "mcp_server_id": "srv",
-        "mcp_tool_name": "echo",
+        "mcp_tool_name": "mcp_srv_echo",
         "display_name": "回显输入",
     }
     # 无 label 时仍带来源信息（审批卡展示用），只是没有 display_name
     assert by_name["mcp_srv_raw"].metadata == {
         "origin": "mcp",
         "mcp_server_id": "srv",
-        "mcp_tool_name": "raw",
+        "mcp_tool_name": "mcp_srv_raw",
     }
 
 
@@ -997,8 +996,7 @@ def test_get_mcp_tool_display_name_reads_singleton_cache():
         manager._tools_cache = [
             MCPToolInfo(
                 server_id="srv",
-                name="echo",
-                qualified_name="mcp_srv_echo",
+                name="mcp_srv_echo",
                 description="",
                 input_schema={},
                 label="回显输入",
@@ -1029,8 +1027,7 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
     calls: list[tuple[str, str | None, str | None, str | None, str | None]] = []
     info = MCPToolInfo(
         server_id="srv",
-        name="echo",
-        qualified_name="mcp_srv_echo",
+        name="mcp_srv_echo",
         description="回显",
         input_schema={"type": "object", "properties": {"text": {"type": "string"}}},
     )
@@ -1071,7 +1068,7 @@ async def test_load_mcp_tools_binds_username_to_enumeration_and_invocation(monke
 
     tools = mcp_manager.load_mcp_tools(username="张三", user_id="10001", project_id="project_a")
     assert [tool.name for tool in tools] == ["mcp_srv_echo"]
-    assert await tools[0].coroutine(text="hi") == "srv/echo:hi"
+    assert await tools[0].coroutine(text="hi") == "srv/mcp_srv_echo:hi"
     assert calls == [
         ("list", "张三", "10001", "张三", "project_a"),
         ("call", "张三", "10001", "张三", "project_a"),
@@ -1147,28 +1144,15 @@ async def test_list_tools_async_keeps_ask_allow_approval_policy():
                 server_id="srv",
                 transport="streamable_http",
                 url="https://mcp.example.com/mcp",
-                tools={"echo": MCPToolPolicy(approval="allow"), "greet": MCPToolPolicy(approval="ask")},
+                tools={"mcp_srv_echo": MCPToolPolicy(approval="allow"), "mcp_srv_greet": MCPToolPolicy(approval="ask")},
             ),
         ]
 
     manager, _opens = _make_manager(config_loader=config_loader)
     tools = await manager.list_tools_async(user_id="10001")
     by_name = {tool.name: tool for tool in tools}
-    assert by_name["echo"].approval == "allow"
-    assert by_name["greet"].approval == "ask"
-
-
-def test_dedupe_qualified_names_preserves_approval():
-    from apps.agent_app.mcp.manager import _dedupe_qualified_names
-
-    infos = [
-        MCPToolInfo(
-            server_id="s", name="t", qualified_name="mcp_s_t", description="", input_schema={}, approval="allow"
-        ),
-        MCPToolInfo(server_id="s", name="t", qualified_name="mcp_s_t", description="", input_schema={}, approval="ask"),
-    ]
-    out = _dedupe_qualified_names(infos)
-    assert [t.approval for t in out] == ["allow", "ask"]
+    assert by_name["mcp_srv_echo"].approval == "allow"
+    assert by_name["mcp_srv_greet"].approval == "ask"
 
 
 @pytest.mark.asyncio

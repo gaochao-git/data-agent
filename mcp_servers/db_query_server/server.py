@@ -228,7 +228,7 @@ def _error_result(action: str, exc: Exception) -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_fault_db_db_query")
 async def db_query(
     action: str,
     ctx: Context,

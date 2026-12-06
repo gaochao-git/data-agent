@@ -71,13 +71,13 @@ async def _ontology_query(ctx: Context, *, operation: str, params: dict[str, Any
     return tool_result(result)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_ontology_list_targets")
 async def list_targets(ctx: Context) -> str:
     """List execution members authorized for the current user."""
     return await _ontology_query(ctx, operation="targets")
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_ontology_query_dsl")
 async def query_dsl(
     ctx: Context,
     object_type: str,
@@ -91,7 +91,7 @@ async def query_dsl(
     return await _ontology_query(ctx, operation="object_dsl", params=params)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_ontology_query_sql")
 async def query_sql(
     ctx: Context,
     sql: str,
@@ -109,7 +109,7 @@ async def query_sql(
     return query_result(result)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_ontology_object_detail")
 async def object_detail(
     ctx: Context,
     object_type: str,
@@ -123,7 +123,7 @@ async def object_detail(
     return await _ontology_query(ctx, operation="object_detail", params=params)
 
 
-@mcp.tool()
+@mcp.tool(name="mcp_ontology_help")
 async def help(ctx: Context) -> str:
     """Get the ontology query contract, parameters and reference docs."""
     return await _ontology_query(ctx, operation="help")

@@ -41,11 +41,11 @@ describe('toolDisplay', () => {
     expect(getToolDisplayName(null)).toBe('工具调用')
   })
 
-  it('passes MCP qualified names through without local mapping', () => {
+  it('passes MCP complete tool names through without local mapping', () => {
     // 展示名由后端 tools.<name>.label 下发（display_name），前端不维护 MCP 映射表
-    expect(getToolDisplayName('mcp_fault-ssh_system_overview')).toBe('mcp_fault-ssh_system_overview')
+    expect(getToolDisplayName('mcp_fault_ssh_system_overview')).toBe('mcp_fault_ssh_system_overview')
     expect(getToolDisplayName('mcp_tool_call')).toBe('调用 MCP 工具')
-    expect(getToolDisplayName('mcp_tool_call', { name: 'mcp_fault-ssh_system_disk_usage' })).toContain('fault-ssh_system_disk_usage')
+    expect(getToolDisplayName('mcp_tool_call', { name: 'mcp_fault_ssh_system_disk_usage' })).toContain('fault_ssh_system_disk_usage')
     expect(getToolDisplayName('mcp_tool_search')).toBe('搜索 MCP 工具')
   })
 

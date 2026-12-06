@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,7 +36,8 @@ _DEFAULT_MAX_TOOLS = 16
 _DEFAULT_MAX_TOOL_SCHEMA_BYTES = 2 * 1024
 _DEFAULT_MAX_TOOL_DESCRIPTION_CHARS = 1024
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
-_NAME_MAX_LENGTH = 128
+_TOOL_NAME_MAX_LENGTH = 64
+_COMPLETE_TOOL_NAME_RE = re.compile(r"^mcp_[A-Za-z0-9_]+$")
 _ALLOWED_JSON_SCHEMA_TYPES = frozenset({"string", "integer", "number", "boolean", "array", "object", "null"})
 
 
@@ -151,8 +153,14 @@ def _validate_tool_name(report: AdmissionReport, name: str, seen: set[str], serv
     if not name:
         report.add("error", "tool_name_invalid", f"存在空工具名: {server_id}")
         return False
-    if len(name) > _NAME_MAX_LENGTH:
-        report.add("error", "tool_name_too_long", f"工具名超过 {_NAME_MAX_LENGTH} 字符: {name}")
+    if len(name) > _TOOL_NAME_MAX_LENGTH:
+        report.add("error", "tool_name_too_long", f"工具名超过 {_TOOL_NAME_MAX_LENGTH} 字符: {name}")
+    if not _COMPLETE_TOOL_NAME_RE.match(name):
+        report.add(
+            "error",
+            "tool_name_not_complete",
+            f"工具名必须是完整名 mcp_<server>_<tool>: {name!r}",
+        )
     if name in seen:
         report.add("error", "duplicate_tool_name", f"工具名重复: {name}")
     seen.add(name)

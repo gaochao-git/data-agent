@@ -12,10 +12,10 @@ def register_mcp_display_name_provider(provider: Callable[[str], str]) -> None:
     _provider = provider
 
 
-def get_mcp_tool_display_name(qualified_name: str) -> str:
+def get_mcp_tool_display_name(tool_name: str) -> str:
     if _provider is None:
         return ""
-    return _provider(qualified_name)
+    return _provider(tool_name)
 
 
 __all__ = ["get_mcp_tool_display_name", "register_mcp_display_name_provider"]

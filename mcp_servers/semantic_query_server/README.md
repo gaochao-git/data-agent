@@ -7,14 +7,13 @@
 
 | 工具 | 作用 |
 |---|---|
-| `list_targets` | 列出当前用户在当前数据源组内可查询的执行成员 |
-| `query_dsl` | 编译并执行一个语义模型 DSL（必须传 `semantic_config_id`） |
-| `query_sql` | DSL 无法表达时执行单条只读 SQL |
-| `help` | 返回工具契约、参数与参考文档位置 |
+| `mcp_semantic_list_targets` | 列出当前用户在当前数据源组内可查询的执行成员 |
+| `mcp_semantic_query_dsl` | 编译并执行一个语义模型 DSL（必须传 `semantic_config_id`） |
+| `mcp_semantic_query_sql` | DSL 无法表达时执行单条只读 SQL |
+| `mcp_semantic_help` | 返回工具契约、参数与参考文档位置 |
 
-插件 manifest 中的 server `id` 为 `semantic`，因此运行时全名为
-`mcp_semantic_list_targets` / `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` /
-`mcp_semantic_help`。
+工具在 server 定义时即使用完整名（`@mcp.tool(name="mcp_semantic_*")`），
+manager 不再运行时拼接或清洗。
 
 调用链：
 

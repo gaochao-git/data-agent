@@ -1244,7 +1244,7 @@ export interface PluginMcpServerAdmission {
 }
 
 export interface PluginMcpToolConfig {
-  /** 用户可见展示名；缺省回退原始工具名 */
+  /** 用户可见展示名；缺省回退完整工具名 */
   label?: string
   /** 审批档位；缺省 ask */
   approval?: 'ask' | 'allow'
@@ -1256,7 +1256,7 @@ export interface PluginMcpServerInfo {
   id: string
   transport: string
   url?: string
-  /** MCP 原始工具名 → 工具配置（label/approval/timeout_ms） */
+  /** MCP 完整工具名（mcp_...）→ 工具配置（label/approval/timeout_ms） */
   tools?: Record<string, PluginMcpToolConfig>
   /** 服务端准入检查结论（未通过时管理页标红并展示原因） */
   admission?: PluginMcpServerAdmission
@@ -1276,7 +1276,7 @@ export interface PluginMcpToolInfo {
   description: string
   parameters?: PluginMcpToolParameter[]
   approval: 'ask' | 'allow'
-  /** 工具展示名（来自 plugin.json tools.<name>.label，缺省为原始工具名） */
+  /** 工具展示名（来自 plugin.json tools.<name>.label，缺省为完整工具名） */
   label?: string
   /** 最终生效超时（ms） */
   timeout_ms?: number
