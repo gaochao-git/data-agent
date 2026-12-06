@@ -1,7 +1,7 @@
 """会话记忆注入链路测试：system prompt 注入、子图只读段、压缩丢弃回调与 hook 构造。
 
 覆盖三段接线：
-- prompts/chat_data.py 的 ``build_unified_system_prompt(memory_block=...)``；
+- prompts/agent_prompt.py 的 ``build_unified_system_prompt(memory_block=...)``；
 - middleware/subagents.py 的 ``SubagentSpec.memory_block`` 只读注入段；
 - middleware/context_compression.py 的 ``on_dropped_messages`` 与
   data_agent.py 的 ``_build_memory_compression_hook``。
@@ -18,7 +18,7 @@ from apps.agent_app import data_agent
 from apps.agent_app.middleware import context_compression
 from apps.agent_app.middleware import subagents as subagents_module
 from apps.agent_app.middleware.subagents import SubagentSpec
-from apps.agent_app.prompts import chat_data
+from apps.agent_app.prompts import agent_prompt
 from apps.agent_app.runtime_options import AgentRuntimeOptions
 
 # ---------------------------------------------------------------------------
@@ -27,19 +27,19 @@ from apps.agent_app.runtime_options import AgentRuntimeOptions
 
 
 def test_system_prompt_appends_memory_section_when_provided():
-    prompt = chat_data.build_unified_system_prompt(AgentRuntimeOptions(), memory_block="- [口径] 销售额含税")
-    assert chat_data.MEMORY_BLOCK in prompt
+    prompt = agent_prompt.build_unified_system_prompt(AgentRuntimeOptions(), memory_block="- [口径] 销售额含税")
+    assert agent_prompt.MEMORY_BLOCK in prompt
     assert "## 会话记忆\n- [口径] 销售额含税" in prompt
 
 
 def test_system_prompt_omits_memory_section_when_empty():
-    prompt = chat_data.build_unified_system_prompt(AgentRuntimeOptions(), memory_block="   ")
-    assert chat_data.MEMORY_BLOCK in prompt
+    prompt = agent_prompt.build_unified_system_prompt(AgentRuntimeOptions(), memory_block="   ")
+    assert agent_prompt.MEMORY_BLOCK in prompt
     assert "## 会话记忆\n" not in prompt
 
 
 def test_memory_section_sits_between_convention_block_and_data_context():
-    prompt = chat_data.build_unified_system_prompt(AgentRuntimeOptions(), memory_block="- [口径] A")
+    prompt = agent_prompt.build_unified_system_prompt(AgentRuntimeOptions(), memory_block="- [口径] A")
     assert prompt.index("## 会话记忆约定") < prompt.index("## 会话记忆\n") < prompt.index("# 数据上下文")
 
 

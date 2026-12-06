@@ -331,7 +331,7 @@ def test_subagent_type_descriptions_explain_mcp_boundary():
         GENERAL_SUBAGENT_DESCRIPTION,
     )
     from apps.agent_app.middleware.subagents import _default_system_prompt
-    from apps.agent_app.prompts.chat_data import (
+    from apps.agent_app.prompts.agent_prompt import (
         EXPLORE_SUBAGENT_PROMPT,
         GENERAL_SUBAGENT_PROMPT,
     )

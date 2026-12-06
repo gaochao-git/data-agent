@@ -3,7 +3,7 @@
  * 仅容纳不依赖组件实例（props/refs/computed）的逻辑；需要组件上下文的函数
  * 通过显式 deps 参数注入，保持可单测。
  */
-import { SQL_EXPRESSION_FUNCTION_KEYWORDS, quoteIdentifier } from '../../utils'
+import { quoteIdentifier } from '../../utils'
 import type {
   SemanticConfigItem,
   SemanticDimension,
@@ -258,28 +258,6 @@ export const parseSimpleMetricExpression = (expression: string) => {
     aggFunc: (match[1] || 'COUNT').toUpperCase(),
     column: match[4] || match[2] || '',
   }
-}
-
-export const extractExpressionColumns = (expression: string) => {
-  const text = (expression || '').trim()
-  if (!text) return []
-  const keywords = new Set([
-    'case', 'when', 'then', 'else', 'end', 'filter', 'where', 'distinct', 'count', 'sum', 'avg', 'max', 'min',
-    'and', 'or', 'not', 'null', 'is', 'in', 'as', 'on', 'if', 'cast', 'char', 'date', 'date_format', 'str_to_date',
-    'unix_timestamp', 'from_unixtime', 'year', 'month', 'day',
-    ...SQL_EXPRESSION_FUNCTION_KEYWORDS,
-  ])
-  const result = new Set<string>()
-  const pattern = /`([^`]+)`|(?<!['"])\b([A-Za-z_][A-Za-z0-9_]*)\b(?!['"])/g
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(text)) !== null) {
-    if (text.slice(match.index + match[0].length).trimStart().startsWith('.')) continue
-    const isQuotedIdentifier = Boolean(match[1])
-    const token = (match[1] || match[2] || '').trim().split('.').pop() || ''
-    if (!token || (!isQuotedIdentifier && keywords.has(token.toLowerCase()))) continue
-    result.add(token)
-  }
-  return Array.from(result)
 }
 
 export const isNumericColumnType = (columnType: string) => {

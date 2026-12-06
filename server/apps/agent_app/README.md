@@ -20,7 +20,7 @@
 | `tool_results.py` | 工具结果通用结构 |
 | `tools/` | 模型可见工具（见 `tools/README.md`） |
 | `middleware/` | create_agent 中间件（上下文压缩、工具结果卸载、图片注入等） |
-| `prompts/` | 提示词包；`chat_data.py` 为 system prompt 构建 |
+| `prompts/` | 提示词包；`agent_prompt.py` 为 system prompt 构建 |
 | `workspace/` | 会话工作区虚拟文件系统（见 `workspace/README.md`，重点） |
 | `run/` | 通用 Run 协议、上下文构造、执行准入、Redis 事件总线和恢复契约 |
 | `skills/` | SKILL.md 加载、元数据解析与提示词格式化；技能 CRUD 在 `chat_data_app/services/skill_service.py` |

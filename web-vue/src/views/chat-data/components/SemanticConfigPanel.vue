@@ -27,7 +27,6 @@ import {
   validateSemanticConfig,
 } from '../api'
 import {
-  SQL_EXPRESSION_FUNCTION_KEYWORDS,
   buildMetricExpression,
   quoteIdentifier,
   formatSemanticConfigOptionLabel,

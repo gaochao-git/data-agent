@@ -41,7 +41,7 @@ from .middleware.tool_approval import create_tool_approval_middleware
 from .middleware.tool_call_history_repair import create_tool_call_history_repair_middleware
 from .middleware.tool_execution_fence import create_tool_execution_fence_middleware
 from .middleware.tool_result import create_tool_result_middleware
-from .prompts.chat_data import (
+from .prompts.agent_prompt import (
     EXPLORE_SUBAGENT_PROMPT,
     GENERAL_SUBAGENT_PROMPT,
     build_unified_system_prompt,

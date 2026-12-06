@@ -7,7 +7,7 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
-from apps.agent_app.prompts.chat_data import build_unified_system_prompt
+from apps.agent_app.prompts.agent_prompt import build_unified_system_prompt
 from apps.agent_app.runtime_options import AgentRuntimeOptions
 from apps.agent_app.skills.loader import format_skills_prompt
 
@@ -96,7 +96,7 @@ def test_system_prompt_keeps_detailed_semantic_rules_in_skill():
     assert "## NL2SQL 回退规则" not in prompt
     assert "# 多步数据分析示例" not in prompt
     assert '"dimensions":[{"name":"时间维度"' not in prompt
-    # 方言不再进系统提示词：随 list_execution_targets 返回（prompts/chat_data.py 开关）
+    # 方言不再进系统提示词：随 list_execution_targets 返回（prompts/agent_prompt.py 开关）
     assert "当前数据库方言" not in prompt
     assert "## 方言上下文" not in prompt
     assert "/mnt/skills/data-analyzing/references/dialect.md" not in prompt

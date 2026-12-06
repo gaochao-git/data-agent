@@ -27,7 +27,7 @@ from .data_agent import (
     validate_agent_assembly_spec,
 )
 from .port_config import configure_default_harness_ports
-from .prompts.chat_data import build_unified_system_prompt
+from .prompts.agent_prompt import build_unified_system_prompt
 from .runtime_options import (
     AgentRuntimeOptions,
     get_chat_data_default_runtime_options,
