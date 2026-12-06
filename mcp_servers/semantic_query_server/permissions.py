@@ -1,4 +1,4 @@
-"""Member permission resolution shared by the query MCP servers."""
+"""Member permission resolution for the semantic query MCP server."""
 
 from __future__ import annotations
 

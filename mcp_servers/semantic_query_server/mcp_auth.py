@@ -1,4 +1,4 @@
-"""JWT authentication shared by the semantic and ontology query MCP servers."""
+"""JWT authentication for the semantic query MCP server."""
 
 from __future__ import annotations
 

@@ -23,10 +23,11 @@ from mcp_servers.dashboard_server import mcp_auth as dashboard_auth
 from mcp_servers.data_profiling_server import mcp_auth as data_profiling_auth
 from mcp_servers.data_profiling_server import request_context as data_profiling_request_context
 from mcp_servers.db_query_server import mcp_auth as db_auth
-from mcp_servers.query_common import mcp_auth
-from mcp_servers.query_common import request_context as query_request_context
-from mcp_servers.query_common.mcp_auth import JwtAccessTokenVerifier
-from mcp_servers.query_common.permissions import MockMemberPermissionProvider
+from mcp_servers.ontology_query_server import mcp_auth as ontology_auth
+from mcp_servers.ontology_query_server import request_context as query_request_context
+from mcp_servers.ontology_query_server.mcp_auth import JwtAccessTokenVerifier
+from mcp_servers.ontology_query_server.permissions import MockMemberPermissionProvider
+from mcp_servers.semantic_query_server import mcp_auth as semantic_auth
 from mcp_servers.ssh_exec_server import mcp_auth as ssh_auth
 
 from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
@@ -37,7 +38,7 @@ from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
 from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken, McpIdentityRequest
 from apps.agent_app.agent_core.mcp_identity import register_mcp_identity
 
-_ISSUER = mcp_auth.MCP_IDENTITY_ISSUER
+_ISSUER = ontology_auth.MCP_IDENTITY_ISSUER
 _AUDIENCE = "chatdata-query"
 
 
@@ -373,10 +374,10 @@ async def test_member_permission_never_uses_user_name():
 
 def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
     private_key, public_key = rsa_keys
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
+    monkeypatch.setenv(ontology_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
+    monkeypatch.setenv(ontology_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
 
-    jwt_auth, jwt_verifier = mcp_auth.build_bearer_auth()
+    jwt_auth, jwt_verifier = ontology_auth.build_bearer_auth()
     assert jwt_auth.required_scopes == []
     assert isinstance(jwt_verifier, JwtAccessTokenVerifier)
     token = jwt.encode(_claims(), private_key, algorithm="RS256")
@@ -390,8 +391,8 @@ def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
         (dashboard_auth, "chatdata-dashboard"),
         (data_profiling_auth, "chatdata-data-profiling"),
         (db_auth, "chatdata-db-query"),
-        (mcp_auth, "ontology"),
-        (mcp_auth, "semantic"),
+        (ontology_auth, "ontology"),
+        (semantic_auth, "semantic"),
         (ssh_auth, "chatdata-ssh"),
     ],
     ids=[
@@ -415,15 +416,15 @@ async def test_every_mcp_server_supports_jwt_verification(monkeypatch, rsa_keys,
 
 
 def test_startup_validation_requires_public_key(monkeypatch):
-    monkeypatch.setenv(mcp_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
-    monkeypatch.delenv(mcp_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
-    monkeypatch.delenv(mcp_auth.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
+    monkeypatch.setenv(ontology_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
+    monkeypatch.delenv(ontology_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
+    monkeypatch.delenv(ontology_auth.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
     with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY"):
-        mcp_auth.validate_auth_configuration()
+        ontology_auth.validate_auth_configuration()
 
 
 def test_query_server_passes_verified_context_to_internal_request(monkeypatch):
-    from mcp_servers.query_common.internal import request_context
+    from mcp_servers.ontology_query_server.internal import request_context
 
     caller = query_request_context.CallerContext(
         user_id="u_10001",

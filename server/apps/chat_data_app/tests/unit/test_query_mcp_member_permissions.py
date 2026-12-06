@@ -20,9 +20,10 @@ if str(_REPO_ROOT) not in sys.path:
 os.environ.setdefault("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
 os.environ.setdefault("MCP_IDENTITY_AUDIENCE", "semantic")
 
+from mcp_servers.ontology_query_server import request_context as ontology_request_context  # noqa: E402
 from mcp_servers.ontology_query_server import server as ontology_server  # noqa: E402
-from mcp_servers.query_common import request_context as query_request_context  # noqa: E402
-from mcp_servers.query_common.permissions import load_member_permission_provider  # noqa: E402
+from mcp_servers.ontology_query_server.permissions import load_member_permission_provider  # noqa: E402
+from mcp_servers.semantic_query_server import request_context as semantic_request_context  # noqa: E402
 from mcp_servers.semantic_query_server import server as semantic_server  # noqa: E402
 
 
@@ -46,7 +47,8 @@ def _login(monkeypatch, *, user_id: str = "10001", user_name: str = "测试用�
         subject=user_id,
         claims={"sub": user_id, "name": user_name, "jti": "jti-1"},
     )
-    monkeypatch.setattr(query_request_context, "get_access_token", lambda: token)
+    monkeypatch.setattr(ontology_request_context, "get_access_token", lambda: token)
+    monkeypatch.setattr(semantic_request_context, "get_access_token", lambda: token)
 
 
 def _targets_payload():

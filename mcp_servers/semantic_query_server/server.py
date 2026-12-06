@@ -12,7 +12,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from mcp_servers.query_common.internal import (
+from .internal import (
     allowed_member_ids,
     authorized_member_ids,
     call_internal,
@@ -21,8 +21,8 @@ from mcp_servers.query_common.internal import (
     json_text,
     query_result,
 )
-from mcp_servers.query_common.mcp_auth import build_bearer_auth, validate_auth_configuration
-from mcp_servers.query_common.permissions import load_member_permission_provider
+from .mcp_auth import build_bearer_auth, validate_auth_configuration
+from .permissions import load_member_permission_provider
 
 SEMANTIC_HELP_DOC_ROOT = "/mnt/skills/semantic-query/references"
 

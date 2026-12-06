@@ -5,8 +5,7 @@
 `MCPServer`（MCP 协议 2026-07-28 世代 SDK）实现，streamable-http 传输。
 
 每个 server 都是独立部署单元：代码、`.env`、`.env.example`、依赖清单和运行日志
-全部位于各自目录。语义查询与本体查询两个 server 共用根级 `query_common/` 协议适配层，
-其余 server 不互相引用、也不依赖 `query_common/`。根目录只作为集合目录和文档入口。
+全部位于各自目录。各 server 不互相引用、也不依赖公共协议层，根目录只作为集合目录和文档入口。
 
 | server | 端口（默认） | 工具 | 职责 |
 | --- | --- | --- | --- |
@@ -67,8 +66,7 @@ async def tool(action: str, ctx: Context) -> str:
 `read_caller_context()` 返回 `CallerContext`，包含 `user_id`、`user_name`、
 `request_time`、`issued_at`、`jti`、`project_id`、`conversation_id`。其中
 `request_time` 来自未签名的 `_meta`，只用于展示；审计请使用签名 claims 推导的
-`issued_at`。故障分析等独立 server 自己维护 `mcp_auth.py` 和 `request_context.py`；
-语义查询与本体查询统一引用 `query_common/` 中的同一实现。
+`issued_at`。每个 server 各自维护 `mcp_auth.py` 和 `request_context.py`，不跨 server 复用。
 
 调用者信息会同时写入标准日志和本 server 的诊断日志文件：
 
@@ -164,7 +162,6 @@ JWT `iss` 在 ChatData 和所有 MCP Server 中固定为 `chatdata`，不再通�
 mcp_servers/
 ├── db_query_server/      # 独立代码、配置、依赖、日志与 MySQL 诊断工具
 ├── ssh_exec_server/      # 独立代码、配置、依赖、日志与 Linux 巡检工具
-├── query_common/         # 语义/本体查询共享的 JWT、上下文、内部接口与权限实现
 ├── semantic_query_server/# 语义查询边界
 ├── ontology_query_server/# 本体查询边界
 ├── dashboard_server/     # 独立代码、配置、依赖与 SQL 看板校验边界
@@ -179,8 +176,6 @@ mcp_servers/
   声明为 `required=true`；MCP 地址来自插件 manifest，JWT audience 固定取该 server 的 `id`
   （`semantic` / `ontology`）。运行期连接、鉴权或工具枚举失败只跳过对应 MCP，
   智能体仍可完成基础问答和其它可用工具调用。
-- `query_common/` 是语义/本体查询两个 server 的共享协议适配层，只被这两个 server 引用；
-  故障分析等其它独立 server 仍保持各自的 `mcp_auth.py` / `request_context.py`。
 - Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；MCP 地址由插件
   manifest 声明。看板卡片使用直接 SQL，
   不接受语义模型 ID。

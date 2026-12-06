@@ -21,8 +21,8 @@ manager 不再运行时拼接或清洗。
 Agent -> Semantic Query MCP -> POST /internal/query/actions -> ChatData query actions
 ```
 
-共享的 JWT 验签、调用者上下文、内部接口客户端和成员权限实现位于
-`mcp_servers/query_common/`；本体查询 MCP 复用同一套协议适配层。
+JWT 验签、调用者上下文、内部接口客户端和成员权限实现都在本目录自行维护，
+不依赖公共协议层，也不引用其他 MCP server。
 
 ## Environment
 

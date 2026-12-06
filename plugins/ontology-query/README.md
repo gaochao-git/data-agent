@@ -16,7 +16,7 @@ MCP 只负责执行对象查询。
 - 一个实例只服务一个数据源组，`QUERY_DATASOURCE_ID` 必须指向本体所在数据源组。
 
 该端点由 `mcp_servers/ontology_query_server/` 提供，JWT audience 为 `ontology`；
-共享协议适配层位于 `mcp_servers/query_common/`。
+协议适配代码全部位于该 server 目录。
 
 ## 项目文件
 

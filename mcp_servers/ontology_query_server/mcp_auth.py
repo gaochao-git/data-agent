@@ -1,4 +1,4 @@
-"""JWT authentication for the Ontology Query MCP server."""
+"""JWT authentication for the ontology query MCP server."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ class JwtAccessTokenVerifier(TokenVerifier):
             return None
         return AccessToken(
             token=token,
-            client_id="chatdata-ontology",
+            client_id="chatdata-query",
             scopes=[],
             expires_at=int(claims["exp"]),
             resource=self._audience,
