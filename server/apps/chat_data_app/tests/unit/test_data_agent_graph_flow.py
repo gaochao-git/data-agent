@@ -91,7 +91,7 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
     assert "bash_run" not in tool_names
 
 
-def test_create_data_agent_uses_standard_middleware_without_model_fallback(monkeypatch, tmp_path):
+def test_create_default_agent_uses_standard_middleware_without_model_fallback(monkeypatch, tmp_path):
     captured = {}
     runtime, options = _runtime(tmp_path)
 
@@ -113,8 +113,9 @@ def test_create_data_agent_uses_standard_middleware_without_model_fallback(monke
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
 
-    agent = data_agent.create_data_agent(
+    agent = data_agent.create_default_agent(
         options,
+        agent_id="chat_data",
         workspace_runtime=runtime,
         identity_context=IdentityContext(),
         business_context=BusinessContext(values={"datasource_id": "ds_a"}),
@@ -140,7 +141,7 @@ def test_create_data_agent_uses_standard_middleware_without_model_fallback(monke
     assert context_kwargs["state_schema"] is ChatDataAgentState
 
 
-def test_create_data_agent_registers_after_model_history_middleware(monkeypatch, tmp_path):
+def test_create_default_agent_registers_after_model_history_middleware(monkeypatch, tmp_path):
     captured = {}
     runtime, options = _runtime(tmp_path)
 
@@ -155,8 +156,9 @@ def test_create_data_agent_registers_after_model_history_middleware(monkeypatch,
     async def persist_snapshot(_state):
         return None
 
-    data_agent.create_data_agent(
+    data_agent.create_default_agent(
         options,
+        agent_id="chat_data",
         workspace_runtime=runtime,
         identity_context=IdentityContext(),
         business_context=BusinessContext(values={"datasource_id": "ds_a"}),
@@ -182,7 +184,7 @@ def test_create_data_agent_registers_after_model_history_middleware(monkeypatch,
     ]
 
 
-def test_create_data_agent_registers_subagent_middleware_when_enabled(monkeypatch, tmp_path):
+def test_create_default_agent_registers_subagent_middleware_when_enabled(monkeypatch, tmp_path):
     captured = {}
     runtime, base_options = _runtime(tmp_path)
     options = AgentRuntimeOptions(workspace_backend="local", explore_subagent_enabled=True)
@@ -195,8 +197,9 @@ def test_create_data_agent_registers_subagent_middleware_when_enabled(monkeypatc
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
 
-    data_agent.create_data_agent(
+    data_agent.create_default_agent(
         options,
+        agent_id="chat_data",
         workspace_runtime=runtime,
         identity_context=IdentityContext(),
         business_context=BusinessContext(values={"datasource_id": "ds_a"}),
@@ -465,24 +468,26 @@ async def test_tool_call_name_normalizer_leaves_unmatched_names_untouched():
     assert response.tool_calls[0]["name"] == "write_todos_extra"
 
 
-def test_get_data_agent_graph_forwards_runtime_options_and_checkpointer(monkeypatch):
+def test_create_default_agent_forwards_runtime_options_and_checkpointer(monkeypatch):
     captured = {}
 
-    def fake_create_agent(runtime_options, **kwargs):
+    def fake_create_agent_from_spec(spec, runtime_options, **kwargs):
+        captured["spec"] = spec
         captured["runtime_options"] = runtime_options
         captured["kwargs"] = kwargs
         return "graph"
 
-    monkeypatch.setattr(data_agent, "create_data_agent", fake_create_agent)
+    monkeypatch.setattr(data_agent, "create_agent_from_spec", fake_create_agent_from_spec)
 
-    graph = data_agent.get_data_agent_graph(checkpointer="checkpoint")
+    graph = data_agent.create_default_agent(agent_id="chat_data", checkpointer="checkpoint")
 
     assert graph == "graph"
+    assert captured["spec"].agent_id == "chat_data"
     assert captured["runtime_options"] is None
     assert captured["kwargs"]["checkpointer"] == "checkpoint"
 
 
-def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path):
+def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path):
     captured = {}
     runtime, options = _runtime(tmp_path)
     fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo")
@@ -502,8 +507,9 @@ def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path)
         return SimpleNamespace(name="agent")
 
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
-    agent = data_agent.create_data_agent(
+    agent = data_agent.create_default_agent(
         options,
+        agent_id="chat_data",
         workspace_runtime=runtime,
         identity_context=IdentityContext(),
         business_context=BusinessContext(values={"datasource_id": "ds_a"}),
@@ -518,7 +524,7 @@ def test_create_data_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path)
     assert agent.name == "agent"
 
 
-def test_create_data_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_path):
+def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_path):
     from apps.agent_app.data_agent import AgentRunControls
 
     captured: dict = {}
@@ -529,8 +535,9 @@ def test_create_data_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: SimpleNamespace())
     monkeypatch.setattr(data_agent, "create_agent", lambda **kwargs: captured.update(kwargs) or SimpleNamespace())
 
-    data_agent.create_data_agent(
+    data_agent.create_default_agent(
         options,
+        agent_id="chat_data",
         workspace_runtime=runtime,
         identity_context=IdentityContext(),
         business_context=BusinessContext(values={"datasource_id": "ds_a"}),
@@ -551,7 +558,7 @@ def test_describe_agent_assembly_exposes_resolved_tools_and_middleware(monkeypat
     monkeypatch.setattr(data_agent, "create_request_context_usage_middleware", lambda *_args, **_kwargs: "usage")
 
     description = data_agent.describe_agent_assembly(
-        data_agent.CHAT_DATA_AGENT_SPEC,
+        data_agent.build_default_agent_spec("chat_data"),
         options,
         identity_context=IdentityContext(user_id="u1"),
         business_context=BusinessContext(values={"datasource_id": "ds_a"}),
@@ -559,7 +566,7 @@ def test_describe_agent_assembly_exposes_resolved_tools_and_middleware(monkeypat
         workspace_runtime=runtime,
     )
 
-    assert description["agent_id"] == data_agent.CHAT_DATA_AGENT_SPEC.agent_id
+    assert description["agent_id"] == "chat_data"
     assert description["tools"] == []
     assert description["system_prompt_chars"] > 0
     assert "ContextUsageMiddleware" not in description["middleware"]

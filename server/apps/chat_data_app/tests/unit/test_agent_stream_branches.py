@@ -842,7 +842,7 @@ async def test_generate_chat_data_stream_tool_chunks_retrieval_completes(monkeyp
             yield FakeChunk(content="answer", msg_type="ai"), {"langgraph_node": "model"}
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -883,7 +883,7 @@ async def test_generate_chat_data_stream_emits_thinking_event(monkeypatch):
             yield FakeChunk(content="你好", msg_type="ai"), {"langgraph_node": "model"}
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -968,7 +968,7 @@ async def test_generate_chat_data_stream_disconnect_uses_clean_query_state(monke
     graph = Graph()
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: graph)
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -1008,7 +1008,7 @@ async def test_resume_disconnect_before_graph_restores_pending_question(monkeypa
     graph = Graph()
     _override_semantic_context(monkeypatch)
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: graph)
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
     monkeypatch.setattr(agent_stream.agent_inbox_service, "restore_question_answer", restore)
 
     chunks = await collect_stream(
@@ -1138,7 +1138,7 @@ async def test_generate_chat_data_stream_initial_state_uses_context_groups(monke
     graph = Graph()
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: graph)
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -1181,7 +1181,7 @@ async def test_generate_chat_data_stream_injects_adopted_queue_messages(monkeypa
 
     graph = Graph()
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: graph)
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
 
     adopted = [HumanMessage(content="遗留排队消息", id="adopted-1")]
     chunks = await collect_stream(
@@ -1219,7 +1219,7 @@ async def test_generate_chat_data_stream_tool_chunk_missing_id_and_bad_json(monk
             )
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -1258,7 +1258,7 @@ async def test_generate_chat_data_stream_non_query_missing_semantic_config_and_n
         semantic_config_error="未找到可用指标集: missing",
     )
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: graph)
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: graph)
 
     chunks, failure = await _collect_stream_until_failure(
         agent_stream._generate_chat_data_stream(
@@ -1304,7 +1304,7 @@ async def test_generate_chat_data_stream_tool_call_duplicate_missing_name_and_em
             )
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -1351,7 +1351,7 @@ async def test_generate_chat_data_stream_forced_missing_buffer_and_empty_selecti
     # _ToolStreamState 已迁入 agent_stream_events，方法内名字解析走该模块命名空间
     monkeypatch.setattr(agent_stream_events, "_resolve_active_tool_call_id", lambda *_args: "forced")
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -1404,7 +1404,7 @@ async def test_generate_chat_data_stream_thinking_with_content_and_untracked_too
             )
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(
@@ -1441,7 +1441,7 @@ async def test_generate_chat_data_stream_message_end_without_token_usage(monkeyp
             )
 
     monkeypatch.setattr(agent_stream, "get_checkpointer", lambda: FakeCheckpointer())
-    monkeypatch.setattr(agent_stream, "create_data_agent", lambda *_args, **_kwargs: Graph())
+    monkeypatch.setattr(agent_stream, "create_default_agent", lambda *_args, **_kwargs: Graph())
 
     chunks = await collect_stream(
         agent_stream._generate_chat_data_stream(

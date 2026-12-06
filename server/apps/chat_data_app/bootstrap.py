@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from apps.agent_app import get_data_agent_graph
+from apps.agent_app import create_default_agent
 from apps.agent_app.contracts.mcp_server_source import register_mcp_server_source
 from apps.agent_app.contracts.skill_source import register_skill_snapshot_source, register_skill_source
 from apps.agent_app.contracts.subagent_task import register_subagent_task_service
@@ -39,7 +39,7 @@ def initialize_chat_data_app() -> APIRouter:
     register_subagent_task_service(subagent_task_service)
     register_agent(
         agent_id=AGENT_ID,
-        get_graph=lambda checkpointer=None: get_data_agent_graph(checkpointer=checkpointer),
+        get_graph=lambda checkpointer=None: create_default_agent(agent_id=AGENT_ID, checkpointer=checkpointer),
     )
     register_completion_handler(AGENT_ID, sql_completion_handler)
     return router

@@ -638,8 +638,9 @@ def test_data_agent_uses_configured_model_without_fallback(monkeypatch, tmp_path
     monkeypatch.setattr(data_agent, "create_agent", fake_create_agent)
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *args, **kwargs: [])
 
-    data_agent.create_data_agent(
+    data_agent.create_default_agent(
         AgentRuntimeOptions(workspace_backend="local"),
+        agent_id="chat_data",
         workspace_runtime=ConversationWorkspaceRuntime(
             workspace_root=str(tmp_path),
             user_id="u1",

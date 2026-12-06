@@ -60,7 +60,7 @@ def resolve_agent_runtime_options(
 
     三个子智能体开关的默认值（``CHAT_DATA_DEFAULT_*_SUBAGENT_ENABLED``）支持
     运行时热值：async 调用方经 ``get_runtime_setting`` 解析后经参数传入，未传
-    （None）则回落 env 快照（sync 兜底路径，如 ``create_data_agent`` 默认装配）。
+    （None）则回落 env 快照（sync 兜底路径，如 ``create_default_agent`` 默认装配）。
     """
     _ = user_id
     base = get_chat_data_default_runtime_options()

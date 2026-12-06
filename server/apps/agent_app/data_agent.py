@@ -1,9 +1,9 @@
-"""ChatData Agent 的构建与工具装配。
+"""智能体构建与工具装配的通用内核。
 
 装配以 ``AgentAssemblySpec`` 声明式规格驱动：内置工具按 ``tools/registry.py``
 注册表装配后按规格做工具名级筛选，system prompt 与 LangGraph agent 名由规格
-提供。``chat_data`` 是第一个声明式规格；后续装配型智能体（如智能运维）按同一
-规格接入，不再复制装配函数。
+提供。内核默认规格（``build_default_agent_spec``）只接收智能体标识，业务层
+不参与工具、prompt 与中间件决策。
 """
 
 import os
@@ -417,15 +417,7 @@ def build_subagent_middleware(
     return SubagentMiddleware(specs, run_controls=run_controls)
 
 
-def _chat_data_system_prompt(
-    options: AgentRuntimeOptions,
-    workspace_root: str,
-    memory_block: str = "",
-) -> str:
-    return build_unified_system_prompt(options, workspace_root=workspace_root, memory_block=memory_block)
-
-
-MCP_TOOL_SEARCH_ENV = "CHAT_DATA_AGENT_MCP_TOOL_SEARCH"
+MCP_TOOL_SEARCH_ENV = "AGENT_MCP_TOOL_SEARCH"
 
 
 def _env_mcp_tool_search_mode() -> str:
@@ -444,12 +436,14 @@ def _env_mcp_tool_search_mode() -> str:
     return raw
 
 
-CHAT_DATA_AGENT_SPEC = AgentAssemblySpec(
-    agent_id="chat_data",
-    agent_name="chat_data_agent",
-    build_system_prompt=_chat_data_system_prompt,
-    mcp_tool_search=_env_mcp_tool_search_mode(),
-)
+def build_default_agent_spec(agent_id: str, agent_name: str = "") -> AgentAssemblySpec:
+    """按内核默认规格装配：调用方只给标识，不参与工具/prompt/中间件决策。"""
+    return AgentAssemblySpec(
+        agent_id=agent_id,
+        agent_name=agent_name or agent_id,
+        build_system_prompt=build_unified_system_prompt,
+        mcp_tool_search=_env_mcp_tool_search_mode(),
+    )
 
 
 def _system_prompt_with_mcp_tools(
@@ -1063,26 +1057,18 @@ def describe_agent_assembly(
     }
 
 
-def create_data_agent(
+def create_default_agent(
     runtime_options: AgentRuntimeOptions | None = None,
     *,
+    agent_id: str,
+    agent_name: str = "",
     checkpointer: BaseCheckpointSaver | None = None,
     **kwargs: Any,
 ) -> CompiledStateGraph:
-    """创建 ``chat_data`` Agent（规格见 ``CHAT_DATA_AGENT_SPEC``）。"""
+    """按内核默认规格装配 Agent；调用方只给标识，不参与装配决策。"""
     return create_agent_from_spec(
-        CHAT_DATA_AGENT_SPEC,
+        build_default_agent_spec(agent_id, agent_name),
         runtime_options,
         checkpointer=checkpointer,
         **kwargs,
     )
-
-
-def get_data_agent_graph(
-    runtime_options: AgentRuntimeOptions | None = None,
-    *,
-    checkpointer: BaseCheckpointSaver | None = None,
-    **kwargs: Any,
-) -> CompiledStateGraph:
-    """供会话读取和历史回放使用的单一 graph 入口。"""
-    return create_data_agent(runtime_options, checkpointer=checkpointer, **kwargs)

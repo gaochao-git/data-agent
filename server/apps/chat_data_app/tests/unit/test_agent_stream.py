@@ -474,7 +474,7 @@ def test_run_chat_data_agent_stream_forwards_unattended_flag(monkeypatch):
         captured_agent_kwargs.update(kwargs)
         return fake_graph
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", create_agent)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
     _override_semantic_context(monkeypatch)
 
     def _run_once(**request_kwargs):
@@ -513,7 +513,7 @@ def test_generate_chat_data_stream_enters_agent_when_semantic_config_not_selecte
         captured_agent_kwargs.update(kwargs)
         return fake_graph
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", create_agent)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
     _override_semantic_context(monkeypatch)
 
     events = asyncio.run(
@@ -582,7 +582,7 @@ def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monke
         captured_agent_kwargs.update(kwargs)
         return fake_graph
 
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", create_agent)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", create_agent)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -647,7 +647,7 @@ def test_generate_chat_data_stream_streams_semantic_retrieval_tool_result(monkey
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -693,7 +693,7 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr("apps.chat_data_app.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace)
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -727,7 +727,7 @@ def test_generate_chat_data_stream_keeps_explicit_query_skill(monkeypatch):
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -780,7 +780,7 @@ def test_generate_chat_data_stream_streams_multiple_semantic_configs_as_tool_res
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -837,7 +837,7 @@ def test_generate_chat_data_stream_streams_retrieval_without_query_plan(monkeypa
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -892,7 +892,7 @@ def test_generate_chat_data_stream_streams_retrieval_without_cross_config_decisi
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -924,7 +924,7 @@ def test_generate_chat_data_stream_uses_selected_config_without_precheck(monkeyp
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -955,7 +955,7 @@ def test_generate_chat_data_stream_keeps_supported_selected_config(monkeypatch):
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -986,7 +986,7 @@ def test_generate_chat_data_stream_runs_after_user_selects_ambiguous_candidate(m
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1016,7 +1016,7 @@ def test_generate_chat_data_stream_does_not_preblock_selected_config(monkeypatch
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1068,7 +1068,7 @@ def test_generate_chat_data_stream_does_not_block_multiple_semantic_configs(monk
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1122,7 +1122,7 @@ def test_generate_chat_data_stream_does_not_block_cross_config_retrieval(monkeyp
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1171,7 +1171,7 @@ def test_generate_chat_data_stream_emits_tool_message_usage_and_done(monkeypatch
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1213,7 +1213,8 @@ def test_generate_chat_data_stream_emits_error_when_graph_fails(monkeypatch):
     monkeypatch.setattr("apps.chat_data_app.agent_stream._persist_agent_failure", fake_persist)
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: _FakeGraph(raise_on_stream=True)
+        "apps.chat_data_app.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: _FakeGraph(raise_on_stream=True),
     )
 
     events, failure = asyncio.run(
@@ -1257,7 +1258,7 @@ def test_generate_chat_data_stream_reports_graph_recursion_limit(monkeypatch):
     monkeypatch.setattr("apps.chat_data_app.agent_stream._persist_agent_failure", fake_persist)
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: RecursionLimitGraph()
+        "apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: RecursionLimitGraph()
     )
 
     events, failure = asyncio.run(
@@ -1299,7 +1300,7 @@ def test_generate_chat_data_stream_keeps_context_limit_error_actionable(monkeypa
     monkeypatch.setattr("apps.chat_data_app.agent_stream._persist_agent_failure", fake_persist)
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: ContextLimitGraph()
+        "apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: ContextLimitGraph()
     )
 
     events, failure = asyncio.run(
@@ -1362,7 +1363,7 @@ def test_generate_chat_data_stream_handles_disconnect_and_cached_tables(monkeypa
     )
 
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1401,7 +1402,7 @@ def test_generate_chat_data_stream_handles_state_lookup_failure_and_chunk_withou
         ]
     )
     monkeypatch.setattr("apps.chat_data_app.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_data_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr("apps.chat_data_app.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
 
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(

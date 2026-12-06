@@ -25,7 +25,7 @@ from apps.agent_app import (
     IdentityContext,
     ModelInvocationConfig,
     build_unified_system_prompt,
-    create_data_agent,
+    create_default_agent,
     get_checkpointer,
     get_subagent_hot_defaults,
     resolve_agent_runtime_options,
@@ -1679,7 +1679,7 @@ async def _run_chat_data_agent_stream(
             message_content = f"{user_message_content}{attachment_text}"
 
             # 插件启停快照刷新与 turn 输入解析无依赖，并行后一并计入 build_system_prompt 段；
-            # refresh 内部 fail-closed 不抛异常，create_data_agent 读到的快照必然已刷新。
+            # refresh 内部 fail-closed 不抛异常，create_default_agent 读到的快照必然已刷新。
             (user_message, initial_state, system_prompt, adopted_messages), _ = await asyncio.gather(
                 _resolve_agent_turn_inputs(
                     user_input=TurnUserInput(
@@ -1738,8 +1738,9 @@ async def _run_chat_data_agent_stream(
             )
             callbacks.model_snapshot_writer = model_snapshot_writer
 
-            agent = create_data_agent(
+            agent = create_default_agent(
                 runtime_options,
+                agent_id=AGENT_ID,
                 checkpointer=checkpointer,
                 conversation_id=thread_id,
                 identity_context=IdentityContext(

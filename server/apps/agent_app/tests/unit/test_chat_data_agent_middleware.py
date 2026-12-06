@@ -1101,7 +1101,8 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
 
     from apps.agent_app.runtime_options import AgentRuntimeOptions
 
-    agent = data_agent.create_data_agent(
+    agent = data_agent.create_default_agent(
+        agent_id="chat_data",
         checkpointer="ckpt",
         identity_context=data_agent.IdentityContext(user_id="u1"),
         business_context=data_agent.BusinessContext(values={"datasource_id": "ds_a"}),
@@ -1155,8 +1156,10 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
     assert captured["middleware"][11].name == "ToolResultMiddleware"
     assert captured["middleware"][12].name == "ToolErrorMiddleware"
     assert (
-        data_agent.create_data_agent(
-            AgentRuntimeOptions(), model_invocation=data_agent.ModelInvocationConfig(model_id="m1")
+        data_agent.create_default_agent(
+            AgentRuntimeOptions(),
+            agent_id="chat_data",
+            model_invocation=data_agent.ModelInvocationConfig(model_id="m1"),
         ).name
         == "agent"
     )

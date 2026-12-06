@@ -164,7 +164,7 @@ def _patch_completion_dependencies(monkeypatch, graph):
     monkeypatch.setattr(handler_module.conversation, "resolve_datasource_binding", fake_resolve_datasource_binding)
     monkeypatch.setattr(handler_module.conversation, "get_or_create_conversation", fake_get_or_create_conversation)
     monkeypatch.setattr(handler_module, "get_checkpointer", lambda: fake_checkpointer())
-    monkeypatch.setattr(handler_module, "create_data_agent", lambda *_args, **_kwargs: graph)
+    monkeypatch.setattr(handler_module, "create_default_agent", lambda *_args, **_kwargs: graph)
 
 
 def _post_completion(client, auth_headers, conversation_id, query, options=None):

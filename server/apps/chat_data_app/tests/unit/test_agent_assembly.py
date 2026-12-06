@@ -1,6 +1,6 @@
 """``AgentAssemblySpec`` 声明式装配单测：工具名级筛选与规格校验护栏。
 
-``chat_data`` 规格必须始终等于注册表全量（不含运行选项关闭的 bash），
+内核默认规格必须始终等于注册表全量（不含运行选项关闭的 bash），
 防止规格化改造后行为漂移。
 """
 
@@ -14,11 +14,11 @@ import pytest  # noqa: E402
 
 from apps.agent_app.contracts.business_context import BusinessContext  # noqa: E402
 from apps.agent_app.data_agent import (  # noqa: E402
-    CHAT_DATA_AGENT_SPEC,
     AgentAssemblySpec,
     AgentRunControls,
     IdentityContext,
     assemble_tools,
+    build_default_agent_spec,
     validate_agent_assembly_spec,
 )
 from apps.agent_app.runtime_options import AgentRuntimeOptions  # noqa: E402
@@ -47,9 +47,10 @@ def _tool_names(tmp_path, *, options=None, spec=None, run_controls=None):
     return [tool.name for tool in tools]
 
 
-def test_chat_data_spec_is_valid_and_assembles_full_registry(tmp_path):
-    validate_agent_assembly_spec(CHAT_DATA_AGENT_SPEC)
-    assert _tool_names(tmp_path, spec=CHAT_DATA_AGENT_SPEC) == _tool_names(tmp_path)
+def test_default_spec_is_valid_and_assembles_full_registry(tmp_path):
+    spec = build_default_agent_spec("chat_data")
+    validate_agent_assembly_spec(spec)
+    assert _tool_names(tmp_path, spec=spec) == _tool_names(tmp_path)
 
 
 def test_unattended_run_excludes_user_interaction_tools(tmp_path):
@@ -294,19 +295,15 @@ def test_env_mcp_tool_search_mode(monkeypatch):
     assert _env_mcp_tool_search_mode() == "auto"
 
 
-def test_chat_data_agent_spec_applies_env_mode(monkeypatch):
-    """环境变量应在模块导入时固化为 CHAT_DATA_AGENT_SPEC 的 mcp_tool_search。"""
-    import importlib
+def test_build_default_agent_spec_applies_env_mode(monkeypatch):
+    """默认规格在每次构建时读取环境变量，而不是在模块导入时固化。"""
+    from apps.agent_app.data_agent import MCP_TOOL_SEARCH_ENV
 
-    from apps.agent_app import data_agent
+    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "forced")
+    assert build_default_agent_spec("chat_data").mcp_tool_search == "forced"
 
-    monkeypatch.setenv(data_agent.MCP_TOOL_SEARCH_ENV, "forced")
-    reloaded = importlib.reload(data_agent)
-    try:
-        assert reloaded.CHAT_DATA_AGENT_SPEC.mcp_tool_search == "forced"
-    finally:
-        monkeypatch.delenv(data_agent.MCP_TOOL_SEARCH_ENV, raising=False)
-        importlib.reload(data_agent)
+    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "off")
+    assert build_default_agent_spec("chat_data").mcp_tool_search == "off"
 
 
 def test_approval_middleware_mounted_for_interactive_runs_only():
