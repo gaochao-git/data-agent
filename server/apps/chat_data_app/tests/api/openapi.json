@@ -1,16 +1,55 @@
 {
   "components": {
     "schemas": {
+      "AgentEvaluationCaseItem": {
+        "description": "评测集单条用例。",
+        "properties": {
+          "case_no": {
+            "default": "",
+            "description": "用例编号；为空时按位置生成",
+            "maxLength": 32,
+            "title": "Case No",
+            "type": "string"
+          },
+          "expected_answer": {
+            "description": "标准答案",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Expected Answer",
+            "type": "string"
+          },
+          "question_text": {
+            "description": "问题",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Question Text",
+            "type": "string"
+          },
+          "remark_text": {
+            "default": "",
+            "description": "备注",
+            "maxLength": 500,
+            "title": "Remark Text",
+            "type": "string"
+          },
+          "sort_no": {
+            "default": 0,
+            "description": "排序号",
+            "minimum": 0.0,
+            "title": "Sort No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question_text",
+          "expected_answer"
+        ],
+        "title": "AgentEvaluationCaseItem",
+        "type": "object"
+      },
       "AgentEvaluationCaseSetSaveRequest": {
         "description": "保存智能体评测集请求。",
         "properties": {
-          "case_markdown": {
-            "description": "问题与标准答案 Markdown",
-            "maxLength": 2000000,
-            "minLength": 1,
-            "title": "Case Markdown",
-            "type": "string"
-          },
           "case_set_id": {
             "anyOf": [
               {
@@ -30,11 +69,21 @@
             "minLength": 1,
             "title": "Case Set Name",
             "type": "string"
+          },
+          "cases": {
+            "description": "评测用例列表",
+            "items": {
+              "$ref": "#/components/schemas/AgentEvaluationCaseItem"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Cases",
+            "type": "array"
           }
         },
         "required": [
           "case_set_name",
-          "case_markdown"
+          "cases"
         ],
         "title": "AgentEvaluationCaseSetSaveRequest",
         "type": "object"
@@ -64,6 +113,48 @@
         "title": "AgentEvaluationRunCreateRequest",
         "type": "object"
       },
+      "AgentEvaluationRunResultItem": {
+        "description": "单条用例的人工测试结果。",
+        "properties": {
+          "actual_answer": {
+            "default": "",
+            "description": "实际结果",
+            "maxLength": 20000,
+            "title": "Actual Answer",
+            "type": "string"
+          },
+          "case_no": {
+            "description": "用例编号",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Case No",
+            "type": "string"
+          },
+          "fail_reason": {
+            "default": "",
+            "description": "不通过原因",
+            "maxLength": 500,
+            "title": "Fail Reason",
+            "type": "string"
+          },
+          "result_status": {
+            "default": "not_run",
+            "description": "结果：未测/通过/不通过",
+            "enum": [
+              "not_run",
+              "passed",
+              "failed"
+            ],
+            "title": "Result Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_no"
+        ],
+        "title": "AgentEvaluationRunResultItem",
+        "type": "object"
+      },
       "AgentEvaluationRunSaveRequest": {
         "description": "保存人工测试记录。",
         "properties": {
@@ -74,6 +165,22 @@
             "title": "Env Description",
             "type": "string"
           },
+          "results": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentEvaluationRunResultItem"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "逐条用例结果；不传则不更新",
+            "title": "Results"
+          },
           "task_description": {
             "description": "本次测试的目的和范围",
             "maxLength": 128,
@@ -82,7 +189,7 @@
             "type": "string"
           },
           "task_result": {
-            "description": "测试结果文本，可先留空",
+            "description": "批次整体备注，可先留空",
             "maxLength": 2000000,
             "title": "Task Result",
             "type": "string"

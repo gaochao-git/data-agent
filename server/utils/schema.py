@@ -480,7 +480,7 @@ CREATE TABLE `chat_data_agent_eval_case_set` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
   `case_set_name` varchar(128) NOT NULL DEFAULT '' COMMENT '评测集名称',
-  `case_markdown` mediumtext NOT NULL COMMENT '问题与标准答案Markdown',
+  `case_markdown` mediumtext NOT NULL COMMENT '问题与标准答案Markdown（回滚兼容快照，新代码由用例表生成）',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -492,6 +492,52 @@ CREATE TABLE `chat_data_agent_eval_case_set` (
   UNIQUE KEY `uniq_agent_eval_case_set_id` (`case_set_id`),
   KEY `idx_agent_eval_case_set_update` (`update_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测集表';
+"""
+
+MYSQL_CHAT_DATA_AGENT_EVAL_CASE_TABLE = """
+CREATE TABLE `chat_data_agent_eval_case` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
+  `case_no` varchar(32) NOT NULL DEFAULT '' COMMENT '用例编号',
+  `question_text` text NOT NULL COMMENT '问题',
+  `expected_answer` mediumtext NOT NULL COMMENT '标准答案',
+  `remark_text` varchar(500) NOT NULL DEFAULT '' COMMENT '备注',
+  `sort_no` int NOT NULL DEFAULT '0' COMMENT '排序号',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_eval_case_no` (`case_set_id`, `case_no`),
+  KEY `idx_agent_eval_case_set_sort` (`case_set_id`, `sort_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测用例表';
+"""
+
+MYSQL_CHAT_DATA_AGENT_EVAL_RUN_RESULT_TABLE = """
+CREATE TABLE `chat_data_agent_eval_run_result` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `run_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测运行ID',
+  `case_no` varchar(32) NOT NULL DEFAULT '' COMMENT '用例编号',
+  `question_text` text NOT NULL COMMENT '问题快照',
+  `expected_answer` mediumtext NOT NULL COMMENT '标准答案快照',
+  `actual_answer` mediumtext NOT NULL COMMENT '实际结果',
+  `result_status` varchar(20) NOT NULL DEFAULT 'not_run' COMMENT '结果:not_run/passed/failed',
+  `fail_reason` varchar(500) NOT NULL DEFAULT '' COMMENT '不通过原因',
+  `sort_no` int NOT NULL DEFAULT '0' COMMENT '排序号',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_eval_run_case` (`run_id`, `case_no`),
+  KEY `idx_agent_eval_run_result_sort` (`run_id`, `sort_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测结果明细表';
 """
 
 MYSQL_CHAT_DATA_AGENT_EVAL_RUN_TABLE = """
@@ -588,7 +634,9 @@ MYSQL_TABLES = [
     MYSQL_CHAT_DATA_QUERY_EXECUTION_TABLE,
     MYSQL_CHAT_DATA_SQL_RESULT_CACHE_TABLE,
     MYSQL_CHAT_DATA_AGENT_EVAL_CASE_SET_TABLE,
+    MYSQL_CHAT_DATA_AGENT_EVAL_CASE_TABLE,
     MYSQL_CHAT_DATA_AGENT_EVAL_RUN_TABLE,
+    MYSQL_CHAT_DATA_AGENT_EVAL_RUN_RESULT_TABLE,
     MYSQL_CHAT_DATA_PLUGIN_TABLE,
     MYSQL_CHAT_DATA_PLUGIN_PERMISSION_TABLE,
     MYSQL_CHAT_DATA_ONTOLOGY_SOURCE_BINDING_TABLE,

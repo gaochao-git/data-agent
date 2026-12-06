@@ -60,7 +60,7 @@ async def save_agent_evaluation_case_set(
         data = await build_evaluation_service().save_case_set(
             case_set_id=body.case_set_id,
             case_set_name=body.case_set_name,
-            case_markdown=body.case_markdown,
+            cases=[case.model_dump() for case in body.cases],
             user_id=user_id,
             username=username,
         )
@@ -160,6 +160,7 @@ async def save_agent_evaluation_run(
             env_description=body.env_description,
             task_status=body.task_status,
             task_result=body.task_result,
+            results=[item.model_dump() for item in body.results] if body.results is not None else None,
             user_id=user_id,
             username=username,
         )

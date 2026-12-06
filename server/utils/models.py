@@ -758,6 +758,38 @@ class ChatDataAgentEvalCaseSet(Base):
     )
 
 
+class ChatDataAgentEvalCase(Base):
+    """ChatData 智能体评测用例表
+
+    生产库账号无 DELETE 权限，明细只能软删；唯一键只放 (case_set_id, case_no)，
+    靠 delete_flag 在 0/1 间翻转实现「删除后同编号再次保存」不撞键。
+    """
+
+    __tablename__ = "chat_data_agent_eval_case"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    case_set_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    case_no: Mapped[str] = mapped_column(String(32), nullable=False)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_answer: Mapped[str] = mapped_column(MediumTextType, nullable=False)
+    remark_text: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
+    sort_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("case_set_id", "case_no", name="uniq_agent_eval_case_no"),
+        Index("idx_agent_eval_case_set_sort", "case_set_id", "sort_no"),
+    )
+
+
 class ChatDataAgentEvalRun(Base):
     """ChatData 智能体评测运行表"""
 
@@ -785,6 +817,39 @@ class ChatDataAgentEvalRun(Base):
     __table_args__ = (
         UniqueConstraint("run_id", name="uniq_agent_eval_run_id"),
         Index("idx_agent_eval_run_set", "case_set_id", "create_time"),
+    )
+
+
+class ChatDataAgentEvalRunResult(Base):
+    """ChatData 智能体评测结果明细表
+
+    批次创建时按评测集用例快照生成，一条用例一行；后续评测集改动不影响历史结果。
+    """
+
+    __tablename__ = "chat_data_agent_eval_run_result"
+
+    id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    case_no: Mapped[str] = mapped_column(String(32), nullable=False)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_answer: Mapped[str] = mapped_column(MediumTextType, nullable=False)
+    actual_answer: Mapped[str] = mapped_column(MediumTextType, nullable=False)
+    result_status: Mapped[str] = mapped_column(String(20), nullable=False, default="not_run", server_default="not_run")
+    fail_reason: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
+    sort_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    create_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    create_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    update_by: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+
+    __table_args__ = (
+        UniqueConstraint("run_id", "case_no", name="uniq_agent_eval_run_case"),
+        Index("idx_agent_eval_run_result_sort", "run_id", "sort_no"),
     )
 
 

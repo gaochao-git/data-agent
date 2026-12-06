@@ -388,10 +388,19 @@ type AdminModeApiOptions = { adminMode?: boolean }
 
 const AGENT_EVALUATION_API_PREFIX = `${CHATDATA_API_PREFIX}/admin/agent-evaluations`
 
+export interface AgentEvaluationCase {
+  case_no: string
+  question_text: string
+  expected_answer: string
+  remark_text?: string
+  sort_no?: number
+}
+
 export interface AgentEvaluationCaseSet {
   case_set_id: string
   case_set_name: string
-  case_markdown?: string
+  case_count?: number
+  cases?: AgentEvaluationCase[]
   create_by?: string
   create_by_name?: string
   update_by?: string
@@ -401,6 +410,17 @@ export interface AgentEvaluationCaseSet {
 }
 
 export type AgentEvaluationTaskStatus = 'not_started' | 'in_progress' | 'completed'
+export type AgentEvaluationResultStatus = 'not_run' | 'passed' | 'failed'
+
+export interface AgentEvaluationRunResult {
+  case_no: string
+  question_text: string
+  expected_answer: string
+  actual_answer: string
+  result_status: AgentEvaluationResultStatus
+  fail_reason: string
+  sort_no?: number
+}
 
 export interface AgentEvaluationRun {
   run_id: string
@@ -409,6 +429,12 @@ export interface AgentEvaluationRun {
   env_description: string
   task_status: AgentEvaluationTaskStatus
   task_result: string
+  case_total?: number
+  case_tested?: number
+  case_passed?: number
+  case_failed?: number
+  accuracy_rate?: number | null
+  results?: AgentEvaluationRunResult[]
   create_by?: string
   create_by_name?: string
   update_by?: string
@@ -442,7 +468,7 @@ export function getAgentEvaluationCaseSet(caseSetId: string): Promise<ApiRespons
 export function saveAgentEvaluationCaseSet(data: {
   case_set_id?: string
   case_set_name: string
-  case_markdown: string
+  cases: AgentEvaluationCase[]
 }): Promise<ApiResponse<AgentEvaluationCaseSet>> {
   return request({
     url: `${AGENT_EVALUATION_API_PREFIX}/case-sets`,
@@ -488,27 +514,24 @@ export function getAgentEvaluationRun(runId: string): Promise<ApiResponse<AgentE
   })
 }
 
+export interface AgentEvaluationRunResultSave {
+  case_no: string
+  actual_answer: string
+  result_status: AgentEvaluationResultStatus
+  fail_reason: string
+}
+
 export function saveAgentEvaluationRun(runId: string, data: {
   task_description: string
   env_description: string
   task_status: AgentEvaluationTaskStatus
   task_result: string
+  results?: AgentEvaluationRunResultSave[]
 }): Promise<ApiResponse<AgentEvaluationRun>> {
   return request({
     url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}`,
     method: 'put',
     data
-  })
-}
-
-export function updateAgentEvaluationTaskStatus(
-  runId: string,
-  taskStatus: AgentEvaluationTaskStatus
-): Promise<ApiResponse<AgentEvaluationRun>> {
-  return request({
-    url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}/status`,
-    method: 'put',
-    data: { task_status: taskStatus }
   })
 }
 

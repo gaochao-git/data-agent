@@ -81,7 +81,15 @@ def test_save_case_set_contract(client, auth_headers, fake_service):
     body = {
         "case_set_id": "sales",
         "case_set_name": "销售评测",
-        "case_markdown": "case1:\n问题: 订单数？\n答案: 5000",
+        "cases": [
+            {
+                "case_no": "case1",
+                "question_text": "订单数？",
+                "expected_answer": "5000",
+                "remark_text": "",
+                "sort_no": 0,
+            }
+        ],
     }
 
     response = client.post(f"{API_PREFIX}/case-sets", json=body, headers=auth_headers)
@@ -93,6 +101,32 @@ def test_save_case_set_contract(client, auth_headers, fake_service):
         "user_id": "user_a",
         "username": "测试用户",
     }
+
+
+def test_save_case_set_rejects_invalid_cases(client, auth_headers, fake_service):
+    empty_response = client.post(
+        f"{API_PREFIX}/case-sets",
+        json={"case_set_name": "空评测", "cases": []},
+        headers=auth_headers,
+    )
+    assert empty_response.status_code == 422
+
+    blank_question = client.post(
+        f"{API_PREFIX}/case-sets",
+        json={
+            "case_set_name": "空问题",
+            "cases": [{"question_text": "   ", "expected_answer": "5000"}],
+        },
+        headers=auth_headers,
+    )
+    assert blank_question.status_code == 422
+
+    missing_answer = client.post(
+        f"{API_PREFIX}/case-sets",
+        json={"case_set_name": "空答案", "cases": [{"question_text": "订单数？"}]},
+        headers=auth_headers,
+    )
+    assert missing_answer.status_code == 422
 
 
 def test_get_and_delete_case_set_not_found(client, auth_headers, fake_service):
@@ -148,6 +182,7 @@ def test_get_save_and_update_run_status_contract(client, auth_headers, fake_serv
     assert fake_service.calls["save_run"] == {
         "run_id": "run_1",
         **save_body,
+        "results": None,
         "user_id": "user_a",
         "username": "测试用户",
     }
@@ -162,6 +197,45 @@ def test_get_save_and_update_run_status_contract(client, auth_headers, fake_serv
     assert fake_service.calls["update_task_status"] == {
         "run_id": "run_1",
         "task_status": "completed",
+        "user_id": "user_a",
+        "username": "测试用户",
+    }
+
+
+def test_save_run_forwards_case_results(client, auth_headers, fake_service):
+    fake_service.results["save_run"] = {"run_id": "run_1"}
+    body = {
+        "task_description": "验证结果明细",
+        "env_description": "dev",
+        "task_status": "completed",
+        "task_result": "",
+        "results": [
+            {
+                "case_no": "case1",
+                "actual_answer": "5000",
+                "result_status": "passed",
+                "fail_reason": "",
+            }
+        ],
+    }
+
+    response = client.put(f"{API_PREFIX}/runs/run_1", json=body, headers=auth_headers)
+
+    assert response.status_code == 200
+    assert fake_service.calls["save_run"] == {
+        "run_id": "run_1",
+        "task_description": "验证结果明细",
+        "env_description": "dev",
+        "task_status": "completed",
+        "task_result": "",
+        "results": [
+            {
+                "case_no": "case1",
+                "actual_answer": "5000",
+                "result_status": "passed",
+                "fail_reason": "",
+            }
+        ],
         "user_id": "user_a",
         "username": "测试用户",
     }
@@ -196,7 +270,10 @@ def test_save_run_not_found_and_delete_run_contract(client, auth_headers, fake_s
             "/case-sets",
             "save_case_set",
             ErrorCode.CHATDATA_AGENT_EVAL_CASE_SET_SAVE_FAILED,
-            {"case_set_name": "t", "case_markdown": "m"},
+            {
+                "case_set_name": "t",
+                "cases": [{"case_no": "case1", "question_text": "q", "expected_answer": "a"}],
+            },
         ),
         (
             "delete",

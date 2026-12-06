@@ -15,36 +15,34 @@ import {
   listAgentEvaluationCaseSets,
   listAgentEvaluationRuns,
   saveAgentEvaluationCaseSet,
-  saveAgentEvaluationRun,
-  updateAgentEvaluationTaskStatus
+  saveAgentEvaluationRun
 } from '../api'
-import type { AgentEvaluationCaseSet, AgentEvaluationRun, AgentEvaluationTaskStatus } from '../api'
+import type {
+  AgentEvaluationCase,
+  AgentEvaluationCaseSet,
+  AgentEvaluationRun,
+  AgentEvaluationRunResult
+} from '../api'
 
 type PanelTab = 'caseSets' | 'runs'
 
-const TASK_STATUS_META: Record<AgentEvaluationTaskStatus, { label: string; tagType: 'info' | 'warning' | 'success' }> = {
-  not_started: { label: '未开始', tagType: 'info' },
-  in_progress: { label: '进行中', tagType: 'warning' },
-  completed: { label: '已完成', tagType: 'success' }
+interface EditableCase {
+  uid: number
+  case_no: string
+  question_text: string
+  expected_answer: string
+  remark_text: string
 }
 
-const TASK_STATUS_OPTIONS = Object.entries(TASK_STATUS_META).map(([value, meta]) => ({
-  value: value as AgentEvaluationTaskStatus,
-  label: meta.label
-}))
+let caseRowUid = 0
 
-const getTaskStatusMeta = (status?: AgentEvaluationTaskStatus) =>
-  TASK_STATUS_META[status || 'not_started'] || TASK_STATUS_META.not_started
-
-const DEFAULT_MARKDOWN = `# 本体智能问数基准测试
-case1:
-问题: 财付通现在有多少笔订单？
-答案: 5000 笔
-
-case2:
-问题: 财付通的订单总金额是多少？
-答案: 11,470,653.63
-`
+const createEditableCase = (partial: Partial<EditableCase> = {}): EditableCase => ({
+  uid: ++caseRowUid,
+  case_no: partial.case_no || '',
+  question_text: partial.question_text || '',
+  expected_answer: partial.expected_answer || '',
+  remark_text: partial.remark_text || ''
+})
 
 const activeTab = ref<PanelTab>('caseSets')
 const hasLoaded = ref(false)
@@ -55,7 +53,11 @@ const caseEditorVisible = ref(false)
 const caseEditorSaving = ref(false)
 const editingCaseSetId = ref('')
 const caseSetName = ref('')
-const caseMarkdown = ref(DEFAULT_MARKDOWN)
+const caseRows = ref<EditableCase[]>([])
+const focusedCaseUid = ref<number | null>(null)
+const focusedResultField = ref('')
+const pasteDialogVisible = ref(false)
+const pasteText = ref('')
 
 const runs = ref<AgentEvaluationRun[]>([])
 const runsLoading = ref(false)
@@ -71,12 +73,33 @@ const createRunTaskDescription = ref('')
 
 const runDialogVisible = ref(false)
 const runSaving = ref(false)
-const taskStatusUpdatingId = ref('')
 const currentRun = ref<AgentEvaluationRun | null>(null)
 const editableTaskDescription = ref('')
 const editableEnvDescription = ref('')
-const editableTaskStatus = ref<AgentEvaluationTaskStatus>('not_started')
 const editableTaskResult = ref('')
+const editableResults = ref<AgentEvaluationRunResult[]>([])
+
+const calcAccuracy = (passed: number, tested: number) =>
+  tested ? Math.round((passed / tested) * 1000) / 10 : null
+
+const runSummary = computed(() => {
+  const passed = editableResults.value.filter((item) => item.result_status === 'passed').length
+  const failed = editableResults.value.filter((item) => item.result_status === 'failed').length
+  const tested = passed + failed
+  return {
+    passed,
+    failed,
+    tested,
+    total: editableResults.value.length,
+    accuracy: calcAccuracy(passed, tested)
+  }
+})
+
+const formatAccuracy = (row: AgentEvaluationRun) => {
+  const tested = row.case_tested || 0
+  const passed = row.case_passed || 0
+  return `${calcAccuracy(passed, tested) ?? 0}%（${passed}/${tested}）`
+}
 
 const caseSetNameMap = computed(() => {
   const map = new Map<string, string>()
@@ -141,7 +164,7 @@ const switchTab = async (tab: string | number) => {
 const openNewCaseSet = () => {
   editingCaseSetId.value = ''
   caseSetName.value = ''
-  caseMarkdown.value = DEFAULT_MARKDOWN
+  caseRows.value = [createEditableCase()]
   caseEditorVisible.value = true
 }
 
@@ -154,7 +177,8 @@ const openEditCaseSet = async (row: AgentEvaluationCaseSet) => {
     }
     editingCaseSetId.value = res.data.case_set_id
     caseSetName.value = res.data.case_set_name
-    caseMarkdown.value = res.data.case_markdown || ''
+    caseRows.value = (res.data.cases || []).map((item) => createEditableCase(item))
+    if (!caseRows.value.length) caseRows.value = [createEditableCase()]
     caseEditorVisible.value = true
   } catch (err) {
     console.error('获取评测集详情失败:', err)
@@ -162,17 +186,122 @@ const openEditCaseSet = async (row: AgentEvaluationCaseSet) => {
   }
 }
 
-const saveCaseSet = async () => {
-  if (!caseSetName.value.trim() || !caseMarkdown.value.trim()) {
-    ElMessage.warning('请填写评测集名称和 Markdown')
+const addCaseRow = () => {
+  caseRows.value.push(createEditableCase())
+}
+
+const removeCaseRow = (index: number) => {
+  caseRows.value.splice(index, 1)
+}
+
+const moveCaseRow = (index: number, offset: number) => {
+  const target = index + offset
+  const rows = caseRows.value
+  if (target < 0 || target >= rows.length) return
+  const current = rows[index]
+  const neighbor = rows[target]
+  if (!current || !neighbor) return
+  rows[index] = neighbor
+  rows[target] = current
+}
+
+const openPasteDialog = () => {
+  pasteText.value = ''
+  pasteDialogVisible.value = true
+}
+
+const parsePastedCases = (text: string): AgentEvaluationCase[] => {
+  const lines = text.replace(/\r\n/g, '\n').split('\n').filter((line) => line.trim())
+  if (!lines.length) return []
+  const firstCells = (lines[0] ?? '').split('\t').map((cell) => cell.trim())
+  const headerLabels = ['编号', '问题', '标准答案', '答案', '备注']
+  const hasHeader = firstCells.some((cell) => headerLabels.includes(cell))
+  return (hasHeader ? lines.slice(1) : lines)
+    .map((line) => {
+      const cells = line.split('\t').map((cell) => cell.trim())
+      if (cells.length >= 4) {
+        return {
+          case_no: cells[0] ?? '',
+          question_text: cells[1] ?? '',
+          expected_answer: cells[2] ?? '',
+          remark_text: cells[3] ?? ''
+        }
+      }
+      if (cells.length === 3) {
+        return {
+          case_no: cells[0] ?? '',
+          question_text: cells[1] ?? '',
+          expected_answer: cells[2] ?? '',
+          remark_text: ''
+        }
+      }
+      return { case_no: '', question_text: cells[0] || '', expected_answer: cells[1] || '', remark_text: '' }
+    })
+    .filter((item) => item.question_text || item.expected_answer)
+}
+
+const applyPaste = () => {
+  const pasted = parsePastedCases(pasteText.value)
+  if (!pasted.length) {
+    ElMessage.warning('没有解析到可追加的用例')
     return
   }
+  caseRows.value.push(...pasted.map((item) => createEditableCase(item)))
+  pasteDialogVisible.value = false
+  ElMessage.success(`已追加 ${pasted.length} 条用例`)
+}
+
+const buildCasePayload = (): AgentEvaluationCase[] | null => {
+  const declared = caseRows.value.map((row) => row.case_no.trim()).filter(Boolean)
+  if (declared.length !== new Set(declared).size) {
+    ElMessage.warning('用例编号重复，请检查后重试')
+    return null
+  }
+  const used = new Set(declared)
+  let counter = 0
+  const payload: AgentEvaluationCase[] = []
+  for (const row of caseRows.value) {
+    const questionText = row.question_text.trim()
+    const expectedAnswer = row.expected_answer.trim()
+    if (!questionText || !expectedAnswer) {
+      ElMessage.warning('每条用例的问题和标准答案都不能为空')
+      return null
+    }
+    let caseNo = row.case_no.trim()
+    if (!caseNo) {
+      counter += 1
+      while (used.has(`case${counter}`)) counter += 1
+      caseNo = `case${counter}`
+      used.add(caseNo)
+    }
+    payload.push({
+      case_no: caseNo,
+      question_text: questionText,
+      expected_answer: expectedAnswer,
+      remark_text: row.remark_text.trim(),
+      sort_no: payload.length
+    })
+  }
+  if (!payload.length) {
+    ElMessage.warning('至少添加一条评测用例')
+    return null
+  }
+  return payload
+}
+
+const saveCaseSet = async () => {
+  if (!caseSetName.value.trim()) {
+    ElMessage.warning('请填写评测集名称')
+    return
+  }
+  const cases = buildCasePayload()
+  if (!cases) return
   caseEditorSaving.value = true
   try {
     const res = await saveAgentEvaluationCaseSet({
       case_set_id: editingCaseSetId.value || undefined,
       case_set_name: caseSetName.value.trim(),
-      case_markdown: caseMarkdown.value
+      cases
     })
     if (res.status !== 'success') {
       ElMessage.error(res.msg || '保存评测集失败')
@@ -265,36 +394,12 @@ const openRun = async (runId: string) => {
     currentRun.value = res.data
     editableTaskDescription.value = res.data.task_description
     editableEnvDescription.value = res.data.env_description
-    editableTaskStatus.value = res.data.task_status || 'not_started'
     editableTaskResult.value = res.data.task_result
+    editableResults.value = (res.data.results || []).map((item) => ({ ...item }))
     runDialogVisible.value = true
   } catch (err) {
     console.error('获取智能体测试记录失败:', err)
     ElMessage.error('获取测试记录失败，请稍后重试')
-  }
-}
-
-const isAgentEvaluationTaskStatus = (value: unknown): value is AgentEvaluationTaskStatus =>
-  typeof value === 'string' && value in TASK_STATUS_META
-
-const handleTaskStatusChange = async (row: AgentEvaluationRun, command: string | number | object) => {
-  if (!isAgentEvaluationTaskStatus(command) || command === row.task_status || taskStatusUpdatingId.value) return
-  taskStatusUpdatingId.value = row.run_id
-  try {
-    const res = await updateAgentEvaluationTaskStatus(row.run_id, command)
-    if (res.status !== 'success') {
-      ElMessage.error(res.msg || '更新任务状态失败')
-      return
-    }
-    const index = runs.value.findIndex(item => item.run_id === row.run_id)
-    if (index >= 0) runs.value[index] = res.data
-    if (currentRun.value?.run_id === row.run_id) currentRun.value = res.data
-    ElMessage.success('任务状态已更新')
-  } catch (err) {
-    console.error('更新智能体任务状态失败:', err)
-    ElMessage.error('更新任务状态失败，请稍后重试')
-  } finally {
-    taskStatusUpdatingId.value = ''
   }
 }
 
@@ -308,13 +413,25 @@ const saveRun = async () => {
     ElMessage.warning('请填写环境说明')
     return
   }
+  for (const item of editableResults.value) {
+    if (item.result_status !== 'not_run' && !item.actual_answer.trim()) {
+      ElMessage.warning(`用例 ${item.case_no} 未填写实际结果`)
+      return
+    }
+  }
   runSaving.value = true
   try {
     const res = await saveAgentEvaluationRun(currentRun.value.run_id, {
       task_description: editableTaskDescription.value.trim(),
       env_description: editableEnvDescription.value.trim(),
-      task_status: editableTaskStatus.value,
-      task_result: editableTaskResult.value.trim()
+      task_status: currentRun.value?.task_status || 'not_started',
+      task_result: editableTaskResult.value.trim(),
+      results: editableResults.value.map((item) => ({
+        case_no: item.case_no,
+        actual_answer: item.actual_answer.trim(),
+        result_status: item.result_status,
+        fail_reason: item.fail_reason.trim()
+      }))
     })
     if (res.status !== 'success') {
       ElMessage.error(res.msg || '保存测试记录失败')
@@ -323,8 +440,8 @@ const saveRun = async () => {
     currentRun.value = res.data
     editableTaskDescription.value = res.data.task_description
     editableEnvDescription.value = res.data.env_description
-    editableTaskStatus.value = res.data.task_status || 'not_started'
     editableTaskResult.value = res.data.task_result
+    editableResults.value = (res.data.results || []).map((item) => ({ ...item }))
     ElMessage.success('测试记录已保存')
     runDialogVisible.value = false
     await loadRuns()
@@ -401,6 +518,9 @@ defineExpose({ ensureLoaded })
       <div class="min-h-0 flex-1 px-4 pb-4">
         <el-table :data="caseSets" v-loading="caseSetsLoading" size="small" height="100%" empty-text="暂无评测集">
           <el-table-column prop="case_set_name" label="评测集" min-width="260" show-overflow-tooltip />
+          <el-table-column label="用例数" width="90">
+            <template #default="{ row }">{{ row.case_count ?? 0 }}</template>
+          </el-table-column>
           <el-table-column label="创建人" width="130" show-overflow-tooltip>
             <template #default="{ row }">{{ row.create_by_name || row.create_by || '-' }}</template>
           </el-table-column>
@@ -458,39 +578,17 @@ defineExpose({ ensureLoaded })
             <el-table-column label="任务描述" min-width="240" show-overflow-tooltip>
               <template #default="{ row }">{{ row.task_description || '-' }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="100">
+            <el-table-column label="准确率" width="150">
               <template #default="{ row }">
-                <el-dropdown
-                  trigger="click"
-                  :disabled="taskStatusUpdatingId === row.run_id"
-                  @command="handleTaskStatusChange(row, $event)"
+                <el-tag
+                  v-if="row.case_tested"
+                  size="small"
+                  effect="plain"
+                  :type="row.case_failed ? 'warning' : 'success'"
                 >
-                  <el-tag
-                    size="small"
-                    effect="plain"
-                    tabindex="0"
-                    class="cursor-pointer select-none"
-                    :type="getTaskStatusMeta(row.task_status).tagType"
-                  >
-                    {{ getTaskStatusMeta(row.task_status).label }}
-                    <i
-                      :class="taskStatusUpdatingId === row.run_id ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-chevron-down'"
-                      class="ml-1 text-[8px]"
-                    ></i>
-                  </el-tag>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item
-                        v-for="item in TASK_STATUS_OPTIONS"
-                        :key="item.value"
-                        :command="item.value"
-                        :disabled="row.task_status === item.value"
-                      >
-                        {{ item.label }}
-                      </el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                  {{ formatAccuracy(row) }}
+                </el-tag>
+                <span v-else class="text-xs text-slate-400">未测试</span>
               </template>
             </el-table-column>
             <el-table-column label="创建人" width="120" show-overflow-tooltip>
@@ -530,23 +628,107 @@ defineExpose({ ensureLoaded })
 
     <el-dialog
       v-model="caseEditorVisible"
-      width="min(920px, 94vw)"
+      width="min(1180px, 96vw)"
       :title="editingCaseSetId ? '编辑评测集' : '新建评测集'"
       append-to-body
     >
       <div class="space-y-3">
         <el-input v-model="caseSetName" maxlength="128" show-word-limit placeholder="评测集名称" />
-        <el-input
-          v-model="caseMarkdown"
-          type="textarea"
-          :rows="18"
-          resize="vertical"
-          placeholder="# 评测集&#10;case1:&#10;问题: 问题内容&#10;答案: 标准答案"
-        />
+        <div class="flex items-center gap-2">
+          <el-button size="small" @click="addCaseRow">
+            <i class="fa-solid fa-plus mr-1 text-[10px]"></i>新增用例
+          </el-button>
+          <el-button size="small" @click="openPasteDialog">
+            <i class="fa-solid fa-table-cells-large mr-1 text-[10px]"></i>从 Excel 粘贴
+          </el-button>
+          <span class="ml-auto text-xs text-gray-500">共 {{ caseRows.length }} 条</span>
+        </div>
+        <el-table
+          :data="caseRows"
+          row-key="uid"
+          class="eval-edit-table"
+          size="small"
+          max-height="52vh"
+          empty-text="暂无用例"
+        >
+          <el-table-column label="编号" width="120">
+            <template #default="{ row }">
+              <el-input v-model="row.case_no" size="small" placeholder="自动生成" />
+            </template>
+          </el-table-column>
+          <el-table-column label="问题" min-width="280">
+            <template #default="{ row }">
+              <el-input
+                v-model="row.question_text"
+                type="textarea"
+                :rows="1"
+                :autosize="focusedCaseUid === row.uid ? { minRows: 1, maxRows: 8 } : false"
+                size="small"
+                placeholder="请输入问题"
+                @focus="focusedCaseUid = row.uid"
+                @blur="focusedCaseUid = null"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="标准答案" min-width="280">
+            <template #default="{ row }">
+              <el-input
+                v-model="row.expected_answer"
+                type="textarea"
+                :rows="1"
+                :autosize="focusedCaseUid === row.uid ? { minRows: 1, maxRows: 8 } : false"
+                size="small"
+                placeholder="请输入标准答案"
+                @focus="focusedCaseUid = row.uid"
+                @blur="focusedCaseUid = null"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="备注" width="160">
+            <template #default="{ row }">
+              <el-input v-model="row.remark_text" size="small" placeholder="可选" />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" fixed="right">
+            <template #default="{ $index }">
+              <el-button link size="small" :disabled="$index === 0" @click="moveCaseRow($index, -1)">
+                <i class="fa-solid fa-arrow-up text-[10px]"></i>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                :disabled="$index === caseRows.length - 1"
+                @click="moveCaseRow($index, 1)"
+              >
+                <i class="fa-solid fa-arrow-down text-[10px]"></i>
+              </el-button>
+              <el-button link type="danger" size="small" @click="removeCaseRow($index)">
+                <i class="fa-solid fa-trash text-[10px]"></i>
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
       </div>
       <template #footer>
         <el-button @click="caseEditorVisible = false">关闭</el-button>
         <el-button type="primary" :loading="caseEditorSaving" @click="saveCaseSet">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="pasteDialogVisible" width="min(720px, 94vw)" title="从 Excel 粘贴用例" append-to-body>
+      <div class="space-y-3">
+        <el-input
+          v-model="pasteText"
+          type="textarea"
+          :rows="12"
+          resize="vertical"
+          placeholder="从 Excel 复制后粘贴：列顺序为 编号 / 问题 / 标准答案 / 备注；只有两列时按 问题 / 标准答案 解析。表头会自动识别。"
+        />
+        <p class="text-xs text-gray-500">粘贴内容会追加到当前用例列表末尾，空行会被忽略。</p>
+      </div>
+      <template #footer>
+        <el-button @click="pasteDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyPaste">追加</el-button>
       </template>
     </el-dialog>
 
@@ -566,7 +748,7 @@ defineExpose({ ensureLoaded })
           <el-input
             v-model="createRunTaskDescription"
             type="textarea"
-            :rows="5"
+            :autosize="{ minRows: 1, maxRows: 4 }"
             maxlength="128"
             show-word-limit
             placeholder="说明本次测试是为了验证什么问题或功能"
@@ -581,7 +763,7 @@ defineExpose({ ensureLoaded })
 
     <el-dialog
       v-model="runDialogVisible"
-      width="min(920px, 94vw)"
+      width="min(1280px, 96vw)"
       append-to-body
       destroy-on-close
     >
@@ -593,19 +775,11 @@ defineExpose({ ensureLoaded })
 
       <div class="space-y-4">
         <div>
-          <div class="mb-1 text-xs text-slate-500">任务状态</div>
-          <el-radio-group v-model="editableTaskStatus" size="small">
-            <el-radio-button v-for="item in TASK_STATUS_OPTIONS" :key="item.value" :value="item.value">
-              {{ item.label }}
-            </el-radio-button>
-          </el-radio-group>
-        </div>
-        <div>
           <div class="mb-1 text-xs text-slate-500">任务描述</div>
           <el-input
             v-model="editableTaskDescription"
             type="textarea"
-            :rows="2"
+            :autosize="{ minRows: 1, maxRows: 3 }"
             maxlength="128"
             show-word-limit
             placeholder="说明本次测试是为了验证什么问题或功能"
@@ -616,22 +790,126 @@ defineExpose({ ensureLoaded })
           <el-input
             v-model="editableEnvDescription"
             type="textarea"
-            :rows="3"
+            :autosize="{ minRows: 1, maxRows: 4 }"
             maxlength="1000"
             show-word-limit
             placeholder="填写模型、版本、数据源和部署环境"
           />
         </div>
         <div>
-          <div class="mb-1 text-xs text-slate-500">测试结果</div>
+          <div class="mb-1 text-xs text-slate-500">批次备注</div>
           <el-input
             v-model="editableTaskResult"
             type="textarea"
-            :rows="14"
+            :autosize="{ minRows: 1, maxRows: 6 }"
             resize="vertical"
             maxlength="2000000"
-            placeholder="填写本次人工测试结果"
+            placeholder="填写本次测试的整体说明；逐条结论在下方用例结果中维护"
           />
+        </div>
+        <div>
+          <div class="mb-2 flex flex-wrap items-center gap-3">
+            <span class="text-xs text-slate-500">用例结果</span>
+            <el-tag v-if="runSummary.tested" size="small" type="success" effect="plain">
+              准确率 {{ runSummary.accuracy }}%（{{ runSummary.passed }}/{{ runSummary.tested }}）
+            </el-tag>
+            <span class="text-xs text-slate-400">
+              共 {{ runSummary.total }} 条，已测 {{ runSummary.tested }} 条
+            </span>
+          </div>
+          <el-alert
+            v-if="currentRun && !editableResults.length"
+            type="info"
+            :closable="false"
+            show-icon
+            title="该记录创建于结构化改造前，未生成用例明细；仍可在上方填写批次备注。"
+          />
+          <el-table
+            v-else
+            :data="editableResults"
+            row-key="case_no"
+            class="eval-edit-table"
+            size="small"
+            max-height="40vh"
+            empty-text="暂无用例"
+          >
+            <el-table-column label="编号" prop="case_no" width="100" />
+            <el-table-column label="问题" min-width="200">
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.question_text"
+                  type="textarea"
+                  :rows="1"
+                  :autosize="
+                    focusedResultField === `question:${row.case_no}`
+                      ? { minRows: 1, maxRows: 8 }
+                      : false
+                  "
+                  class="eval-readonly-input"
+                  size="small"
+                  readonly
+                  @focus="focusedResultField = `question:${row.case_no}`"
+                  @blur="focusedResultField = ''"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="标准答案" min-width="170">
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.expected_answer"
+                  type="textarea"
+                  :rows="1"
+                  :autosize="
+                    focusedResultField === `expected:${row.case_no}`
+                      ? { minRows: 1, maxRows: 8 }
+                      : false
+                  "
+                  class="eval-readonly-input"
+                  size="small"
+                  readonly
+                  @focus="focusedResultField = `expected:${row.case_no}`"
+                  @blur="focusedResultField = ''"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="实际结果" min-width="220">
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.actual_answer"
+                  type="textarea"
+                  :rows="1"
+                  :autosize="
+                    focusedResultField === `actual:${row.case_no}`
+                      ? { minRows: 1, maxRows: 8 }
+                      : false
+                  "
+                  size="small"
+                  placeholder="填写实际结果"
+                  @focus="focusedResultField = `actual:${row.case_no}`"
+                  @blur="focusedResultField = ''"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="结果" width="110">
+              <template #default="{ row }">
+                <el-select v-model="row.result_status" size="small">
+                  <el-option label="未测" value="not_run" />
+                  <el-option label="通过" value="passed" />
+                  <el-option label="不通过" value="failed" />
+                </el-select>
+              </template>
+            </el-table-column>
+            <el-table-column label="不通过原因" width="170">
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.fail_reason"
+                  size="small"
+                  :disabled="row.result_status !== 'failed'"
+                  placeholder="可选"
+                />
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
       </div>
 
@@ -646,5 +924,24 @@ defineExpose({ ensureLoaded })
 <style scoped>
 .evaluation-tabs :deep(.el-tabs__header) {
   margin-bottom: 0;
+}
+
+/* 编辑表格内的输入框默认只占一行高度，随内容自动增高 */
+.eval-edit-table :deep(.el-textarea__inner) {
+  min-height: 30px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  line-height: 20px;
+}
+
+.eval-edit-table :deep(.el-table__cell) {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* 只读的用例内容：浅灰底提示不可编辑，同时保留选中复制 */
+.eval-edit-table :deep(.eval-readonly-input .el-textarea__inner) {
+  background-color: var(--el-fill-color-light);
+  cursor: default;
 }
 </style>

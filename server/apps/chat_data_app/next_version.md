@@ -6,6 +6,65 @@
 
 ## 数据库变更
 
+### 评测集结构化用例
+
+评测集从整段 Markdown 改为按用例行维护。生产库账号无 DELETE 权限，用例行只能软删；
+唯一键只放 `(case_set_id, case_no)`，同编号删除后再保存通过 `delete_flag` 复活同一行。
+上线前执行建表 SQL：
+
+```sql
+CREATE TABLE `chat_data_agent_eval_case` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
+  `case_no` varchar(32) NOT NULL DEFAULT '' COMMENT '用例编号',
+  `question_text` text NOT NULL COMMENT '问题',
+  `expected_answer` mediumtext NOT NULL COMMENT '标准答案',
+  `remark_text` varchar(500) NOT NULL DEFAULT '' COMMENT '备注',
+  `sort_no` int NOT NULL DEFAULT '0' COMMENT '排序号',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_eval_case_no` (`case_set_id`, `case_no`),
+  KEY `idx_agent_eval_case_set_sort` (`case_set_id`, `sort_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测用例表';
+```
+
+测试记录按「批次 × 用例」保存结果明细，批次创建时快照问题与标准答案，准确率按明细统计：
+
+```sql
+CREATE TABLE `chat_data_agent_eval_run_result` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `run_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测运行ID',
+  `case_no` varchar(32) NOT NULL DEFAULT '' COMMENT '用例编号',
+  `question_text` text NOT NULL COMMENT '问题快照',
+  `expected_answer` mediumtext NOT NULL COMMENT '标准答案快照',
+  `actual_answer` mediumtext NOT NULL COMMENT '实际结果',
+  `result_status` varchar(20) NOT NULL DEFAULT 'not_run' COMMENT '结果:not_run/passed/failed',
+  `fail_reason` varchar(500) NOT NULL DEFAULT '' COMMENT '不通过原因',
+  `sort_no` int NOT NULL DEFAULT '0' COMMENT '排序号',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_eval_run_case` (`run_id`, `case_no`),
+  KEY `idx_agent_eval_run_result_sort` (`run_id`, `sort_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测结果明细表';
+```
+
+发布顺序：建表 → 停止评测集编辑并执行存量迁移脚本
+（`cd server && CHAT_DATA_ENV=dev python scripts/migrate_eval_cases_to_table.py --dry-run`，确认后去掉
+`--dry-run` 执行）→ 发布前后端同版代码 → 验证后恢复编辑。父表 `case_markdown` 本版保留为回滚快照，
+新代码保存时同步写入；后续版本确认稳定后再 DROP 该列并移除双写。
+
 ### 插件人员权限
 
 存量插件通过 `scope_type` 默认值 `all` 保持原行为；新表仅用于插件及其随插件安装的

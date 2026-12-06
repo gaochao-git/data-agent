@@ -882,14 +882,29 @@ class SemanticHistoryLearningRequest(BaseModel):
     include_failed: bool = Field(default=True, description="是否包含失败的智能问数/可视化查询")
 
 
+class AgentEvaluationCaseItem(BaseModel):
+    """评测集单条用例。"""
+
+    case_no: str = Field(default="", max_length=32, description="用例编号；为空时按位置生成")
+    question_text: str = Field(..., min_length=1, max_length=4000, description="问题")
+    expected_answer: str = Field(..., min_length=1, max_length=20_000, description="标准答案")
+    remark_text: str = Field(default="", max_length=500, description="备注")
+    sort_no: int = Field(default=0, ge=0, description="排序号")
+
+    @field_validator("case_no", "question_text", "expected_answer", "remark_text", mode="before")
+    @classmethod
+    def _strip_agent_evaluation_case_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
 class AgentEvaluationCaseSetSaveRequest(BaseModel):
     """保存智能体评测集请求。"""
 
     case_set_id: str | None = Field(default=None, max_length=64, description="评测集稳定 ID；为空时新建")
     case_set_name: str = Field(..., min_length=1, max_length=128, description="评测集名称")
-    case_markdown: str = Field(..., min_length=1, max_length=2_000_000, description="问题与标准答案 Markdown")
+    cases: list[AgentEvaluationCaseItem] = Field(..., min_length=1, max_length=1000, description="评测用例列表")
 
-    @field_validator("case_set_id", "case_set_name", "case_markdown", mode="before")
+    @field_validator("case_set_id", "case_set_name", mode="before")
     @classmethod
     def _strip_agent_evaluation_case_set_text(cls, value: Any) -> Any:
         return value.strip() if isinstance(value, str) else value
@@ -913,6 +928,21 @@ class AgentEvaluationRunCreateRequest(BaseModel):
 
 
 AgentEvaluationTaskStatus = Literal["not_started", "in_progress", "completed"]
+AgentEvaluationResultStatus = Literal["not_run", "passed", "failed"]
+
+
+class AgentEvaluationRunResultItem(BaseModel):
+    """单条用例的人工测试结果。"""
+
+    case_no: str = Field(..., min_length=1, max_length=32, description="用例编号")
+    actual_answer: str = Field(default="", max_length=20_000, description="实际结果")
+    result_status: AgentEvaluationResultStatus = Field(default="not_run", description="结果：未测/通过/不通过")
+    fail_reason: str = Field(default="", max_length=500, description="不通过原因")
+
+    @field_validator("case_no", "actual_answer", "fail_reason", mode="before")
+    @classmethod
+    def _strip_agent_evaluation_result_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
 
 
 class AgentEvaluationRunSaveRequest(BaseModel):
@@ -921,7 +951,10 @@ class AgentEvaluationRunSaveRequest(BaseModel):
     task_description: str = Field(..., min_length=1, max_length=128, description="本次测试的目的和范围")
     env_description: str = Field(..., min_length=1, max_length=1000, description="测试环境说明")
     task_status: AgentEvaluationTaskStatus = Field(..., description="任务状态：未开始、进行中或已完成")
-    task_result: str = Field(..., max_length=2_000_000, description="测试结果文本，可先留空")
+    task_result: str = Field(..., max_length=2_000_000, description="批次整体备注，可先留空")
+    results: list[AgentEvaluationRunResultItem] | None = Field(
+        default=None, max_length=1000, description="逐条用例结果；不传则不更新"
+    )
 
     @field_validator("task_description", "env_description", "task_result", mode="before")
     @classmethod
