@@ -834,7 +834,11 @@ async def _ensure_project_mount_for_update(
     user_id: str,
     user_name: str,
 ) -> str:
-    """更新文件前确定上传目录；空项目首次带目录更新时自动定名。"""
+    """更新文件前确定上传目录；空项目首次带目录更新时自动定名。
+
+    定名会重命名空存储根并立即更新 ``project_directory``，不参与后续文件回滚；
+    该分支只在项目根为空时触发，因此不存在数据丢失。
+    """
     mount_name = project.project_directory or ""
     if _is_project_directory_established(project):
         return mount_name
@@ -908,7 +912,7 @@ async def _apply_project_update_locked(
 
 
 async def _update_project_with_files(
-    project: ChatDataProject,
+    project_id: str,
     data: dict[str, Any],
     *,
     full_replace: dict[str, str] | None,
@@ -918,7 +922,6 @@ async def _update_project_with_files(
     user_name: str,
 ) -> ChatDataProject:
     """在同一项目锁内写入文件和元信息；失败时恢复原文件目录。"""
-    project_id = project.project_id
     async with _project_write_lock(project_id):
         current = await project_dao.get_project(project_id)
         if current is None:
@@ -974,7 +977,7 @@ async def update_project(
         return await _project_to_dict(updated, member=member)
 
     updated = await _update_project_with_files(
-        project,
+        project_id,
         data,
         full_replace=full_replace,
         file_changes=file_changes,
