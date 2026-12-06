@@ -74,7 +74,7 @@
 本体模式下的查询工具走独立 MCP，对象发现由项目文件负责：
 
 ```text
-Agent -> 读取项目 ontology/_catalog.yaml、object_types/、tables/、relation_types.yaml
+Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_types.yaml
       -> plugins/ontology-query 技能
       -> mcp_ontology_query_dsl / mcp_ontology_object_detail（mcp_servers/ontology_query_server）
       -> POST /internal/query/actions {action: ontology_query}
@@ -83,7 +83,7 @@ Agent -> 读取项目 ontology/_catalog.yaml、object_types/、tables/、relatio
 
 - 参数契约在 `query_models.py`（operation + params，`operation="help"` 现算字段上限）；
 - 分派在 `query_actions.py`：object_detail / object_dsl / targets / help；
-  MCP 不注册 `catalog`、`relations` 工具，对象类型、属性与关系只从项目 ontology 文件读取；
+  MCP 不注册 `catalog`、`relations` 工具，对象类型、属性与关系只从项目本体文件读取；
 - 对象视图无法覆盖时，本体 MCP 另有 `query_sql` 工具，经 `execute_sql` 执行单条只读 SQL，
   成员范围同样收敛到当前用户授权集合；
 - `object_dsl` 明细与聚合分别返回 `query_mode=ontology_find_objects` /
@@ -91,7 +91,7 @@ Agent -> 读取项目 ontology/_catalog.yaml、object_types/、tables/、relatio
 - `targets` 复用 `services/query/actions.list_execution_targets`，成员范围最终由数据源组授权决定；
 - 显式只读 action 不依赖部署级 `CHAT_DATA_QUERY_MODE`，按数据源组是否有活跃本体对象类型工作；
   未命中时返回“对象类型不存在”等业务错误，不回退语义查询；
-- 对象类型/属性/关系/表结构由本体查询项目物化到 `ontology/`，MCP 不再返回对象目录与关系清单。
+- 对象类型/属性/关系/表结构由本体查询项目物化到项目根下的本体文件，MCP 不再返回对象目录与关系清单。
 
 ## 三层计算边界（2026-11-27）
 

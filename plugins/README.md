@@ -51,8 +51,8 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 `ontology-query/plugin.json` 提供独立的 `ontology-query` 技能，并声明本体查询 MCP
 （server id 为 `ontology`，工具全名 `mcp_ontology_<tool>`）。
 
-- 对象类型、属性、关系与物理表口径由项目 `ontology/` 文件提供，智能体按
-  `ontology/_catalog.yaml` 自行探索；MCP 不提供 `catalog` / `relations` 工具；
+- 对象类型、属性、关系与物理表口径由项目根下的本体文件提供，智能体按
+  `_catalog.yaml` 自行探索；MCP 不提供 `catalog` / `relations` 工具；
 - 工具：`list_targets` / `query_dsl` / `query_sql` / `object_detail` / `help`；
 - 端点独立（默认 `http://127.0.0.1:3007/mcp`）与独立 JWT `audience`（`ontology`），
   避免和语义查询插件（3004 / `semantic`）冲突；

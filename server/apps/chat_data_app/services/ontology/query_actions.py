@@ -59,13 +59,13 @@ def _help_payload() -> dict[str, Any]:
     return {
         "success": True,
         "status": "ok",
-        "brief": "本体只读查询：对象类型、属性与关系从项目 ontology/ 文件读取，再用 targets 取成员、object_dsl/object_detail 取数。",
+        "brief": "本体只读查询：对象类型、属性与关系从项目根下的本体文件读取，再用 targets 取成员、object_dsl/object_detail 取数。",
         "operations": operations,
         "rules": [
             "operation 与 params 一起传；params 结构见对应 operation 的 params。",
             "未知字段会被拒绝；参数不确定时先调用 operation=help。",
             "对象查询不走语义 DSL/SQL；成员范围先用 targets 获取，再传 member_datasource_ids。",
-            "本工具不提供对象类型目录、关系清单和 Action 定义，这些信息只读项目 ontology/ 文件。",
+            "本工具不提供对象类型目录、关系清单和 Action 定义，这些信息只读项目根下的本体文件。",
         ],
     }
 

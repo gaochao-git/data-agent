@@ -1,7 +1,7 @@
 # 本体查询插件
 
 `ontology-query` 提供独立的 `ontology-query` 技能，并声明一个只读本体 MCP server。
-对象类型、属性、关系与物理表口径保存在项目 `ontology/` 文件中，由智能体自行读取探索；
+对象类型、属性、关系与物理表口径保存在项目根下的本体文件中，由智能体自行读取探索；
 MCP 只负责执行对象查询。
 
 ## MCP server
@@ -11,8 +11,7 @@ MCP 只负责执行对象查询。
   全名统一为 `mcp_ontology_<tool>`；
 - `query_sql` 只在对象视图无法覆盖时使用，执行单条只读 SQL，复用成员授权；
 - 不提供 `catalog`、`relations` 和 Action 工具：对象目录、属性、关系与绑定只从项目
-  `ontology/_catalog.yaml`、`ontology/object_types/*.yaml`、`ontology/tables/*.yaml`、
-  `ontology/relation_types.yaml` 读取；
+  `_catalog.yaml`、`object_types/*.yaml`、`tables/*.yaml`、`relation_types.yaml` 读取；
 - 端点：`plugin.json` 的 `mcp_servers[].url`，默认 `http://127.0.0.1:3007/mcp`；
 - 一个实例只服务一个数据源组，`QUERY_DATASOURCE_ID` 必须指向本体所在数据源组。
 
@@ -24,12 +23,12 @@ MCP 只负责执行对象查询。
 本体查询项目按以下结构保存语义：
 
 ```text
-AGENTS.md
-ontology/_catalog.yaml
-ontology/object_types/<object_type>.yaml
-ontology/tables/<physical_table>.yaml
-ontology/relation_types.yaml
-ontology/query-guide.md
+AGENTS.md（可选，由用户自行维护）
+_catalog.yaml
+object_types/<object_type>.yaml
+tables/<physical_table>.yaml
+relation_types.yaml
+query-guide.md
 ```
 
 `_catalog.yaml` 是轻量根索引；对象文件保存 `properties` 与 `source_tables[].file`；

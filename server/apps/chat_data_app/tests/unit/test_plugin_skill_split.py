@@ -84,10 +84,10 @@ def test_ontology_skill_reads_project_ontology_files():
     docs = [skill_dir / "SKILL.md", *(skill_dir / "references").glob("*.md")]
     combined = "\n".join(path.read_text(encoding="utf-8") for path in docs)
 
-    assert "ontology/_catalog.yaml" in combined
-    assert "ontology/object_types/<object_type>.yaml" in combined
-    assert "ontology/tables/<physical_table>.yaml" in combined
-    assert "ontology/relation_types.yaml" in combined
+    assert "_catalog.yaml" in combined
+    assert "object_types/<object_type>.yaml" in combined
+    assert "tables/<physical_table>.yaml" in combined
+    assert "relation_types.yaml" in combined
     assert "mcp_ontology_query_dsl" in combined
     assert "mcp_ontology_query_sql" in combined
     assert "mcp_ontology_object_detail" in combined

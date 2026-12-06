@@ -1,7 +1,7 @@
 ---
 name: ontology-query
 title: 本体查询
-description: 读取当前项目 ontology/ 文件中的对象类型、属性、关系与物理表口径，再通过本体 MCP 执行对象查询。用户要求按本体查询对象类型、属性、关系、指标或监管问题时使用本技能。
+description: 读取当前项目根下的本体文件（_catalog.yaml、object_types/、tables/ 等）中的对象类型、属性、关系与物理表口径，再通过本体 MCP 执行对象查询。用户要求按本体查询对象类型、属性、关系、指标或监管问题时使用本技能。
 metadata:
   domain: 本体
   category: ontology_query
@@ -25,19 +25,19 @@ metadata:
 对象表达式派生属性
 ```
 
-对象类型、属性、关系与物理表口径全部来自当前项目的 `ontology/` 文件。查询工具不提供
+对象类型、属性、关系与物理表口径全部来自当前项目根下的本体文件。查询工具不提供
 对象目录和关系清单，智能体必须自行读取项目文件完成探索，再调用执行类工具取数。
 
 ## 开始前
 
 项目文件在会话工作区的只读映射目录 `/mnt/user-data/workspace/.system/<项目目录>/` 下，
-下文所有 `ontology/...` 路径都相对该目录。
+下文路径都相对该目录。
 
-1. 读取该项目目录下的 `AGENTS.md`。
-2. 读取 `ontology/_catalog.yaml`，按用户问题从 `object_types[]` 定位对象类型。
-3. 只读取命中对象类型的 `file`（固定为 `ontology/object_types/<object_type>.yaml`）。
-4. 按对象类型文件 `source_tables[].file` 读取涉及的全部 `ontology/tables/<physical_table>.yaml`。
-5. 读取 `ontology/relation_types.yaml` 与 `ontology/query-guide.md`。
+1. 读取该项目目录下的 `AGENTS.md`（存在时）。
+2. 读取 `_catalog.yaml`，按用户问题从 `object_types[]` 定位对象类型。
+3. 只读取命中对象类型的 `file`（固定为 `object_types/<object_type>.yaml`）。
+4. 按对象类型文件 `source_tables[].file` 读取涉及的全部 `tables/<physical_table>.yaml`。
+5. 读取 `relation_types.yaml` 与 `query-guide.md`。
 6. 调用 `mcp_ontology_list_targets` 获取当前用户可查机构（`member_datasource_id`）。
 
 项目没有定义的对象类型、关系或口径时先说明缺失，不要自行补造业务语义。
@@ -70,10 +70,10 @@ query_sql      sql: string, member_datasource_ids?: string[]
 
 ```text
 路径前缀：/mnt/user-data/workspace/.system/<项目目录>/
-1. 读取 ontology/_catalog.yaml          定位对象类型与文件引用
-2. 读取 ontology/object_types/<name>.yaml  确认属性、标识属性与 source_tables
-3. 读取 ontology/tables/<table>.yaml       确认物理字段、类型与查询落点
-4. 读取 ontology/relation_types.yaml       确认关系方向与 join 物理列
+1. 读取 _catalog.yaml                    定位对象类型与文件引用
+2. 读取 object_types/<name>.yaml         确认属性、标识属性与 source_tables
+3. 读取 tables/<table>.yaml              确认物理字段、类型与查询落点
+4. 读取 relation_types.yaml              确认关系方向与 join 物理列
 5. mcp_ontology_list_targets               拿当前用户可查机构（member_datasource_id）
 6. mcp_ontology_object_detail              按主键读单个对象属性与一跳 links
 7. mcp_ontology_query_dsl                  按属性过滤/排序/分页查对象集，或做分组聚合
@@ -82,7 +82,7 @@ query_sql      sql: string, member_datasource_ids?: string[]
 
 `member_datasource_ids` 只能来自 `list_targets` 返回清单；不传表示由服务端在授权成员内选择。
 
-原始 SQL 只作为对象查询的补充：先读对应的 `ontology/tables/<physical_table>.yaml` 确认字段，再执行
+原始 SQL 只作为对象查询的补充：先读对应的 `tables/<physical_table>.yaml` 确认字段，再执行
 单条只读 SELECT；不写 DML/DDL、不做多语句拼接、不查询项目文件之外的表。明细默认带时间范围和
 `LIMIT`，聚合必须说明去重键。
 

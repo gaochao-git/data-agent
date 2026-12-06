@@ -188,6 +188,17 @@ GENERAL_SUBAGENT_PROMPT = f"""# 角色
 # ---------------------------------------------------------------------------
 
 
+def _wrap_block(tag: str, body: str) -> str:
+    """用配对的 XML 边界标签包住一个大块，块内 Markdown 原样保留。
+
+    系统提示词由多段常量拼接而成，标题层级是全局的：任一块写错层级就会破坏
+    整体结构（已修过 H1/H2 跳变、父子同级等）。边界标签让每块自包含，层级只在
+    块内生效，改一块不再波及其它块。``SECURITY_PROMPT`` 自带
+    ``<security_guardrails>``，不重复包裹。
+    """
+    return f"<{tag}>\n{body.strip()}\n</{tag}>"
+
+
 def build_unified_system_prompt(
     runtime_options: AgentRuntimeOptions,
     *,
@@ -216,11 +227,20 @@ def build_unified_system_prompt(
     if memory_content:
         sections.append("## 会话记忆\n" + memory_content)
 
-    sections.append("# 数据上下文\n\n" + context_text)
+    # 与相邻段落（环境/技能使用等）同为二级标题：全篇只有 ROLE_BLOCK 是 H1，
+    # 避免运行时追加段与正文段落层级交错。
+    sections.append("## 数据上下文\n\n" + context_text)
 
     # 仅请求入口可从会话 runtime-skills 快照传入技能清单。未传入时保守地声明
     # 空集合，不能回退扫描管理域，否则提示词与实际 /mnt/skills 发生版本漂移。
-    sections.append(available_skills_xml if available_skills_xml is not None else EMPTY_AVAILABLE_SKILLS_XML)
+    skills_xml = available_skills_xml if available_skills_xml is not None else EMPTY_AVAILABLE_SKILLS_XML
+    # 清单由 format_skills_prompt 渲染为纯 XML、本身不带章节标题：非空时补二级标题，与子图
+    # _SUBAGENT_SKILLS_SECTION_TEMPLATE 的「## 可用技能」对齐，避免裸 XML 块在主图无归属；
+    # 空清单不加标题（不给空块起名）。非空判定与子图一致：含 <skill> 才算有技能。
+    if "<skill>" in skills_xml:
+        sections.append("## 可用技能\n\n" + skills_xml)
+    else:
+        sections.append(skills_xml)
 
     sections.append(SKILLS_USAGE_BLOCK)
     sections.extend([HTML_REPORT_BLOCK, OUTPUT_AND_FINAL_ANSWER_BLOCK, ERROR_HANDLING_BLOCK, SECURITY_PROMPT])

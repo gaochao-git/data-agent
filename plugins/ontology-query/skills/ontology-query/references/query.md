@@ -11,9 +11,9 @@
 对象表达式派生属性
 ```
 
-对象类型、属性、关系和绑定全部从项目 `ontology/` 文件读取：`ontology/_catalog.yaml` →
-`ontology/object_types/<object_type>.yaml` → `ontology/tables/<physical_table>.yaml` →
-`ontology/relation_types.yaml`。查询工具不再返回对象目录或关系清单。
+对象类型、属性、关系和绑定全部从项目根下的本体文件读取：`_catalog.yaml` →
+`object_types/<object_type>.yaml` → `tables/<physical_table>.yaml` →
+`relation_types.yaml`。查询工具不再返回对象目录或关系清单。
 
 ## 调用形状
 
@@ -29,7 +29,7 @@ mcp_ontology_query_sql      sql: string, member_datasource_ids?: string[]
 ## 标准流程
 
 ```text
-1. 读 ontology/_catalog.yaml，定位 object_type 与 file
+1. 读 _catalog.yaml，定位 object_type 与 file
 2. 读 object_types/<object_type>.yaml，确认 properties[].property_name 与标识属性
 3. 读 source_tables[].file 指向的 tables/<physical_table>.yaml，核对字段与类型
 4. mcp_ontology_list_targets                拿当前用户可查机构（member_datasource_id）
@@ -96,7 +96,7 @@ property 必须来自对象文件 properties[].property_name，不要写物理�
 对象视图无法覆盖的粒度、报表指标或基础表明细，用 `mcp_ontology_query_sql`：
 
 ```text
-先读 ontology/tables/<physical_table>.yaml，确认字段、物理类型和表用途
+先读 tables/<physical_table>.yaml，确认字段、物理类型和表用途
 只执行单条只读 SELECT；不写 DML/DDL，不拼多语句，不访问项目文件之外的表
 明细默认带时间范围和 LIMIT；聚合必须说明去重键
 结果截断时不能表述为全量结果

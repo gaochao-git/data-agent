@@ -11,7 +11,7 @@
 
 ## 关系来源
 
-关系不再由工具返回，统一读取项目 `ontology/relation_types.yaml`：
+关系不再由工具返回，统一读取项目根下的 `relation_types.yaml`：
 
 ```text
 relation_type_name           关系名，关系聚合 metrics[].relation_type_name 引用它

@@ -2,7 +2,7 @@
   "name": "ontology-query",
   "version": "1.0.0",
   "display_name": "本体查询",
-  "description": "读取项目 ontology/ 文件中的对象类型、关系与物理表口径，通过本体 MCP 执行对象只读查询。",
+  "description": "读取项目根下本体文件中的对象类型、关系与物理表口径，通过本体 MCP 执行对象只读查询。",
   "skills": [
     "ontology-query"
   ],
