@@ -38,10 +38,10 @@ python main.py
 `main.py` 的 lifespan 会启动三个 MCP 会话管理器；`/mcp/*` 路径跳过 GZip，
 避免流式响应被缓冲。
 
-## 与独立 MCP 的关系
+## 历史独立 MCP
 
-`mcp_servers/semantic_query_server` 等独立进程是过渡形态，通过内部 HTTP 接口
-访问业务逻辑。内置 MCP 稳定后可停用独立进程和 `/internal/*` 路由。
+原 `mcp_servers/semantic_query_server`、`ontology_query_server`、`dashboard_server`
+独立进程已下线并删除；`/internal/query`、`/internal/dashboard` 路由暂留作回滚入口。
 
 ## 测试
 

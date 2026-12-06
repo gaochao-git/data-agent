@@ -125,9 +125,8 @@ index.vue
   -> apps/agent_app/routers/runtime/conversations.py: completion()
   -> agent_app/agent_service/conversation/agent_stream.py: sql_completion_handler()
   -> agent_app/agent_core/data_agent.py
-  -> 语义查询 MCP（mcp_semantic_query_dsl / mcp_semantic_query_sql）
-  -> mcp_servers/semantic_query_server
-  -> POST /internal/query/actions
+  -> 语义查询 MCP（mcp_semantic_query_dsl / mcp_semantic_query_sql，主进程 /mcp/semantic）
+  -> apps/chat_data_app/mcp/tools.py
   -> services/query/actions.py
   -> services/semantic/run/semantic_query_service.py
   -> services/sql_run/runtime.py: execute_agent_sql()
@@ -140,13 +139,14 @@ index.vue
 本体插件声明 `ontology-query` 技能和必需的本体查询 MCP，工具为 `list_targets`、`query_dsl`、
 `query_sql`、`object_detail`、`help`。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
-`services/query/actions.py`。插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
+`services/query/actions.py`（内置 MCP 直调 service；`/internal/query` 路由暂留作回滚入口）。
+插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
 不存在内建查询工具或静默降级。
 
 看板能力由 `plugins/dashboard-builder` 提供：插件声明 `dashboard-builder` 技能和独立的
 Dashboard MCP，工具为 `mcp_dashboard_validate`。看板卡片全部使用直接只读 SQL，不接受
 `semantic_config_id`、DSL 或查询结果数据；需要生成 SQL 时由项目同时绑定查询或本体查询插件。
-`dashboard_server` 只转发到 `/internal/dashboard/validate`，不借用 Query MCP。
+`/mcp/dashboard` 直接调用看板校验 service，不借用 Query MCP。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。

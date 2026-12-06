@@ -1,8 +1,7 @@
-"""MCP JWT signing and Query MCP verification contracts."""
+"""MCP JWT signing and retained MCP server verification contracts."""
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
 import time
@@ -19,15 +18,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[5]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from mcp_servers.dashboard_server import mcp_auth as dashboard_auth
 from mcp_servers.data_profiling_server import mcp_auth as data_profiling_auth
 from mcp_servers.data_profiling_server import request_context as data_profiling_request_context
 from mcp_servers.db_query_server import mcp_auth as db_auth
-from mcp_servers.ontology_query_server import mcp_auth as ontology_auth
-from mcp_servers.ontology_query_server import request_context as query_request_context
-from mcp_servers.ontology_query_server.mcp_auth import JwtAccessTokenVerifier
-from mcp_servers.ontology_query_server.permissions import MockMemberPermissionProvider
-from mcp_servers.semantic_query_server import mcp_auth as semantic_auth
 from mcp_servers.ssh_exec_server import mcp_auth as ssh_auth
 
 from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
@@ -38,7 +31,7 @@ from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
 from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken, McpIdentityRequest
 from apps.agent_app.agent_core.mcp_identity import register_mcp_identity
 
-_ISSUER = ontology_auth.MCP_IDENTITY_ISSUER
+_ISSUER = data_profiling_auth.MCP_IDENTITY_ISSUER
 _AUDIENCE = "chatdata-query"
 
 
@@ -53,9 +46,9 @@ def _jwt_server_import_env(monkeypatch):
 def rsa_keys() -> tuple[str, str]:
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private_pem = private_key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
     ).decode("utf-8")
     public_pem = (
         private_key.public_key()
@@ -82,14 +75,6 @@ def _claims(**overrides):
     }
     claims.update(overrides)
     return claims
-
-
-def _verifier(public_key: str) -> JwtAccessTokenVerifier:
-    return JwtAccessTokenVerifier(
-        public_key=public_key,
-        issuer=_ISSUER,
-        audience=_AUDIENCE,
-    )
 
 
 def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_keys):
@@ -200,135 +185,6 @@ def test_identity_registry_fails_closed_before_registration(monkeypatch):
     )
 
 
-@pytest.mark.asyncio
-async def test_jwt_verifier_extracts_only_signed_claims(rsa_keys):
-    private_key, public_key = rsa_keys
-    token = jwt.encode(_claims(), private_key, algorithm="RS256")
-
-    access_token = await _verifier(public_key).verify_token(token)
-
-    assert access_token is not None
-    assert access_token.subject == "u_10001"
-    assert access_token.claims["user_name"] == "测试用户"
-    assert access_token.claims["jti"] == "jti-1"
-    assert access_token.expires_at == access_token.claims["exp"]
-    assert access_token.scopes == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "claims_override",
-    [
-        {"exp": int(time.time()) - 1},
-        {"iss": "other-issuer"},
-        {"aud": "other-audience"},
-        {"sub": ""},
-    ],
-)
-async def test_jwt_verifier_rejects_untrusted_claims(rsa_keys, claims_override):
-    private_key, public_key = rsa_keys
-    token = jwt.encode(_claims(**claims_override), private_key, algorithm="RS256")
-
-    assert await _verifier(public_key).verify_token(token) is None
-
-
-@pytest.mark.asyncio
-async def test_jwt_verifier_rejects_missing_jti(rsa_keys):
-    private_key, public_key = rsa_keys
-    claims = _claims()
-    claims.pop("jti")
-    token = jwt.encode(claims, private_key, algorithm="RS256")
-
-    assert await _verifier(public_key).verify_token(token) is None
-
-
-@pytest.mark.asyncio
-async def test_jwt_verifier_ignores_legacy_scope_claim(rsa_keys):
-    private_key, public_key = rsa_keys
-    token = jwt.encode(_claims(scope="legacy:write"), private_key, algorithm="RS256")
-
-    assert await _verifier(public_key).verify_token(token) is not None
-
-
-@pytest.mark.asyncio
-async def test_jwt_verifier_rejects_empty_bad_signature_and_wrong_algorithm(rsa_keys):
-    private_key, public_key = rsa_keys
-    bad_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-    assert await _verifier(public_key).verify_token("") is None
-    assert await _verifier(public_key).verify_token(jwt.encode(_claims(), bad_key, algorithm="RS256")) is None
-    assert await _verifier(public_key).verify_token(jwt.encode(_claims(), "shared-secret", algorithm="HS256")) is None
-
-
-def test_read_caller_context_ignores_spoofed_meta(monkeypatch):
-    token = AccessToken(
-        token="signed",
-        client_id="chatdata",
-        scopes=[],
-        subject="u_10001",
-        claims=_claims(),
-    )
-    monkeypatch.setattr(query_request_context, "get_access_token", lambda: token)
-    ctx = SimpleNamespace(
-        request_context=SimpleNamespace(
-            meta={
-                "user_id": "attacker",
-                "user_name": "伪造用户",
-                "request_time": "2026-12-04 12:00:00",
-                "conversation_id": "meta-conv",
-            }
-        )
-    )
-
-    caller = query_request_context.read_caller_context(ctx)
-
-    assert caller.user_id == "u_10001"
-    assert caller.user_name == "测试用户"
-    assert caller.jti == "jti-1"
-    assert caller.project_id == "p_1"
-    assert caller.conversation_id == "c_1"
-    assert caller.request_time == "2026-12-04 12:00:00"
-
-
-def test_read_caller_context_falls_back_to_user_id_and_fails_closed(monkeypatch):
-    token = AccessToken(
-        token="signed",
-        client_id="chatdata",
-        scopes=[],
-        subject="u_10001",
-        claims={**_claims(), "user_name": ""},
-    )
-    monkeypatch.setattr(query_request_context, "get_access_token", lambda: token)
-    ctx = SimpleNamespace(request_context=SimpleNamespace(meta=None))
-
-    assert query_request_context.read_caller_context(ctx).user_name == "u_10001"
-
-    monkeypatch.setattr(query_request_context, "get_access_token", lambda: None)
-    caller = query_request_context.read_caller_context(ctx)
-    assert caller.user_id == ""
-    assert caller.authenticated is False
-
-
-def test_read_caller_context_does_not_read_identity_from_meta(monkeypatch):
-    ctx = SimpleNamespace(
-        request_context=SimpleNamespace(
-            meta={
-                "user_id": "legacy-user",
-                "user_name": "旧模式用户",
-                "conversation_id": "legacy-conv",
-            }
-        )
-    )
-
-    monkeypatch.setattr(query_request_context, "get_access_token", lambda: None)
-    caller = query_request_context.read_caller_context(ctx)
-
-    assert caller.user_id == ""
-    assert caller.user_name == ""
-    assert caller.conversation_id == "legacy-conv"
-    assert caller.jti == ""
-
-
 def test_data_profiling_context_ignores_spoofed_identity_meta(monkeypatch):
     token = AccessToken(
         token="signed",
@@ -360,51 +216,16 @@ def test_data_profiling_context_ignores_spoofed_identity_meta(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_member_permission_never_uses_user_name():
-    provider = MockMemberPermissionProvider(permissions={"测试用户": frozenset({"m1"}), "*": frozenset()})
-
-    allowed = await provider.allowed_member_ids(
-        user_id="u_10001",
-        user_name="测试用户",
-        datasource_id="ds_a",
-    )
-
-    assert allowed == frozenset()
-
-
-def test_build_bearer_auth_uses_jwt_only(monkeypatch, rsa_keys):
-    private_key, public_key = rsa_keys
-    monkeypatch.setenv(ontology_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
-    monkeypatch.setenv(ontology_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
-
-    jwt_auth, jwt_verifier = ontology_auth.build_bearer_auth()
-    assert jwt_auth.required_scopes == []
-    assert isinstance(jwt_verifier, JwtAccessTokenVerifier)
-    token = jwt.encode(_claims(), private_key, algorithm="RS256")
-    assert asyncio.run(jwt_verifier.verify_token(token)) is not None
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "auth_module,audience",
     [
-        (dashboard_auth, "chatdata-dashboard"),
         (data_profiling_auth, "chatdata-data-profiling"),
         (db_auth, "chatdata-db-query"),
-        (ontology_auth, "ontology"),
-        (semantic_auth, "semantic"),
         (ssh_auth, "chatdata-ssh"),
     ],
-    ids=[
-        "dashboard_server",
-        "data_profiling_server",
-        "db_query_server",
-        "ontology_query_server",
-        "semantic_query_server",
-        "ssh_exec_server",
-    ],
+    ids=["data_profiling_server", "db_query_server", "ssh_exec_server"],
 )
-async def test_every_mcp_server_supports_jwt_verification(monkeypatch, rsa_keys, auth_module, audience):
+async def test_retained_mcp_servers_support_jwt_verification(monkeypatch, rsa_keys, auth_module, audience):
     private_key, public_key = rsa_keys
     monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
     monkeypatch.setenv(auth_module.MCP_IDENTITY_AUDIENCE_ENV, audience)
@@ -416,31 +237,9 @@ async def test_every_mcp_server_supports_jwt_verification(monkeypatch, rsa_keys,
 
 
 def test_startup_validation_requires_public_key(monkeypatch):
-    monkeypatch.setenv(ontology_auth.MCP_IDENTITY_AUDIENCE_ENV, _AUDIENCE)
-    monkeypatch.delenv(ontology_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
-    monkeypatch.delenv(ontology_auth.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
+    from apps.chat_data_app.mcp import auth as main_mcp_auth
+
+    monkeypatch.delenv(main_mcp_auth.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
+    monkeypatch.delenv(main_mcp_auth.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
     with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY"):
-        ontology_auth.validate_auth_configuration()
-
-
-def test_query_server_passes_verified_context_to_internal_request(monkeypatch):
-    from mcp_servers.ontology_query_server.internal import request_context
-
-    caller = query_request_context.CallerContext(
-        user_id="u_10001",
-        user_name="测试用户",
-        jti="jti-1",
-        project_id="p_1",
-        conversation_id="c_1",
-    )
-    monkeypatch.setenv("CHAT_DATA_INTERNAL_SERVICE_TOKEN", "service-token")
-    monkeypatch.setenv("QUERY_DATASOURCE_ID", "ds_bound")
-
-    headers, body = request_context(
-        SimpleNamespace(request_context=SimpleNamespace(meta={"query_text": "查交易"})),
-        caller=caller,
-    )
-
-    assert headers["X-User-Id"] == "u_10001"
-    assert body["conversation_id"] == "c_1"
-    assert body["query_text"] == "查交易"
+        main_mcp_auth.validate_auth_configuration()

@@ -14,9 +14,9 @@
 | `bash_run` | `bash_run.py` | 受限命令执行；**由 `ToolDefinition.enabled` 控制注册（默认关）** |
 | `officecli_run` | `officecli_run.py` | OfficeCLI 文档解析/编辑（argv 直 execve，非通用执行器） |
 | `present_artifacts` | `present_artifacts.py` | 展示 outputs 最终产物 |
-| 语义查询 MCP | `mcp_semantic_*` | 由 `mcp_servers/semantic_query_server/` 提供：`mcp_semantic_list_targets`、`mcp_semantic_query_dsl`、`mcp_semantic_query_sql`、`mcp_semantic_help`。工具要求插件技能 `semantic-query` |
-| 本体查询 MCP | `mcp_ontology_*` | 由 `mcp_servers/ontology_query_server/` 提供：`mcp_ontology_list_targets`、`mcp_ontology_query_dsl`、`mcp_ontology_query_sql`、`mcp_ontology_object_detail`、`mcp_ontology_help`。工具要求插件技能 `ontology-query` |
-| Dashboard MCP | `mcp_dashboard_*` | 独立 SQL 看板校验，由 `mcp_servers/dashboard_server/` 提供：`mcp_dashboard_validate`。工具要求插件技能 `dashboard-builder` |
+| 语义查询 MCP | `mcp_semantic_*` | 由主进程内置 MCP（`/mcp/semantic`）提供：`mcp_semantic_list_datasources`、`mcp_semantic_list_targets`、`mcp_semantic_query_dsl`、`mcp_semantic_query_sql`、`mcp_semantic_help`。工具要求插件技能 `semantic-query` |
+| 本体查询 MCP | `mcp_ontology_*` | 由主进程内置 MCP（`/mcp/ontology`）提供：`mcp_ontology_list_datasources`、`mcp_ontology_list_targets`、`mcp_ontology_query_dsl`、`mcp_ontology_query_sql`、`mcp_ontology_object_detail`、`mcp_ontology_help`。工具要求插件技能 `ontology-query` |
+| Dashboard MCP | `mcp_dashboard_*` | 由主进程内置 MCP（`/mcp/dashboard`）提供：`mcp_dashboard_list_datasources`、`mcp_dashboard_validate`。工具要求插件技能 `dashboard-builder` |
 | `ask_user_question` | `ask_user_question.py` | 向用户追问 |
 | `calculator`/`current_time` | 同名模块 | 基础工具 |
 

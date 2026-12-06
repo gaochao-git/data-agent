@@ -76,8 +76,8 @@
 ```text
 Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_types.yaml
       -> plugins/ontology-query 技能
-      -> mcp_ontology_query_dsl / mcp_ontology_object_detail（mcp_servers/ontology_query_server）
-      -> POST /internal/query/actions {action: ontology_query}
+      -> mcp_ontology_query_dsl / mcp_ontology_object_detail（主进程内置 MCP /mcp/ontology）
+      -> apps/chat_data_app/mcp/tools.py（直调 dispatch）
       -> services/ontology/query_actions.py
 ```
 

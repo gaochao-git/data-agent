@@ -1,1 +1,0 @@
-"""ChatData Dashboard MCP server."""

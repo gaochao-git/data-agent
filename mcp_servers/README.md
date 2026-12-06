@@ -12,9 +12,6 @@
 | `db_query_server` | `MCP_DB_QUERY_PORT`（3001） | `mcp_fault_db_db_query` | MySQL 只读诊断 |
 | `ssh_exec_server` | `MCP_SSH_EXEC_PORT`（3002） | `mcp_fault_ssh_ssh_exec` | Linux 只读巡检 |
 | `data_profiling_server` | `MCP_PORT`（3003） | `mcp_ontology_profiling_data_profiling` | 单物理库 MySQL/Hive 只读剖析 |
-| `semantic_query_server` | `QUERY_MCP_PORT`（3004） | `mcp_semantic_list_targets` / `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` / `mcp_semantic_help` | `plugins/semantic-query` 的语义查询边界 |
-| `ontology_query_server` | `QUERY_MCP_PORT`（3007） | `mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` / `mcp_ontology_object_detail` / `mcp_ontology_help` | `plugins/ontology-query` 的本体查询边界 |
-| `dashboard_server` | `DASHBOARD_MCP_PORT`（3006） | `mcp_dashboard_validate` | `plugins/dashboard-builder` 的独立 SQL 看板校验边界 |
 
 单工具命令模型：
 
@@ -88,11 +85,7 @@ ${CHAT_DATA_HOME}/logs/mcp_servers/<server_name>/YYYY-MM-DD.log
 ```bash
 mcp_servers/db_query_server/start.sh
 mcp_servers/ssh_exec_server/start.sh
-mcp_servers/semantic_query_server/start.sh
-mcp_servers/ontology_query_server/start.sh
-mcp_servers/dashboard_server/start.sh
 mcp_servers/data_profiling_server/start.sh
-mcp_servers/ontology_query_server/start.sh
 ```
 
 每个 server 都提供：
@@ -124,16 +117,6 @@ mcp_servers/ontology_query_server/start.sh
   `MCP_DIAG_SSH_*`。
 - `ssh_exec_server/.env`：`CHAT_DATA_HOME`、`MCP_SSH_EXEC_PORT`、
   JWT 公钥/audience、`MCP_DIAG_SSH_*`。
-- `semantic_query_server/.env`：`QUERY_MCP_PORT`、JWT 公钥/audience（`semantic`）、
-  `QUERY_DATASOURCE_ID`、
-  `MOCK_MEMBER_PERMISSIONS_JSON`、
-  `CHAT_DATA_INTERNAL_BASE_URL`、`CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
-- `dashboard_server/.env`：`DASHBOARD_MCP_PORT`、JWT 公钥/audience、
-  `DASHBOARD_DATASOURCE_ID`、`CHAT_DATA_INTERNAL_BASE_URL`、
-  `CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
-- `ontology_query_server/.env`：`QUERY_MCP_PORT`（3007）、JWT 公钥/audience（`ontology`）、
-  `QUERY_DATASOURCE_ID`、`CHAT_DATA_INTERNAL_BASE_URL`、
-  `CHAT_DATA_INTERNAL_SERVICE_TOKEN`。
 - `data_profiling_server/.env`：`MCP_HOST`、`MCP_PORT`、JWT 公钥/audience，
   以及当前实例唯一物理库的 `MCP_DATA_PROFILING_*` 连接、超时与行数配置。
 - `db_query_server/.env` 与 `ssh_exec_server/.env`：端口、JWT 公钥约束，以及各自的目标系统只读凭据。
@@ -162,23 +145,16 @@ JWT `iss` 在 ChatData 和所有 MCP Server 中固定为 `chatdata`，不再通�
 mcp_servers/
 ├── db_query_server/      # 独立代码、配置、依赖、日志与 MySQL 诊断工具
 ├── ssh_exec_server/      # 独立代码、配置、依赖、日志与 Linux 巡检工具
-├── semantic_query_server/# 语义查询边界
-├── ontology_query_server/# 本体查询边界
-├── dashboard_server/     # 独立代码、配置、依赖与 SQL 看板校验边界
 └── data_profiling_server/# 独立数据剖析 server
 ```
 
 ## 注意
 
-- 本机系统代理会劫持 localhost 请求（表现为 502）：Query MCP 联调时在自己的
+- 本机系统代理会劫持 localhost 请求（表现为 502）：联调本目录 server 时在自己的
   `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
-- 语义查询 MCP 由 `plugins/semantic-query`、本体查询 MCP 由 `plugins/ontology-query`
-  声明为 `required=true`；MCP 地址来自插件 manifest，JWT audience 固定取该 server 的 `id`
-  （`semantic` / `ontology`）。运行期连接、鉴权或工具枚举失败只跳过对应 MCP，
-  智能体仍可完成基础问答和其它可用工具调用。
-- Dashboard MCP 由 `plugins/dashboard-builder` 声明为 `required=true`；MCP 地址由插件
-  manifest 声明。看板卡片使用直接 SQL，
-  不接受语义模型 ID。
+- 语义查询、本体查询与看板校验 MCP 已由 ChatData 主进程内置
+  （`server/apps/chat_data_app/mcp/`，端点 `/mcp/semantic`、`/mcp/ontology`、
+  `/mcp/dashboard`），不再属于本目录。
 - fault-analysis 的 DB/SSH server 也必须配置 JWT 公钥验签；JWT audience 固定取
   各自 server 的 `id`。
 - 客户端为 `apps/agent_app/mcp/`（SDK 2.x 门面 `mode=auto`），
