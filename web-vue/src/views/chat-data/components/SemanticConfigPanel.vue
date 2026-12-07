@@ -785,6 +785,9 @@ const hasPhysicalColumn = (tableName: string, columnName: string) => {
 }
 
 const validateFieldRowsBeforeApply = () => {
+  // 表结构由父组件异步加载：未加载完成时无法判定字段是否存在，
+  // 直接报「已不在当前表结构」会误导用户，这里单独提示加载中。
+  if (props.tables.length === 0) return '表结构加载中，请稍后再试'
   const usedNames = new Set<string>()
   for (const row of fieldRows.value) {
     if (!row.isDimension) continue
@@ -1894,19 +1897,29 @@ const validateRelationshipIntegrity = (configId: string) => {
 watch(
   () => {
     const configId = activeConfig.value?.id || ''
-    const scope = configId ? getScopeEntries(configId) : []
-    return `${configId}::${scope.map(entry => `${entry.alias}:${entry.table}`).join(',')}`
+    if (!configId) return ''
+    // 表结构异步加载：必须把物理列纳入签名，否则首屏 tables 为空时构建的
+    // isMissingPhysical 标记在表结构返回后不会重建，误显示「字段已删除」。
+    // 用 JSON 序列化避免分隔符拼接带来的潜在碰撞。
+    const scope = getScopeEntries(configId)
+    return JSON.stringify({
+      configId,
+      scope: scope.map(entry => ({
+        alias: entry.alias,
+        table: entry.table,
+        columns: (getScopeTableInfo(entry)?.columns || []).map(col => col.name),
+      })),
+    })
   },
-  signature => {
-    if (!signature || signature.startsWith('::')) {
+  () => {
+    const configId = activeConfig.value?.id || ''
+    if (!configId) {
       fieldRows.value = []
       fieldRowsConfigId.value = null
       fieldRowsSnapshot.value = buildFieldRowsEditSignature([])
       columnDictVisibleMap.value = {}
       return
     }
-    const configId = signature.split('::')[0] || ''
-    if (!configId) return
     if (fieldRowsConfigId.value === configId && isFieldRowsDirty.value) {
       fieldRows.value = mergeFieldRowsWithDraft(buildFieldRows(configId))
       void refreshFieldColumnDictVisibleMap()

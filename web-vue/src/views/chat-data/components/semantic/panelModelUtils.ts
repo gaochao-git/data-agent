@@ -451,7 +451,8 @@ export const buildFieldRows = (configId: string, deps: BuildFieldRowsDeps): Fiel
       logicalType: row.logicalType || inferLogicalType(row.columnType || sourceInfo?.mysql_type || sourceInfo?.hive_type || sourceInfo?.type || ''),
       expression: row.expression || quoteIdentifier(row.sourceColumn || row.column),
       isCustom: true,
-      isMissingPhysical: !sourceInfo,
+      // 表结构尚未返回（tableInfo 为空）时无法判断列是否存在，不能误标「字段已删除」
+      isMissingPhysical: !!tableInfo && !sourceInfo,
     })
   })
   config.dimensions.forEach(d => {
@@ -459,6 +460,9 @@ export const buildFieldRows = (configId: string, deps: BuildFieldRowsDeps): Fiel
     if (!scopeAliasSet.has(tableAlias)) return
     const key = `${tableAlias}.${d.column}`
     if (!configuredKeys.has(key) || rows.some(row => getFieldRowAlias(row) === tableAlias && (row.sourceColumn || row.column) === d.column)) return
+    // 表结构尚未返回时表信息为空，标记为「未知」而不是「字段已删除」；
+    // 表结构已返回但缺该列时才是真正的物理字段缺失。
+    const tableInfo = deps.getScopeTableInfo({ table: d.table, alias: tableAlias })
     rows.push({
       key,
       table: d.table,
@@ -473,7 +477,7 @@ export const buildFieldRows = (configId: string, deps: BuildFieldRowsDeps): Fiel
       metadataSupplement: d.metadata_supplement || '',
       logicalType: d.logical_type || inferLogicalType(deps.getTableColumnType(d.table, d.column)),
       expression: d.expression || quoteIdentifier(d.column),
-      isMissingPhysical: true,
+      isMissingPhysical: !!tableInfo,
     })
   })
   return rows
