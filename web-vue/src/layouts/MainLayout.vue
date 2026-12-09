@@ -16,12 +16,13 @@ const showModuleSidebar = ref(false)
 
 // 顶部一级导航菜单
 const topMenuItems = [
-  { key: 'chatdata', label: '智能问数', icon: 'fa-chart-simple', path: '/chatdata' },
+  { key: 'chatdata', label: '四件套', icon: 'fa-chart-simple', path: '/chatdata' },
+  { key: 'chatdata-conversation', label: '数据智能体', icon: 'fa-comments', path: '/chatdata-conversation' },
 ]
 
 // 侧边栏菜单
 const sidebarMenu = [
-  { key: 'chatdata', label: '智能问数', icon: 'fa-chart-simple', path: '/chatdata' },
+  { key: 'chatdata', label: '四件套', icon: 'fa-chart-simple', path: '/chatdata' },
 ]
 
 // 兼容旧路由
@@ -30,6 +31,7 @@ const menuItems = topMenuItems
 // 当前激活的顶部菜单
 const activeTopMenu = computed(() => {
   const path = route.path
+  if (path.startsWith('/chatdata-conversation')) return 'chatdata-conversation'
   if (path.startsWith('/chatdata')) return 'chatdata'
   return 'chatdata'
 })
@@ -66,7 +68,8 @@ const toggleSidebar = () => {
 const navigateTo = (menuKey: string) => {
   const menuItem = topMenuItems.find(item => item.key === menuKey) || sidebarMenu.find(item => item.key === menuKey)
   if (menuItem) {
-    router.push({ path: menuItem.path })
+    // 保留 parentComponentName 等上下文参数，切换「智能问数 / 纯对话」时数据源口径一致
+    router.push({ path: menuItem.path, query: route.query })
     return
   }
 }

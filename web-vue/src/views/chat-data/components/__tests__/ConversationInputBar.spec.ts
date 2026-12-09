@@ -62,9 +62,6 @@ describe('ConversationInputBar actions', () => {
     })
 
     await wrapper.find('[title="模型设置"]').trigger('click')
-    const modelsEntry = wrapper.findAll('button')
-      .find(button => button.attributes('title') !== '模型设置' && button.text().startsWith('模型'))!
-    await modelsEntry.trigger('click')
     const optionB = wrapper.findAll('button').find(button => button.text() === '模型 B')!
     await optionB.trigger('click')
 
@@ -74,8 +71,7 @@ describe('ConversationInputBar actions', () => {
 })
 
 describe('ConversationInputBar thinking level menu', () => {
-  // 模型设置已重构为两级菜单（ModelPicker）：主面板「推理等级」行 → 二级档位列表，
-  // 档位按钮 title 前缀为「思考档位」。旧版开关（role="switch"）已被取代。
+  // 模型设置直接展示模型列表；悬浮模型行弹出能力卡，档位按钮 title 前缀为「思考档位」。
   const mountWithThinking = (
     enableDeepThinking: boolean | null,
     thinking: { mode: 'none' | 'optional' | 'forced'; efforts: string[]; default_on: boolean; default_effort: string | null },
@@ -95,9 +91,6 @@ describe('ConversationInputBar thinking level menu', () => {
 
   const openLevelList = async (wrapper: ReturnType<typeof mountWithThinking>) => {
     await wrapper.find('[title="模型设置"]').trigger('click')
-    const entry = wrapper.find('[data-model-picker-menu]').findAll('button')
-      .find(button => button.text().startsWith('推理等级'))
-    await entry!.trigger('click')
     return wrapper.find('[data-model-picker-menu]').findAll('button')
       .filter(button => (button.attributes('title') ?? '').startsWith('思考档位'))
   }
@@ -141,16 +134,18 @@ describe('ConversationInputBar thinking level menu', () => {
     expect(levels.map(button => button.text())).toEqual(['高'])
   })
 
-  it('disables the level entry for none models', async () => {
+  it('hides the level selector for none models', async () => {
     const wrapper = mountWithThinking(true, { mode: 'none', efforts: [], default_on: false, default_effort: null })
+
+    expect(wrapper.find('[title="模型设置"]').text()).not.toContain('关闭')
+    expect(wrapper.find('[title="模型设置"]').text()).not.toContain('开启')
 
     await wrapper.find('[title="模型设置"]').trigger('click')
 
-    // none 模型不支持思考：推理等级行禁用且显示「不支持」，二级列表不可进
-    const entry = wrapper.find('[data-model-picker-menu]').findAll('button')
-      .find(button => button.text().startsWith('推理等级'))
-    expect(entry!.attributes('disabled')).toBeDefined()
-    expect(entry!.text()).toContain('不支持')
+    // none 模型不支持思考：能力卡提示不支持，档位按钮不存在
+    expect(wrapper.find('[data-model-capability-card]').text()).toContain('不支持推理等级')
+    expect(wrapper.findAll('button')
+      .filter(button => (button.attributes('title') ?? '').startsWith('思考档位'))).toHaveLength(0)
   })
 })
 
@@ -176,11 +171,8 @@ describe('ConversationInputBar thinking effort selector', () => {
   })
 
   const openMenuAndFindSelector = async (wrapper: ReturnType<typeof mountWithEfforts>) => {
-    // 两级菜单：模型设置 → 推理等级 → 档位按钮 title 前缀「思考档位」
+    // 模型设置直接打开模型列表；档位按钮 title 前缀「思考档位」
     await wrapper.find('[title="模型设置"]').trigger('click')
-    const entry = wrapper.find('[data-model-picker-menu]').findAll('button')
-      .find(button => button.text().startsWith('推理等级'))
-    await entry!.trigger('click')
     return wrapper.find('[data-model-picker-menu]').findAll('button')
       .filter(button => (button.attributes('title') ?? '').startsWith('思考档位'))
   }

@@ -1,0 +1,95 @@
+/* 对话工作区与辅助查询工作区共用的侧栏/上下文选择样式。 */
+
+.sidebar-unified-shell {
+  height: 100%;
+  padding: 6px 16px 8px;
+  background: #fff;
+}
+
+/* 对话面板：会话行是"标题 + 右缘行内操作"的横向布局，
+   右内边距收窄到 8px，避免行内操作与侧栏右缘之间出现一条明显空白带。 */
+.sidebar-unified-shell--conversation {
+  padding-right: 8px;
+}
+
+.project-context-popover.el-popover.el-popper {
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 13%);
+}
+
+.project-context-popover button {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.project-context-tooltip.el-popper {
+  max-width: 320px;
+  line-height: 1.5;
+}
+
+.project-context-option {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  text-align: left;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.project-context-option:hover {
+  background: #f8fafc;
+}
+
+.project-context-option.is-selected {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+/* 拖拽时禁止文本选择（侧栏/面板共用的全局态） */
+body.is-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* 按钮默认样式重置（替代 Tailwind preflight）
+   :where() 让优先级为 0，Tailwind 工具类可以正常覆盖 */
+:where(.chatdata-root) button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* MessageBox 层级与宽度修复（对话工作区独立嵌入时同样需要） */
+.chatdata-message-box-overlay {
+  z-index: var(--z-messagebox-legacy-overlay) !important;
+}
+
+.chatdata-message-box {
+  z-index: var(--z-messagebox-legacy-box) !important;
+}
+
+.chatdata-message-box-wide {
+  --el-messagebox-width: 640px;
+}
+
+.chatdata-message-box-wide .el-message-box__message {
+  flex: 1;
+}
+
+.el-overlay.is-message-box {
+  z-index: var(--z-messagebox-overlay) !important;
+}

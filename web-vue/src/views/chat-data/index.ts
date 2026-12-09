@@ -31,3 +31,6 @@ export { default as ChatDataDialog } from './pages/ChatDataDialog.vue'
 
 // 导出悬浮窗组件（任意页面引入，可拖动、可缩放）
 export { default as ChatDataFloat } from './pages/ChatDataFloat.vue'
+
+// 导出单个数据智能体页面（只要对话页时直接引入）
+export { default as DataAgentPage } from './components/conversation/ChatDataConversation.vue'

@@ -514,7 +514,9 @@ def test_get_chat_data_model_options_exposes_thinking(monkeypatch, tmp_path):
     first, second = result["models"]
     assert first["is_default"] is True
     assert first["vlm"] is True  # 视觉能力随模型下发，前端选模型弹窗标注「视觉」
+    assert first["context_window"] == 256000  # 上下文窗口下发，前端悬浮卡展示
     assert "vlm" in second
+    assert second["context_window"] == 256000
     assert first["thinking"] == {
         "mode": "forced",
         "efforts": ["low", "medium", "high"],

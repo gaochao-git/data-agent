@@ -7,7 +7,9 @@
  * off 映射 enableDeepThinking=false，其余档映射 true + thinkingEffort。
  * allowEmpty=true 时模型可空（列表含「系统默认」项），用于定时任务。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+// 悬浮能力卡使用模块统一层级变量
+import '../styles/z-index.css'
 
 // 本地结构化类型：与 types 的 ChatDataModelOption 同构（外部类型不得进入 defineProps）
 interface ModelThinkingOption {
@@ -22,8 +24,10 @@ interface ModelOption {
   label: string
   /** 提供商；有值时展示为 provider/label，区分同名模型 */
   provider?: string
-  /** 是否接受图片视觉输入（/config 下发；true 时列表标注「视觉」） */
+  /** 是否接受图片视觉输入（/config 下发；悬浮能力卡展示「图片/无图片」） */
   vlm?: boolean
+  /** 上下文窗口（tokens，/config 下发；悬浮能力卡展示） */
+  context_window?: number
   is_default?: boolean
   /** 思考能力声明（/config 下发）；缺省按 optional 处理。 */
   thinking?: ModelThinkingOption
@@ -59,8 +63,6 @@ const LEVEL_LABELS: Record<string, string> = { off: '关闭', on: '开启', none
 
 const menuRef = ref<HTMLElement | null>(null)
 const menuOpen = ref(false)
-/** 两级筛选：null=主面板；'models'/'levels'=对应二级列表。打开与关闭时重置。 */
-const subView = ref<'models' | 'levels' | null>(null)
 
 /** 展示名：有提供商时用 provider/label 前缀，让用户知道模型来自哪个供应商。 */
 const displayLabel = (model: Pick<ModelOption, 'label' | 'provider'>) =>
@@ -114,36 +116,134 @@ const thinkingLevelLabel = computed(() => {
   return LEVEL_LABELS[currentThinkingLevel.value] ?? currentThinkingLevel.value
 })
 
-/** 推理等级行副值：不支持时占位文案。 */
-const levelEntryValue = computed(() => {
-  if (thinkingLevelOptions.value.length === 0) return '不支持'
-  return LEVEL_LABELS[currentThinkingLevel.value] ?? currentThinkingLevel.value
-})
-
-const openMenuPanel = () => {
-  if (props.isGenerating) return
-  subView.value = null
-  menuOpen.value = !menuOpen.value
+// ---- 模型能力卡（文本/图片、推理等级、上下文大小） ----
+const formatContextWindow = (value?: number) => {
+  if (!value || value <= 0) return '未配置'
+  if (value >= 1024 * 1024) {
+    const million = value / (1024 * 1024)
+    return `${Number.isInteger(million) ? million : million.toFixed(1)}M`
+  }
+  if (value >= 1024) return `${Math.round(value / 1024)}K`
+  return String(value)
 }
 
-const closeMenu = () => {
-  menuOpen.value = false
-  subView.value = null
+/** 单个模型可选的推理档位（与主面板口径一致）。 */
+const modelThinkingLevels = (model: ModelOption) => {
+  const thinking = model.thinking
+  if (!thinking || thinking.mode === 'none') return []
+  if (thinking.mode === 'forced') {
+    return thinking.efforts.length > 0 ? [...thinking.efforts] : ['on']
+  }
+  return [...new Set(['off', ...(thinking.efforts.length > 0 ? thinking.efforts : ['on'])])]
 }
 
-const selectModel = (modelId: string) => {
-  emit('update:selectedModel', modelId)
-  subView.value = null
+/** 单个模型当前生效档位：选中模型用用户选择，未选中模型用模型默认值。 */
+const modelCurrentThinkingLevel = (model: ModelOption) => {
+  const thinking = model.thinking
+  if (!thinking || thinking.mode === 'none') return ''
+  const isSelected = model.id === props.selectedModel
+  const displayOn = thinking.mode === 'forced'
+    ? true
+    : (isSelected ? (props.enableDeepThinking ?? !!thinking.default_on) : !!thinking.default_on)
+  if (!displayOn) return 'off'
+  if (thinking.efforts.length === 0) return 'on'
+  const effort = isSelected
+    ? (props.thinkingEffort ?? thinking.default_effort)
+    : thinking.default_effort
+  return effort ?? thinking.efforts[0]!
 }
 
-const selectThinkingLevel = (level: string) => {
+// 能力卡悬浮态：带延迟隐藏，避免指针跨过行间间隙时闪烁消失
+const hoveredModelId = ref('')
+let hoverHideTimer: ReturnType<typeof setTimeout> | null = null
+
+const clearHoverHideTimer = () => {
+  if (hoverHideTimer) {
+    clearTimeout(hoverHideTimer)
+    hoverHideTimer = null
+  }
+}
+
+// 能力卡固定宽度（须与模板 w-[248px] 同步）与相对模型行的间距
+const CAPABILITY_CARD_WIDTH = 248
+const CAPABILITY_CARD_GAP = 12
+/** 能力卡默认在行右侧；右侧空间不足时翻转到左侧，避免被 overflow-hidden 容器裁切。 */
+const cardOpenLeft = ref(false)
+
+/** 会裁剪横向溢出的 overflow 取值。 */
+const CLIPPING_OVERFLOW = new Set(['hidden', 'auto', 'scroll', 'clip'])
+
+/** 向上查找最近裁剪容器的右边界（含视口），用于判断行右侧的可用宽度。 */
+const resolveClipRight = (el: Element): number => {
+  let boundary = window.innerWidth
+  let node: Element | null = el.parentElement
+  while (node) {
+    const overflowX = window.getComputedStyle(node).overflowX
+    if (CLIPPING_OVERFLOW.has(overflowX)) {
+      const rect = node.getBoundingClientRect()
+      if (rect.width > 0) boundary = Math.min(boundary, rect.right)
+    }
+    node = node.parentElement
+  }
+  return boundary
+}
+
+const showModelCard = (modelId: string, event?: Event) => {
+  clearHoverHideTimer()
+  hoveredModelId.value = modelId
+  const rowEl = event?.currentTarget instanceof Element ? event.currentTarget : null
+  if (rowEl) {
+    const availableRight = resolveClipRight(rowEl) - rowEl.getBoundingClientRect().right
+    cardOpenLeft.value = availableRight < CAPABILITY_CARD_WIDTH + CAPABILITY_CARD_GAP
+  }
+}
+
+const scheduleHideModelCard = () => {
+  clearHoverHideTimer()
+  hoverHideTimer = setTimeout(() => {
+    hoveredModelId.value = ''
+  }, 140)
+}
+
+const hideModelCard = () => {
+  clearHoverHideTimer()
+  hoveredModelId.value = ''
+}
+
+const applyThinkingLevel = (level: string) => {
   if (level === 'off') {
     emit('update:enableDeepThinking', false)
     return
   }
   emit('update:enableDeepThinking', true)
   if (level !== 'on') emit('update:thinkingEffort', level)
-  subView.value = null
+}
+
+/** 在能力卡内切换档位：非当前选中的模型先切换模型，再应用档位。 */
+const selectModelThinkingLevel = (model: ModelOption, level: string) => {
+  closeMenu()
+  if (model.id === props.selectedModel) {
+    applyThinkingLevel(level)
+    return
+  }
+  // 父级切换模型时会重置思考意图，等这次重置完成后再落档位，避免首次点击被清空
+  emit('update:selectedModel', model.id)
+  void nextTick(() => applyThinkingLevel(level))
+}
+
+const openMenuPanel = () => {
+  if (props.isGenerating) return
+  menuOpen.value = !menuOpen.value
+}
+
+const closeMenu = () => {
+  menuOpen.value = false
+  hideModelCard()
+}
+
+const selectModel = (modelId: string) => {
+  emit('update:selectedModel', modelId)
+  closeMenu()
 }
 
 const handleDocumentClick = (event: MouseEvent) => {
@@ -159,6 +259,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleDocumentClick)
+  clearHoverHideTimer()
 })
 </script>
 
@@ -187,116 +288,140 @@ onBeforeUnmount(() => {
     <div
       v-if="menuOpen"
       data-model-picker-menu
-      class="absolute right-0 bottom-8 z-50 w-[280px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-gray-200 bg-white py-1 text-xs text-gray-600 shadow-lg"
+      class="absolute right-0 bottom-8 z-50 w-[280px] max-w-[calc(100vw-24px)] rounded-lg border border-gray-200 bg-white py-1 text-xs text-gray-600 shadow-lg"
       @click.stop
     >
-      <!-- 主面板：两行入口（模型 / 推理等级） -->
-      <template v-if="subView === null">
-        <button
-          type="button"
-          class="flex w-full items-center justify-between gap-2 border-none bg-transparent px-3 py-2 text-left text-xs text-gray-600 cursor-pointer hover:bg-gray-50"
-          @click="subView = 'models'"
-        >
-          <span class="shrink-0 whitespace-nowrap">模型</span>
-          <span class="flex min-w-0 items-center gap-1.5 text-gray-400">
-            <span class="max-w-[200px] truncate">{{ selectedModelLabel }}</span>
-            <i class="fa-solid fa-chevron-right text-[8px]"></i>
+      <!-- 模型列表：点击直接选择；悬浮行展示能力与推理等级 -->
+      <button
+        v-if="allowEmpty"
+        type="button"
+        :class="[
+          'flex w-full items-center justify-between gap-2 border-none bg-transparent px-3 py-1.5 text-left text-xs cursor-pointer',
+          !selectedModel ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:bg-gray-50'
+        ]"
+        @click="selectModel('')"
+      >
+        <span>系统默认</span>
+        <span class="flex shrink-0 items-center gap-2">
+          <span class="w-10 select-none text-right text-[10px] leading-none text-slate-400"></span>
+          <span class="flex w-3 justify-center">
+            <i v-if="!selectedModel" class="fa-solid fa-check text-[10px]"></i>
           </span>
-        </button>
+        </span>
+      </button>
+      <div v-for="m in modelOptions" :key="m.id" class="relative">
         <button
-          type="button"
-          :disabled="thinkingLevelOptions.length === 0"
-          :class="[
-            'flex w-full items-center justify-between gap-2 border-none bg-transparent px-3 py-2 text-left text-xs text-gray-600',
-            thinkingLevelOptions.length === 0 ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-gray-50'
-          ]"
-          @click="thinkingLevelOptions.length > 0 && (subView = 'levels')"
-        >
-          <span class="shrink-0 whitespace-nowrap">推理等级</span>
-          <span class="flex items-center gap-1.5 text-gray-400">
-            <span>{{ levelEntryValue }}</span>
-            <i class="fa-solid fa-chevron-right text-[8px]"></i>
-          </span>
-        </button>
-      </template>
-
-      <!-- 二级：模型列表 -->
-      <template v-else-if="subView === 'models'">
-        <button
-          type="button"
-          class="flex w-full items-center gap-1.5 border-none bg-transparent px-3 py-2 text-left text-[11px] text-gray-400 cursor-pointer hover:text-gray-600"
-          @click="subView = null"
-        >
-          <i class="fa-solid fa-chevron-left text-[8px]"></i>
-          <span>模型</span>
-        </button>
-        <button
-          v-if="allowEmpty"
-          type="button"
-          :class="[
-            'flex w-full items-center justify-between gap-2 border-none bg-transparent px-3 py-1.5 text-left text-xs cursor-pointer',
-            !selectedModel ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:bg-gray-50'
-          ]"
-          @click="selectModel('')"
-        >
-          <span>系统默认</span>
-          <i v-if="!selectedModel" class="fa-solid fa-check text-[10px]"></i>
-        </button>
-        <button
-          v-for="m in modelOptions"
-          :key="m.id"
           type="button"
           :class="[
             'flex w-full items-center justify-between gap-2 border-none bg-transparent px-3 py-1.5 text-left text-xs cursor-pointer',
             selectedModel === m.id ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:bg-gray-50'
           ]"
           @click="selectModel(m.id)"
+          @mouseenter="showModelCard(m.id, $event)"
+          @mouseleave="scheduleHideModelCard"
+          @focus="showModelCard(m.id, $event)"
+          @blur="scheduleHideModelCard"
         >
           <span class="truncate">{{ displayLabel(m) }}</span>
-          <span class="flex shrink-0 items-center gap-1.5">
-            <span
-              v-if="m.vlm"
-              class="rounded bg-emerald-50 px-1 py-0.5 text-[10px] leading-none text-emerald-600"
-              title="支持图片视觉输入"
-            >视觉</span>
-            <i v-if="selectedModel === m.id" class="fa-solid fa-check text-[10px]"></i>
+          <span class="flex shrink-0 items-center gap-2">
+            <span class="w-10 select-none text-right text-[10px] leading-none text-slate-400">
+              {{ m.context_window ? formatContextWindow(m.context_window) : '' }}
+            </span>
+            <span class="flex w-3 justify-center">
+              <i v-if="selectedModel === m.id" class="fa-solid fa-check text-[10px]"></i>
+            </span>
           </span>
         </button>
-        <div v-if="modelOptions.length === 0" class="px-3 py-2 text-xs text-gray-400">
-          暂无可用模型，请在大模型管理页添加
-        </div>
-      </template>
 
-      <!-- 二级：推理等级列表 -->
-      <template v-else>
-        <button
-          type="button"
-          class="flex w-full items-center gap-1.5 border-none bg-transparent px-3 py-2 text-left text-[11px] text-gray-400 cursor-pointer hover:text-gray-600"
-          @click="subView = null"
-        >
-          <i class="fa-solid fa-chevron-left text-[8px]"></i>
-          <span class="shrink-0 whitespace-nowrap">推理等级</span>
-        </button>
-        <button
-          v-for="level in thinkingLevelOptions"
-          :key="level"
-          type="button"
+        <!-- 悬浮能力卡：能力标签 + 推理等级直接切换 -->
+        <div
+          v-show="hoveredModelId === m.id"
+          data-model-capability-card
           :class="[
-            'flex w-full items-center justify-between gap-2 border-none bg-transparent px-3 py-1.5 text-left text-xs cursor-pointer',
-            currentThinkingLevel === level ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:bg-gray-50'
+            'model-capability-card absolute bottom-0 w-[248px] max-w-[calc(100vw-24px)] rounded-lg border border-gray-200 bg-white p-3 text-left shadow-xl',
+            cardOpenLeft ? 'right-full mr-3' : 'left-full ml-3',
           ]"
-          :title="`思考档位：${LEVEL_LABELS[level] ?? level}`"
-          @click="selectThinkingLevel(level)"
+          @click.stop
+          @mouseenter="clearHoverHideTimer()"
+          @mouseleave="scheduleHideModelCard"
+          @focusin="clearHoverHideTimer()"
+          @focusout="scheduleHideModelCard"
         >
-          <span>{{ LEVEL_LABELS[level] ?? level }}</span>
-          <i v-if="currentThinkingLevel === level" class="fa-solid fa-check text-[10px]"></i>
-        </button>
-      </template>
+          <!-- 指向模型行的箭头：右侧展开指向左，左侧翻转指向右 -->
+          <svg
+            v-if="!cardOpenLeft"
+            class="absolute -left-[7px] bottom-3.5 h-3 w-2 text-white"
+            viewBox="0 0 8 12"
+            aria-hidden="true"
+          >
+            <path d="M8 0 0 6l8 6V0Z" fill="currentColor" />
+            <path d="M8 0 0 6l8 6" fill="none" stroke="#e5e7eb" stroke-width="1" />
+          </svg>
+          <svg
+            v-else
+            class="absolute -right-[7px] bottom-3.5 h-3 w-2 text-white"
+            viewBox="0 0 8 12"
+            aria-hidden="true"
+          >
+            <path d="M0 0 8 6l-8 6V0Z" fill="currentColor" />
+            <path d="M0 0 8 6l-8 6" fill="none" stroke="#e5e7eb" stroke-width="1" />
+          </svg>
+          <div class="flex items-center justify-between gap-2">
+            <span class="truncate text-xs font-medium text-gray-800">{{ m.label }}</span>
+            <span
+              v-if="m.provider"
+              class="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] leading-none text-gray-500"
+            >{{ m.provider }}</span>
+          </div>
+
+          <div class="mt-2 flex flex-wrap gap-1">
+            <span class="inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] leading-none text-blue-600">
+              <i class="fa-solid fa-font text-[9px]"></i>文本
+            </span>
+            <span
+              :class="[
+                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] leading-none',
+                m.vlm ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'
+              ]"
+              :title="m.vlm ? '支持图片输入' : '不支持图片输入'"
+            >
+              <i class="fa-solid fa-image text-[9px]"></i>{{ m.vlm ? '图片' : '无图片' }}
+            </span>
+          </div>
+
+          <div class="mt-2.5 border-t border-gray-100 pt-2">
+            <div class="mb-1 text-[10px] text-gray-400">推理等级</div>
+            <div v-if="modelThinkingLevels(m).length > 0" class="flex flex-wrap gap-1">
+              <button
+                v-for="level in modelThinkingLevels(m)"
+                :key="level"
+                type="button"
+                :class="[
+                  'rounded border px-1.5 py-0.5 text-[10px] transition-colors',
+                  modelCurrentThinkingLevel(m) === level
+                    ? 'border-blue-200 bg-blue-50 text-blue-600'
+                    : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50'
+                ]"
+                :title="`思考档位：${LEVEL_LABELS[level] ?? level}`"
+                @click.stop="selectModelThinkingLevel(m, level)"
+              >{{ LEVEL_LABELS[level] ?? level }}</button>
+            </div>
+            <div v-else class="text-[10px] text-gray-400">不支持推理等级</div>
+          </div>
+        </div>
+      </div>
+      <div v-if="modelOptions.length === 0" class="px-3 py-2 text-xs text-gray-400">
+        暂无可用模型，请在大模型管理页添加
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.model-capability-card {
+  z-index: var(--z-floating-tip);
+}
+
 /* 窄容器下收紧触发文案宽度；容器由外层 ChatInputBox 声明 */
 @container (max-width: 560px) {
   .model-trigger-label {

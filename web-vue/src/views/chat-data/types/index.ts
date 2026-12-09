@@ -183,6 +183,8 @@ export interface ChatDataModelOption {
   provider?: string
   /** 是否接受图片视觉输入（/config 下发；true 时选择弹窗标注「视觉」） */
   vlm?: boolean
+  /** 上下文窗口（tokens，/config 下发；用于悬浮能力卡展示） */
+  context_window?: number
   value: string
   is_default?: boolean
   thinking?: ChatDataModelThinking

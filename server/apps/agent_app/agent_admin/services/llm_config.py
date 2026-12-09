@@ -684,8 +684,10 @@ def get_chat_data_model_options() -> dict[str, Any]:
                 "id": config["id"],
                 "label": str(config.get("display_name") or "") or str(config["id"]),
                 "provider": str(config.get("provider") or ""),
-                # 视觉能力随模型下发：前端选模型弹窗据此标注「视觉」，避免用户误选
+                # 视觉能力随模型下发：前端悬浮能力卡据此展示「图片/无图片」
                 "vlm": bool(config.get("vlm", True)),
+                # 上下文窗口随模型下发：前端悬浮能力卡展示上下文大小
+                "context_window": int(config.get("context_window") or 0),
                 "value": config["id"],
                 "is_default": config["id"] == default_model,
                 "thinking": {

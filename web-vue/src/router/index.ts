@@ -16,6 +16,12 @@ const router = createRouter({
           meta: { title: '智能问数' }
         },
         {
+          path: 'chatdata-conversation',
+          name: 'ChatDataConversation',
+          component: () => import('@/views/chat-data/pages/ChatDataConversationPreview.vue'),
+          meta: { title: '数据智能体' }
+        },
+        {
           path: 'test-dialog',
           name: 'TestDialog',
           component: () => import('@/views/TestChatDataDialog.vue'),
