@@ -42,8 +42,8 @@ class ProjectDao:
         owner_user_name: str,
         plugin_names_json: str,
         now: datetime,
-    ) -> tuple[ChatDataProject, ChatDataProjectMember]:
-        """原子创建项目与 owner 成员。"""
+    ) -> ChatDataProject:
+        """原子创建项目；负责人只是元信息，不自动授予成员权限。"""
         async with self._session_context() as session:
             project = ChatDataProject(
                 project_id=project_id,
@@ -61,27 +61,17 @@ class ProjectDao:
                 update_by=owner_user_id,
                 update_by_name=owner_user_name,
             )
-            owner = ChatDataProjectMember(
-                project_id=project_id,
-                user_id=owner_user_id,
-                user_name=owner_user_name,
-                delete_flag=0,
-                create_time=now,
-                update_time=now,
-                create_by=owner_user_id,
-                create_by_name=owner_user_name,
-                update_by=owner_user_id,
-                update_by_name=owner_user_name,
-            )
-            session.add_all([project, owner])
+            session.add(project)
             await session.flush()
-            return project, owner
+            return project
 
     async def list_all_for_user(
         self,
-        user_id: str,
+        user_name: str,
     ) -> list[tuple[ChatDataProject, ChatDataProjectMember | None]]:
         """返回后台可见的全部项目，并附带当前用户的成员记录（非成员为 None）。"""
+        if not str(user_name or "").strip():
+            return await self._list_projects_without_member()
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProject, ChatDataProjectMember)
@@ -89,7 +79,7 @@ class ProjectDao:
                     ChatDataProjectMember,
                     and_(
                         ChatDataProjectMember.project_id == ChatDataProject.project_id,
-                        ChatDataProjectMember.user_id == user_id,
+                        ChatDataProjectMember.user_name == user_name,
                         ChatDataProjectMember.delete_flag == 0,
                     ),
                 )
@@ -98,11 +88,25 @@ class ProjectDao:
             )
             return [(project, member) for project, member in result.all()]
 
+    async def _list_projects_without_member(
+        self,
+    ) -> list[tuple[ChatDataProject, ChatDataProjectMember | None]]:
+        """用户名缺失时只返回项目本身，不匹配任何成员关系。"""
+        async with self._session_context() as session:
+            result = await session.execute(
+                select(ChatDataProject)
+                .where(ChatDataProject.delete_flag == 0)
+                .order_by(ChatDataProject.update_time.desc(), ChatDataProject.id.desc())
+            )
+            return [(project, None) for project in result.scalars().all()]
+
     async def list_for_member(
         self,
-        user_id: str,
+        user_name: str,
     ) -> list[tuple[ChatDataProject, ChatDataProjectMember]]:
         """内连接成员表，只返回当前用户作为成员参与的项目。"""
+        if not str(user_name or "").strip():
+            return []
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProject, ChatDataProjectMember)
@@ -115,7 +119,7 @@ class ProjectDao:
                 )
                 .where(
                     ChatDataProject.delete_flag == 0,
-                    ChatDataProjectMember.user_id == user_id,
+                    ChatDataProjectMember.user_name == user_name,
                 )
                 .order_by(ChatDataProject.update_time.desc(), ChatDataProject.id.desc())
             )
@@ -227,12 +231,15 @@ class ProjectDao:
                 )
             )
 
-    async def get_member(self, project_id: str, user_id: str) -> ChatDataProjectMember | None:
+    async def get_member(self, project_id: str, user_name: str) -> ChatDataProjectMember | None:
+        # 空用户名必须视为非成员，避免匹配到历史空用户名行造成越权。
+        if not str(user_name or "").strip():
+            return None
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProjectMember).where(
                     ChatDataProjectMember.project_id == project_id,
-                    ChatDataProjectMember.user_id == user_id,
+                    ChatDataProjectMember.user_name == user_name,
                     ChatDataProjectMember.delete_flag == 0,
                 )
             )
@@ -254,40 +261,45 @@ class ProjectDao:
         self,
         *,
         project_id: str,
-        owner: ChatDataProjectMember,
         members: Sequence[dict[str, str]],
         operator_id: str,
         operator_name: str,
         now: datetime,
     ) -> None:
-        """整体替换成员；owner 行始终保留，已有行复活并更新用户名，未提交行软删。"""
+        """整体替换成员；已有行复活，未提交行软删，负责人没有保留特权。"""
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProjectMember).where(ChatDataProjectMember.project_id == project_id)
             )
-            existing = {row.user_id: row for row in result.scalars().all()}
-            desired = {
-                item["user_id"]: item for item in members if item.get("user_id") and item["user_id"] != owner.user_id
-            }
-            desired[owner.user_id] = {
-                "user_id": owner.user_id,
-                "user_name": owner.user_name,
-            }
-            for user_id, row in existing.items():
-                if user_id not in desired:
+            # 唯一键依赖 MySQL 默认大小写不敏感 collation，这里同样按 casefold
+            # 归一，避免仅大小写不同的用户名被当成两行写入后撞唯一键。
+            existing = {row.user_name.casefold(): row for row in result.scalars().all()}
+            desired: dict[str, dict[str, str]] = {}
+            for item in members:
+                user_name = str(item.get("user_name") or "").strip()
+                if user_name:
+                    desired.setdefault(
+                        user_name.casefold(),
+                        {
+                            "user_name": user_name,
+                            "remark_text": str(item.get("remark_text") or "").strip(),
+                        },
+                    )
+            for key, row in existing.items():
+                if key not in desired:
                     row.delete_flag = 1
                     row.update_time = now
                     row.update_by = operator_id
                     row.update_by_name = operator_name
-            for user_id, item in desired.items():
-                user_name = item.get("user_name") or ""
-                row = existing.get(user_id)
+            for key, item in desired.items():
+                user_name = item["user_name"]
+                row = existing.get(key)
                 if row is None:
                     session.add(
                         ChatDataProjectMember(
                             project_id=project_id,
-                            user_id=user_id,
                             user_name=user_name,
+                            remark_text=item["remark_text"],
                             delete_flag=0,
                             create_time=now,
                             update_time=now,
@@ -299,6 +311,7 @@ class ProjectDao:
                     )
                     continue
                 row.user_name = user_name
+                row.remark_text = item["remark_text"]
                 row.delete_flag = 0
                 row.update_time = now
                 row.update_by = operator_id

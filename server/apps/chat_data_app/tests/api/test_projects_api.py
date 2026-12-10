@@ -14,12 +14,12 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
             "is_member": True,
         }
 
-    async def list_authorized_projects(user_id):
-        assert user_id == "user_a"
+    async def list_authorized_projects(user_name):
+        assert user_name == "测试用户"
         return [{"project_id": "p1", "project_name": "支付监管", "is_member": True}]
 
-    async def list_projects(user_id):
-        assert user_id == "user_a"
+    async def list_projects(user_name):
+        assert user_name == "测试用户"
         return [{"project_id": "p1", "project_name": "支付监管", "is_member": False}]
 
     async def update_project(project_id, payload, *, user_id, user_name, allow_non_member=False):
@@ -85,7 +85,7 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
 
 
 def test_project_api_maps_permission_error(client, auth_headers, monkeypatch):
-    async def list_authorized_projects(_user_id):
+    async def list_authorized_projects(_user_name):
         raise project_service.ProjectPermissionError("无权访问项目")
 
     monkeypatch.setattr(project_service, "list_authorized_projects", list_authorized_projects)
@@ -94,49 +94,50 @@ def test_project_api_maps_permission_error(client, auth_headers, monkeypatch):
 
 
 def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monkeypatch):
-    async def list_project_files(project_id, *, user_id, allow_non_member=False):
-        assert (project_id, user_id, allow_non_member) == ("p1", "user_a", False)
+    async def list_project_files(project_id, *, user_name, allow_non_member=False):
+        assert (project_id, user_name, allow_non_member) == ("p1", "测试用户", False)
         return [{"path": "AGENTS.md", "size": 6, "update_time": "2026-12-03 10:00:00"}]
 
-    async def list_project_directories(project_id, *, user_id, allow_non_member=False):
-        assert (project_id, user_id, allow_non_member) == ("p1", "user_a", False)
+    async def list_project_directories(project_id, *, user_name, allow_non_member=False):
+        assert (project_id, user_name, allow_non_member) == ("p1", "测试用户", False)
         return [{"path": "references"}]
 
-    async def read_project_file_content(project_id, *, file_path, user_id, allow_non_member=False):
-        assert (project_id, file_path, user_id, allow_non_member) == ("p1", "AGENTS.md", "user_a", False)
+    async def read_project_file_content(project_id, *, file_path, user_name, allow_non_member=False):
+        assert (project_id, file_path, user_name, allow_non_member) == ("p1", "AGENTS.md", "测试用户", False)
         return {"path": "AGENTS.md", "content": "规则", "size": 6}
 
     async def write_project_file(
-        project_id, *, file_path, content, original_path, user_id, user_name="", allow_non_member=False
+        project_id, *, file_path, content, original_path, user_id, user_name, allow_non_member=False
     ):
-        assert (project_id, file_path, content, original_path, user_id, allow_non_member) == (
+        assert (project_id, file_path, content, original_path, user_id, user_name, allow_non_member) == (
             "p1",
             "AGENTS.md",
             "新规则",
             "old.md",
             "user_a",
+            "测试用户",
             True,
         )
         return {"path": "AGENTS.md", "size": 9, "update_time": "2026-12-03 10:05:00"}
 
-    async def delete_project_file(project_id, *, file_path, user_id, allow_non_member=False):
-        assert (project_id, file_path, user_id, allow_non_member) == ("p1", "AGENTS.md", "user_a", True)
+    async def delete_project_file(project_id, *, file_path, user_name, allow_non_member=False):
+        assert (project_id, file_path, user_name, allow_non_member) == ("p1", "AGENTS.md", "测试用户", True)
 
-    async def create_project_directory(project_id, *, directory_path, user_id, allow_non_member=False):
-        assert (project_id, directory_path, user_id, allow_non_member) == (
+    async def create_project_directory(project_id, *, directory_path, user_name, allow_non_member=False):
+        assert (project_id, directory_path, user_name, allow_non_member) == (
             "p1",
             "references/空目录",
-            "user_a",
+            "测试用户",
             True,
         )
         return {"path": "references/空目录"}
 
-    async def move_project_node(project_id, *, source_path, target_path, user_id, allow_non_member=False):
-        assert (project_id, source_path, target_path, user_id, allow_non_member) == (
+    async def move_project_node(project_id, *, source_path, target_path, user_name, allow_non_member=False):
+        assert (project_id, source_path, target_path, user_name, allow_non_member) == (
             "p1",
             "references",
             "archive/references",
-            "user_a",
+            "测试用户",
             True,
         )
         return {
@@ -145,8 +146,8 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
             "node_type": "dir",
         }
 
-    async def delete_project_directory(project_id, *, directory_path, user_id, allow_non_member=False):
-        assert (project_id, directory_path, user_id, allow_non_member) == ("p1", "archive", "user_a", True)
+    async def delete_project_directory(project_id, *, directory_path, user_name, allow_non_member=False):
+        assert (project_id, directory_path, user_name, allow_non_member) == ("p1", "archive", "测试用户", True)
 
     monkeypatch.setattr(project_service, "list_project_files", list_project_files)
     monkeypatch.setattr(project_service, "list_project_directories", list_project_directories)
@@ -206,7 +207,7 @@ def test_project_file_api_uses_single_file_endpoints(client, auth_headers, monke
 
 def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatch):
     async def write_project_file(
-        project_id, *, file_path, content, original_path, user_id, user_name="", allow_non_member=False
+        project_id, *, file_path, content, original_path, user_id, user_name, allow_non_member=False
     ):
         raise project_service.ProjectFileConflictError("项目文件正在写入，请稍后重试")
 
@@ -224,11 +225,11 @@ def test_project_file_conflict_returns_http_409(client, auth_headers, monkeypatc
 def test_project_office_preview_api_reuses_renderer(client, auth_headers, monkeypatch):
     target_path = Path("/tmp/report.docx")
 
-    async def resolve_preview_file(project_id, *, file_path, user_id, allow_non_member=False):
-        assert (project_id, file_path, user_id, allow_non_member) == (
+    async def resolve_preview_file(project_id, *, file_path, user_name, allow_non_member=False):
+        assert (project_id, file_path, user_name, allow_non_member) == (
             "p1",
             "references/report.docx",
-            "user_a",
+            "测试用户",
             False,
         )
         return target_path

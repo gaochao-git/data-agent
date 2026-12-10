@@ -73,7 +73,7 @@ def create_project_permission_middleware() -> AgentMiddleware:
         try:
             await authorize_tool_call(
                 project_id,
-                user_id=str(context.get("user_id") or "").strip(),
+                user_name=str(context.get("operator_name") or "").strip(),
             )
         except ProjectAccessDeniedError as exc:
             return _deny_message(request, str(exc))

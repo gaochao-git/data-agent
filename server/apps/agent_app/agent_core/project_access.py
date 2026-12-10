@@ -12,11 +12,11 @@ def register_project_access(provider: ProjectAccessPort) -> None:
     _provider = provider
 
 
-async def authorize_tool_call(project_id: str, *, user_id: str) -> None:
+async def authorize_tool_call(project_id: str, *, user_name: str) -> None:
     if _provider is None:
         raise RuntimeError("Agent 项目权限尚未装配")
     try:
-        await _provider.authorize_tool_call(project_id, user_id=user_id)
+        await _provider.authorize_tool_call(project_id, user_name=user_name)
     except ProjectAccessDeniedError:
         raise
     except Exception as exc:

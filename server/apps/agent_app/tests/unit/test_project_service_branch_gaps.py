@@ -58,11 +58,27 @@ def project_db(monkeypatch, tmp_path):
 
 
 async def _create(project_db, name: str, **kwargs) -> dict:
-    return await project_service.create_project(
+    # 负责人不再自动拥有权限，测试默认把创建人显式加为成员。
+    created = await project_service.create_project(
         ProjectCreateRequest(project_name=name, **kwargs),
         user_id="u1",
         user_name="用户一",
     )
+    await project_service.replace_project_members(
+        created["project_id"],
+        [ProjectMemberItem(user_name="用户一")],
+        user_id="u1",
+        user_name="用户一",
+    )
+    return created
+
+
+@pytest.mark.asyncio
+async def test_empty_username_is_never_treated_as_member(project_db):
+    created = await _create(project_db, "空用户名")
+    with pytest.raises(project_service.ProjectPermissionError):
+        await project_service.get_runtime_context(created["project_id"], user_name="")
+    assert await project_service.list_authorized_projects("") == []
 
 
 # ---------------------------------------------------------------------------
@@ -570,28 +586,28 @@ async def test_list_and_read_endpoints_handle_missing_and_forbidden(project_db):
     project_id = created["project_id"]
 
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.list_project_files("missing", user_id="u1")
+        await project_service.list_project_files("missing", user_name="用户一")
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.list_project_directories("missing", user_id="u1")
+        await project_service.list_project_directories("missing", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.list_project_directories(project_id, user_id="outsider")
+        await project_service.list_project_directories(project_id, user_name="外部用户")
     assert (
         await project_service.list_project_directories(
             project_id,
-            user_id="outsider",
+            user_name="外部用户",
             allow_non_member=True,
         )
         == []
     )
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.read_project_file_content("missing", file_path="a.md", user_id="u1")
+        await project_service.read_project_file_content("missing", file_path="a.md", user_name="用户一")
     with pytest.raises(project_service.ProjectValidationError, match="项目文件不存在"):
-        await project_service.read_project_file_content(project_id, file_path="missing.md", user_id="u1")
+        await project_service.read_project_file_content(project_id, file_path="missing.md", user_name="用户一")
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.export_project_zip("missing", user_id="u1")
+        await project_service.export_project_zip("missing", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.export_project_zip(project_id, user_id="outsider")
-    assert await project_service.export_project_zip(project_id, user_id="outsider", allow_non_member=True)
+        await project_service.export_project_zip(project_id, user_name="外部用户")
+    assert await project_service.export_project_zip(project_id, user_name="外部用户", allow_non_member=True)
 
 
 @pytest.mark.asyncio
@@ -600,13 +616,17 @@ async def test_write_and_delete_file_missing_and_race(project_db, monkeypatch):
     project_id = created["project_id"]
 
     with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.write_project_file(project_id, file_path="a.md", content="a", user_id="outsider")
+        await project_service.write_project_file(
+            project_id, file_path="a.md", content="a", user_id="outsider", user_name="外部用户"
+        )
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.write_project_file("missing", file_path="a.md", content="a", user_id="u1")
+        await project_service.write_project_file(
+            "missing", file_path="a.md", content="a", user_id="u1", user_name="用户一"
+        )
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.delete_project_file("missing", file_path="a.md", user_id="u1")
+        await project_service.delete_project_file("missing", file_path="a.md", user_name="用户一")
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.create_project_directory("missing", directory_path="dir", user_id="u1")
+        await project_service.create_project_directory("missing", directory_path="dir", user_name="用户一")
 
     project = await project_service.project_dao.get_project(project_id)
     calls = {"count": 0}
@@ -620,7 +640,9 @@ async def test_write_and_delete_file_missing_and_race(project_db, monkeypatch):
 
     monkeypatch.setattr(project_service.project_dao, "get_project", disappearing)
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.write_project_file(project_id, file_path="a.md", content="a", user_id="u1")
+        await project_service.write_project_file(
+            project_id, file_path="a.md", content="a", user_id="u1", user_name="用户一"
+        )
     monkeypatch.setattr(project_service.project_dao, "get_project", real_get)
 
 
@@ -632,7 +654,7 @@ async def test_directory_count_limit(project_db, monkeypatch):
         await project_service.create_project_directory(
             created["project_id"],
             directory_path="blocked",
-            user_id="u1",
+            user_name="用户一",
         )
 
 
@@ -642,20 +664,20 @@ async def test_move_and_delete_directory_permission_errors(project_db):
     project_id = created["project_id"]
 
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.move_project_node("missing", source_path="a.md", target_path="b.md", user_id="u1")
+        await project_service.move_project_node("missing", source_path="a.md", target_path="b.md", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.move_project_node(
             project_id,
             source_path="a.md",
             target_path="b.md",
-            user_id="outsider",
+            user_name="外部用户",
         )
     with pytest.raises(project_service.ProjectValidationError, match="项目文件或目录不存在"):
         await project_service.move_project_node(
             project_id,
             source_path="missing.md",
             target_path="b.md",
-            user_id="outsider",
+            user_name="外部用户",
             allow_non_member=True,
         )
     with pytest.raises(project_service.ProjectValidationError, match="不能相同"):
@@ -663,17 +685,17 @@ async def test_move_and_delete_directory_permission_errors(project_db):
             project_id,
             source_path="AGENTS.md",
             target_path="AGENTS.md",
-            user_id="u1",
+            user_name="用户一",
         )
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.delete_project_directory("missing", directory_path="docs", user_id="u1")
+        await project_service.delete_project_directory("missing", directory_path="docs", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.delete_project_directory(project_id, directory_path="docs", user_id="outsider")
+        await project_service.delete_project_directory(project_id, directory_path="docs", user_name="外部用户")
     with pytest.raises(project_service.ProjectValidationError, match="项目目录不存在"):
         await project_service.delete_project_directory(
             project_id,
             directory_path="docs",
-            user_id="outsider",
+            user_name="外部用户",
             allow_non_member=True,
         )
 
@@ -683,10 +705,10 @@ async def test_member_validation_and_missing_project(project_db, monkeypatch):
     created = await _create(project_db, "成员校验")
     project_id = created["project_id"]
 
-    with pytest.raises(project_service.ProjectValidationError, match="user_id 不能为空"):
+    with pytest.raises(project_service.ProjectValidationError, match="成员用户名不能为空"):
         await project_service.replace_project_members(
             project_id,
-            [ProjectMemberItem.model_construct(user_id="", user_name="无名", role="member")],
+            [ProjectMemberItem.model_construct(user_name="", role="member")],
             user_id="u1",
             user_name="用户一",
         )
@@ -698,12 +720,31 @@ async def test_member_validation_and_missing_project(project_db, monkeypatch):
             user_name="用户一",
         )
 
-    async def missing_owner(_project_id, _user_id):
-        return None
 
-    monkeypatch.setattr(project_service.project_dao, "get_member", missing_owner)
-    with pytest.raises(project_service.ProjectValidationError, match="owner 成员记录缺失"):
-        await project_service.replace_project_members(project_id, [], user_id="u1", user_name="用户一")
+def test_normalize_member_items_deduplicates_case_insensitively():
+    rows = project_service._normalize_member_items(
+        [
+            ProjectMemberItem.model_construct(user_name="Zhang", role="member"),
+            ProjectMemberItem.model_construct(user_name="  zhang ", role="member"),
+        ]
+    )
+
+    assert rows == [{"user_name": "Zhang", "remark_text": ""}]
+
+
+@pytest.mark.asyncio
+async def test_member_remark_round_trips(project_db):
+    created = await _create(project_db, "成员备注")
+    await project_service.replace_project_members(
+        created["project_id"],
+        [ProjectMemberItem(user_name="张三", remark_text=" 临时授权 ")],
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    members = await project_service.list_project_members(created["project_id"])
+    assert members[0]["user_name"] == "张三"
+    assert members[0]["remark_text"] == "临时授权"
 
 
 @pytest.mark.asyncio
@@ -712,20 +753,20 @@ async def test_runtime_and_preview_missing_and_permission(project_db):
     project_id = created["project_id"]
 
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.resolve_project_for_conversation("missing", user_id="u1")
+        await project_service.resolve_project_for_conversation("missing", user_name="用户一")
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.get_runtime_context("missing", user_id="u1")
+        await project_service.get_runtime_context("missing", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
-        await project_service.get_runtime_context(project_id, user_id="outsider")
-    assert await project_service.get_runtime_context("", user_id="u1") is None
+        await project_service.get_runtime_context(project_id, user_name="外部用户")
+    assert await project_service.get_runtime_context("", user_name="用户一") is None
 
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.resolve_project_office_preview_file("missing", file_path="a.docx", user_id="u1")
+        await project_service.resolve_project_office_preview_file("missing", file_path="a.docx", user_name="用户一")
     with pytest.raises(project_service.ProjectValidationError, match="项目文件不存在"):
         await project_service.resolve_project_office_preview_file(
             project_id,
             file_path="missing.docx",
-            user_id="u1",
+            user_name="用户一",
         )
 
 

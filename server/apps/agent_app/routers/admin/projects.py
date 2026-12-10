@@ -81,11 +81,11 @@ def _unexpected_error(exc: Exception, log_message: str, user_message: str, code:
 
 async def _project_list_response(request: Request, *, allow_non_member: bool) -> JSONResponse:
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         projects = (
-            await project_service.list_projects(user_id)
+            await project_service.list_projects(user_name)
             if allow_non_member
-            else await project_service.list_authorized_projects(user_id)
+            else await project_service.list_authorized_projects(user_name)
         )
         return business_response(data={"projects": projects}, msg="获取成功")
     except project_service.ProjectError as exc:
@@ -101,10 +101,10 @@ async def _project_list_response(request: Request, *, allow_non_member: bool) ->
 
 async def _project_detail_response(project_id: str, request: Request, *, allow_non_member: bool) -> JSONResponse:
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         data = await project_service.get_project_detail(
             project_id,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=allow_non_member,
         )
         return business_response(data=data, msg="获取成功")
@@ -122,15 +122,15 @@ async def _project_detail_response(project_id: str, request: Request, *, allow_n
 async def _project_files_response(project_id: str, request: Request, *, allow_non_member: bool) -> JSONResponse:
     """项目文件与目录清单：文件只给元信息，正文按文件单独拉取。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         files = await project_service.list_project_files(
             project_id,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=allow_non_member,
         )
         directories = await project_service.list_project_directories(
             project_id,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=allow_non_member,
         )
         return business_response(data={"files": files, "directories": directories}, msg="获取成功")
@@ -154,11 +154,11 @@ async def _project_file_content_response(
 ) -> JSONResponse:
     """读取单个项目文件正文；文本返回原文，二进制返回 base64 数据封装。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         data = await project_service.read_project_file_content(
             project_id,
             file_path=file_path,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=allow_non_member,
         )
         return business_response(data=data, msg="获取成功")
@@ -182,11 +182,11 @@ async def _project_office_preview_response(
 ) -> JSONResponse:
     """渲染项目内 Office 文件的 HTML 预览，复用工作区 OfficeCLI 引擎。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         target = await project_service.resolve_project_office_preview_file(
             project_id,
             file_path=file_path,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=allow_non_member,
         )
         preview = await render_skill_office_preview(
@@ -214,10 +214,10 @@ async def _project_office_preview_response(
 async def _project_export_response(project_id: str, request: Request, *, allow_non_member: bool) -> Response:
     """导出项目文件为 zip，保留完整目录结构与空目录。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         data, filename = await project_service.export_project_zip(
             project_id,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=allow_non_member,
         )
     except project_service.ProjectError as exc:
@@ -347,11 +347,11 @@ async def write_project_file(
 async def delete_project_file(project_id: str, file_path: str, request: Request) -> JSONResponse:
     """删除单个项目文件。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         await project_service.delete_project_file(
             project_id,
             file_path=file_path,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=True,
         )
         return business_response(msg="文件已删除")
@@ -374,11 +374,11 @@ async def create_project_directory(
 ) -> JSONResponse:
     """创建项目目录。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         data = await project_service.create_project_directory(
             project_id,
             directory_path=payload.path,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=True,
         )
         return business_response(data=data, msg="目录已创建")
@@ -401,12 +401,12 @@ async def move_project_node(
 ) -> JSONResponse:
     """移动或重命名项目文件、目录。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         data = await project_service.move_project_node(
             project_id,
             source_path=payload.source_path,
             target_path=payload.target_path,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=True,
         )
         return business_response(data=data, msg="项目文件或目录已移动")
@@ -429,11 +429,11 @@ async def delete_project_directory(
 ) -> JSONResponse:
     """递归删除项目目录。"""
     try:
-        user_id, _ = _operator(request)
+        _, user_name = _operator(request)
         await project_service.delete_project_directory(
             project_id,
             directory_path=directory_path,
-            user_id=user_id,
+            user_name=user_name,
             allow_non_member=True,
         )
         return business_response(msg="目录已删除")

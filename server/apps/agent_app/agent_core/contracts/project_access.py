@@ -10,7 +10,7 @@ class ProjectAccessDeniedError(RuntimeError):
 
 
 class ProjectAccessPort(Protocol):
-    async def authorize_tool_call(self, project_id: str, *, user_id: str) -> None: ...
+    async def authorize_tool_call(self, project_id: str, *, user_name: str) -> None: ...
 
 
 __all__ = ["ProjectAccessDeniedError", "ProjectAccessPort"]

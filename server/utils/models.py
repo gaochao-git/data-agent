@@ -92,8 +92,8 @@ class ChatDataProjectMember(Base):
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     project_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
-    user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
     user_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    remark_text: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(
@@ -105,8 +105,8 @@ class ChatDataProjectMember(Base):
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("project_id", "user_id", name="uniq_project_member"),
-        Index("idx_project_member_user", "user_id", "delete_flag"),
+        UniqueConstraint("project_id", "user_name", name="uniq_project_member"),
+        Index("idx_project_member_name", "user_name", "delete_flag"),
     )
 
 

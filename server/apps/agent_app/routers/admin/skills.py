@@ -33,6 +33,7 @@ async def list_skills(
     try:
         user = _get_current_user(request)
         user_id = str(user.user_id).strip()
+        user_name = str(user.username or "").strip()
         normalized_scope = str(scope or "all").strip().lower()
         if normalized_scope not in {"all", "favorites", "mine", "system", "runtime"}:
             normalized_scope = "all"
@@ -40,7 +41,7 @@ async def list_skills(
         if normalized_scope == "runtime":
             runtime_project_id = str(project_id or "").strip()
             project_context = (
-                await project_service.get_runtime_context(runtime_project_id, user_id=user_id)
+                await project_service.get_runtime_context(runtime_project_id, user_name=user_name)
                 if runtime_project_id
                 else None
             )

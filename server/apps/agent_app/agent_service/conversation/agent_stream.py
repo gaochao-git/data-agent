@@ -1516,13 +1516,14 @@ async def _admit_adopted_messages(
 async def _resolve_project_runtime_context(
     conversation_id: str,
     user_id: str,
+    user_name: str,
 ) -> ProjectRuntimeContext | None:
     """从会话绑定恢复项目当前配置；绑定不存在时保持旧链路。"""
     binding = await conversation_service.get_project_binding(conversation_id, user_id)
     if binding is None:
         return None
     try:
-        return await project_service.get_runtime_context(binding, user_id=user_id)
+        return await project_service.get_runtime_context(binding, user_name=user_name)
     except project_service.ProjectNotFoundError:
         # datasource_id 是项目 ID 的临时承载列；查不到项目时按旧数据源绑定处理。
         return None
@@ -1554,7 +1555,11 @@ async def _prepare_chat_data_run(
     req: AgentStreamRequest,
     log_phase: Callable[[str], None],
 ) -> _ChatDataRunPreparation:
-    project_context = await _resolve_project_runtime_context(req.thread_id, req.user_id or "system")
+    project_context = await _resolve_project_runtime_context(
+        req.thread_id,
+        req.user_id or "system",
+        str(req.username or "").strip(),
+    )
     hot_defaults, created_date, file_attachments = await asyncio.gather(
         get_subagent_hot_defaults(),
         _resolve_workspace_created_date(req.thread_id, req.user_id),
@@ -1990,4 +1995,3 @@ async def resume_chat_data_question_handler(
             "X-ChatData-Run-Id": run_id,
         },
     )
-

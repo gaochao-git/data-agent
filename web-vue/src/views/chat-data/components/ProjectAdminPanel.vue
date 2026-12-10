@@ -72,6 +72,13 @@ interface PendingUploadFile {
   relativePath: string
 }
 
+interface MemberRow extends ChatDataProjectMemberPayload {
+  create_by_name?: string
+  update_by_name?: string
+  create_time?: string
+  update_time?: string
+}
+
 const PROJECT_FILE_TREE_DEFAULT_WIDTH = 300
 const PROJECT_FILE_TREE_MIN_WIDTH = 220
 const PROJECT_FILE_TREE_MAX_WIDTH = 640
@@ -89,16 +96,29 @@ const members = ref<ChatDataProjectMember[]>([])
 const activeTab = ref<DetailTab>('overview')
 const editorRef = ref<InstanceType<typeof ProjectEditorDialog> | null>(null)
 
-const memberRows = ref<ChatDataProjectMemberPayload[]>([])
-const membersDirty = ref(false)
+const memberRows = ref<MemberRow[]>([])
+// 成员表客户端分页：成员量级有限，接口一次性返回全量。
+const memberPage = ref(1)
+const memberPageSize = ref(10)
+const pagedMemberRows = computed(() => {
+  const start = (memberPage.value - 1) * memberPageSize.value
+  return memberRows.value.slice(start, start + memberPageSize.value)
+})
+watch(
+  () => memberRows.value.length,
+  length => {
+    const maxPage = Math.max(1, Math.ceil(length / memberPageSize.value))
+    if (memberPage.value > maxPage) memberPage.value = maxPage
+  }
+)
 const savingMembers = ref(false)
 const deletingProject = ref(false)
 const exportingProject = ref(false)
 const memberDialogVisible = ref(false)
 const editingMemberIndex = ref<number | null>(null)
 const memberForm = reactive<ChatDataProjectMemberPayload>({
-  user_id: '',
-  user_name: ''
+  user_name: '',
+  remark_text: ''
 })
 
 const selectedProjectFilePath = ref('')
@@ -296,12 +316,6 @@ const selectedProjectOfficePreviewKey = computed(() =>
 )
 const canManageProject = computed(() => Boolean(project.value))
 const canManageProjectFiles = computed(() => Boolean(project.value))
-const ownerMember = computed(() =>
-  memberRows.value.find(item => item.user_id === project.value?.owner_user_id) || null
-)
-const manageableMemberRows = computed(() =>
-  memberRows.value.filter(item => item.user_id !== project.value?.owner_user_id)
-)
 
 watch(
   () => [selectedProjectId.value, selectedProjectFilePath.value] as const,
@@ -382,7 +396,7 @@ const clearProject = () => {
   activeDirectoryPath.value = ''
   members.value = []
   memberRows.value = []
-  membersDirty.value = false
+  memberPage.value = 1
 }
 
 const loadProjectData = async (projectId: string) => {
@@ -403,11 +417,8 @@ const loadProjectData = async (projectId: string) => {
     projectFileViewMode.value = 'preview'
     members.value =
       membersRes.status === 'success' ? membersRes.data.members || [] : []
-    memberRows.value = members.value.map(item => ({
-      user_id: item.user_id,
-      user_name: item.user_name
-    }))
-    membersDirty.value = false
+    memberRows.value = members.value.map(item => ({ ...item }))
+    memberPage.value = 1
     selectedProjectId.value = projectId
   } catch (err) {
     console.error('获取项目详情失败:', err)
@@ -419,10 +430,6 @@ const loadProjectData = async (projectId: string) => {
 }
 
 const loadProjects = async (preferredProjectId = '') => {
-  if (membersDirty.value && !preferredProjectId) {
-    const confirmed = await confirmDiscardMembers()
-    if (!confirmed) return
-  }
   loading.value = true
   try {
     const res = await listAdminProjects()
@@ -454,30 +461,14 @@ const ensureLoaded = () => {
   void loadProjects()
 }
 
-const confirmDiscardMembers = async (): Promise<boolean> => {
-  if (!membersDirty.value) return true
-  try {
-    await ElMessageBox.confirm(
-      '成员修改尚未保存，继续操作将丢失这些修改。确定继续？',
-      '未保存的成员修改',
-      { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' }
-    )
-    return true
-  } catch {
-    return false
-  }
-}
-
 const selectProject = async (item: ChatDataProject) => {
   if (item.project_id === selectedProjectId.value) return
-  if (!(await confirmDiscardMembers())) return
   if (!(await confirmDiscardProjectFileEdit())) return
   activeTab.value = 'overview'
   await loadProjectData(item.project_id)
 }
 
 const refreshCurrent = async () => {
-  if (!(await confirmDiscardMembers())) return
   if (!(await confirmDiscardProjectFileEdit())) return
   if (selectedProjectId.value) {
     await loadProjectData(selectedProjectId.value)
@@ -1086,12 +1077,9 @@ const handleProjectTreeDrop = (event: DragEvent) => {
 }
 
 const resetMemberForm = () => {
-  memberForm.user_id = ''
   memberForm.user_name = ''
+  memberForm.remark_text = ''
 }
-
-const isProjectOwnerMember = (row: ChatDataProjectMemberPayload | undefined): boolean =>
-  Boolean(row && project.value && row.user_id === project.value.owner_user_id)
 
 const openAddMember = () => {
   editingMemberIndex.value = null
@@ -1099,76 +1087,86 @@ const openAddMember = () => {
   memberDialogVisible.value = true
 }
 
-const openEditMember = (index: number) => {
-  const row = memberRows.value[index]
-  if (!row || isProjectOwnerMember(row)) return
+const openEditMember = (row: MemberRow) => {
+  const index = memberRows.value.indexOf(row)
+  if (index < 0) return
   editingMemberIndex.value = index
-  memberForm.user_id = row.user_id
   memberForm.user_name = row.user_name
+  memberForm.remark_text = row.remark_text || ''
   memberDialogVisible.value = true
 }
 
-const saveMemberDraft = () => {
-  const userId = memberForm.user_id.trim()
-  if (!userId) {
-    ElMessage.warning('请填写用户 ID')
+const persistMemberRows = async (nextRows: MemberRow[], successMessage: string) => {
+  if (!project.value || !canManageProject.value) return false
+  savingMembers.value = true
+  try {
+    const res = await replaceProjectMembers(
+      project.value.project_id,
+      nextRows.map(item => ({
+        user_name: item.user_name,
+        remark_text: item.remark_text || ''
+      }))
+    )
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '保存项目成员失败')
+      return false
+    }
+    members.value = res.data.members || []
+    memberRows.value = members.value.map(item => ({ ...item }))
+    ElMessage.success(successMessage)
+    return true
+  } catch (err) {
+    console.error('保存项目成员失败:', err)
+    return false
+  } finally {
+    savingMembers.value = false
+  }
+}
+
+const saveMemberDraft = async () => {
+  const userName = memberForm.user_name.trim()
+  if (!userName) {
+    ElMessage.warning('请填写用户名')
     return
   }
+  const editingIndex = editingMemberIndex.value
   const duplicateIndex = memberRows.value.findIndex(
-    (item, index) => item.user_id === userId && index !== editingMemberIndex.value
+    (item, index) =>
+      item.user_name.toLowerCase() === userName.toLowerCase() && index !== editingIndex
   )
   if (duplicateIndex >= 0) {
     ElMessage.warning('该用户已在项目成员中')
     return
   }
   const nextRow: ChatDataProjectMemberPayload = {
-    user_id: userId,
-    user_name: memberForm.user_name.trim()
+    user_name: userName,
+    remark_text: (memberForm.remark_text || '').trim()
   }
-  if (editingMemberIndex.value === null) {
-    memberRows.value.push(nextRow)
+  const nextRows = [...memberRows.value]
+  if (editingIndex === null) {
+    nextRows.push(nextRow)
   } else {
-    memberRows.value.splice(editingMemberIndex.value, 1, nextRow)
+    nextRows.splice(editingIndex, 1, nextRow)
   }
-  membersDirty.value = true
-  memberDialogVisible.value = false
+  const saved = await persistMemberRows(
+    nextRows,
+    editingIndex === null ? '成员已添加' : '成员已保存'
+  )
+  if (saved) memberDialogVisible.value = false
 }
 
-const removeMemberDraft = (index: number) => {
-  const row = memberRows.value[index]
-  if (!row || isProjectOwnerMember(row)) return
-  memberRows.value.splice(index, 1)
-  membersDirty.value = true
+const removeMemberDraft = async (row: MemberRow) => {
+  await persistMemberRows(
+    memberRows.value.filter(item => item !== row),
+    '成员已移除'
+  )
 }
 
-const saveMembers = async () => {
-  if (!project.value || !canManageProject.value) return
-  savingMembers.value = true
-  try {
-    const res = await replaceProjectMembers(
-      project.value.project_id,
-      manageableMemberRows.value.map(item => ({
-        user_id: item.user_id,
-        user_name: item.user_name
-      }))
-    )
-    if (res.status !== 'success') {
-      ElMessage.error(res.msg || '保存项目成员失败')
-      return
-    }
-    members.value = res.data.members || []
-    memberRows.value = members.value.map(item => ({
-      user_id: item.user_id,
-      user_name: item.user_name
-    }))
-    membersDirty.value = false
-    ElMessage.success('项目成员已保存')
-  } catch (err) {
-    console.error('保存项目成员失败:', err)
-  } finally {
-    savingMembers.value = false
-  }
-}
+const MEMBER_REMARK_PREVIEW_LENGTH = 20
+const memberRemarkPreview = (remarkText: string): string =>
+  remarkText.length > MEMBER_REMARK_PREVIEW_LENGTH
+    ? `${remarkText.slice(0, MEMBER_REMARK_PREVIEW_LENGTH)}…`
+    : remarkText
 
 defineExpose({ ensureLoaded })
 </script>
@@ -1678,36 +1676,44 @@ defineExpose({ ensureLoaded })
                   </div>
                 </div>
                 <div v-if="canManageProject" class="flex items-center gap-2">
-                  <el-tag v-if="membersDirty" size="small" type="warning" effect="plain">
-                    有未保存修改
-                  </el-tag>
                   <el-button size="small" :icon="Plus" @click="openAddMember">
                     添加成员
                   </el-button>
-                  <el-button
-                    size="small"
-                    type="primary"
-                    :loading="savingMembers"
-                    :disabled="!membersDirty"
-                    @click="saveMembers"
-                  >
-                    保存成员
-                  </el-button>
                 </div>
               </div>
-              <el-table :data="memberRows" size="small" border>
-                <el-table-column prop="user_id" label="用户 ID" min-width="180">
-                  <template #default="{ row }">
-                    <span class="font-mono text-xs">{{ row.user_id }}</span>
-                  </template>
-                </el-table-column>
-                <el-table-column prop="user_name" label="用户名称" min-width="150">
+              <el-table :data="pagedMemberRows" size="small" border>
+                <el-table-column prop="user_name" label="用户名" min-width="140">
                   <template #default="{ row }">{{ row.user_name || '-' }}</template>
                 </el-table-column>
-                <el-table-column label="操作" width="130">
-                  <template #default="{ row, $index }">
-                    <template v-if="canManageProject && row.user_id !== project.owner_user_id">
-                      <el-button link size="small" @click="openEditMember($index)">
+                <el-table-column label="创建人" min-width="110">
+                  <template #default="{ row }">{{ row.create_by_name || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="创建时间" min-width="160">
+                  <template #default="{ row }">{{ row.create_time || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="修改人" min-width="110">
+                  <template #default="{ row }">{{ row.update_by_name || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="更新时间" min-width="160">
+                  <template #default="{ row }">{{ row.update_time || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="备注" min-width="180">
+                  <template #default="{ row }">
+                    <span v-if="!row.remark_text">-</span>
+                    <el-tooltip
+                      v-else
+                      :content="row.remark_text"
+                      placement="top"
+                      :show-after="200"
+                    >
+                      <span class="cursor-default">{{ memberRemarkPreview(row.remark_text) }}</span>
+                    </el-tooltip>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="130" fixed="right">
+                  <template #default="{ row }">
+                    <template v-if="canManageProject">
+                      <el-button link size="small" @click="openEditMember(row)">
                         编辑
                       </el-button>
                       <el-button
@@ -1715,17 +1721,24 @@ defineExpose({ ensureLoaded })
                         size="small"
                         type="danger"
                         :icon="Delete"
-                        @click="removeMemberDraft($index)"
+                        @click="removeMemberDraft(row)"
                       >
                         移除
                       </el-button>
                     </template>
-                    <span v-else class="text-xs text-slate-400">不可修改</span>
                   </template>
                 </el-table-column>
               </el-table>
-              <div v-if="ownerMember" class="mt-2 text-[11px] text-slate-400">
-                项目负责人始终保留，不会被成员保存操作移除。
+              <div v-if="memberRows.length > 0" class="mt-3 flex shrink-0 justify-end">
+                <el-pagination
+                  v-model:current-page="memberPage"
+                  v-model:page-size="memberPageSize"
+                  :total="memberRows.length"
+                  :page-sizes="[10, 20, 50, 100]"
+                  layout="total, sizes, prev, pager, next"
+                  size="small"
+                  background
+                />
               </div>
             </template>
           </div>
@@ -1743,26 +1756,28 @@ defineExpose({ ensureLoaded })
     >
       <div class="space-y-3">
         <div>
-          <div class="mb-1 text-xs text-slate-500">用户 ID</div>
-          <el-input
-            v-model="memberForm.user_id"
-            size="small"
-            :disabled="editingMemberIndex !== null"
-            placeholder="请输入平台用户 ID"
-          />
-        </div>
-        <div>
-          <div class="mb-1 text-xs text-slate-500">用户名称</div>
+          <div class="mb-1 text-xs text-slate-500">用户名</div>
           <el-input
             v-model="memberForm.user_name"
             size="small"
-            placeholder="用于成员列表展示"
+            :disabled="editingMemberIndex !== null"
+            placeholder="请输入平台用户名"
+          />
+        </div>
+        <div>
+          <div class="mb-1 text-xs text-slate-500">备注（可选）</div>
+          <el-input
+            v-model="memberForm.remark_text"
+            size="small"
+            maxlength="255"
+            show-word-limit
+            placeholder="例如：数据组负责人，临时授权"
           />
         </div>
       </div>
       <template #footer>
-        <el-button size="small" @click="memberDialogVisible = false">取消</el-button>
-        <el-button size="small" type="primary" @click="saveMemberDraft">确定</el-button>
+        <el-button size="small" :disabled="savingMembers" @click="memberDialogVisible = false">取消</el-button>
+        <el-button size="small" type="primary" :loading="savingMembers" @click="saveMemberDraft">确定</el-button>
       </template>
     </el-dialog>
 

@@ -135,8 +135,8 @@ CREATE TABLE `chat_data_project` (
 CREATE TABLE `chat_data_project_member` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
-  `user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户ID',
   `user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户名',
+  `remark_text` varchar(255) NOT NULL DEFAULT '' COMMENT '成员备注',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -145,8 +145,8 @@ CREATE TABLE `chat_data_project_member` (
   `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_project_member` (`project_id`, `user_id`),
-  KEY `idx_project_member_user` (`user_id`, `delete_flag`)
+  UNIQUE KEY `uniq_project_member` (`project_id`, `user_name`),
+  KEY `idx_project_member_name` (`user_name`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目成员';
 ```
 
@@ -193,6 +193,66 @@ ALTER TABLE `chat_data_project`
 执行顺序：先跑目录迁移，确认未删除项目里 `project_directory` 全部非空且
 `project_name` / `project_directory` 都没有重复，再执行上面的 `ALTER`，最后发布应用。
 存量重复数据会让唯一索引创建失败，必须人工改名或合并后重试。
+
+成员表以用户名作为唯一身份，存量环境需要先检查、再删 `user_id` 列：
+
+```sql
+-- 0) 必须为 0：未删除项目缺少 owner 用户名（否则成员维护与鉴权都会失败）
+SELECT COUNT(*) FROM `chat_data_project`
+WHERE `delete_flag` = 0 AND `owner_user_name` = '';
+
+-- 1) 必须为 0：成员用户名为空
+SELECT COUNT(*) FROM `chat_data_project_member` WHERE `user_name` = '';
+
+-- 2) 同一项目内成员用户名不能重复（含软删行，唯一索引不含 delete_flag）
+SELECT `project_id`, `user_name`, COUNT(*) AS cnt
+FROM `chat_data_project_member`
+GROUP BY `project_id`, `user_name`
+HAVING cnt > 1;
+
+-- 3) 重复行保留 id 最小的一行，其余改写墓碑名后软删
+UPDATE `chat_data_project_member` m
+JOIN (
+  SELECT `project_id`, `user_name`, MIN(`id`) AS `keep_id`
+  FROM `chat_data_project_member`
+  GROUP BY `project_id`, `user_name`
+  HAVING COUNT(*) > 1
+) d ON m.`project_id` = d.`project_id`
+   AND m.`user_name` = d.`user_name`
+   AND m.`id` <> d.`keep_id`
+SET m.`user_name` = CONCAT(LEFT(m.`user_name`, 80), '__d', m.`id`),
+    m.`delete_flag` = 1;
+
+ALTER TABLE `chat_data_project_member`
+  DROP INDEX `uniq_project_member`,
+  DROP INDEX `idx_project_member_user`,
+  DROP COLUMN `user_id`,
+  ADD COLUMN `remark_text` varchar(255) NOT NULL DEFAULT '' COMMENT '成员备注' AFTER `user_name`,
+  ADD UNIQUE KEY `uniq_project_member` (`project_id`, `user_name`),
+  ADD KEY `idx_project_member_name` (`user_name`, `delete_flag`);
+```
+
+若 `user_id` 列此前已被手工删除，去掉 `DROP COLUMN user_id`：
+
+```sql
+ALTER TABLE `chat_data_project_member`
+  DROP INDEX `uniq_project_member`,
+  DROP INDEX `idx_project_member_user`,
+  ADD COLUMN `remark_text` varchar(255) NOT NULL DEFAULT '' COMMENT '成员备注' AFTER `user_name`,
+  ADD UNIQUE KEY `uniq_project_member` (`project_id`, `user_name`),
+  ADD KEY `idx_project_member_name` (`user_name`, `delete_flag`);
+```
+
+删列时 MySQL 会把引用该列的组合索引收缩成剩余列，`(project_id, user_id)` 会变成
+`(project_id)`，导致一个项目只能有一条成员记录；执行后用 `SHOW CREATE TABLE` 确认
+唯一键是 `(project_id, user_name)`、索引是 `(user_name, delete_flag)`。
+
+成员唯一键按列 collation 判定：`utf8mb4_*_ci` 下 `Zhang` 与 `zhang` 视为重复，
+上面的查重/去重依赖这一行为；若列的 collation 为二进制，请把查重与去重条件改为
+`LOWER(user_name)`。
+
+空用户名的成员行无法按用户名匹配，需先根据原 `user_id` 到用户中心补齐用户名；
+确认无效的行同样改写墓碑名并置 `delete_flag = 1`。
 
 会话创建时把 `project_id` 暂写入 `user_threads.datasource_id`；项目文件更新后，
 绑定该项目的会话在下一次运行从项目文件目录重新复制到只读工作区。

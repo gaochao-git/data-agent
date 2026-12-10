@@ -660,7 +660,7 @@ async def test_update_cancel_steer_message_error_matrix(router_state, monkeypatc
 
 @pytest.mark.asyncio
 async def test_get_conversation_context_branches(router_state, monkeypatch):
-    monkeypatch.setattr(conversation_router, "_get_user_id", lambda request_obj: "u1")
+    monkeypatch.setattr(conversation_router, "_get_current_user_identity", lambda request_obj: ("u1", "用户一"))
 
     body = payload(await conversation_router.get_conversation_context("", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_BAD_REQUEST
@@ -699,7 +699,9 @@ async def test_get_conversation_context_branches(router_state, monkeypatch):
 
     monkeypatch.setattr(conversation_router, "_get_user_id", None)
     monkeypatch.setattr(
-        conversation_router, "_get_user_id", lambda *_a: (_ for _ in ()).throw(AuthenticationError(401, "unauthorized"))
+        conversation_router,
+        "_get_current_user_identity",
+        lambda *_a: (_ for _ in ()).throw(AuthenticationError(401, "unauthorized")),
     )
     with pytest.raises(HTTPException):
         await conversation_router.get_conversation_context("conv_1", FakeRequest())

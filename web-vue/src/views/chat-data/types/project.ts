@@ -42,8 +42,10 @@ export interface ChatDataProject extends ChatDataProjectConfig {
 
 export interface ChatDataProjectMember {
   project_id: string
-  user_id: string
   user_name: string
+  remark_text: string
+  create_by_name: string
+  update_by_name: string
   create_time: string
   update_time: string
 }
@@ -71,6 +73,7 @@ export interface ChatDataProjectUpdatePayload extends ChatDataProjectCreatePaylo
 }
 
 export interface ChatDataProjectMemberPayload {
-  user_id: string
   user_name: string
+  /** 成员备注，可选。 */
+  remark_text?: string
 }

@@ -11,6 +11,7 @@ def _request(tool_name: str, *, project_id: str = "project-1", args=None):
         runtime=SimpleNamespace(
             context={
                 "user_id": "u1",
+                "operator_name": "用户一",
                 "project_id": project_id,
                 "project_name": "支付监管",
             }
@@ -22,8 +23,8 @@ def _request(tool_name: str, *, project_id: str = "project-1", args=None):
 async def test_project_permission_middleware_denies_membership_and_project_writes(monkeypatch):
     checked: list[tuple[str, str]] = []
 
-    async def deny(project_id, *, user_id):
-        checked.append((project_id, user_id))
+    async def deny(project_id, *, user_name):
+        checked.append((project_id, user_name))
         raise project_permission.ProjectAccessDeniedError("无权访问项目")
 
     monkeypatch.setattr(project_permission, "authorize_tool_call", deny)
@@ -35,7 +36,7 @@ async def test_project_permission_middleware_denies_membership_and_project_write
     denied = await middleware.awrap_tool_call(_request("bash_run"), handler)
     assert denied.status == "error"
     assert "无权访问项目" in denied.content
-    assert checked == [("project-1", "u1")]
+    assert checked == [("project-1", "用户一")]
 
     project_write = await middleware.awrap_tool_call(
         _request(

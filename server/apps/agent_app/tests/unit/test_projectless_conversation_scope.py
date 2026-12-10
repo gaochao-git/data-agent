@@ -25,6 +25,7 @@ async def test_projectless_conversation_snapshot_disables_plugin_skills(monkeypa
     await conversation_router._initialize_chat_data_conversation(
         conversation_id="conv-ordinary",
         user_id="user-1",
+        user_name="用户一",
         project_id="",
     )
 

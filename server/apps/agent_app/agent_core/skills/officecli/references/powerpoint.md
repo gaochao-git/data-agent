@@ -7,11 +7,22 @@
 ```python
 # 正确：每个 token 独立成元素，路径含空格/选择器含 [N] 照原样写
 officecli_run(command_args=["view", "/mnt/user-data/workspace/经营汇报.pptx", "outline"])
-officecli_run(command_args=["add", "/mnt/user-data/workspace/经营汇报.pptx", "/slide[1]",
-                            "--type", "shape", "--prop", "name=Title", "--prop", "text=销售额同比增长"])
+officecli_run(
+    command_args=[
+        "add",
+        "/mnt/user-data/workspace/经营汇报.pptx",
+        "/slide[1]",
+        "--type",
+        "shape",
+        "--prop",
+        "name=Title",
+        "--prop",
+        "text=销售额同比增长",
+    ]
+)
 
 # 错误：把整条命令当一个字符串、或给路径加引号
-officecli_run(command_args=["view '/mnt/user-data/workspace/经营汇报.pptx' outline"])   # 引号会变成文件名一部分
+officecli_run(command_args=["view '/mnt/user-data/workspace/经营汇报.pptx' outline"])  # 引号会变成文件名一部分
 ```
 
 - **不要使用 `open` / `close`**：这两个子命令被 `officecli_run` 禁用（常驻进程会锁文件）。每次命令是独立的编辑周期。
@@ -29,28 +40,28 @@ officecli_run(command_args=["view '/mnt/user-data/workspace/经营汇报.pptx' o
 先宽后窄：`outline` 看全局，再 `get` / `query` / `view text` 定位细节。
 
 ```python
-officecli_run(command_args=["view", file, "outline"])     # 页数 + 每页标题
-officecli_run(command_args=["view", file, "annotated"])   # 每页完整明细：字体/字号/表格/图表
+officecli_run(command_args=["view", file, "outline"])  # 页数 + 每页标题
+officecli_run(command_args=["view", file, "annotated"])  # 每页完整明细：字体/字号/表格/图表
 officecli_run(command_args=["view", file, "text", "--start", "1", "--end", "5"])  # 文本转储（含表格单元格）
-officecli_run(command_args=["view", file, "issues"])      # 空页、溢出、对比度问题
-officecli_run(command_args=["view", file, "stats"])       # 计数与汇总（含缺 alt 的图片）
+officecli_run(command_args=["view", file, "issues"])  # 空页、溢出、对比度问题
+officecli_run(command_args=["view", file, "stats"])  # 计数与汇总（含缺 alt 的图片）
 ```
 
 **单元素检查**。XPath 风格路径，1-based。优先用 `@name=` / `@id=` 选择器（随增删稳定），而非位置 `/shape[3]`：
 
 ```python
-officecli_run(command_args=["get", file, "/slide[1]", "--depth", "1"])            # 形状列表（含 id 与 name）
-officecli_run(command_args=["get", file, "/slide[1]/shape[@name=Title]"])         # 按命名定位
-officecli_run(command_args=["get", file, "/slide[1]/table[1]", "--depth", "3"])    # 表格行列/单元格
+officecli_run(command_args=["get", file, "/slide[1]", "--depth", "1"])  # 形状列表（含 id 与 name）
+officecli_run(command_args=["get", file, "/slide[1]/shape[@name=Title]"])  # 按命名定位
+officecli_run(command_args=["get", file, "/slide[1]/table[1]", "--depth", "3"])  # 表格行列/单元格
 ```
 
 **跨 deck 查询**。CSS 风格选择器，支持 `=`、`!=`、`~=`、`>=`、`<=`、`[attr]`、`:contains()`、`:no-alt`：
 
 ```python
 officecli_run(command_args=["query", file, 'shape:contains("Revenue")'])
-officecli_run(command_args=["query", file, "picture:no-alt"])          # 无障碍缺口
-officecli_run(command_args=["query", file, "shape[fill=1E2761]"])      # 颜色匹配
-officecli_run(command_args=["query", file, "shape[width>=10cm]"])      # 数值过滤
+officecli_run(command_args=["query", file, "picture:no-alt"])  # 无障碍缺口
+officecli_run(command_args=["query", file, "shape[fill=1E2761]"])  # 颜色匹配
+officecli_run(command_args=["query", file, "shape[width>=10cm]"])  # 数值过滤
 ```
 
 - `query --json` 的结果包在 `.data.results[]` 里（取 `.data.results[0].format.id`，不是 `.[0].id`）；形状名是 `.name`，填充 `.format.fill`，文字色 `.format.textColor`。
@@ -67,9 +78,35 @@ officecli_run(command_args=["query", file, "shape[width>=10cm]"])      # 数值�
 每页是 `/slide[N]`。自定义设计一律 `layout=blank`。背景支持纯色、渐变、图片：
 
 ```python
-officecli_run(command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=1E2761"])
-officecli_run(command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=1E2761-CADCFC-180"])  # 渐变 start-end-angle
-officecli_run(command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=image:/mnt/user-data/workspace/hero.jpg"])
+officecli_run(
+    command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=1E2761"]
+)
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/",
+        "--type",
+        "slide",
+        "--prop",
+        "layout=blank",
+        "--prop",
+        "background=1E2761-CADCFC-180",
+    ]
+)  # 渐变 start-end-angle
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/",
+        "--type",
+        "slide",
+        "--prop",
+        "layout=blank",
+        "--prop",
+        "background=image:/mnt/user-data/workspace/hero.jpg",
+    ]
+)
 ```
 
 ### 形状
@@ -77,9 +114,37 @@ officecli_run(command_args=["add", file, "/", "--type", "slide", "--prop", "layo
 `shape` 承载文字、填充、边框、位置，以及可选的动画/链接。
 
 ```python
-officecli_run(command_args=["add", file, "/slide[2]", "--type", "shape", "--prop", "name=Title", "--prop", "text=关键洞察",
-                            "--prop", "x=2cm", "--prop", "y=2cm", "--prop", "width=20cm", "--prop", "height=3cm",
-                            "--prop", "font=Georgia", "--prop", "size=36", "--prop", "bold=true", "--prop", "color=1E2761", "--prop", "fill=none"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[2]",
+        "--type",
+        "shape",
+        "--prop",
+        "name=Title",
+        "--prop",
+        "text=关键洞察",
+        "--prop",
+        "x=2cm",
+        "--prop",
+        "y=2cm",
+        "--prop",
+        "width=20cm",
+        "--prop",
+        "height=3cm",
+        "--prop",
+        "font=Georgia",
+        "--prop",
+        "size=36",
+        "--prop",
+        "bold=true",
+        "--prop",
+        "color=1E2761",
+        "--prop",
+        "fill=none",
+    ]
+)
 ```
 
 - 位置是显式的——没有布局引擎，网格坐标自己算。`--prop preset=` 选几何（`rect` / `roundRect` / `ellipse` / `triangle` / `arrow` / `star5` …）；不支持自定义 `M…Z` 路径，选 preset。
@@ -90,8 +155,23 @@ officecli_run(command_args=["add", file, "/slide[2]", "--type", "shape", "--prop
 形状有段落 `paragraph[K]` 与 run `run[K]`。单行文本直接 `--prop text=`；文本里的 `\n` 是段落换行、`\t` 是制表符（双写 `\\n` 得字面反斜杠-n）。`add --type paragraph` 接受与形状相同的样式属性；行内混合样式追加一个 styled run：
 
 ```python
-officecli_run(command_args=["add", file, "/slide[2]/shape[@name=Card1]/paragraph[1]", "--type", "run",
-                            "--prop", "text= (内联细节)", "--prop", "size=14", "--prop", "italic=true", "--prop", "color=8899BB"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[2]/shape[@name=Card1]/paragraph[1]",
+        "--type",
+        "run",
+        "--prop",
+        "text= (内联细节)",
+        "--prop",
+        "size=14",
+        "--prop",
+        "italic=true",
+        "--prop",
+        "color=8899BB",
+    ]
+)
 ```
 
 ### 图表
@@ -99,11 +179,39 @@ officecli_run(command_args=["add", file, "/slide[2]/shape[@name=Card1]/paragraph
 按下方"图表选型表"选类型。完整属性（`chartType` 枚举、`seriesN.*`、`data=`/`categories=`、坐标轴）查 `help pptx add chart`：
 
 ```python
-officecli_run(command_args=["add", file, "/slide[3]", "--type", "chart", "--prop", "chartType=column",
-                            "--prop", "series1.name=营收", "--prop", "series1.values=42,45,48", "--prop", "series1.color=1E2761",
-                            "--prop", "series2.name=增长", "--prop", "series2.values=2,7,7", "--prop", "series2.color=CADCFC",
-                            "--prop", "categories=Q1,Q2,Q3",
-                            "--prop", "x=2cm", "--prop", "y=4cm", "--prop", "width=20cm", "--prop", "height=10cm"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[3]",
+        "--type",
+        "chart",
+        "--prop",
+        "chartType=column",
+        "--prop",
+        "series1.name=营收",
+        "--prop",
+        "series1.values=42,45,48",
+        "--prop",
+        "series1.color=1E2761",
+        "--prop",
+        "series2.name=增长",
+        "--prop",
+        "series2.values=2,7,7",
+        "--prop",
+        "series2.color=CADCFC",
+        "--prop",
+        "categories=Q1,Q2,Q3",
+        "--prop",
+        "x=2cm",
+        "--prop",
+        "y=4cm",
+        "--prop",
+        "width=20cm",
+        "--prop",
+        "height=10cm",
+    ]
+)
 ```
 
 陷阱：(1) 图表标题里的 `(`、`[`、占位符（如 `TBD`、`{{x}}`）会按字面显示；(2) 部分查看器会把图表颜色归一到主题色——在目标查看器里复核。系列可创建后再加（`add --type series`）。
@@ -111,9 +219,27 @@ officecli_run(command_args=["add", file, "/slide[3]", "--type", "chart", "--prop
 ### 图片
 
 ```python
-officecli_run(command_args=["add", file, "/slide[4]", "--type", "picture", "--prop", "src=/mnt/user-data/workspace/hero.jpg",
-                            "--prop", "x=1cm", "--prop", "y=1cm", "--prop", "width=32cm", "--prop", "height=18cm",
-                            "--prop", "alt=产品主视觉，右侧渐变打光"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[4]",
+        "--type",
+        "picture",
+        "--prop",
+        "src=/mnt/user-data/workspace/hero.jpg",
+        "--prop",
+        "x=1cm",
+        "--prop",
+        "y=1cm",
+        "--prop",
+        "width=32cm",
+        "--prop",
+        "height=18cm",
+        "--prop",
+        "alt=产品主视觉，右侧渐变打光",
+    ]
+)
 ```
 
 交付前确认 `query <file> picture:no-alt` 为空。
@@ -123,9 +249,25 @@ officecli_run(command_args=["add", file, "/slide[4]", "--type", "picture", "--pr
 画两个形状或坐标之间的连线。完整属性/枚举（`shape`、`headEnd`/`tailEnd`、`from`/`to` 引用形式）查 `help pptx add connector`：
 
 ```python
-officecli_run(command_args=["add", file, "/slide[5]", "--type", "connector",
-                            "--prop", "from=/slide[5]/shape[@name=BoxA]", "--prop", "to=/slide[5]/shape[@name=BoxB]",
-                            "--prop", "shape=elbow", "--prop", "color=333333", "--prop", "tailEnd=triangle"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[5]",
+        "--type",
+        "connector",
+        "--prop",
+        "from=/slide[5]/shape[@name=BoxA]",
+        "--prop",
+        "to=/slide[5]/shape[@name=BoxB]",
+        "--prop",
+        "shape=elbow",
+        "--prop",
+        "color=333333",
+        "--prop",
+        "tailEnd=triangle",
+    ]
+)
 ```
 
 **每个流程连接器都要箭头**（`tailEnd=`）。没有箭头 `bentConnector3` 会渲染成无方向的线。
@@ -161,12 +303,15 @@ officecli_run(command_args=["set", file, "/slide[2]/shape[@name=HeroCard]", "--p
 
 ```python
 # 1) 用 file_write 把 batch JSON 写入 workspace 临时文件（无 shell 转义顾虑）
-file_write(file_path="/mnt/user-data/workspace/_batch.json",
-           content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step1","preset":"roundRect","fill":"1E2761","line":"none","x":"1.5cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 1","font":"Georgia","size":"20","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step2","preset":"roundRect","fill":"CADCFC","line":"none","x":"9.79cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 2","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}}]')
+file_write(
+    file_path="/mnt/user-data/workspace/_batch.json",
+    content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step1","preset":"roundRect","fill":"1E2761","line":"none","x":"1.5cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 1","font":"Georgia","size":"20","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step2","preset":"roundRect","fill":"CADCFC","line":"none","x":"9.79cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 2","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}}]',
+)
 # 2) 用 --input 交给 batch（--input 指向的文件在 workspace 内，只读，不在 uploads）
-officecli_run(command_args=["batch", "/mnt/user-data/workspace/deck.pptx",
-                            "--input", "/mnt/user-data/workspace/_batch.json"])
+officecli_run(
+    command_args=["batch", "/mnt/user-data/workspace/deck.pptx", "--input", "/mnt/user-data/workspace/_batch.json"]
+)
 # 3) 可选清理
 file_delete(file_path="/mnt/user-data/workspace/_batch.json")
 ```
@@ -180,13 +325,65 @@ file_delete(file_path="/mnt/user-data/workspace/_batch.json")
 深蓝填充、居中 44pt 标题、18pt 冰蓝副标题。
 
 ```python
-officecli_run(command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=1E2761"])
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "--prop", "text=战略增长复盘",
-                            "--prop", "x=2cm", "--prop", "y=7cm", "--prop", "width=29.87cm", "--prop", "height=3cm",
-                            "--prop", "font=Georgia", "--prop", "size=44", "--prop", "bold=true", "--prop", "color=FFFFFF", "--prop", "align=center"])
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "--prop", "text=致 Acme 管理层 — FY26 展望",
-                            "--prop", "x=2cm", "--prop", "y=11cm", "--prop", "width=29.87cm", "--prop", "height=1.2cm",
-                            "--prop", "font=Calibri", "--prop", "size=18", "--prop", "color=CADCFC", "--prop", "align=center"])
+officecli_run(
+    command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=1E2761"]
+)
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "shape",
+        "--prop",
+        "text=战略增长复盘",
+        "--prop",
+        "x=2cm",
+        "--prop",
+        "y=7cm",
+        "--prop",
+        "width=29.87cm",
+        "--prop",
+        "height=3cm",
+        "--prop",
+        "font=Georgia",
+        "--prop",
+        "size=44",
+        "--prop",
+        "bold=true",
+        "--prop",
+        "color=FFFFFF",
+        "--prop",
+        "align=center",
+    ]
+)
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "shape",
+        "--prop",
+        "text=致 Acme 管理层 — FY26 展望",
+        "--prop",
+        "x=2cm",
+        "--prop",
+        "y=11cm",
+        "--prop",
+        "width=29.87cm",
+        "--prop",
+        "height=1.2cm",
+        "--prop",
+        "font=Calibri",
+        "--prop",
+        "size=18",
+        "--prop",
+        "color=CADCFC",
+        "--prop",
+        "align=center",
+    ]
+)
 ```
 
 **分隔页** = 同上，加一个超大半透明数字（`size=120`、`opacity=0.15`）且**最先加**让它垫在标题背后。
@@ -196,24 +393,148 @@ officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "-
 左 2/3 列图表（品牌系列色），右 1/3 是"关键洞察"卡（20pt 标题 + 18pt 正文）——观众先读结论再看柱。
 
 ```python
-officecli_run(command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=FFFFFF"])
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "--prop", "text=FY26 营收超计划 18%",
-                            "--prop", "x=1.5cm", "--prop", "y=1cm", "--prop", "width=30cm", "--prop", "height=1.8cm",
-                            "--prop", "font=Georgia", "--prop", "size=36", "--prop", "bold=true", "--prop", "color=1E2761"])
+officecli_run(
+    command_args=["add", file, "/", "--type", "slide", "--prop", "layout=blank", "--prop", "background=FFFFFF"]
+)
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "shape",
+        "--prop",
+        "text=FY26 营收超计划 18%",
+        "--prop",
+        "x=1.5cm",
+        "--prop",
+        "y=1cm",
+        "--prop",
+        "width=30cm",
+        "--prop",
+        "height=1.8cm",
+        "--prop",
+        "font=Georgia",
+        "--prop",
+        "size=36",
+        "--prop",
+        "bold=true",
+        "--prop",
+        "color=1E2761",
+    ]
+)
 # 图表 — 左 2/3
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "chart", "--prop", "chartType=column",
-                            "--prop", "series1.name=实际", "--prop", "series1.values=42,45,48,55", "--prop", "series1.color=1E2761",
-                            "--prop", "series2.name=计划", "--prop", "series2.values=40,42,45,48", "--prop", "series2.color=CADCFC",
-                            "--prop", "categories=Q1,Q2,Q3,Q4", "--prop", "x=1.5cm", "--prop", "y=3.5cm", "--prop", "width=20cm", "--prop", "height=14cm", "--prop", "title=FY26 营收"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "chart",
+        "--prop",
+        "chartType=column",
+        "--prop",
+        "series1.name=实际",
+        "--prop",
+        "series1.values=42,45,48,55",
+        "--prop",
+        "series1.color=1E2761",
+        "--prop",
+        "series2.name=计划",
+        "--prop",
+        "series2.values=40,42,45,48",
+        "--prop",
+        "series2.color=CADCFC",
+        "--prop",
+        "categories=Q1,Q2,Q3,Q4",
+        "--prop",
+        "x=1.5cm",
+        "--prop",
+        "y=3.5cm",
+        "--prop",
+        "width=20cm",
+        "--prop",
+        "height=14cm",
+        "--prop",
+        "title=FY26 营收",
+    ]
+)
 # 注释卡 — 右 1/3：底 + 标题 + 正文
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "--prop", "preset=roundRect", "--prop", "fill=F5F7FA", "--prop", "line=none",
-                            "--prop", "x=22.5cm", "--prop", "y=3.5cm", "--prop", "width=9.8cm", "--prop", "height=14cm"])
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "--prop", "text=关键洞察",
-                            "--prop", "x=23cm", "--prop", "y=4cm", "--prop", "width=9cm", "--prop", "height=1.2cm",
-                            "--prop", "font=Georgia", "--prop", "size=20", "--prop", "bold=true", "--prop", "color=1E2761"])
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "--prop", "text=EMEA 上线 + NRR 118% 贡献了 18pp 中的 12pp。",
-                            "--prop", "x=23cm", "--prop", "y=5.5cm", "--prop", "width=9cm", "--prop", "height=11cm",
-                            "--prop", "font=Calibri", "--prop", "size=18", "--prop", "color=333333"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "shape",
+        "--prop",
+        "preset=roundRect",
+        "--prop",
+        "fill=F5F7FA",
+        "--prop",
+        "line=none",
+        "--prop",
+        "x=22.5cm",
+        "--prop",
+        "y=3.5cm",
+        "--prop",
+        "width=9.8cm",
+        "--prop",
+        "height=14cm",
+    ]
+)
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "shape",
+        "--prop",
+        "text=关键洞察",
+        "--prop",
+        "x=23cm",
+        "--prop",
+        "y=4cm",
+        "--prop",
+        "width=9cm",
+        "--prop",
+        "height=1.2cm",
+        "--prop",
+        "font=Georgia",
+        "--prop",
+        "size=20",
+        "--prop",
+        "bold=true",
+        "--prop",
+        "color=1E2761",
+    ]
+)
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "shape",
+        "--prop",
+        "text=EMEA 上线 + NRR 118% 贡献了 18pp 中的 12pp。",
+        "--prop",
+        "x=23cm",
+        "--prop",
+        "y=5.5cm",
+        "--prop",
+        "width=9cm",
+        "--prop",
+        "height=11cm",
+        "--prop",
+        "font=Calibri",
+        "--prop",
+        "size=18",
+        "--prop",
+        "color=333333",
+    ]
+)
 ```
 
 ### (c) 流程图（盒子 + 连接器）
@@ -224,17 +545,35 @@ officecli_run(command_args=["add", file, "/slide[last()]", "--type", "shape", "-
 
 ```python
 # 用 batch 一次性加四个盒（file_write 落 JSON + batch --input）
-file_write(file_path="/mnt/user-data/workspace/_batch.json",
-           content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step1","preset":"roundRect","fill":"1E2761","line":"none","x":"1.5cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 1","font":"Georgia","size":"20","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step2","preset":"roundRect","fill":"CADCFC","line":"none","x":"9.79cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 2","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step3","preset":"roundRect","fill":"1E2761","line":"none","x":"18.08cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 3","font":"Georgia","size":"20","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step4","preset":"roundRect","fill":"CADCFC","line":"none","x":"26.37cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 4","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}}]')
+file_write(
+    file_path="/mnt/user-data/workspace/_batch.json",
+    content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step1","preset":"roundRect","fill":"1E2761","line":"none","x":"1.5cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 1","font":"Georgia","size":"20","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step2","preset":"roundRect","fill":"CADCFC","line":"none","x":"9.79cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 2","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step3","preset":"roundRect","fill":"1E2761","line":"none","x":"18.08cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 3","font":"Georgia","size":"20","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step4","preset":"roundRect","fill":"CADCFC","line":"none","x":"26.37cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 4","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}}]',
+)
 officecli_run(command_args=["batch", file, "--input", "/mnt/user-data/workspace/_batch.json"])
 file_delete(file_path="/mnt/user-data/workspace/_batch.json")
 # 连接器：每个盒子之间一个，复用此模式
-officecli_run(command_args=["add", file, "/slide[last()]", "--type", "connector",
-                            "--prop", "from=/slide[last()]/shape[@name=Step1]", "--prop", "to=/slide[last()]/shape[@name=Step2]",
-                            "--prop", "shape=elbow", "--prop", "color=333333", "--prop", "tailEnd=triangle"])
+officecli_run(
+    command_args=[
+        "add",
+        file,
+        "/slide[last()]",
+        "--type",
+        "connector",
+        "--prop",
+        "from=/slide[last()]/shape[@name=Step1]",
+        "--prop",
+        "to=/slide[last()]/shape[@name=Step2]",
+        "--prop",
+        "shape=elbow",
+        "--prop",
+        "color=333333",
+        "--prop",
+        "tailEnd=triangle",
+    ]
+)
 # Step2→Step3、Step3→Step4 同理
 ```
 
@@ -257,15 +596,17 @@ officecli_run(command_args=["add", file, "/slide[last()]", "--type", "connector"
 ```python
 # 两张卡：深蓝标准 + 赤陶 watch。每卡 = 底 + 大数字 + 副标 + 芯片
 # file_write 落 JSON + batch --input
-file_write(file_path="/mnt/user-data/workspace/_batch.json",
-           content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"preset":"roundRect","fill":"1E2761","line":"none","x":"1.5cm","y":"4cm","width":"9.78cm","height":"7cm"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"84.2","x":"1.5cm","y":"4.8cm","width":"9.78cm","height":"2.8cm","font":"Georgia","size":"60","bold":"true","color":"FFFFFF","align":"center"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"USD millions · ARR","x":"1.5cm","y":"8cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","color":"CADCFC","align":"center"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"+24% YoY","x":"1.5cm","y":"9cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","bold":"true","color":"CADCFC","align":"center"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"preset":"roundRect","fill":"B85042","line":"none","x":"22.58cm","y":"4cm","width":"9.78cm","height":"7cm"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"1.42","x":"22.58cm","y":"4.8cm","width":"9.78cm","height":"2.8cm","font":"Georgia","size":"60","bold":"true","color":"FFFFFF","align":"center"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"CAC payback (yrs)","x":"22.58cm","y":"8cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","color":"FFFFFF","align":"center"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"+8% — watch","x":"22.58cm","y":"9cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","bold":"true","color":"FFFFFF","align":"center"}}]')
+file_write(
+    file_path="/mnt/user-data/workspace/_batch.json",
+    content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"preset":"roundRect","fill":"1E2761","line":"none","x":"1.5cm","y":"4cm","width":"9.78cm","height":"7cm"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"84.2","x":"1.5cm","y":"4.8cm","width":"9.78cm","height":"2.8cm","font":"Georgia","size":"60","bold":"true","color":"FFFFFF","align":"center"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"USD millions · ARR","x":"1.5cm","y":"8cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","color":"CADCFC","align":"center"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"+24% YoY","x":"1.5cm","y":"9cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","bold":"true","color":"CADCFC","align":"center"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"preset":"roundRect","fill":"B85042","line":"none","x":"22.58cm","y":"4cm","width":"9.78cm","height":"7cm"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"1.42","x":"22.58cm","y":"4.8cm","width":"9.78cm","height":"2.8cm","font":"Georgia","size":"60","bold":"true","color":"FFFFFF","align":"center"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"CAC payback (yrs)","x":"22.58cm","y":"8cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","color":"FFFFFF","align":"center"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"+8% — watch","x":"22.58cm","y":"9cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","bold":"true","color":"FFFFFF","align":"center"}}]',
+)
 officecli_run(command_args=["batch", file, "--input", "/mnt/user-data/workspace/_batch.json"])
 file_delete(file_path="/mnt/user-data/workspace/_batch.json")
 ```
@@ -277,11 +618,13 @@ file_delete(file_path="/mnt/user-data/workspace/_batch.json")
 布局：菱形 `x=13.94, y=2cm, 6×3cm`；YES `3cm, 7.5cm`；NO `22.87cm, 7.5cm`；终止 `13.94cm, 13cm`。
 
 ```python
-file_write(file_path="/mnt/user-data/workspace/_batch.json",
-           content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Decide","preset":"diamond","fill":"1E2761","line":"none","x":"13.94cm","y":"2cm","width":"6cm","height":"3cm","text":"存在危险能量？","font":"Calibri","size":"14","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"YesBox","preset":"roundRect","fill":"B85042","line":"none","x":"3cm","y":"7.5cm","width":"8cm","height":"3cm","text":"上锁 + 挂牌 + 验证","font":"Calibri","size":"16","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"NoBox","preset":"roundRect","fill":"CADCFC","line":"none","x":"22.87cm","y":"7.5cm","width":"8cm","height":"3cm","text":"按标准 PPE 进行","font":"Calibri","size":"16","bold":"true","color":"1E2761","align":"center","valign":"middle"}},'
-                   '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Done","preset":"roundRect","fill":"2C5F2D","line":"none","x":"13.94cm","y":"13cm","width":"6cm","height":"2.5cm","text":"开始作业","font":"Calibri","size":"16","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}}]')
+file_write(
+    file_path="/mnt/user-data/workspace/_batch.json",
+    content='[{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Decide","preset":"diamond","fill":"1E2761","line":"none","x":"13.94cm","y":"2cm","width":"6cm","height":"3cm","text":"存在危险能量？","font":"Calibri","size":"14","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"YesBox","preset":"roundRect","fill":"B85042","line":"none","x":"3cm","y":"7.5cm","width":"8cm","height":"3cm","text":"上锁 + 挂牌 + 验证","font":"Calibri","size":"16","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"NoBox","preset":"roundRect","fill":"CADCFC","line":"none","x":"22.87cm","y":"7.5cm","width":"8cm","height":"3cm","text":"按标准 PPE 进行","font":"Calibri","size":"16","bold":"true","color":"1E2761","align":"center","valign":"middle"}},'
+    '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Done","preset":"roundRect","fill":"2C5F2D","line":"none","x":"13.94cm","y":"13cm","width":"6cm","height":"2.5cm","text":"开始作业","font":"Calibri","size":"16","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}}]',
+)
 officecli_run(command_args=["batch", file, "--input", "/mnt/user-data/workspace/_batch.json"])
 file_delete(file_path="/mnt/user-data/workspace/_batch.json")
 # 4 个连接器：Decide→YesBox、Decide→NoBox、YesBox→Done、NoBox→Done（复用 (c) 的 connector 模式）

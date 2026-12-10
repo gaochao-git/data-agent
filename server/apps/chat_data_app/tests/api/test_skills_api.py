@@ -364,9 +364,9 @@ def test_runtime_skill_list_uses_project_plugin_scope(monkeypatch):
         captured.append(kwargs)
         return [{"name": "dashboard-builder", "source": "plugin"}]
 
-    async def fake_get_runtime_context(project_id, *, user_id):
+    async def fake_get_runtime_context(project_id, *, user_name):
         assert project_id == "project-a"
-        assert user_id == "u1"
+        assert user_name == "张三"
         return SimpleNamespace(plugin_names=("dashboard-builder",))
 
     fake_service.list_skills_async = fake_list_skills_async

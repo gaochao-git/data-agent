@@ -293,22 +293,28 @@ from utils.response import JSON_API_RESPONSES, SSE_RESPONSES
 router = APIRouter(prefix="/conversations", tags=["ChatData 会话"], responses=JSON_API_RESPONSES)
 
 
-async def _resolve_project_binding_for_create(request: CreateConversationRequest, user_id: str) -> str:
+async def _resolve_project_binding_for_create(
+    request: CreateConversationRequest,
+    user_name: str,
+) -> str:
     project_id = str(request.project_id or "").strip()
     if not project_id:
         return ""
-    return await project_service.resolve_project_for_conversation(project_id, user_id=user_id)
+    return await project_service.resolve_project_for_conversation(project_id, user_name=user_name)
 
 
 async def _initialize_chat_data_conversation(
     *,
     conversation_id: str,
     user_id: str,
+    user_name: str,
     project_id: str,
 ) -> None:
     """初始化会话技能快照，失败只告警并由首轮运行重试。"""
     try:
-        project_context = await project_service.get_runtime_context(project_id, user_id=user_id) if project_id else None
+        project_context = (
+            await project_service.get_runtime_context(project_id, user_name=user_name) if project_id else None
+        )
         await build_runtime_skill_snapshot_async(
             user_id,
             conversation_id,
@@ -342,7 +348,7 @@ async def create_conversation(request: CreateConversationRequest, req: Request) 
                 msg=f"未知的 agent_id: {request.agent_id}", code=ErrorCode.CHATDATA_UNKNOWN_AGENT, status="error"
             )
         normalized_datasource_id = str(request.datasource_id or "").strip()
-        normalized_project_id = await _resolve_project_binding_for_create(request, user_id)
+        normalized_project_id = await _resolve_project_binding_for_create(request, username)
         result = await conversation.create(
             request.agent_id,
             user_id,
@@ -354,6 +360,7 @@ async def create_conversation(request: CreateConversationRequest, req: Request) 
             await _initialize_chat_data_conversation(
                 conversation_id=conversation_id,
                 user_id=user_id,
+                user_name=username,
                 project_id=normalized_project_id,
             )
         return business_response(data=result, msg="创建对话成功")
@@ -1521,7 +1528,7 @@ async def get_conversation_context(conversation_id: str, req: Request) -> JSONRe
         if not conversation_id:
             return business_response(msg="对话ID不能为空", code=ErrorCode.CHATDATA_BAD_REQUEST, status="error")
 
-        user_id = _get_user_id(req)
+        user_id, user_name = _get_current_user_identity(req)
         config = await get_agent_config_by_conversation(conversation_id, user_id)
         if not config:
             return business_response(msg="对话不存在", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
@@ -1532,7 +1539,7 @@ async def get_conversation_context(conversation_id: str, req: Request) -> JSONRe
         project_name = None
         if binding_id:
             try:
-                project_context = await project_service.get_runtime_context(binding_id, user_id=user_id)
+                project_context = await project_service.get_runtime_context(binding_id, user_name=user_name)
             except project_service.ProjectNotFoundError:
                 project_context = None
             except project_service.ProjectPermissionError:

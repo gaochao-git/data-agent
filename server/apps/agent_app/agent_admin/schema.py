@@ -138,10 +138,10 @@ class ProjectUpdateRequest(ProjectCreateRequest):
 
 
 class ProjectMemberItem(BaseModel):
-    """项目成员授权项。"""
+    """项目成员授权项；成员身份以用户名唯一标识。"""
 
-    user_id: str = Field(..., min_length=1, max_length=100)
-    user_name: str = Field(default="", max_length=100)
+    user_name: str = Field(..., min_length=1, max_length=100)
+    remark_text: str = Field(default="", max_length=255, description="成员备注，可选")
 
 
 class ProjectMembersReplaceRequest(BaseModel):
