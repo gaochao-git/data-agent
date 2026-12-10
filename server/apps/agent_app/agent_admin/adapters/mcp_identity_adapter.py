@@ -14,7 +14,6 @@ import jwt
 from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken, McpIdentityPort, McpIdentityRequest
 
 MCP_IDENTITY_ISSUER = "chatdata"
-MCP_IDENTITY_PRIVATE_KEY_ENV = "MCP_IDENTITY_PRIVATE_KEY"
 MCP_IDENTITY_PRIVATE_KEY_FILE_ENV = "MCP_IDENTITY_PRIVATE_KEY_FILE"
 MCP_IDENTITY_KEY_ID_ENV = "MCP_IDENTITY_KEY_ID"
 MCP_IDENTITY_TTL_SECONDS_ENV = "MCP_IDENTITY_TTL_SECONDS"
@@ -53,16 +52,9 @@ def _key_id() -> str:
 
 
 def _private_key() -> str:
-    inline = str(os.getenv(MCP_IDENTITY_PRIVATE_KEY_ENV) or "").strip()
     key_file = str(os.getenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV) or "").strip()
-    if inline and key_file:
-        raise RuntimeError(
-            f"{MCP_IDENTITY_PRIVATE_KEY_ENV} and {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} are mutually exclusive"
-        )
-    if inline:
-        return inline.replace("\\n", "\n")
     if not key_file:
-        raise RuntimeError(f"{MCP_IDENTITY_PRIVATE_KEY_ENV} or {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} is required")
+        raise RuntimeError(f"{MCP_IDENTITY_PRIVATE_KEY_FILE_ENV} is required")
     path = Path(key_file)
     if os.name != "nt":
         try:
@@ -123,7 +115,6 @@ __all__ = [
     "MCP_IDENTITY_ISSUER",
     "MCP_IDENTITY_KEY_ID_ENV",
     "MCP_IDENTITY_MAX_TTL_SECONDS",
-    "MCP_IDENTITY_PRIVATE_KEY_ENV",
     "MCP_IDENTITY_PRIVATE_KEY_FILE_ENV",
     "MCP_IDENTITY_TTL_SECONDS_ENV",
 ]

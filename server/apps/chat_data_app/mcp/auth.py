@@ -170,8 +170,8 @@ class JwtAccessTokenVerifier(TokenVerifier):
 def build_bearer_auth(audience: str) -> tuple[AuthSettings, TokenVerifier]:
     """按 MCP server id 构建鉴权配置；audience 必须与插件 manifest 的 id 一致。"""
     auth = AuthSettings(
-        issuer_url=AnyHttpUrl(str(os.getenv("MCP_IDENTITY_ISSUER_URL") or "https://chatdata.local")),
-        resource_server_url=AnyHttpUrl(str(os.getenv("MCP_IDENTITY_RESOURCE_URL") or "http://localhost")),
+        issuer_url=AnyHttpUrl("https://chatdata.local"),
+        resource_server_url=AnyHttpUrl("http://localhost"),
         required_scopes=[],
         validate_token_resource=False,
     )

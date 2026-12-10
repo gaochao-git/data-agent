@@ -151,8 +151,8 @@ class JwtAccessTokenVerifier(TokenVerifier):
 
 def build_bearer_auth() -> tuple[AuthSettings, TokenVerifier]:
     auth = AuthSettings(
-        issuer_url=AnyHttpUrl(str(os.getenv("MCP_IDENTITY_ISSUER_URL") or "https://chatdata.local")),
-        resource_server_url=AnyHttpUrl(str(os.getenv("MCP_IDENTITY_RESOURCE_URL") or "http://localhost")),
+        issuer_url=AnyHttpUrl("https://chatdata.local"),
+        resource_server_url=AnyHttpUrl("http://localhost"),
         required_scopes=[],
         validate_token_resource=False,
     )

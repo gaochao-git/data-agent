@@ -26,7 +26,6 @@ from mcp_servers.ssh_exec_server import mcp_auth as ssh_auth
 from apps.agent_app.agent_admin.adapters import mcp_identity_adapter as adapter_module
 from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
     MCP_IDENTITY_KEY_ID_ENV,
-    MCP_IDENTITY_PRIVATE_KEY_ENV,
     MCP_IDENTITY_PRIVATE_KEY_FILE_ENV,
     ChatDataMcpIdentity,
 )
@@ -79,10 +78,12 @@ def _claims(**overrides):
     return claims
 
 
-def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_keys):
+def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, tmp_path, rsa_keys):
     private_key, public_key = rsa_keys
-    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_ENV, private_key)
-    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, raising=False)
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o600)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
     monkeypatch.setenv("MCP_IDENTITY_ISSUER", "ignored-issuer")
     monkeypatch.setenv("MCP_IDENTITY_TTL_SECONDS", "120")
 
@@ -112,23 +113,15 @@ def test_chatdata_signs_each_call_with_short_lived_rs256_token(monkeypatch, rsa_
 
 
 @pytest.mark.parametrize("ttl", ["0", "301", "not-a-number"])
-def test_chatdata_rejects_invalid_ttl(monkeypatch, rsa_keys, ttl):
+def test_chatdata_rejects_invalid_ttl(monkeypatch, tmp_path, rsa_keys, ttl):
     private_key, _public_key = rsa_keys
-    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_ENV, private_key)
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o600)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
     monkeypatch.setenv("MCP_IDENTITY_TTL_SECONDS", ttl)
 
     with pytest.raises(RuntimeError, match="MCP_IDENTITY_TTL_SECONDS"):
-        ChatDataMcpIdentity().issue_access_token(
-            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
-        )
-
-
-def test_chatdata_requires_exactly_one_private_key_source(monkeypatch, rsa_keys):
-    private_key, _public_key = rsa_keys
-    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_ENV, private_key)
-    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, "/tmp/unused.pem")
-
-    with pytest.raises(RuntimeError, match="mutually exclusive"):
         ChatDataMcpIdentity().issue_access_token(
             McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         )
@@ -140,7 +133,6 @@ def test_private_key_file_rejects_group_or_other_permissions(monkeypatch, tmp_pa
     key_file = tmp_path / "private.pem"
     key_file.write_text(private_key, encoding="utf-8")
     key_file.chmod(0o644)
-    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
     monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
 
     with pytest.raises(RuntimeError, match="permissions are too open"):
@@ -155,7 +147,6 @@ def test_private_key_file_accepts_owner_only_permissions(monkeypatch, tmp_path, 
     key_file = tmp_path / "private.pem"
     key_file.write_text(private_key, encoding="utf-8")
     key_file.chmod(0o600)
-    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
     monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
 
     issued = ChatDataMcpIdentity().issue_access_token(
@@ -172,7 +163,6 @@ def test_issue_access_token_includes_configured_kid(monkeypatch, tmp_path, rsa_k
     key_file = tmp_path / "private.pem"
     key_file.write_text(private_key, encoding="utf-8")
     key_file.chmod(0o600)
-    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
     monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
     monkeypatch.setenv(MCP_IDENTITY_KEY_ID_ENV, "public_20261210")
 
@@ -200,10 +190,9 @@ def test_issue_access_token_requires_user_and_audience():
 
 
 def test_issue_access_token_requires_private_key(monkeypatch):
-    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
     monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, raising=False)
 
-    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PRIVATE_KEY"):
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PRIVATE_KEY_FILE"):
         ChatDataMcpIdentity().issue_access_token(
             McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         )
@@ -212,7 +201,6 @@ def test_issue_access_token_requires_private_key(monkeypatch):
 @pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
 def test_private_key_file_stat_and_read_errors(monkeypatch, tmp_path, rsa_keys):
     private_key, _public_key = rsa_keys
-    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
 
     missing = tmp_path / "missing.pem"
     monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(missing))
