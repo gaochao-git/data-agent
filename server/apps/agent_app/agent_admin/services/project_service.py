@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import hashlib
 import io
 import json
 import os
@@ -16,13 +17,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NoReturn
+
+from sqlalchemy.exc import IntegrityError
 
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
 from utils.redis_lock import (
     file_lock,
+    project_directory_lease_key,
     project_files_lease_key,
     redis_lease,
     redis_lease_enabled,
@@ -434,6 +438,24 @@ async def _project_write_lock(project_id: str) -> AsyncIterator[None]:
         yield
 
 
+@asynccontextmanager
+async def _project_directory_lock(project_directory: str) -> AsyncIterator[None]:
+    """目录粒度互斥：同名物理目录的创建与首次定名必须串行。
+
+    项目锁只按 ``project_id`` 互斥，无法拦住「两个不同项目抢同一个目录名」；
+    这里按目录名加锁，保证竞争失败方在写文件之前就被拒绝。
+    """
+    if redis_lease_enabled():
+        async with redis_lease(project_directory_lease_key(project_directory)) as leased:
+            if not leased:
+                raise ProjectFileConflictError("项目目录正在初始化，请稍后重试")
+            yield
+        return
+    digest = hashlib.sha1(project_directory.encode("utf-8")).hexdigest()
+    async with file_lock(PROJECTS_DIR / ".locks" / f"dir_{digest}.lock"):
+        yield
+
+
 async def _write_project_file_locked(
     project_directory: str,
     *,
@@ -573,8 +595,40 @@ def _validate_file_rename_conflicts(
 
 
 def _project_storage_directory(project: ChatDataProject) -> str:
-    """项目物理目录名：新数据取 ``project_directory``，旧数据回退 ``project_id``。"""
-    return project.project_directory or project.project_id
+    """项目物理目录名，同时是用户可见目录名与智能体挂载名。
+
+    ``project_directory`` 由创建/首次导入定名。旧数据必须先执行
+    ``scripts/migrate_project_directories.py``；为空说明尚未迁移，这里直接报错，
+    不回退到 ``project_id``，避免读写到错误的物理目录。
+    """
+    directory = project.project_directory
+    if not directory:
+        raise ProjectValidationError("项目目录未初始化，请先执行项目目录迁移")
+    return directory
+
+
+def _raise_project_unique_error(
+    err: IntegrityError,
+    *,
+    project_name: str = "",
+    project_directory: str = "",
+) -> NoReturn:
+    """把未删除项目的唯一索引冲突转成业务校验错误；无法识别时原样抛出。"""
+    message = str(getattr(err, "orig", err))
+    if "uniq_project_name" in message:
+        raise ProjectValidationError(f"项目名已存在: {project_name}" if project_name else "项目名已存在") from err
+    if "uniq_project_directory" in message:
+        raise ProjectValidationError(
+            f"项目目录已存在: {project_directory}" if project_directory else "项目目录已存在"
+        ) from err
+    raise err
+
+
+def _project_directory_has_content(root: Path) -> bool:
+    """存储根下是否有用户内容；系统文件（``.DS_Store`` 等）不算。"""
+    if not root.is_dir():
+        return False
+    return any(not entry.name.startswith(".") and not _is_project_system_file(entry.name) for entry in root.iterdir())
 
 
 def _project_upload_top_directory(paths: Any) -> str:
@@ -607,13 +661,9 @@ def _is_project_directory_established(project: ChatDataProject) -> bool:
     """项目存储根下是否已有内容。
 
     新建的空项目在首次导入目录时用上传文件夹名确定 ``project_directory``；
-    一旦根下已有内容（含 ``project_directory`` 为空、回退到 ``project_id`` 的
-    旧项目），就保持现有目录，不再改名。
+    一旦根下已有内容，就保持现有目录，不再改名。
     """
-    root = project_dir(_project_storage_directory(project))
-    if not root.is_dir():
-        return False
-    return any(not entry.name.startswith(".") and not _is_project_system_file(entry.name) for entry in root.iterdir())
+    return _project_directory_has_content(project_dir(_project_storage_directory(project)))
 
 
 async def _establish_project_directory(
@@ -628,20 +678,33 @@ async def _establish_project_directory(
         name = validate_project_directory_name(directory_name)
     except ValueError as exc:
         raise ProjectValidationError(str(exc)) from exc
+    async with _project_directory_lock(name):
+        await _establish_project_directory_locked(project, name, user_id=user_id, user_name=user_name)
+    project.project_directory = name
+    return name
+
+
+async def _establish_project_directory_locked(
+    project: ChatDataProject,
+    name: str,
+    *,
+    user_id: str,
+    user_name: str,
+) -> None:
+    """在目录锁内复查并定名；同名目录只能被一个项目占用。"""
     current = project_dir(_project_storage_directory(project))
+    if current.name == name:
+        return
     target = project_dir(name)
-    if current.name != name:
-        if await project_dao.get_active_by_directory(name, exclude_project_id=project.project_id):
-            raise ProjectValidationError(f"项目目录已存在: {name}")
-        if target.exists():
-            raise ProjectValidationError(f"项目目录已存在: {name}")
-        if current.exists():
-            if any(
-                not entry.name.startswith(".") and not _is_project_system_file(entry.name)
-                for entry in current.iterdir()
-            ):
-                raise ProjectValidationError("项目目录已有内容，无法确定上传目录")
-            await asyncio.to_thread(shutil.rmtree, current)
+    if await project_dao.get_active_by_directory(name, exclude_project_id=project.project_id):
+        raise ProjectValidationError(f"项目目录已存在: {name}")
+    if target.exists():
+        raise ProjectValidationError(f"项目目录已存在: {name}")
+    if _project_directory_has_content(current):
+        raise ProjectValidationError("项目目录已有内容，无法确定上传目录")
+    if current.exists():
+        await asyncio.to_thread(shutil.rmtree, current)
+    try:
         await project_dao.update_project_directory(
             project_id=project.project_id,
             project_directory=name,
@@ -649,8 +712,8 @@ async def _establish_project_directory(
             operator_name=user_name,
             now=datetime.now(),
         )
-    project.project_directory = name
-    return name
+    except IntegrityError as err:
+        _raise_project_unique_error(err, project_directory=name)
 
 
 async def _project_to_dict(
@@ -664,18 +727,18 @@ async def _project_to_dict(
     result: dict[str, Any] = {
         "plugin_names": _json_list(project.plugin_names_json),
         "project_file_count": 0,
-        "project_directory_count": 0,
+        "directory_count": 0,
     }
     if include_files:
         file_entries = await _list_project_file_entries(storage_directory)
         directory_entries = await _list_project_directory_entries(storage_directory)
         result["project_file_count"] = len(file_entries)
-        result["project_directory_count"] = len(directory_entries)
+        result["directory_count"] = len(directory_entries)
         result["project_files"] = file_entries
         result["project_directories"] = directory_entries
     else:
         result["project_file_count"] = await _count_project_files(storage_directory)
-        result["project_directory_count"] = len(await _list_project_directory_entries(storage_directory))
+        result["directory_count"] = len(await _list_project_directory_entries(storage_directory))
     return {
         "project_id": project.project_id,
         "project_name": project.project_name,
@@ -705,13 +768,12 @@ def build_project_runtime_context(
     可见的挂载名。新建项目尚未导入目录时以项目名作为占位目录。
     """
     storage_directory = _project_storage_directory(project)
-    directory_name = project.project_directory or project.project_name
     return ProjectRuntimeContext(
         project_id=project.project_id,
         project_name=project.project_name,
         owner_user_id=project.owner_user_id,
         project_root=str(project_dir(storage_directory)),
-        project_directory_name=directory_name,
+        project_directory_name=storage_directory,
         plugin_names=tuple(_json_list(project.plugin_names_json)),
     )
 
@@ -747,25 +809,34 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
             _strip_upload_prefix(path, upload_directory): content for path, content in project_files.items()
         }
     project_directory = upload_directory or project_name
-    await _ensure_project_name_available(project_name)
-    await _ensure_project_directory_available(project_directory)
-    now = datetime.now()
-    project_id = uuid.uuid4().hex
-    await _replace_project_files(project_directory, project_files)
-    try:
-        project, _ = await project_dao.create_project(
-            project_id=project_id,
-            project_name=project_name,
-            project_directory=project_directory,
-            description=data["description"],
-            owner_user_id=user_id,
-            owner_user_name=user_name,
-            plugin_names_json=json.dumps(data["plugin_names"], ensure_ascii=False),
-            now=now,
-        )
-    except Exception:
-        await _remove_project_files(project_directory)
-        raise
+    async with _project_directory_lock(project_directory):
+        await _ensure_project_name_available(project_name)
+        await _ensure_project_directory_available(project_directory)
+        if _project_directory_has_content(project_dir(project_directory)):
+            raise ProjectValidationError(f"项目目录已存在且不为空，请先清理: {project_directory}")
+        now = datetime.now()
+        project_id = uuid.uuid4().hex
+        await _replace_project_files(project_directory, project_files)
+        try:
+            project, _ = await project_dao.create_project(
+                project_id=project_id,
+                project_name=project_name,
+                project_directory=project_directory,
+                description=data["description"],
+                owner_user_id=user_id,
+                owner_user_name=user_name,
+                plugin_names_json=json.dumps(data["plugin_names"], ensure_ascii=False),
+                now=now,
+            )
+        except Exception as err:
+            await _remove_project_files(project_directory)
+            if isinstance(err, IntegrityError):
+                _raise_project_unique_error(
+                    err,
+                    project_name=project_name,
+                    project_directory=project_directory,
+                )
+            raise
     member = await project_dao.get_member(project.project_id, user_id)
     return await _project_to_dict(project, member=member)
 
@@ -839,7 +910,7 @@ async def _ensure_project_mount_for_update(
     定名会重命名空存储根并立即更新 ``project_directory``，不参与后续文件回滚；
     该分支只在项目根为空时触发，因此不存在数据丢失。
     """
-    mount_name = project.project_directory or ""
+    mount_name = project.project_directory
     if _is_project_directory_established(project):
         return mount_name
     candidate_paths = list(full_replace) if full_replace is not None else [change["path"] for change in file_changes]
@@ -970,21 +1041,24 @@ async def update_project(
     if has_file_mutation and not allow_non_member:
         _ensure_member(project_id, member)
 
-    if not has_file_mutation:
-        updated = await _persist_project_update(project_id, data, user_id=user_id, user_name=user_name)
-        if updated is None:
-            raise ProjectNotFoundError(f"项目不存在: {project_id}")
-        return await _project_to_dict(updated, member=member)
-
-    updated = await _update_project_with_files(
-        project_id,
-        data,
-        full_replace=full_replace,
-        file_changes=file_changes,
-        delete_paths=delete_paths,
-        user_id=user_id,
-        user_name=user_name,
-    )
+    try:
+        updated = (
+            await _update_project_with_files(
+                project_id,
+                data,
+                full_replace=full_replace,
+                file_changes=file_changes,
+                delete_paths=delete_paths,
+                user_id=user_id,
+                user_name=user_name,
+            )
+            if has_file_mutation
+            else await _persist_project_update(project_id, data, user_id=user_id, user_name=user_name)
+        )
+    except IntegrityError as err:
+        _raise_project_unique_error(err, project_name=data["project_name"])
+    if updated is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
     return await _project_to_dict(updated, member=member)
 
 
@@ -1114,7 +1188,7 @@ async def export_project_zip(
             project_dir(_project_storage_directory(project)),
         )
     # 包名取项目物理目录名（即智能体挂载名），保证下载/解压后可直接回传导入
-    base_name = project.project_directory or project.project_name
+    base_name = _project_storage_directory(project)
     return data, f"{_safe_project_export_name(base_name)}.zip"
 
 
@@ -1139,7 +1213,7 @@ async def write_project_file(
         project = await project_dao.get_project(project_id)
         if project is None:
             raise ProjectNotFoundError(f"项目不存在: {project_id}")
-        mount_name = project.project_directory or ""
+        mount_name = project.project_directory
         normalized_path = _normalize_project_file_path(file_path)
         normalized_original = _normalize_project_file_path(original_path) if original_path else ""
         if not _is_project_directory_established(project):

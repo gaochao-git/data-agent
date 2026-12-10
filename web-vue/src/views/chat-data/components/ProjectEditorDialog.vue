@@ -162,6 +162,7 @@ defineExpose({ openCreate, openEdit })
             show-word-limit
             placeholder="例如：支付机构监管项目"
           />
+          <div class="mt-1 text-[10px] text-slate-400">目录名在创建/首次导入后固定，改名只影响展示</div>
         </div>
         <div>
           <div class="mb-1 text-[11px] text-slate-500">项目描述</div>

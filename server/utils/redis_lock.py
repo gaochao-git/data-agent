@@ -142,6 +142,11 @@ def project_files_lease_key(project_id: str) -> str:
     return f"chatdata:lock:project:files:{project_id}"
 
 
+def project_directory_lease_key(project_directory: str) -> str:
+    """项目物理目录互斥；同名目录的创建与首次定名串行。"""
+    return f"chatdata:lock:project:directory:{project_directory}"
+
+
 class FileLockTimeoutError(TimeoutError):
     """等待同机文件锁超时。"""
 

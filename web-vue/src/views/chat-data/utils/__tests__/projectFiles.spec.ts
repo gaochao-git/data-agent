@@ -11,6 +11,7 @@ import {
   projectPathBaseName,
   projectFileContentBytes,
   projectDirectoryImportPath,
+  projectDisplayDirectory,
   projectFilePreviewDataUrl,
   projectPathParent,
   readProjectFileContent,
@@ -88,6 +89,13 @@ describe('projectFiles', () => {
     expect(buildProjectExportFileName('QA_大重构_文件管理')).toBe('QA_大重构_文件管理.zip')
     expect(buildProjectExportFileName(' a/b:c?d ')).toBe('a_b_c_d.zip')
     expect(buildProjectExportFileName('   ')).toBe('project.zip')
+  })
+
+  it('resolves the visible project directory without falling back to the name', () => {
+    const legacy = { project_directory: '', project_name: '语义' }
+    expect(projectDisplayDirectory({ project_directory: 'semantic' })).toBe('semantic')
+    expect(projectDisplayDirectory(legacy)).toBe('')
+    expect(projectDisplayDirectory({})).toBe('')
   })
 
   it('reads multiple document families into the shared project file envelope', async () => {

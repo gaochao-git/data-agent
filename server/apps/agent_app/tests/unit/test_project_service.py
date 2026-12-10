@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import io
-import shutil
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -9,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from apps.agent_app.agent_admin.daos.project_dao import ProjectDao
@@ -181,6 +181,96 @@ async def test_project_name_and_directory_must_be_unique(project_db):
             user_id="u2",
             user_name="用户二",
         )
+
+
+@pytest.mark.asyncio
+async def test_create_project_rejects_non_empty_existing_directory(project_db):
+    orphan = project_dir("孤儿目录")
+    orphan.mkdir(parents=True)
+    (orphan / "AGENTS.md").write_text("旧内容", encoding="utf-8")
+
+    with pytest.raises(project_service.ProjectValidationError, match="项目目录已存在且不为空"):
+        await project_service.create_project(
+            ProjectCreateRequest(project_name="孤儿项目", project_files={"孤儿目录/AGENTS.md": "新内容"}),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+    # 拒绝发生在写文件之前，残留目录必须原样保留
+    assert (orphan / "AGENTS.md").read_text(encoding="utf-8") == "旧内容"
+
+
+@pytest.mark.asyncio
+async def test_create_project_maps_directory_unique_conflict(project_db, monkeypatch):
+    async def raise_duplicate(**_kwargs):
+        raise IntegrityError(
+            "INSERT INTO chat_data_project",
+            {},
+            Exception("Duplicate entry 'semantic' for key 'uniq_project_directory_del'"),
+        )
+
+    monkeypatch.setattr(project_service.project_dao, "create_project", raise_duplicate)
+    with pytest.raises(project_service.ProjectValidationError, match="项目目录已存在: semantic"):
+        await project_service.create_project(
+            ProjectCreateRequest(project_name="并发目录", project_files={"semantic/AGENTS.md": "x"}),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+    assert not project_dir("semantic").exists()
+
+
+@pytest.mark.asyncio
+async def test_update_project_maps_name_unique_conflict(project_db, monkeypatch):
+    created = await project_service.create_project(
+        ProjectCreateRequest(project_name="并发改名源"),
+        user_id="u1",
+        user_name="用户一",
+    )
+
+    async def raise_duplicate(**_kwargs):
+        raise IntegrityError(
+            "UPDATE chat_data_project",
+            {},
+            Exception("Duplicate entry '目标名字' for key 'uniq_project_name_del'"),
+        )
+
+    monkeypatch.setattr(project_service.project_dao, "update_project", raise_duplicate)
+    with pytest.raises(project_service.ProjectValidationError, match="项目名已存在: 目标名字"):
+        await project_service.update_project(
+            created["project_id"],
+            ProjectUpdateRequest(project_name="目标名字"),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+
+@pytest.mark.asyncio
+async def test_project_uniqueness_is_enforced_by_database(project_db):
+    dao = project_service.project_dao
+
+    async def create(project_id: str) -> None:
+        await dao.create_project(
+            project_id=project_id,
+            project_name="数据库唯一项目",
+            project_directory="数据库唯一目录",
+            description="",
+            owner_user_id="u1",
+            owner_user_name="用户一",
+            plugin_names_json="[]",
+            now=datetime.now(),
+        )
+
+    await create("db-p1")
+    # 绕过应用层查重，直接验证数据库唯一约束
+    with pytest.raises(IntegrityError):
+        await create("db-p2")
+
+    await dao.delete_project(project_id="db-p1", operator_id="u1", operator_name="用户一", now=datetime.now())
+    # 软删行改写墓碑名后释放名称与目录，可重新创建同名项目
+    await create("db-p3")
+    # 第二次删除同名项目不能再撞 (name, delete_flag) 唯一键
+    await dao.delete_project(project_id="db-p3", operator_id="u1", operator_name="用户一", now=datetime.now())
 
 
 @pytest.mark.asyncio
@@ -428,15 +518,13 @@ async def test_update_project_establishes_uploaded_directory(project_db):
 
 
 @pytest.mark.asyncio
-async def test_write_project_file_keeps_legacy_project_data_when_directory_is_empty(project_db):
+async def test_write_project_file_rejects_legacy_project_without_directory(project_db):
     created = await project_service.create_project(
         ProjectCreateRequest(project_name="旧数据项目", project_files={"AGENTS.md": "old"}),
         user_id="u1",
         user_name="用户一",
     )
     project_id = created["project_id"]
-    legacy_root = project_dir(project_id)
-    shutil.move(str(project_dir(created["project_name"])), str(legacy_root))
     await project_service.project_dao.update_project_directory(
         project_id=project_id,
         project_directory="",
@@ -445,18 +533,14 @@ async def test_write_project_file_keeps_legacy_project_data_when_directory_is_em
         now=datetime.now(),
     )
 
-    await project_service.write_project_file(
-        project_id,
-        file_path="ontology/new.md",
-        content="new",
-        user_id="u1",
-    )
-
-    assert (legacy_root / "AGENTS.md").read_text(encoding="utf-8") == "old"
-    assert (legacy_root / "ontology" / "new.md").read_text(encoding="utf-8") == "new"
-    project = await project_service.project_dao.get_project(project_id)
-    assert project is not None
-    assert project.project_directory == ""
+    # 旧数据必须先跑目录迁移；不再回退 projects/<project_id>
+    with pytest.raises(project_service.ProjectValidationError, match="项目目录未初始化"):
+        await project_service.write_project_file(
+            project_id,
+            file_path="new.md",
+            content="new",
+            user_id="u1",
+        )
 
 
 @pytest.mark.asyncio

@@ -102,7 +102,8 @@ CREATE TABLE `chat_data_plugin_permission` (
 20MB、项目总上限 50MB。`project_directory` 是用户上传的一级目录名，同时作为
 物理存储根和智能体挂载名：用户上传 `ontology/AGENTS.md` 后，物理路径为
 `projects/ontology/AGENTS.md`，会话工作区挂载为 `.system/ontology/AGENTS.md`。
-项目名只用于展示，与物理目录解耦；`project_directory` 在未删除项目中唯一。
+项目名只用于展示，与物理目录解耦；`project_name` 与 `project_directory` 都在
+未删除项目中唯一，由数据库唯一索引兜底（软删行改墓碑名释放原名）。
 会话暂复用
 `user_threads.datasource_id` 列保存项目 ID，不新增项目列、不记录版本号。该列为
 临时承载方案，后续项目契约稳定后再改成正式 `project_id` 列。上线前执行：
@@ -126,6 +127,8 @@ CREATE TABLE `chat_data_project` (
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_project_id` (`project_id`),
+  UNIQUE KEY `uniq_project_name_del` (`project_name`, `delete_flag`),
+  UNIQUE KEY `uniq_project_directory_del` (`project_directory`, `delete_flag`),
   KEY `idx_project_owner` (`owner_user_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目';
 
@@ -150,9 +153,11 @@ CREATE TABLE `chat_data_project_member` (
 存量环境（新装环境直接用上面的建表语句）：
 
 - `project_directory` 必须是项目实际上传的一级目录名（如 `ontology`、`semantic`），
-  并保证未删除项目内唯一；
+  与服务端保证的 `project_name` 一起在未删除项目内唯一；
 - 物理目录同步为 `projects/<project_directory>`；旧布局
-  （`projects/<项目名>/<上传目录>/`）不做自动兼容，需要人工整理或重新导入。
+  （`projects/<项目名>/<上传目录>/`）不做自动兼容，需要人工整理或重新导入；
+- 应用已不再回退 `projects/<project_id>`：`project_directory` 为空的项目必须先迁移，
+  否则项目读写会直接报「项目目录未初始化」。
 
 缺少 `project_directory` 列时先补列，再按项目改成实际目录名：
 
@@ -165,6 +170,29 @@ UPDATE `chat_data_project`
 SET `project_directory` = 'ontology'
 WHERE `project_id` = '<项目ID>' AND `delete_flag` = 0;
 ```
+
+旧数据迁移（改名物理目录 + 回填 `project_directory`）用
+`server/scripts/migrate_project_directories.py`，先 dry-run 再 `--apply`。
+
+唯一约束与既有 `semantic_config` / `model_registry` 一致：唯一索引包含 `delete_flag`，
+软删时把 `project_name` / `project_directory` 改写为墓碑名（`原名__d<id>_<日期>`），
+墓碑不占用业务名称，同名项目可以删除后重建，重复删除也不会撞唯一键。
+
+```sql
+-- 存量软删行先补墓碑名，否则同名软删行会让唯一索引创建失败
+UPDATE `chat_data_project`
+SET `project_name` = CONCAT(LEFT(`project_name`, 100), '__d', `id`, '_', DATE_FORMAT(NOW(), '%Y%m%d')),
+    `project_directory` = CONCAT(LEFT(`project_directory`, 100), '__d', `id`, '_', DATE_FORMAT(NOW(), '%Y%m%d'))
+WHERE `delete_flag` <> 0;
+
+ALTER TABLE `chat_data_project`
+  ADD UNIQUE KEY `uniq_project_name_del` (`project_name`, `delete_flag`),
+  ADD UNIQUE KEY `uniq_project_directory_del` (`project_directory`, `delete_flag`);
+```
+
+执行顺序：先跑目录迁移，确认未删除项目里 `project_directory` 全部非空且
+`project_name` / `project_directory` 都没有重复，再执行上面的 `ALTER`，最后发布应用。
+存量重复数据会让唯一索引创建失败，必须人工改名或合并后重试。
 
 会话创建时把 `project_id` 暂写入 `user_threads.datasource_id`；项目文件更新后，
 绑定该项目的会话在下一次运行从项目文件目录重新复制到只读工作区。

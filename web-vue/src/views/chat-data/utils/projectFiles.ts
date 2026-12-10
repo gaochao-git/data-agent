@@ -14,6 +14,10 @@ export const projectDirectoryImportPath = (file: File): string => {
   return (relativePath || file.name).trim().replace(/\\/g, '/').replace(/^\/+/, '')
 }
 
+/** 用户可见目录名 / 智能体挂载名；后端保证 project_directory 已定名，不再回退项目名。 */
+export const projectDisplayDirectory = (project: { project_directory?: string }): string =>
+  project.project_directory || ''
+
 /** 统一项目内相对路径（去空白、反斜杠转正斜杠），后端按同一口径校验。 */
 export const normalizeProjectFilePath = (path: string): string =>
   path.trim().replace(/\\/g, '/')

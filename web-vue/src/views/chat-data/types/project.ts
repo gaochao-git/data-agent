@@ -23,7 +23,8 @@ export interface ChatDataProjectConfig {
   project_files?: ChatDataProjectFileEntry[]
   project_directories?: ChatDataProjectDirectoryEntry[]
   project_file_count: number
-  project_directory_count?: number
+  /** 项目内目录数量（文件树统计），与根目录名 project_directory 无关。 */
+  directory_count?: number
 }
 
 export interface ChatDataProject extends ChatDataProjectConfig {

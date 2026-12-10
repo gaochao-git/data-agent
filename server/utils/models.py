@@ -78,6 +78,9 @@ class ChatDataProject(Base):
 
     __table_args__ = (
         UniqueConstraint("project_id", name="uniq_project_id"),
+        # 未删除项目内唯一；软删行把名称/目录改写为墓碑名，不占用原名（同 semantic_config）。
+        UniqueConstraint("project_name", "delete_flag", name="uniq_project_name_del"),
+        UniqueConstraint("project_directory", "delete_flag", name="uniq_project_directory_del"),
         Index("idx_project_owner", "owner_user_id", "delete_flag"),
     )
 

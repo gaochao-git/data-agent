@@ -5,11 +5,24 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, select
 from sqlalchemy import update as sa_update
 
 from utils.database import get_session as default_get_session
 from utils.models import ChatDataProject, ChatDataProjectMember
+
+# 与 chat_data_project.project_name / project_directory 的 varchar(128) 对齐
+_PROJECT_NAME_MAX_LENGTH = 128
+
+
+def _project_tombstone_name(value: str, row_id: int, now: datetime) -> str:
+    """软删墓碑名：``原名__d<id>_<日期>``，释放原名称且不与其它墓碑冲突。
+
+    同 semantic_config / model_registry 的软删模式：唯一索引包含 ``delete_flag``，
+    软删行改写成墓碑名后不再占用业务名称，重建同名项目不会撞唯一键。
+    """
+    suffix = f"__d{row_id}_{now.strftime('%Y%m%d')}"
+    return f"{str(value)[: _PROJECT_NAME_MAX_LENGTH - len(suffix)]}{suffix}"
 
 
 class ProjectDao:
@@ -142,20 +155,11 @@ class ProjectDao:
         *,
         exclude_project_id: str = "",
     ) -> ChatDataProject | None:
-        """按物理目录名查未删除项目，用于目录唯一校验。
-
-        旧数据 ``project_directory`` 为空时以 ``project_id`` 作为实际目录名。
-        """
+        """按物理目录名查未删除项目，用于目录唯一校验。"""
         async with self._session_context() as session:
             query = select(ChatDataProject).where(
                 ChatDataProject.delete_flag == 0,
-                or_(
-                    ChatDataProject.project_directory == project_directory,
-                    and_(
-                        ChatDataProject.project_directory == "",
-                        ChatDataProject.project_id == project_directory,
-                    ),
-                ),
+                ChatDataProject.project_directory == project_directory,
             )
             if exclude_project_id:
                 query = query.where(ChatDataProject.project_id != exclude_project_id)
@@ -309,21 +313,25 @@ class ProjectDao:
         operator_name: str,
         now: datetime,
     ) -> None:
-        """软删除项目和全部成员关系。"""
+        """软删除项目和全部成员关系；项目行改写墓碑名，释放项目名与目录名占用。"""
         async with self._session_context() as session:
-            await session.execute(
-                sa_update(ChatDataProject)
-                .where(
-                    ChatDataProject.project_id == project_id,
-                    ChatDataProject.delete_flag == 0,
+            row = (
+                await session.execute(
+                    select(ChatDataProject)
+                    .where(
+                        ChatDataProject.project_id == project_id,
+                        ChatDataProject.delete_flag == 0,
+                    )
+                    .limit(1)
                 )
-                .values(
-                    delete_flag=1,
-                    update_time=now,
-                    update_by=operator_id,
-                    update_by_name=operator_name,
-                )
-            )
+            ).scalar_one_or_none()
+            if row is not None:
+                row.project_name = _project_tombstone_name(row.project_name, int(row.id), now)
+                row.project_directory = _project_tombstone_name(row.project_directory, int(row.id), now)
+                row.delete_flag = 1
+                row.update_time = now
+                row.update_by = operator_id
+                row.update_by_name = operator_name
             await session.execute(
                 sa_update(ChatDataProjectMember)
                 .where(

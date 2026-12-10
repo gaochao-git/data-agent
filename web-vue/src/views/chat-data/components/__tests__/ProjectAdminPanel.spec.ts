@@ -50,7 +50,7 @@ const project = {
   update_time: '2026-12-04 10:00:00',
   plugin_names: [],
   project_file_count: 1,
-  project_directory_count: 0,
+  directory_count: 0,
   project_directories: [],
   project_files: [
     {
@@ -172,7 +172,7 @@ const nativeDragEvent = (type: string) => {
 const nestedProject = {
   ...project,
   project_file_count: 1,
-  project_directory_count: 1,
+  directory_count: 1,
   project_directories: [{ path: 'docs' }],
   project_files: [{ path: 'docs/rules.md', size: 512, update_time: '2026-12-04 10:00:00' }]
 }
@@ -180,7 +180,7 @@ const nestedProject = {
 const emptyProject = {
   ...project,
   project_file_count: 0,
-  project_directory_count: 0,
+  directory_count: 0,
   project_directories: [],
   project_files: []
 }
@@ -360,7 +360,7 @@ describe('ProjectAdminPanel 项目文件布局', () => {
   it('默认只展开项目根节点，一级目录保持折叠', async () => {
     const wrapper = await loadProjectWith({
       ...nestedProject,
-      project_directory_count: 2,
+      directory_count: 2,
       project_directories: [{ path: 'docs' }, { path: 'docs/sub' }],
       project_files: [{ path: 'docs/sub/rules.md', size: 512, update_time: '2026-12-04 10:00:00' }]
     })

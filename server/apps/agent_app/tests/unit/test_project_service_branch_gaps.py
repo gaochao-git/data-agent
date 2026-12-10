@@ -530,10 +530,9 @@ async def test_update_with_files_raises_when_project_disappears(project_db, monk
 
 
 @pytest.mark.asyncio
-async def test_project_mount_helper_empty_candidates(project_db):
+async def test_project_mount_helper_rejects_uninitialized_directory(project_db):
     project = SimpleNamespace(project_directory="", project_id="no-such-root")
-    assert (project_dir("no-such-root")).exists() is False
-    assert (
+    with pytest.raises(project_service.ProjectValidationError, match="项目目录未初始化"):
         await project_service._ensure_project_mount_for_update(
             project,
             full_replace=None,
@@ -541,8 +540,6 @@ async def test_project_mount_helper_empty_candidates(project_db):
             user_id="u1",
             user_name="用户一",
         )
-        == ""
-    )
     full, changes, deletes = project_service._strip_project_update_paths("", None, [], [])
     assert full is None and changes == [] and deletes == []
 

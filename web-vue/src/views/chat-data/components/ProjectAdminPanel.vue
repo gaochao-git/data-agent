@@ -39,6 +39,7 @@ import {
   joinProjectPath,
   isProjectBinaryContent,
   projectDirectoryImportPath,
+  projectDisplayDirectory,
   projectPathBaseName,
   projectPathParent,
   projectFileExtension,
@@ -210,7 +211,7 @@ const projectFileTree = computed(() => {
     currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
     currentDirectories.value
   )
-  const directoryName = project.value?.project_directory || project.value?.project_name || ''
+  const directoryName = projectDisplayDirectory(project.value || {})
   if (!directoryName) return children
   return [
     {
@@ -530,7 +531,7 @@ const deleteCurrentProject = async () => {
 
 const exportCurrentProject = async (
   projectId: string = project.value?.project_id || '',
-  projectDirectory: string = project.value?.project_directory || project.value?.project_name || ''
+  projectDirectory: string = projectDisplayDirectory(project.value || {})
 ) => {
   if (!projectId) return
   exportingProject.value = true
@@ -697,7 +698,7 @@ const refreshProjectFiles = async (): Promise<boolean> => {
       project_files: files,
       project_directories: directories,
       project_file_count: files.length,
-      project_directory_count: directories.length
+      directory_count: directories.length
     }
     if (selectedProjectFilePath.value && !files.some(item => item.path === selectedProjectFilePath.value)) {
       clearSelectedProjectFile()
