@@ -417,7 +417,7 @@ def build_subagent_middleware(
     return SubagentMiddleware(specs, run_controls=run_controls)
 
 
-MCP_TOOL_SEARCH_ENV = "AGENT_MCP_TOOL_SEARCH"
+MCP_TOOL_SEARCH_ENV = "CHAT_DATA_AGENT_MCP_TOOL_SEARCH"
 
 
 def _env_mcp_tool_search_mode() -> str:
