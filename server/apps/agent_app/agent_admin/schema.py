@@ -145,7 +145,7 @@ class ProjectMemberItem(BaseModel):
 
 
 class ProjectMembersReplaceRequest(BaseModel):
-    """整体替换项目成员；项目 owner 始终保留。"""
+    """整体替换项目成员；负责人不保留特权，未提交的成员会被移除。"""
 
     members: list[ProjectMemberItem] = Field(default_factory=list)
 
