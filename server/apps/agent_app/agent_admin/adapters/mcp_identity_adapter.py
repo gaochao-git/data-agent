@@ -69,6 +69,14 @@ def _private_key() -> str:
         raise RuntimeError(f"Failed to read {MCP_IDENTITY_PRIVATE_KEY_FILE_ENV}: {exc}") from exc
 
 
+def validate_identity_configuration() -> None:
+    """启动期校验：配置了签发私钥时，要求 KEY_ID 与私钥文件均可用。"""
+    if not str(os.getenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV) or "").strip():
+        return
+    _key_id()
+    _private_key()
+
+
 class ChatDataMcpIdentity(McpIdentityPort):
     """RS256 短时 JWT 签发实现。私钥只在 ChatData 业务进程内保存。"""
 
@@ -117,4 +125,5 @@ __all__ = [
     "MCP_IDENTITY_MAX_TTL_SECONDS",
     "MCP_IDENTITY_PRIVATE_KEY_FILE_ENV",
     "MCP_IDENTITY_TTL_SECONDS_ENV",
+    "validate_identity_configuration",
 ]

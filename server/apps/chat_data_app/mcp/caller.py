@@ -47,9 +47,7 @@ def read_caller_context(ctx: Context) -> CallerContext:
         issued_at=issued_at,
         jti=str(claims.get("jti") or "").strip(),
         project_id=str(token_context.get("project_id") or "").strip(),
-        conversation_id=(
-            str(token_context.get("conversation_id") or "").strip() or str(meta.get("conversation_id") or "").strip()
-        ),
+        conversation_id=str(token_context.get("conversation_id") or "").strip(),
         datasource_id=str(token_context.get("datasource_id") or "").strip(),
     )
 

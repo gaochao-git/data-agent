@@ -54,7 +54,11 @@ def _load_public_keys() -> dict[str, str]:
     if not directory.is_dir():
         raise RuntimeError(f"{MCP_IDENTITY_PUBLIC_KEY_DIR_ENV} is not a directory: {raw_dir}")
     keys: dict[str, str] = {}
-    for entry in sorted(directory.iterdir()):
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError as exc:
+        raise RuntimeError(f"Failed to list {MCP_IDENTITY_PUBLIC_KEY_DIR_ENV}: {exc}") from exc
+    for entry in entries:
         if not entry.is_file() or entry.suffix.lower() not in _PUBLIC_KEY_SUFFIXES:
             continue
         kid = entry.stem

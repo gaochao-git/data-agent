@@ -1162,8 +1162,8 @@ async def test_export_project_zip_keeps_full_directory_structure(project_db):
 
     data, filename = await project_service.export_project_zip(project_id, user_id="u1")
 
-    assert filename.startswith("导出项目-")
-    assert filename.endswith(".zip")
+    # 包名取物理目录名（docs），而不是展示名（导出项目）
+    assert filename == "docs.zip"
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = set(archive.namelist())
         assert {"sub/", "guide.md", "sub/data.csv", "empty/"} <= names

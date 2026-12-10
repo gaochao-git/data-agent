@@ -106,6 +106,9 @@ def test_authorized_member_ids_accepts_and_rejects(monkeypatch: pytest.MonkeyPat
     assert accepted == ["m1"]
     with pytest.raises(ToolError):
         asyncio.run(tools_module._authorized_member_ids(_action_context(), ["m3"]))
+    # 显式空列表不能被当成“全部授权成员”，直接拒绝
+    with pytest.raises(ToolError):
+        asyncio.run(tools_module._authorized_member_ids(_action_context(), []))
 
 
 def test_apply_member_scope_covers_ontology_params(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -154,6 +157,20 @@ def test_read_caller_context_reads_datasource_claim(monkeypatch: pytest.MonkeyPa
     assert caller.user_id == "u1"
     assert caller.datasource_id == "ds_1"
     assert caller.project_id == "p1"
+
+
+def test_read_caller_context_ignores_unsigned_meta_conversation_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    token = AccessToken(
+        token="signed",
+        client_id="chatdata-mcp",
+        scopes=[],
+        subject="u1",
+        claims={"sub": "u1", "iat": int(time.time()), "jti": "jti-1", "ctx": {"project_id": "p1"}},
+    )
+    monkeypatch.setattr(caller_module, "get_access_token", lambda: token)
+    ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={"conversation_id": "spoofed"}))
+    caller = read_caller_context(ctx)
+    assert caller.conversation_id == ""
 
 
 def test_verifier_accepts_valid_token_and_rejects_wrong_audience() -> None:

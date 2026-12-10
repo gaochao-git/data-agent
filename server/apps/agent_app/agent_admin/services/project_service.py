@@ -1113,8 +1113,9 @@ async def export_project_zip(
             _build_project_zip_sync,
             project_dir(_project_storage_directory(project)),
         )
-    filename = f"{_safe_project_export_name(project.project_name)}-{datetime.now():%Y%m%d}.zip"
-    return data, filename
+    # 包名取项目物理目录名（即智能体挂载名），保证下载/解压后可直接回传导入
+    base_name = project.project_directory or project.project_name
+    return data, f"{_safe_project_export_name(base_name)}.zip"
 
 
 async def write_project_file(

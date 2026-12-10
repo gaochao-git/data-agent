@@ -28,6 +28,7 @@ from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
     MCP_IDENTITY_KEY_ID_ENV,
     MCP_IDENTITY_PRIVATE_KEY_FILE_ENV,
     ChatDataMcpIdentity,
+    validate_identity_configuration,
 )
 from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken, McpIdentityRequest
 from apps.agent_app.agent_core.mcp_identity import register_mcp_identity
@@ -180,6 +181,26 @@ def test_issue_access_token_requires_kid(monkeypatch):
         ChatDataMcpIdentity().issue_access_token(
             McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
         )
+
+
+def test_validate_identity_configuration_skips_when_issuer_unconfigured(monkeypatch):
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, raising=False)
+    monkeypatch.delenv(MCP_IDENTITY_KEY_ID_ENV, raising=False)
+
+    # 未配置签发私钥的部署（不使用 MCP 插件）不应被启动校验阻断
+    validate_identity_configuration()
+
+
+def test_validate_identity_configuration_requires_kid_when_issuer_configured(monkeypatch, tmp_path, rsa_keys):
+    private_key, _public_key = rsa_keys
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o600)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
+    monkeypatch.delenv(MCP_IDENTITY_KEY_ID_ENV, raising=False)
+
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_KEY_ID"):
+        validate_identity_configuration()
 
 
 def test_issue_access_token_requires_user_and_audience():

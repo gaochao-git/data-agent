@@ -69,6 +69,8 @@ async def _authorized_member_ids(
     """把模型请求的成员范围收敛到当前用户真实授权清单。"""
     normalized = [str(member_id or "").strip() for member_id in (requested_member_ids or [])]
     normalized = [member_id for member_id in normalized if member_id]
+    if requested_member_ids is not None and not normalized:
+        raise ToolError("member_datasource_ids 不能为空列表；不传表示按当前用户授权范围选择")
     if not normalized:
         return None
     manager = get_datasource_manager()
@@ -214,7 +216,7 @@ async def semantic_help(ctx: Context) -> str:
             },
             "rules": [
                 "datasource_id 只能从 list_datasources 返回清单中选择。",
-                "member_datasource_ids 只能从 list_targets 返回清单中选择；不传表示由服务端按授权范围选择。",
+                "member_datasource_ids 只能从 list_targets 返回清单中选择；不传表示由服务端按授权范围选择，显式空列表会被拒绝。",
                 "query_dsl 必须传 semantic_config_id，一次查询只使用一个语义模型。",
                 "query_sql 只在 DSL 无法表达查询结构时使用，不做编译校验。",
                 "指标、维度与口径以当前项目 semantic/ 文件为准，不要凭常识编造。",
@@ -256,7 +258,7 @@ async def ontology_query_dsl(
 ) -> str:
     """Query or aggregate projected objects with the ontology object DSL."""
     params: dict[str, Any] = {"object_type": object_type, "dsl": dsl}
-    if member_datasource_ids:
+    if member_datasource_ids is not None:
         params["member_datasource_ids"] = member_datasource_ids
     return await _ontology_query(ctx, datasource_id=datasource_id, operation="object_dsl", params=params)
 

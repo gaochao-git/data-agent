@@ -44,6 +44,7 @@ chat_data_router = initialize_chat_data_app()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期管理"""
+    from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import validate_identity_configuration
     from apps.agent_app.agent_admin.services.llm_config import refresh_registry_cache
     from apps.chat_data_app.services.sql_run.runtime import interrupt_stale_query_tasks
     from utils.database import close_database
@@ -59,6 +60,8 @@ async def lifespan(app: FastAPI):
         ",".join(_RUNTIME_ENV.loaded_files) or "-",
         ",".join(_RUNTIME_ENV.local_ips) or "-",
     )
+    # MCP 身份签发配置：配置了私钥就要求 kid/私钥可用，避免首次调用才暴露问题
+    validate_identity_configuration()
     schedule_started = False
     run_started = False
     async with mcp_lifespan():
