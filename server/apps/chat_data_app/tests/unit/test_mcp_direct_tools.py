@@ -176,27 +176,22 @@ def test_verifier_accepts_valid_token_and_rejects_wrong_audience() -> None:
         "exp": now + 60,
         "jti": "jti-1",
     }
-    token = jwt.encode(claims, private_pem, algorithm="RS256")
-    verifier = JwtAccessTokenVerifier(
-        audience="semantic",
-        public_key_provider=lambda: public_pem.decode("utf-8"),
-    )
+    token = jwt.encode(claims, private_pem, algorithm="RS256", headers={"kid": "k1"})
+    keys = {"k1": public_pem.decode("utf-8")}
+    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=lambda: keys)
     access_token = asyncio.run(verifier.verify_token(token))
     assert access_token is not None
     assert access_token.subject == "u1"
 
-    wrong_audience = JwtAccessTokenVerifier(
-        audience="ontology",
-        public_key_provider=lambda: public_pem.decode("utf-8"),
-    )
+    wrong_audience = JwtAccessTokenVerifier(audience="ontology", keys_provider=lambda: keys)
     assert asyncio.run(wrong_audience.verify_token(token)) is None
 
 
 def test_verifier_without_public_key_rejects() -> None:
-    def _missing_key() -> str:
+    def _missing_keys() -> dict[str, str]:
         raise RuntimeError("missing key")
 
-    verifier = JwtAccessTokenVerifier(audience="semantic", public_key_provider=_missing_key)
+    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=_missing_keys)
     assert asyncio.run(verifier.verify_token("signed-token")) is None
     assert asyncio.run(verifier.verify_token("")) is None
 
@@ -208,11 +203,202 @@ def test_build_bearer_auth_binds_audience() -> None:
 
 
 def test_startup_validation_requires_public_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_ENV, raising=False)
-    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_FILE_ENV, raising=False)
+    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, raising=False)
 
-    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY"):
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PUBLIC_KEY_DIR"):
         auth_module.validate_auth_configuration()
+
+
+def _rsa_pem_pair() -> tuple[bytes, bytes]:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    public_pem = key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return private_pem, public_pem
+
+
+def _signed_token(private_pem: bytes, *, kid: str | None) -> str:
+    now = int(time.time())
+    headers = {"kid": kid} if kid else None
+    return jwt.encode(
+        {"iss": "chatdata", "sub": "u1", "aud": "semantic", "iat": now, "exp": now + 60, "jti": f"jti-{kid or 'none'}"},
+        private_pem,
+        algorithm="RS256",
+        headers=headers,
+    )
+
+
+def test_verifier_multi_key_dir_selects_by_kid_and_hot_reloads(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    private_a, public_a = _rsa_pem_pair()
+    private_b, public_b = _rsa_pem_pair()
+    (key_dir / "k1.pem").write_bytes(public_a)
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
+
+    # refresh_seconds=0 让每次验签都重读目录，便于验证"投放即生效"
+    verifier = JwtAccessTokenVerifier(audience="semantic", refresh_seconds=0)
+
+    assert asyncio.run(verifier.verify_token(_signed_token(private_a, kid="k1"))) is not None
+    # k2 尚未投放：kid 未匹配，拒绝
+    assert asyncio.run(verifier.verify_token(_signed_token(private_b, kid="k2"))) is None
+
+    # 投放 k2 后无需重建 verifier，下一次验签即生效
+    (key_dir / "k2.pem").write_bytes(public_b)
+    assert asyncio.run(verifier.verify_token(_signed_token(private_b, kid="k2"))) is not None
+    # 未知 kid 拒绝
+    assert asyncio.run(verifier.verify_token(_signed_token(private_b, kid="unknown"))) is None
+
+
+def test_verifier_dir_mode_accepts_no_kid_token_when_single_key(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    private_a, public_a = _rsa_pem_pair()
+    (key_dir / "k1.pem").write_bytes(public_a)
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
+
+    verifier = JwtAccessTokenVerifier(audience="semantic", refresh_seconds=0)
+
+    # 迁移期旧 token 不带 kid，目录只有一把公钥时按唯一公钥验
+    assert asyncio.run(verifier.verify_token(_signed_token(private_a, kid=None))) is not None
+
+
+def test_refresh_seconds_config_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS_ENV, "abc")
+    with pytest.raises(RuntimeError, match="must be an integer"):
+        auth_module._refresh_seconds()
+    assert auth_module._safe_refresh_seconds() == auth_module._DEFAULT_REFRESH_SECONDS
+
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS_ENV, "-1")
+    with pytest.raises(RuntimeError, match="must be >= 0"):
+        auth_module._refresh_seconds()
+
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS_ENV, "5")
+    assert auth_module._refresh_seconds() == 5
+
+    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS_ENV)
+    assert auth_module._refresh_seconds() == auth_module._DEFAULT_REFRESH_SECONDS
+
+
+def test_load_public_keys_validates_directory(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.delenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, raising=False)
+    with pytest.raises(RuntimeError, match="is required"):
+        auth_module._load_public_keys()
+
+    not_a_dir = tmp_path / "not-a-dir"
+    not_a_dir.write_text("x", encoding="utf-8")
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(not_a_dir))
+    with pytest.raises(RuntimeError, match="is not a directory"):
+        auth_module._load_public_keys()
+
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(empty_dir))
+    with pytest.raises(RuntimeError, match=r"No \*\.pem"):
+        auth_module._load_public_keys()
+
+
+def test_load_public_keys_skips_non_pem_and_reads_all(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    _private_a, public_a = _rsa_pem_pair()
+    _private_b, public_b = _rsa_pem_pair()
+    (key_dir / "a.pem").write_bytes(public_a)
+    (key_dir / "b.pem").write_bytes(public_b)
+    (key_dir / "notes.txt").write_text("ignore", encoding="utf-8")
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
+
+    assert sorted(auth_module._load_public_keys()) == ["a", "b"]
+
+
+def test_load_public_keys_wraps_read_errors(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    (key_dir / "a.pem").write_text("x", encoding="utf-8")
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
+
+    def _boom(self, *args, **kwargs):
+        raise OSError("denied")
+
+    monkeypatch.setattr(auth_module.Path, "read_text", _boom)
+    with pytest.raises(RuntimeError, match="Failed to read public key"):
+        auth_module._load_public_keys()
+
+
+def test_verifier_caches_keys_within_refresh_window() -> None:
+    private_a, public_a = _rsa_pem_pair()
+    calls = {"count": 0}
+
+    def _provider() -> dict[str, str]:
+        calls["count"] += 1
+        return {"k1": public_a.decode("utf-8")}
+
+    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=_provider, refresh_seconds=3600)
+    token = _signed_token(private_a, kid="k1")
+
+    assert asyncio.run(verifier.verify_token(token)) is not None
+    assert asyncio.run(verifier.verify_token(token)) is not None
+    assert calls["count"] == 1
+
+
+def test_verifier_keeps_previous_keys_when_refresh_fails() -> None:
+    private_a, public_a = _rsa_pem_pair()
+    state = {"fail": False}
+
+    def _provider() -> dict[str, str]:
+        if state["fail"]:
+            raise RuntimeError("reload boom")
+        return {"k1": public_a.decode("utf-8")}
+
+    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=_provider, refresh_seconds=0)
+    token = _signed_token(private_a, kid="k1")
+
+    assert asyncio.run(verifier.verify_token(token)) is not None
+    state["fail"] = True
+    # 刷新失败时保留上一版公钥继续服务
+    assert asyncio.run(verifier.verify_token(token)) is not None
+
+
+def test_verifier_rejects_malformed_header_and_empty_subject() -> None:
+    private_a, public_a = _rsa_pem_pair()
+    verifier = JwtAccessTokenVerifier(
+        audience="semantic",
+        keys_provider=lambda: {"k1": public_a.decode("utf-8")},
+        refresh_seconds=0,
+    )
+
+    assert asyncio.run(verifier.verify_token("not-a-jwt")) is None
+
+    now = int(time.time())
+    token = jwt.encode(
+        {"iss": "chatdata", "sub": "", "aud": "semantic", "iat": now, "exp": now + 60, "jti": "empty-sub"},
+        private_a,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    assert asyncio.run(verifier.verify_token(token)) is None
+
+
+def test_verifier_rejects_no_kid_when_multiple_keys() -> None:
+    private_a, public_a = _rsa_pem_pair()
+    _private_b, public_b = _rsa_pem_pair()
+    verifier = JwtAccessTokenVerifier(
+        audience="semantic",
+        keys_provider=lambda: {
+            "k1": public_a.decode("utf-8"),
+            "k2": public_b.decode("utf-8"),
+        },
+        refresh_seconds=0,
+    )
+
+    # 目录有多把公钥时，无 kid 无法唯一确定用哪把，必须拒绝
+    assert asyncio.run(verifier.verify_token(_signed_token(private_a, kid=None))) is None
 
 
 def test_semantic_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,10 +434,10 @@ def test_mcp_lifespan_starts_and_stops(monkeypatch: pytest.MonkeyPatch, tmp_path
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
-    key_file = tmp_path / "public.pem"
-    key_file.write_bytes(public_pem)
-    monkeypatch.setenv("MCP_IDENTITY_PUBLIC_KEY_FILE", str(key_file))
-    monkeypatch.delenv("MCP_IDENTITY_PUBLIC_KEY", raising=False)
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    (key_dir / "k1.pem").write_bytes(public_pem)
+    monkeypatch.setenv("MCP_IDENTITY_PUBLIC_KEY_DIR", str(key_dir))
 
     async def _run() -> bool:
         async with mcp_lifespan():

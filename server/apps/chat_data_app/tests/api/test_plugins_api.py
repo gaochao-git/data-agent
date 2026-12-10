@@ -465,11 +465,11 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
     assert "request_time" in server_source
     assert "TokenVerifier" in auth_source
     assert "AuthSettings" in auth_source
-    assert "MCP_IDENTITY_PUBLIC_KEY" in auth_source
+    assert "MCP_IDENTITY_PUBLIC_KEY_DIR" in auth_source
     assert "RS256" in auth_source
     assert "MCP_AUTH_TOKEN" not in server_source
     assert "MCP_AUTH_TOKEN" not in auth_source
-    assert "MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem" in env_example
+    assert "MCP_IDENTITY_PUBLIC_KEY_DIR=server/conf/mcp-jwt-keys" in env_example
     assert "def hello" in server_source
     assert "def add" in server_source
     assert "mcp>=2.2.0" in requirements

@@ -26,8 +26,9 @@ plugins/<plugin-name>/
 }
 ```
 
-ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE` 和 `MCP_IDENTITY_TTL_SECONDS`；
-内置 MCP 端点由主进程提供，audience 固定为插件声明的 server `id`。
+ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE`、`MCP_IDENTITY_KEY_ID`（必填，与公钥文件名一致）
+和 `MCP_IDENTITY_TTL_SECONDS`；每个 MCP Server 配置 `MCP_IDENTITY_PUBLIC_KEY_DIR`（公钥目录）
+和 `MCP_IDENTITY_AUDIENCE`；内置 MCP 端点由主进程提供，audience 固定为插件声明的 server `id`。
 JWT `iss` 固定为 `chatdata`，不需要配置。
 
 数据源组不绑定在进程上：工具参数显式传 `datasource_id`，服务端校验当前用户权限，

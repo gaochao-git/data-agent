@@ -2,10 +2,12 @@
 # MCP JWT signing key lifecycle for one deployment environment.
 #
 # Usage:
-#   server/scripts/mcp_jwt_key.sh generate [private-key-dir]
-#   server/scripts/mcp_jwt_key.sh verify [private-key-dir]
+#   server/scripts/mcp_jwt_key.sh generate [private-key-dir] [kid]
+#   server/scripts/mcp_jwt_key.sh verify [private-key-dir] [kid]
 #
-# The public key is always written to server/conf/public.pem.
+# The public key is written to server/conf/mcp-jwt-keys/<kid>.pem.
+# kid defaults to public_YYYYMMDD; MCP servers read the whole directory
+# and select by JWT header kid (file name).
 # The private key defaults to server/conf/private.pem and should use an external
 # secure directory in production.
 set -euo pipefail
@@ -13,9 +15,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 CONF_DIR="${SERVER_DIR}/conf"
+PUBLIC_KEY_DIR="${CONF_DIR}/mcp-jwt-keys"
 PRIVATE_KEY_DIR="${CONF_DIR}"
 PRIVATE_KEY="${PRIVATE_KEY_DIR}/private.pem"
-PUBLIC_KEY="${CONF_DIR}/public.pem"
+PUBLIC_KEY_KID=""
+PUBLIC_KEY=""
 TEMP_PATH=""
 
 cleanup() {
@@ -28,8 +32,8 @@ trap cleanup EXIT
 usage() {
     cat <<'EOF'
 Usage:
-  server/scripts/mcp_jwt_key.sh generate [private-key-dir]
-  server/scripts/mcp_jwt_key.sh verify [private-key-dir]
+  server/scripts/mcp_jwt_key.sh generate [private-key-dir] [kid]
+  server/scripts/mcp_jwt_key.sh verify [private-key-dir] [kid]
 
 Commands:
   generate         Create a key pair once. Refuses to overwrite.
@@ -38,15 +42,41 @@ Commands:
 Default private key directory:
   server/conf
 
-Fixed public key path:
-  server/conf/public.pem
+Public key path:
+  server/conf/mcp-jwt-keys/<kid>.pem
+
+  kid defaults to public_YYYYMMDD, e.g. public_20261210.pem. For rotation, put a new
+  <kid>.pem in the directory and set MCP_IDENTITY_KEY_ID=<kid> on the issuer.
+  verify without kid auto-detects the only *.pem in the directory.
 EOF
 }
 
 set_paths() {
     PRIVATE_KEY_DIR="${1:-${CONF_DIR}}"
     PRIVATE_KEY="${PRIVATE_KEY_DIR}/private.pem"
-    PUBLIC_KEY="${CONF_DIR}/public.pem"
+    PUBLIC_KEY_KID="${2:-public_$(date +%Y%m%d)}"
+    PUBLIC_KEY="${PUBLIC_KEY_DIR}/${PUBLIC_KEY_KID}.pem"
+}
+
+# verify 未显式给 kid 时，目录里只有一把公钥就自动用它，多把则要求指定
+resolve_verify_public_key() {
+    local kid="${1:-}"
+    if [[ -n "${kid}" ]]; then
+        PUBLIC_KEY_KID="${kid}"
+        PUBLIC_KEY="${PUBLIC_KEY_DIR}/${PUBLIC_KEY_KID}.pem"
+        return
+    fi
+    local keys=("${PUBLIC_KEY_DIR}"/*.pem)
+    if [[ ! -e "${keys[0]}" ]]; then
+        printf 'No public key found in %s\n' "${PUBLIC_KEY_DIR}" >&2
+        exit 1
+    fi
+    if (( ${#keys[@]} > 1 )); then
+        printf 'Multiple public keys found in %s; specify kid\n' "${PUBLIC_KEY_DIR}" >&2
+        exit 1
+    fi
+    PUBLIC_KEY="${keys[0]}"
+    PUBLIC_KEY_KID="$(basename "${PUBLIC_KEY}" .pem)"
 }
 
 require_openssl() {
@@ -127,7 +157,7 @@ generate_keys() {
 
     umask 077
     mkdir -p "${PRIVATE_KEY_DIR}"
-    mkdir -p "${CONF_DIR}"
+    mkdir -p "${PUBLIC_KEY_DIR}"
     TEMP_PATH="$(mktemp -d "${CONF_DIR}/.mcp-jwt-keygen.XXXXXX")"
     local private_tmp="${TEMP_PATH}/private.pem"
     local public_tmp="${TEMP_PATH}/public.pem"
@@ -154,24 +184,27 @@ generate_keys() {
     rm -rf -- "${TEMP_PATH}"
     TEMP_PATH=""
     verify_pair
+    printf 'Issuer env: MCP_IDENTITY_KEY_ID=%s\n' "${PUBLIC_KEY_KID}"
 }
 
 case "${1:-}" in
     generate)
-        if (( $# > 2 )); then
+        if (( $# > 3 )); then
             usage >&2
             exit 2
         fi
-        set_paths "${2:-}"
+        set_paths "${2:-}" "${3:-}"
         generate_keys
         ;;
     verify)
-        if (( $# > 2 )); then
+        if (( $# > 3 )); then
             usage >&2
             exit 2
         fi
-        set_paths "${2:-}"
+        PRIVATE_KEY_DIR="${2:-${CONF_DIR}}"
+        PRIVATE_KEY="${PRIVATE_KEY_DIR}/private.pem"
         require_openssl
+        resolve_verify_public_key "${3:-}"
         verify_pair
         ;;
     help|-h|--help)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
 import time
 import uuid
@@ -15,8 +16,10 @@ from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken, Mcp
 MCP_IDENTITY_ISSUER = "chatdata"
 MCP_IDENTITY_PRIVATE_KEY_ENV = "MCP_IDENTITY_PRIVATE_KEY"
 MCP_IDENTITY_PRIVATE_KEY_FILE_ENV = "MCP_IDENTITY_PRIVATE_KEY_FILE"
+MCP_IDENTITY_KEY_ID_ENV = "MCP_IDENTITY_KEY_ID"
 MCP_IDENTITY_TTL_SECONDS_ENV = "MCP_IDENTITY_TTL_SECONDS"
 MCP_IDENTITY_MAX_TTL_SECONDS = 300
+_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
 def _required_text(name: str, value: object) -> str:
@@ -37,6 +40,16 @@ def _token_ttl_seconds() -> int:
     if ttl <= 0 or ttl > MCP_IDENTITY_MAX_TTL_SECONDS:
         raise RuntimeError(f"{MCP_IDENTITY_TTL_SECONDS_ENV} must be between 1 and {MCP_IDENTITY_MAX_TTL_SECONDS}")
     return ttl
+
+
+def _key_id() -> str:
+    """签发端密钥标识（JWT header ``kid``）；必填，确保验签方按 kid 精确选钥。"""
+    raw = str(os.getenv(MCP_IDENTITY_KEY_ID_ENV) or "").strip()
+    if not raw:
+        raise RuntimeError(f"{MCP_IDENTITY_KEY_ID_ENV} 未配置（必须与公钥目录中的 <kid>.pem 文件名一致）")
+    if not _KEY_ID_PATTERN.fullmatch(raw):
+        raise RuntimeError(f"{MCP_IDENTITY_KEY_ID_ENV} 非法（需匹配 {_KEY_ID_PATTERN.pattern}）: {raw!r}")
+    return raw
 
 
 def _private_key() -> str:
@@ -100,13 +113,15 @@ class ChatDataMcpIdentity(McpIdentityPort):
         }
         if context:
             claims["ctx"] = context
-        token = jwt.encode(claims, self._load_private_key(), algorithm="RS256")
+        key_id = _key_id()
+        token = jwt.encode(claims, self._load_private_key(), algorithm="RS256", headers={"kid": key_id})
         return McpAccessToken(token=token, expires_at=expires_at, jti=jti)
 
 
 __all__ = [
     "ChatDataMcpIdentity",
     "MCP_IDENTITY_ISSUER",
+    "MCP_IDENTITY_KEY_ID_ENV",
     "MCP_IDENTITY_MAX_TTL_SECONDS",
     "MCP_IDENTITY_PRIVATE_KEY_ENV",
     "MCP_IDENTITY_PRIVATE_KEY_FILE_ENV",

@@ -18,8 +18,17 @@
 
 公共配置放 `server/.env`：
 
-- `MCP_IDENTITY_PUBLIC_KEY_FILE`：验签公钥，与签发私钥配对；
+- `MCP_IDENTITY_PUBLIC_KEY_DIR`：验签公钥目录，每个 `*.pem` 一把公钥，文件名（去扩展名）即 `kid`；验签按 JWT header 的 `kid` 选公钥；
+- `MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS`：公钥目录热加载间隔，默认 60 秒（0 表示每次验签都重读），新增/下线公钥无需重启进程；
 - `MCP_STATELESS_HTTP`：默认 `true`，MCP 2026-07-28 协议本身无状态。
+
+### 平滑轮换公钥
+
+1. 生成新密钥对，把新公钥以 `<kid>.pem` 投放进 `MCP_IDENTITY_PUBLIC_KEY_DIR`；
+2. 等各 MCP server 按刷新区间加载到新公钥（或临时把刷新区间调小）；
+3. 签发端必须设置 `MCP_IDENTITY_KEY_ID=<kid>` 并切换私钥，此后 token header 带该 `kid`；
+4. 旧公钥保留到旧 token 全部过期（TTL ≤300s）后再删除。
+
 
 数据源组不绑定在进程上：工具参数显式传 `datasource_id`，服务端用
 `can_access_datasource_async` 校验当前用户权限，因此同一部署可服务多个数据源组。

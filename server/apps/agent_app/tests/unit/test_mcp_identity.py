@@ -23,7 +23,9 @@ from mcp_servers.data_profiling_server import request_context as data_profiling_
 from mcp_servers.db_query_server import mcp_auth as db_auth
 from mcp_servers.ssh_exec_server import mcp_auth as ssh_auth
 
+from apps.agent_app.agent_admin.adapters import mcp_identity_adapter as adapter_module
 from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
+    MCP_IDENTITY_KEY_ID_ENV,
     MCP_IDENTITY_PRIVATE_KEY_ENV,
     MCP_IDENTITY_PRIVATE_KEY_FILE_ENV,
     ChatDataMcpIdentity,
@@ -37,9 +39,9 @@ _AUDIENCE = "chatdata-query"
 
 @pytest.fixture(autouse=True)
 def _jwt_server_import_env(monkeypatch):
-    monkeypatch.setenv("MCP_IDENTITY_PUBLIC_KEY", "test-public-key")
-    monkeypatch.delenv("MCP_IDENTITY_PUBLIC_KEY_FILE", raising=False)
     monkeypatch.setenv("MCP_IDENTITY_AUDIENCE", "chatdata-query")
+    monkeypatch.setenv(MCP_IDENTITY_KEY_ID_ENV, "public_20261210")
+    monkeypatch.setenv("MCP_IDENTITY_KEY_ID", "test-kid")
 
 
 @pytest.fixture(scope="module")
@@ -164,6 +166,101 @@ def test_private_key_file_accepts_owner_only_permissions(monkeypatch, tmp_path, 
     assert issued.expires_at > int(time.time())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
+def test_issue_access_token_includes_configured_kid(monkeypatch, tmp_path, rsa_keys):
+    private_key, _public_key = rsa_keys
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o600)
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
+    monkeypatch.setenv(MCP_IDENTITY_KEY_ID_ENV, "public_20261210")
+
+    issued = ChatDataMcpIdentity().issue_access_token(
+        McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+    )
+
+    assert jwt.get_unverified_header(issued.token)["kid"] == "public_20261210"
+
+
+def test_issue_access_token_requires_kid(monkeypatch):
+    monkeypatch.delenv(MCP_IDENTITY_KEY_ID_ENV, raising=False)
+
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_KEY_ID"):
+        ChatDataMcpIdentity().issue_access_token(
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+        )
+
+
+def test_issue_access_token_requires_user_and_audience():
+    with pytest.raises(RuntimeError, match="user_id"):
+        ChatDataMcpIdentity().issue_access_token(McpIdentityRequest(user_id="", user_name="用户", audience=_AUDIENCE))
+    with pytest.raises(RuntimeError, match="audience"):
+        ChatDataMcpIdentity().issue_access_token(McpIdentityRequest(user_id="u_1", user_name="用户", audience=""))
+
+
+def test_issue_access_token_requires_private_key(monkeypatch):
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, raising=False)
+
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_PRIVATE_KEY"):
+        ChatDataMcpIdentity().issue_access_token(
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+        )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
+def test_private_key_file_stat_and_read_errors(monkeypatch, tmp_path, rsa_keys):
+    private_key, _public_key = rsa_keys
+    monkeypatch.delenv(MCP_IDENTITY_PRIVATE_KEY_ENV, raising=False)
+
+    missing = tmp_path / "missing.pem"
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(missing))
+    with pytest.raises(RuntimeError, match="Failed to stat"):
+        ChatDataMcpIdentity().issue_access_token(
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+        )
+
+    key_file = tmp_path / "private.pem"
+    key_file.write_text(private_key, encoding="utf-8")
+    key_file.chmod(0o600)
+    monkeypatch.setenv(MCP_IDENTITY_PRIVATE_KEY_FILE_ENV, str(key_file))
+
+    def _boom(self, *args, **kwargs):
+        raise OSError("denied")
+
+    monkeypatch.setattr(adapter_module.Path, "read_text", _boom)
+    with pytest.raises(RuntimeError, match="Failed to read"):
+        ChatDataMcpIdentity().issue_access_token(
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+        )
+
+
+def test_private_key_is_cached_across_issues(monkeypatch, rsa_keys):
+    private_key, _public_key = rsa_keys
+    calls = {"count": 0}
+
+    def _provider() -> str:
+        calls["count"] += 1
+        return private_key
+
+    monkeypatch.setattr(adapter_module, "_private_key", _provider)
+    identity = ChatDataMcpIdentity()
+    for _ in range(2):
+        identity.issue_access_token(McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE))
+
+    assert calls["count"] == 1
+
+
+def test_issue_access_token_rejects_illegal_kid(monkeypatch, rsa_keys):
+    monkeypatch.setenv(MCP_IDENTITY_KEY_ID_ENV, "bad kid/with space")
+
+    with pytest.raises(RuntimeError, match="MCP_IDENTITY_KEY_ID"):
+        ChatDataMcpIdentity().issue_access_token(
+            McpIdentityRequest(user_id="u_1", user_name="用户", audience=_AUDIENCE)
+        )
+
+
 def test_identity_registry_fails_closed_before_registration(monkeypatch):
     from apps.agent_app.agent_core import mcp_identity
 
@@ -225,12 +322,15 @@ def test_data_profiling_context_ignores_spoofed_identity_meta(monkeypatch):
     ],
     ids=["data_profiling_server", "db_query_server", "ssh_exec_server"],
 )
-async def test_retained_mcp_servers_support_jwt_verification(monkeypatch, rsa_keys, auth_module, audience):
+async def test_retained_mcp_servers_support_jwt_verification(monkeypatch, rsa_keys, auth_module, audience, tmp_path):
     private_key, public_key = rsa_keys
-    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_ENV, public_key)
+    key_dir = tmp_path / audience
+    key_dir.mkdir()
+    (key_dir / "k1.pem").write_text(public_key, encoding="utf-8")
+    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
     monkeypatch.setenv(auth_module.MCP_IDENTITY_AUDIENCE_ENV, audience)
 
     _auth, verifier = auth_module.build_bearer_auth()
-    token = jwt.encode(_claims(aud=audience), private_key, algorithm="RS256")
+    token = jwt.encode(_claims(aud=audience), private_key, algorithm="RS256", headers={"kid": "k1"})
 
     assert await verifier.verify_token(token) is not None

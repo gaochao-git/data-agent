@@ -82,14 +82,17 @@ workspace/.system/tool-offload/  -> workspace/.system/tool-result/
 ## MCP JWT 密钥
 
 每个部署环境只生成一套 RSA 密钥对，不能在每台 ChatData 副本或每个 MCP Server
-上分别生成。ChatData 读取私钥签发 JWT，所有 MCP Server 只读取同一把公钥验签。
+上分别生成。ChatData 读取私钥签发 JWT，所有 MCP Server 读取同一公钥目录验签。
 私钥不得提交到 Git；公钥不是秘密，可以进入模板或部署配置。
 
-公钥位置固定：
+公钥目录固定：
 
 ```text
-server/conf/public.pem
+server/conf/mcp-jwt-keys/<kid>.pem
 ```
+
+`kid` 默认取生成当天日期，格式 `public_YYYYMMDD`，例如 `public_20261210.pem`；轮换时投放新的
+`<kid>.pem`，并在签发端必须设置 `MCP_IDENTITY_KEY_ID=<kid>`。
 
 私钥默认写到 `server/conf/private.pem`。生产环境应把私钥放到仓库外的受控目录，
 并通过 `MCP_IDENTITY_PRIVATE_KEY_FILE` 指定完整文件路径。
@@ -114,8 +117,8 @@ server/scripts/mcp_jwt_key.sh verify /etc/data-agent/mcp-jwt
 
 - 开发 ChatData：`MCP_IDENTITY_PRIVATE_KEY_FILE=<repo>/server/conf/private.pem`
 - 生产 ChatData：`MCP_IDENTITY_PRIVATE_KEY_FILE=/etc/data-agent/mcp-jwt/private.pem`
-- 每个 MCP Server：`MCP_IDENTITY_PUBLIC_KEY_FILE=<repo>/server/conf/public.pem`
+- 每个 MCP Server：`MCP_IDENTITY_PUBLIC_KEY_DIR=<repo>/server/conf/mcp-jwt-keys`
 
-脚本不会覆盖已有密钥，也不会打印私钥。当前是单密钥方案，轮换时必须在一个发布
-窗口内同时切换 ChatData 和全部 MCP Server；需要无中断轮换时，再引入 `kid`
-和多公钥支持。
+公钥目录支持多把公钥：签发端用 `MCP_IDENTITY_KEY_ID` 把密钥标识写入 JWT header 的
+`kid`，各 MCP Server 按 `kid` 选公钥并按 `MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS`
+（默认 60s）热加载，可不停机轮换。

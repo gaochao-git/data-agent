@@ -10,7 +10,7 @@
 `mcp_auth.py` 单独承载 JWT 验签，`server.py` 只负责组装与启动。
 正常接入不需要修改 `mcp_auth.py`，只需配置 `.env` 并在 `server.py` 中注册工具；
 只有更换认证方式或 MCP 框架时才需要调整，且必须保留 RS256、`aud` 校验和只信任验签 claims 的约束。
-公钥统一放在项目固定位置 `server/conf/public.pem`。私钥只由 ChatData 项目持有。
+公钥统一放在 `server/conf/mcp-jwt-keys/` 目录（每个 `*.pem` 一把，文件名即 `kid`）。私钥只由 ChatData 项目持有。
 模板不携带任何密钥文件。
 
 ## 环境
@@ -25,16 +25,16 @@ python -m pip install -r requirements.txt
 
 ## 启动
 
-ChatData 持有 JWT 私钥，MCP server 只配置公钥。公钥可写在
-`MCP_IDENTITY_PUBLIC_KEY`，也可通过 `MCP_IDENTITY_PUBLIC_KEY_FILE` 指向 PEM 文件；
-两者只能配置一个。
+ChatData 持有 JWT 私钥，MCP server 只配置公钥目录。目录下每个 `*.pem` 一把公钥，
+文件名（去 `.pem`）即 `kid`；验签按 JWT header 的 `kid` 选公钥，并按
+`MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS`（默认 60s）热加载，换公钥免重启。
 
 先用 `server/scripts/mcp_jwt_key.sh generate` 生成固定密钥，再用 `.env.example`
 创建本机 `.env` 后即可启动。
 
 ```bash
 nohup env \
-  MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem \
+  MCP_IDENTITY_PUBLIC_KEY_DIR=server/conf/mcp-jwt-keys \
   MCP_IDENTITY_AUDIENCE=hello-http \
   MCP_HOST=0.0.0.0 \
   MCP_PORT=8099 \
@@ -45,12 +45,12 @@ nohup env \
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `MCP_IDENTITY_PUBLIC_KEY` | 二选一 | 内联 PEM 公钥 |
-| `MCP_IDENTITY_PUBLIC_KEY_FILE` | 二选一 | PEM 公钥文件路径 |
+| `MCP_IDENTITY_PUBLIC_KEY_DIR` | 是 | 公钥目录，每个 `*.pem` 一把，文件名即 `kid` |
+| `MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS` | 否 | 公钥目录热加载间隔（默认 60s） |
 | `MCP_IDENTITY_AUDIENCE` | 是 | 必须等于插件 manifest 中该 server 的 `id`（插件侧不再单独声明 audience） |
 | `MCP_HOST` / `MCP_PORT` | 否 | 监听地址和端口 |
 
-JWT issuer 固定为 `chatdata`。缺少公钥或 audience 时 server 启动失败，
+JWT issuer 固定为 `chatdata`。缺少公钥目录或 audience 时 server 启动失败，
 不会退回匿名或静态 token。
 
 ## 接入插件

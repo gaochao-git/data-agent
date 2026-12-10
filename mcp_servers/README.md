@@ -126,7 +126,8 @@ JWT `iss` 在 ChatData 和所有 MCP Server 中固定为 `chatdata`，不再通�
 ### 生产 JWT 密钥部署
 
 每个部署环境只生成一套 RSA 密钥对，不能在每台 ChatData 副本或每个 MCP Server
-上分别生成。ChatData 读取私钥签发 JWT，所有 MCP Server 只读取同一把公钥验签。
+上分别生成。ChatData 读取私钥签发 JWT，所有 MCP Server 读取同一公钥目录验签；
+轮换时目录可同时存在新旧多把公钥，验签按 JWT header 的 `kid` 选择。
 私钥不得提交到 Git；公钥不是秘密，可以进入模板或部署配置。
 
 密钥生成、校验和公钥分发统一使用
@@ -137,7 +138,8 @@ JWT `iss` 在 ChatData 和所有 MCP Server 中固定为 `chatdata`，不再通�
 
 - 开发 ChatData：`MCP_IDENTITY_PRIVATE_KEY_FILE=<repo>/server/conf/private.pem`
 - 生产 ChatData：私钥放在仓库外，由 `MCP_IDENTITY_PRIVATE_KEY_FILE` 指向完整路径
-- 每个 MCP Server：`MCP_IDENTITY_PUBLIC_KEY_FILE=<repo>/server/conf/public.pem`
+- ChatData 签发侧：`MCP_IDENTITY_KEY_ID=<kid>`（必填，与公钥目录中的文件名一致）
+- 每个 MCP Server：`MCP_IDENTITY_PUBLIC_KEY_DIR=<repo>/server/conf/mcp-jwt-keys`（每 `*.pem` 一把公钥，文件名即 `kid`）
 
 ## 目录
 

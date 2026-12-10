@@ -20,7 +20,7 @@ chmod 600 .env
 # MCP HTTP 与 JWT 验签
 MCP_HOST=0.0.0.0
 MCP_PORT=3003
-MCP_IDENTITY_PUBLIC_KEY_FILE=server/conf/public.pem
+MCP_IDENTITY_PUBLIC_KEY_DIR=server/conf/mcp-jwt-keys
 MCP_IDENTITY_AUDIENCE=ontology-profiling
 
 # 当前实例唯一物理库
