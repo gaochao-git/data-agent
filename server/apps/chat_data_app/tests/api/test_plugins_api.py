@@ -129,9 +129,18 @@ def test_plugin_routes_full_lifecycle(client, auth_headers, plugin_root: Path):
     assert plugins[0]["enabled"] is True
     assert plugins[0]["scope_type"] == "all"
 
+    duplicate_response = client.put(
+        "/api/chatdata/admin/plugins/ops-readonly/permissions",
+        json={"scope_type": "selected", "user_names": ["张三", " 张三 "]},
+        headers=auth_headers,
+    )
+    assert duplicate_response.status_code == 200
+    assert duplicate_response.json()["code"] == ErrorCode.CHATDATA_PLUGIN_PERMISSION_INVALID
+    assert "重复" in duplicate_response.json()["msg"]
+
     permission_response = client.put(
         "/api/chatdata/admin/plugins/ops-readonly/permissions",
-        json={"scope_type": "selected", "user_names": [" 张三 ", "李四", "张三"]},
+        json={"scope_type": "selected", "user_names": [" 张三 ", "李四"]},
         headers=auth_headers,
     )
     assert permission_response.status_code == 200

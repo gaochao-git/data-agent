@@ -178,7 +178,10 @@ def enabled_plugins() -> list[PluginMetadata]:
 
 
 def _effective_access_state() -> dict[str, tuple[str, frozenset[str]]]:
-    """按启停集合读取权限元数据；测试或兼容直接设置 ``_enabled_state`` 时按全量可见。"""
+    """按启停集合读取权限元数据；测试或兼容直接设置 ``_enabled_state`` 时按全量可见。
+
+    授权用户名在收快照时已 casefold，比对前同样归一。
+    """
     cached = _access_state or {}
     return {name: cached.get(name, ("all", frozenset())) for name in (_enabled_state or frozenset())}
 
@@ -188,7 +191,7 @@ def _can_access_plugin(access: tuple[str, frozenset[str]], username: str) -> boo
     if scope_type == "all":
         return True
     normalized_username = str(username or "").strip()
-    return bool(normalized_username and normalized_username in authorized_user_names)
+    return bool(normalized_username and normalized_username.casefold() in authorized_user_names)
 
 
 def is_plugin_visible_to_user(plugin_name: str, username: str = "") -> bool:

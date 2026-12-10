@@ -12,6 +12,7 @@ import sys
 from contextlib import asynccontextmanager
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
@@ -149,6 +150,45 @@ def test_replace_permissions_soft_delete_and_revive(plugin_db):
         )
         assert await dao.list_enabled_access() == {"ops": ("all", frozenset())}
         assert await dao.list_active_permissions() == {}
+
+    asyncio.run(run())
+
+
+def test_replace_permissions_revives_case_insensitive_name(plugin_db):
+    """大小写不同的用户名命中同一行：复活墓碑并更新为最新写法，不新增第二行。"""
+
+    async def run():
+        dao = PluginDao()
+        await _install(dao)
+        assert await dao.replace_permissions(
+            plugin_name="ops",
+            scope_type="selected",
+            user_names=["Zhang"],
+            operator_id="admin",
+            operator_name="管理员",
+        )
+        # 撤销授权留下 "Zhang" 墓碑
+        assert await dao.replace_permissions(
+            plugin_name="ops",
+            scope_type="all",
+            user_names=[],
+            operator_id="admin",
+            operator_name="管理员",
+        )
+
+        assert await dao.replace_permissions(
+            plugin_name="ops",
+            scope_type="selected",
+            user_names=["zhang"],
+            operator_id="admin",
+            operator_name="管理员",
+        )
+        assert await dao.list_active_permissions() == {"ops": ["zhang"]}
+        # 运行期快照按 casefold 归一，username 大小写不同也能命中
+        assert await dao.list_enabled_access() == {"ops": ("selected", frozenset({"zhang"}))}
+        async with plugin_dao.default_get_session() as db:
+            rows = (await db.execute(select(ChatDataPluginPermission))).scalars().all()
+        assert [row.user_name for row in rows] == ["zhang"]
 
     asyncio.run(run())
 

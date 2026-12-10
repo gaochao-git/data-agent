@@ -721,15 +721,21 @@ async def test_member_validation_and_missing_project(project_db, monkeypatch):
         )
 
 
-def test_normalize_member_items_deduplicates_case_insensitively():
-    rows = project_service._normalize_member_items(
-        [
-            ProjectMemberItem.model_construct(user_name="Zhang", role="member"),
-            ProjectMemberItem.model_construct(user_name="  zhang ", role="member"),
-        ]
-    )
-
-    assert rows == [{"user_name": "Zhang", "remark_text": ""}]
+def test_normalize_member_items_rejects_duplicates():
+    with pytest.raises(project_service.ProjectValidationError, match="成员用户名重复"):
+        project_service._normalize_member_items(
+            [
+                ProjectMemberItem.model_construct(user_name="Zhang", role="member"),
+                ProjectMemberItem.model_construct(user_name="  zhang ", role="member"),
+            ]
+        )
+    with pytest.raises(project_service.ProjectValidationError, match="成员用户名重复"):
+        project_service._normalize_member_items(
+            [
+                ProjectMemberItem.model_construct(user_name="张三", role="member"),
+                ProjectMemberItem.model_construct(user_name=" 张三 ", role="member"),
+            ]
+        )
 
 
 @pytest.mark.asyncio

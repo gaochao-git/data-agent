@@ -1362,8 +1362,8 @@ async def list_project_members(project_id: str) -> list[dict[str, Any]]:
 
 
 def _normalize_member_items(members: list[Any]) -> list[dict[str, str]]:
-    # 唯一键在 MySQL 默认 collation 下大小写不敏感，这里按 casefold 去重，
-    # 避免 "Zhang" 与 "zhang" 被当成两名成员、入库时撞唯一键。
+    # 唯一键在 MySQL 默认 collation 下大小写不敏感，这里按 casefold 判重并报错，
+    # 避免 "Zhang" 与 "zhang" 被当成两名成员、入库时撞唯一键；不静默省略用户输入。
     normalized: dict[str, dict[str, str]] = {}
     for raw in members:
         item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw or {})
@@ -1375,9 +1375,10 @@ def _normalize_member_items(members: list[Any]) -> list[dict[str, str]]:
         remark_text = str(item.get("remark_text") or "").strip()
         if len(remark_text) > 255:
             raise ProjectValidationError("成员备注过长")
-        normalized.setdefault(
-            user_name.casefold(), {"user_name": user_name, "remark_text": remark_text}
-        )
+        dedupe_key = user_name.casefold()
+        if dedupe_key in normalized:
+            raise ProjectValidationError(f"成员用户名重复: {user_name}")
+        normalized[dedupe_key] = {"user_name": user_name, "remark_text": remark_text}
     return list(normalized.values())
 
 

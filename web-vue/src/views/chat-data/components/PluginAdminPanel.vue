@@ -228,12 +228,24 @@ const openMcpServersDialog = (plugin: PluginInfo) => {
 const savePermissions = async () => {
   const plugin = permissionPlugin.value
   if (!plugin) return
-  const userNames = Array.from(
-    new Set(permissionUserNames.value.map((value) => String(value || '').trim()).filter(Boolean))
-  )
-  if (permissionScope.value === 'selected' && !userNames.length) {
-    ElMessage.warning('请至少选择一个 username')
-    return
+  const userNames = permissionUserNames.value.map((value) => String(value || '').trim()).filter(Boolean)
+  if (permissionScope.value === 'selected') {
+    if (!userNames.length) {
+      ElMessage.warning('请至少选择一个 username')
+      return
+    }
+    // 用户名判重与后端一致：大小写不敏感，重复直接拒绝而不是静默省略
+    const seen = new Set<string>()
+    const duplicated = userNames.find((userName) => {
+      const key = userName.toLowerCase()
+      if (seen.has(key)) return true
+      seen.add(key)
+      return false
+    })
+    if (duplicated) {
+      ElMessage.warning(`授权用户名重复: ${duplicated}`)
+      return
+    }
   }
   permissionSaving.value = true
   try {

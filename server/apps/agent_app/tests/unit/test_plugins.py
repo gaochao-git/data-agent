@@ -468,6 +468,20 @@ def test_admin_plugin_skill_sources_ignore_current_user_permission():
     assert plugin_loader.enabled_plugin_skill_sources_for_admin()
 
 
+def test_plugin_visibility_and_permission_dedupe_are_case_insensitive():
+    """插件权限与项目成员同口径：大小写不敏感判重、不敏感鉴权。"""
+    assert plugin_service._normalize_plugin_permission_user_names(["Zhang", " 张三 "]) == ["Zhang", "张三"]
+    # 大小写重复必须报错，不能静默只保留一条；中文同名同样拒绝
+    with pytest.raises(ValueError, match="授权用户名重复"):
+        plugin_service._normalize_plugin_permission_user_names(["Zhang", "zhang"])
+    with pytest.raises(ValueError, match="授权用户名重复"):
+        plugin_service._normalize_plugin_permission_user_names(["张三", " 张三 "])
+    # 快照里的名字已 casefold（见 list_enabled_access），这里只需归一运行时入参
+    assert plugin_loader._can_access_plugin(("selected", frozenset({"zhang"})), "Zhang")
+    assert plugin_loader._can_access_plugin(("selected", frozenset({"zhang"})), " zhang ")
+    assert not plugin_loader._can_access_plugin(("selected", frozenset({"zhang"})), "李四")
+
+
 def test_plugin_loader_skips_dir_name_mismatch():
     root = plugin_loader.plugins_root()
     target = root / "other-name"

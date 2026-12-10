@@ -28,7 +28,11 @@ class PluginDao:
             return {str(name) for name in result.scalars().all()}
 
     async def list_enabled_access(self) -> dict[str, tuple[str, frozenset[str]]]:
-        """返回启用插件的权限快照：``{plugin_name: (scope_type, authorized_user_names)}``。"""
+        """返回启用插件的权限快照：``{plugin_name: (scope_type, authorized_user_names)}``。
+
+        用户名在快照里统一 casefold：运行期用内存集合比对，拿不到 DB collation 的
+        大小写不敏感语义，必须在这里归一，否则 ``Zhang``/``zhang`` 会被误判为无权限。
+        """
         async with self._session_context() as db:
             plugin_result = await db.execute(
                 select(ChatDataPlugin.plugin_name, ChatDataPlugin.scope_type).filter_by(
@@ -49,7 +53,7 @@ class PluginDao:
             )
             users_by_plugin: dict[str, set[str]] = {}
             for plugin_name, user_name in permission_result.all():
-                users_by_plugin.setdefault(str(plugin_name), set()).add(str(user_name))
+                users_by_plugin.setdefault(str(plugin_name), set()).add(str(user_name).casefold())
             return {
                 plugin_name: (scope_type, frozenset(users_by_plugin.get(plugin_name, set())))
                 for plugin_name, scope_type in scopes.items()
@@ -228,18 +232,19 @@ class PluginDao:
             plugin.scope_type = scope_type
             plugin.update_by = operator_id
             plugin.update_by_name = operator_name
-            requested = set(user_names)
+            requested = {user_name.casefold() for user_name in user_names}
             existing_rows = list(
                 (await db.execute(select(ChatDataPluginPermission).filter_by(plugin_name=plugin_name))).scalars().all()
             )
-            rows_by_name = {row.user_name: row for row in existing_rows}
+            # 唯一键按大小写不敏感 collation 判重，复活匹配同样按 casefold 归一。
+            rows_by_name = {row.user_name.casefold(): row for row in existing_rows}
             for row in existing_rows:
-                if row.user_name not in requested and row.delete_flag == 0:
+                if row.user_name.casefold() not in requested and row.delete_flag == 0:
                     row.delete_flag = 1
                     row.update_by = operator_id
                     row.update_by_name = operator_name
             for user_name in user_names:
-                row = rows_by_name.get(user_name)
+                row = rows_by_name.get(user_name.casefold())
                 if row is None:
                     db.add(
                         ChatDataPluginPermission(
@@ -254,6 +259,8 @@ class PluginDao:
                     )
                     continue
                 row.delete_flag = 0
+                # 以最新写法覆盖，避免复活后库里仍是旧大小写。
+                row.user_name = user_name
                 row.update_by = operator_id
                 row.update_by_name = operator_name
             return True

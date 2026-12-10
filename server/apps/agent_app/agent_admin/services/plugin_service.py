@@ -13,6 +13,8 @@ import json
 import shutil
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
+
 from apps.agent_app.agent_admin.services.plugin_loader import (
     clear_metadata_cache,
     load_plugins_metadata,
@@ -244,7 +246,12 @@ def _normalize_plugin_permission_scope(scope_type: str) -> str:
 
 
 def _normalize_plugin_permission_user_names(user_names: list[str]) -> list[str]:
-    """按 username 精确去重并保留大小写；空白项或超长值直接拒绝。"""
+    """校验 username 列表；空白、超长、大小写重复直接拒绝，不做静默省略。
+
+    MySQL 默认 collation 大小写不敏感（``utf8mb4_*_ci``），``Zhang`` 与 ``zhang``
+    在唯一键上视为同一人，因此按 ``casefold`` 判重并报错，而不是悄悄去重——否则
+    管理员无从知道自己的输入被丢弃了一条。
+    """
     normalized: list[str] = []
     seen: set[str] = set()
     for raw in user_names:
@@ -253,9 +260,11 @@ def _normalize_plugin_permission_user_names(user_names: list[str]) -> list[str]:
             raise ValueError("授权用户名不能为空")
         if len(user_name) > 100:
             raise ValueError("授权用户名不能超过 100 个字符")
-        if user_name not in seen:
-            seen.add(user_name)
-            normalized.append(user_name)
+        dedupe_key = user_name.casefold()
+        if dedupe_key in seen:
+            raise ValueError(f"授权用户名重复: {user_name}")
+        seen.add(dedupe_key)
+        normalized.append(user_name)
     if not normalized:
         raise ValueError("指定用户授权至少需要选择一个 username")
     return normalized
@@ -274,13 +283,19 @@ async def set_plugin_permissions(
         raise ValueError(f"插件名非法: {name!r}")
     normalized_scope = _normalize_plugin_permission_scope(scope_type)
     normalized_users = _normalize_plugin_permission_user_names(user_names) if normalized_scope == "selected" else []
-    updated = await PluginDao().replace_permissions(
-        plugin_name=name,
-        scope_type=normalized_scope,
-        user_names=normalized_users,
-        operator_id=operator_id,
-        operator_name=operator_name,
-    )
+    try:
+        updated = await PluginDao().replace_permissions(
+            plugin_name=name,
+            scope_type=normalized_scope,
+            user_names=normalized_users,
+            operator_id=operator_id,
+            operator_name=operator_name,
+        )
+    except IntegrityError as err:
+        # casefold 只能拦住 Python 侧可判定的变体；collation 仍可能把其他写法视为同一人。
+        if "uniq_plugin_permission" in str(getattr(err, "orig", err)):
+            raise ValueError("授权用户名重复") from err
+        raise
     if updated:
         await refresh_plugin_state()
     if not updated:
