@@ -8,12 +8,9 @@ LangChain tool-retrieval agent），把"枚举目录"与"请求挂载"分离：
   检索域 = 工具名 + 描述 + 参数文档；指纹（内容 hash）未变化时不重建。
 - ``MCPToolSearchService``：目录的会话内持有者，负责从 manager 同步枚举
   结果（TTL 缓存复用，不新增失效机制）并产出模型可读的检索结果 JSON。
-- ``mcp_tool_search`` 内置工具：模型在检索模式下先检索、后按命中的完整工具名
-  直接调用；发现结果由
-  ``agent_app/middleware/mcp_tool_discovery.py`` 并入后续请求的工具列表。
-
-当前规模（工具数少 / token 占用低于窗口阈值）时装配走全量挂载，本模块
-不参与运行——行为与两级加载引入前完全一致。
+- ``mcp_tool_search`` 内置工具：模型先检索、后按命中的完整工具名直接调用；
+  发现结果由 ``agent_app/middleware/mcp_tool_discovery.py`` 并入后续请求的
+  工具列表。
 """
 
 from __future__ import annotations

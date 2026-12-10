@@ -120,26 +120,17 @@ def test_spec_validation_include_exclude_conflict_raises():
         validate_agent_assembly_spec(spec)
 
 
-# ============ MCP 两级加载规格 ============
+# ============ MCP 按需检索装配 ============
 
 
-@pytest.mark.parametrize(
-    "overrides, match",
-    [
-        ({"mcp_tool_search": "always"}, "mcp_tool_search"),
-        ({"mcp_tool_search_threshold": 0.0}, "mcp_tool_search_threshold"),
-        ({"mcp_tool_search_threshold": 1.5}, "mcp_tool_search_threshold"),
-        ({"mcp_server_ids": frozenset({"ssh", " "})}, "mcp_server_ids"),
-    ],
-)
-def test_spec_validation_rejects_invalid_mcp_options(overrides, match):
+def test_spec_validation_rejects_invalid_mcp_server_ids():
     spec = AgentAssemblySpec(
         agent_id="x",
         agent_name="x_agent",
         build_system_prompt=lambda _o, _r: "p",
-        **overrides,
+        mcp_server_ids=frozenset({"ssh", " "}),
     )
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match="mcp_server_ids"):
         validate_agent_assembly_spec(spec)
 
 
@@ -211,58 +202,18 @@ def test_query_mcp_load_failure_is_fail_soft(monkeypatch):
     assert _load_spec_mcp_tools(spec, username="张三", user_id="10001") == []
 
 
-def test_resolve_search_service_off_and_auto_below_threshold():
+def test_resolve_search_service_requires_mcp_tools():
     from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
 
-    spec = AgentAssemblySpec(
-        agent_id="x",
-        agent_name="x_agent",
-        build_system_prompt=lambda _o, _r: "p",
-        mcp_tool_search="off",
-    )
-    assert _resolve_mcp_tool_search_service(spec, tool_tokens=10**9, model_id=None) is None
-    # auto：工具 token 远低于窗口 10% → 全量挂载
-    spec_auto = AgentAssemblySpec(
-        agent_id="x",
-        agent_name="x_agent",
-        build_system_prompt=lambda _o, _r: "p",
-    )
-    assert _resolve_mcp_tool_search_service(spec_auto, tool_tokens=1, model_id=None) is None
+    assert _resolve_mcp_tool_search_service(tool_tokens=0) is None
 
 
-def test_resolve_search_service_auto_above_threshold_creates_service():
-    from apps.agent_app.agent_core.context.context_budget import get_model_context_budget
+def test_resolve_search_service_always_enabled():
     from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
     from apps.agent_app.agent_core.mcp.catalog import MCPToolSearchService
 
-    spec_auto = AgentAssemblySpec(
-        agent_id="x",
-        agent_name="x_agent",
-        build_system_prompt=lambda _o, _r: "p",
-    )
-    budget = get_model_context_budget(None)
     service = _resolve_mcp_tool_search_service(
-        spec_auto,
-        tool_tokens=budget.context_window + 1,
-        model_id=None,
-    )
-    assert isinstance(service, MCPToolSearchService)
-
-
-def test_resolve_search_service_forced_always_enabled():
-    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
-    from apps.agent_app.agent_core.mcp.catalog import MCPToolSearchService
-
-    spec_forced = AgentAssemblySpec(
-        agent_id="x",
-        agent_name="x_agent",
-        build_system_prompt=lambda _o, _r: "p",
-        mcp_tool_search="forced",
-    )
-    service = _resolve_mcp_tool_search_service(
-        spec_forced,
         tool_tokens=1,
-        model_id=None,
         username="张三",
         user_id="10001",
         project_id="project_a",
@@ -273,37 +224,6 @@ def test_resolve_search_service_forced_always_enabled():
     assert service._user_id == "10001"
     assert service._project_id == "project_a"
     assert service._conversation_id == "conv_a"
-
-
-def test_env_mcp_tool_search_mode(monkeypatch):
-    """chat_data 规格从环境变量读取检索模式：缺省 auto、合法值透传、非法值告警降级 auto。"""
-    from apps.agent_app.agent_core.data_agent import (
-        MCP_TOOL_SEARCH_ENV,
-        _env_mcp_tool_search_mode,
-    )
-
-    monkeypatch.delenv(MCP_TOOL_SEARCH_ENV, raising=False)
-    assert _env_mcp_tool_search_mode() == "auto"
-
-    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "forced")
-    assert _env_mcp_tool_search_mode() == "forced"
-
-    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "  off  ")
-    assert _env_mcp_tool_search_mode() == "off"
-
-    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "always")
-    assert _env_mcp_tool_search_mode() == "auto"
-
-
-def test_build_default_agent_spec_applies_env_mode(monkeypatch):
-    """默认规格在每次构建时读取环境变量，而不是在模块导入时固化。"""
-    from apps.agent_app.agent_core.data_agent import MCP_TOOL_SEARCH_ENV
-
-    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "forced")
-    assert build_default_agent_spec("chat_data").mcp_tool_search == "forced"
-
-    monkeypatch.setenv(MCP_TOOL_SEARCH_ENV, "off")
-    assert build_default_agent_spec("chat_data").mcp_tool_search == "off"
 
 
 def test_approval_middleware_mounted_for_interactive_runs_only():

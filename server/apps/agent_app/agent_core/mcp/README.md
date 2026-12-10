@@ -15,15 +15,11 @@
 | `manager.py` | 按可信用户与项目上下文枚举和调用、会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹与调用者身份提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
 | `catalog.py` | 工具检索目录（手写 BM25，零新增依赖）+ `mcp_tool_search` 按需检索工具；两级加载的第二级，见下文 |
 
-## 两级加载（目录 + 按需检索）
+## 按需检索（固定）
 
 插件/MCP server 增多后，全量挂载工具 schema 会造成 token 风暴与选择噪声。
-装配规格（`AgentAssemblySpec`）通过 `mcp_tool_search` 控制加载策略：
-
-- `off`：全量挂载（默认行为，当前规模下 `auto` 判定也落在此档，行为零变化）。
-- `auto`：估算全部工具 schema token（复用 `agent_app/context/` 估算器），超过
-  模型窗口 `mcp_tool_search_threshold`（默认 0.10）比例才启用检索模式。
-- `forced`：无条件启用检索模式。
+装配固定启用检索模式，不再提供 `off` / `auto` / `forced` 配置：只要存在
+MCP 动态工具，目标工具就全部隐藏，模型统一先检索、再调用。
 
 检索模式下的运行方式：
 
@@ -54,7 +50,7 @@ manager 原样使用，不做前缀拼接、字符清洗或重名改名。完整
 整体跳过并记录错误。完整名与内置工具名空间隔离，杜绝撞名。MCP 实体工具会随
 general 子智能体的默认继承进入子图（explore 只读白名单不含 MCP）；
 `mcp_tool_search` / `mcp_tool_call` 检索网关依赖主图发现中间件，不下发子图。
-两级检索模式只收敛主图模型可见工具，子图直接继承实体工具，见
+检索模式只收敛主图模型可见工具，子图直接继承实体工具，见
 `data_agent.create_agent_from_spec`。
 
 ## 配置

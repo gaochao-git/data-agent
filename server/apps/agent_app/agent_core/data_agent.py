@@ -6,7 +6,6 @@
 不参与工具、prompt 与中间件决策。
 """
 
-import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -27,7 +26,7 @@ from .agent_runtime import (
 )
 from .agent_state import ChatDataAgentState, ChatDataRunContext
 from .approval_policy import ask_tool_names, resolve_approval_policies
-from .context.context_budget import count_tools_tokens, get_model_context_budget
+from .context.context_budget import count_tools_tokens
 from .context.runtime import ContextRuntime
 from .contracts.business_context import BusinessContext
 from .middleware.after_model_history import create_after_model_history_middleware
@@ -129,10 +128,8 @@ class AgentAssemblySpec:
       （见 ``agent/mcp/manager.py``）；未配置任何 MCP server 时为空、零开销。
     - ``mcp_server_ids``：MCP server 白名单（``None`` 表示全部允许）；在
       插件人员授权之后按 server_id 精确过滤，白名单外的 server 不暴露。
-    - ``mcp_tool_search``：MCP 工具两级加载策略——``off`` 全量挂载不检索；
-      ``auto`` 工具 schema token 超过模型窗口 ``mcp_tool_search_threshold``
-      比例才启用检索模式；``forced`` 无条件启用。检索模式下 MCP 目标工具
-      全部隐藏，统一先 ``mcp_tool_search``、再通过 ``mcp_tool_call`` 代理执行。
+    - MCP 工具固定按需检索：目标工具全部隐藏，模型统一先 ``mcp_tool_search``、
+      再通过 ``mcp_tool_call`` 代理执行。
     - ``build_system_prompt``：``(runtime_options, workspace_root, memory_block="") -> prompt``，
       每次装配都会调用，prompt 必须由规格自身决定。
     """
@@ -144,11 +141,6 @@ class AgentAssemblySpec:
     tool_excludes: frozenset[str] = frozenset()
     enable_mcp_tools: bool = True
     mcp_server_ids: frozenset[str] | None = None
-    mcp_tool_search: str = "auto"
-    mcp_tool_search_threshold: float = 0.10
-
-
-VALID_MCP_TOOL_SEARCH_MODES = frozenset({"off", "auto", "forced"})
 
 
 def validate_agent_assembly_spec(spec: AgentAssemblySpec) -> None:
@@ -170,16 +162,6 @@ def validate_agent_assembly_spec(spec: AgentAssemblySpec) -> None:
         conflict = spec.tool_includes & spec.tool_excludes
         if conflict:
             raise ValueError(f"Agent 装配规格 {spec.agent_id} 的工具同时出现在 includes/excludes: {sorted(conflict)}")
-    if spec.mcp_tool_search not in VALID_MCP_TOOL_SEARCH_MODES:
-        raise ValueError(
-            f"Agent 装配规格 {spec.agent_id} 的 mcp_tool_search 必须是 "
-            f"{sorted(VALID_MCP_TOOL_SEARCH_MODES)} 之一: {spec.mcp_tool_search!r}"
-        )
-    if not 0.0 < spec.mcp_tool_search_threshold <= 1.0:
-        raise ValueError(
-            f"Agent 装配规格 {spec.agent_id} 的 mcp_tool_search_threshold 必须在 (0, 1] 内: "
-            f"{spec.mcp_tool_search_threshold!r}"
-        )
     invalid_server_ids = {server_id for server_id in (spec.mcp_server_ids or ()) if not str(server_id or "").strip()}
     if invalid_server_ids:
         raise ValueError(f"Agent 装配规格 {spec.agent_id} 的 mcp_server_ids 含空项: {sorted(invalid_server_ids)}")
@@ -417,32 +399,12 @@ def build_subagent_middleware(
     return SubagentMiddleware(specs, run_controls=run_controls)
 
 
-MCP_TOOL_SEARCH_ENV = "CHAT_DATA_AGENT_MCP_TOOL_SEARCH"
-
-
-def _env_mcp_tool_search_mode() -> str:
-    """从环境变量读取检索模式（部署级覆盖），未配置或非法值返回默认 ``auto``。"""
-    raw = str(os.getenv(MCP_TOOL_SEARCH_ENV) or "").strip()
-    if not raw:
-        return "auto"
-    if raw not in VALID_MCP_TOOL_SEARCH_MODES:
-        logger.warning(
-            "环境变量 %s 非法（需为 %s 之一），忽略并使用 auto: %r",
-            MCP_TOOL_SEARCH_ENV,
-            sorted(VALID_MCP_TOOL_SEARCH_MODES),
-            raw,
-        )
-        return "auto"
-    return raw
-
-
 def build_default_agent_spec(agent_id: str, agent_name: str = "") -> AgentAssemblySpec:
     """按内核默认规格装配：调用方只给标识，不参与工具/prompt/中间件决策。"""
     return AgentAssemblySpec(
         agent_id=agent_id,
         agent_name=agent_name or agent_id,
         build_system_prompt=build_unified_system_prompt,
-        mcp_tool_search=_env_mcp_tool_search_mode(),
     )
 
 
@@ -541,9 +503,7 @@ def _load_spec_mcp_tools(
 
 
 def _resolve_mcp_tool_search_service(
-    spec: AgentAssemblySpec,
     tool_tokens: int,
-    model_id: str | None,
     *,
     username: str = "",
     user_id: str = "",
@@ -552,24 +512,15 @@ def _resolve_mcp_tool_search_service(
     server_ids: frozenset[str] | None = None,
     excluded_names: frozenset[str] = frozenset(),
 ) -> "MCPToolSearchService | None":
-    """两级加载判定：off 关闭；forced 启用；auto 按工具 token 占模型窗口比例判断。
-
-    返回 ``MCPToolSearchService``（检索模式）或 ``None``（全量挂载模式，
-    行为与两级加载引入前一致）。
-    """
-    if spec.mcp_tool_search == "off" or not tool_tokens:
-        return None
-    threshold_tokens = int(get_model_context_budget(model_id).context_window * spec.mcp_tool_search_threshold)
-    if spec.mcp_tool_search == "auto" and tool_tokens <= threshold_tokens:
+    """MCP 工具固定按需检索：存在动态工具时启用，否则返回 ``None``。"""
+    if not tool_tokens:
         return None
     from .mcp.catalog import MCPToolSearchService
     from .mcp.manager import get_mcp_tool_manager
 
     logger.info(
-        "[data_agent] 启用 MCP 工具检索模式: mode=%s tool_tokens=%d threshold_tokens=%d",
-        spec.mcp_tool_search,
+        "[data_agent] 启用 MCP 工具检索模式: tool_tokens=%d",
         tool_tokens,
-        threshold_tokens,
     )
     return MCPToolSearchService(
         get_mcp_tool_manager(),
@@ -773,9 +724,7 @@ def _assemble_tools(inputs: _AgentAssemblyInputs) -> _AssembledTools:
     tool_tokens = count_tools_tokens([*builtin_tools, *mcp_tools]) if mcp_tools else 0
     search_service = (
         _resolve_mcp_tool_search_service(
-            inputs.spec,
             tool_tokens,
-            inputs.model_id,
             username=username,
             user_id=str(inputs.identity.user_id or "").strip(),
             project_id=project.project_id if project is not None else "",
