@@ -504,10 +504,7 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     expect(messageMocks.success).toHaveBeenCalledWith('已重命名')
   })
 
-  it('导出的 zip 以本地日期命名，并替换项目名里的非法字符', async () => {
-    // 本地时间 12-05 00:30 对应 UTC 还是 12-04，用来钉住“不能用 toISOString 取日期”
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(2026, 11, 5, 0, 30))
+  it('导出的 zip 取项目物理目录名，并替换目录名里的非法字符', async () => {
     const downloads: string[] = []
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       downloads.push(this.download)
@@ -518,13 +515,16 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     apiMocks.exportAdminProjectZip.mockResolvedValue(new Blob(['zip'], { type: 'application/zip' }))
 
     try {
-      const wrapper = await loadProjectWith({ ...emptyProject, project_name: 'QA/重构:测试' })
+      const wrapper = await loadProjectWith({
+        ...emptyProject,
+        project_name: '展示名',
+        project_directory: 'QA/重构:测试',
+      })
       await wrapper.find('button[title="导出项目文件 ZIP"]').trigger('click')
       await flushPromises()
 
-      expect(downloads).toEqual(['QA_重构_测试-2026-12-05.zip'])
+      expect(downloads).toEqual(['QA_重构_测试.zip'])
     } finally {
-      vi.useRealTimers()
       vi.restoreAllMocks()
     }
   })

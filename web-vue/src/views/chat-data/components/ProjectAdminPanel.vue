@@ -530,7 +530,7 @@ const deleteCurrentProject = async () => {
 
 const exportCurrentProject = async (
   projectId: string = project.value?.project_id || '',
-  projectName: string = project.value?.project_name || ''
+  projectDirectory: string = project.value?.project_directory || project.value?.project_name || ''
 ) => {
   if (!projectId) return
   exportingProject.value = true
@@ -551,7 +551,7 @@ const exportCurrentProject = async (
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = buildProjectExportFileName(projectName, new Date())
+    link.download = buildProjectExportFileName(projectDirectory)
     document.body.appendChild(link)
     link.click()
     link.remove()

@@ -1,6 +1,5 @@
 import { PROJECT_TEXT_FILE_TYPES } from './uploadLimits'
 import { IMAGE_PREVIEW_MIME } from './filePreview'
-import { formatLocalDateTime } from './dateTime'
 
 // 与后端 services/project_types.py 的二进制封装保持一致。
 export const PROJECT_FILE_BINARY_PREFIX = 'data:application/octet-stream;base64,'
@@ -102,9 +101,9 @@ export const projectFileContentBytes = (content: string): number => {
 const safeProjectExportName = (name: string): string =>
   name.trim().replace(/[\\/:*?"<>|\r\n\t]+/g, '_').trim().slice(0, 80).trim() || 'project'
 
-/** 导出文件名用本地日期：`toISOString()` 是 UTC 日期，北京时间早 8 点前会差一天。 */
-export const buildProjectExportFileName = (projectName: string, date: Date): string =>
-  `${safeProjectExportName(projectName)}-${formatLocalDateTime(date).slice(0, 10)}.zip`
+/** 导出包名取项目物理目录名（与后端一致），解压后目录名即智能体挂载名。 */
+export const buildProjectExportFileName = (projectDirectory: string): string =>
+  `${safeProjectExportName(projectDirectory)}.zip`
 
 const readFileBytes = (file: File): Promise<Uint8Array> =>
   new Promise((resolve, reject) => {

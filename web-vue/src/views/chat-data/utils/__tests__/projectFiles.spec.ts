@@ -84,15 +84,10 @@ describe('projectFiles', () => {
     expect(projectFilePreviewDataUrl('report.docx', imageContent)).toBe('')
   })
 
-  it('names the export zip with the local date and a filesystem-safe project name', () => {
-    // 12-05 00:30 local is still 12-04 in UTC, so the date must not come from toISOString()
-    expect(buildProjectExportFileName('QA_大重构_文件管理', new Date(2026, 11, 5, 0, 30))).toBe(
-      'QA_大重构_文件管理-2026-12-05.zip'
-    )
-    expect(buildProjectExportFileName(' a/b:c?d ', new Date(2026, 0, 2, 23, 59))).toBe(
-      'a_b_c_d-2026-01-02.zip'
-    )
-    expect(buildProjectExportFileName('   ', new Date(2026, 11, 5))).toBe('project-2026-12-05.zip')
+  it('names the export zip with the filesystem-safe project directory', () => {
+    expect(buildProjectExportFileName('QA_大重构_文件管理')).toBe('QA_大重构_文件管理.zip')
+    expect(buildProjectExportFileName(' a/b:c?d ')).toBe('a_b_c_d.zip')
+    expect(buildProjectExportFileName('   ')).toBe('project.zip')
   })
 
   it('reads multiple document families into the shared project file envelope', async () => {
