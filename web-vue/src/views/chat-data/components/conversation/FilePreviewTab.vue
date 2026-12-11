@@ -12,12 +12,13 @@ import HtmlPagePreview from './HtmlPagePreview.vue'
 import CodeFilePreview from './CodeFilePreview.vue'
 import MermaidFilePreview from './MermaidFilePreview.vue'
 import OfficePreviewFrame from './OfficePreviewFrame.vue'
+import OntologyTtlGraphPreview from './OntologyTtlGraphPreview.vue'
 import { formatToolTableCell } from '../../utils/messageArtifacts'
 import { WorkspaceFilesContextKey } from '../../composables/workspaceFilesContext'
 
 export default defineComponent({
   name: 'FilePreviewTab',
-  components: { ChartSpecRenderer, MarkdownFilePreview, HtmlPagePreview, CodeFilePreview, MermaidFilePreview, OfficePreviewFrame },
+  components: { ChartSpecRenderer, MarkdownFilePreview, HtmlPagePreview, CodeFilePreview, MermaidFilePreview, OfficePreviewFrame, OntologyTtlGraphPreview },
   setup() {
     const context = inject(WorkspaceFilesContextKey)
     if (!context) throw new Error('FilePreviewTab 必须在 ConversationWorkspacePanel 内使用')
@@ -55,7 +56,7 @@ export default defineComponent({
             </span>
           </div>
           <div class="flex shrink-0 items-center gap-2">
-            <div v-if="!isWorkspaceFileEditing && selectedConsoleFile && (selectedConsoleChartSpec || hasSelectedConsoleTable || selectedConsoleIsMarkdown || selectedConsoleIsMermaid || selectedConsoleIsHtml)" class="flex rounded-md border border-slate-200 bg-white p-0.5">
+            <div v-if="!isWorkspaceFileEditing && selectedConsoleFile && (selectedConsoleChartSpec || hasSelectedConsoleTable || selectedConsoleIsMarkdown || selectedConsoleIsMermaid || selectedConsoleIsHtml || selectedConsoleIsTtl)" class="flex rounded-md border border-slate-200 bg-white p-0.5">
               <button
                 v-if="selectedConsoleChartSpec"
                 type="button"
@@ -79,7 +80,7 @@ export default defineComponent({
                 表格
               </button>
               <button
-                v-if="selectedConsoleIsMarkdown || selectedConsoleIsMermaid || selectedConsoleIsHtml"
+                v-if="selectedConsoleIsMarkdown || selectedConsoleIsMermaid || selectedConsoleIsHtml || selectedConsoleIsTtl"
                 type="button"
                 :class="[
                   'h-6 rounded px-2 text-[10px] transition-colors',
@@ -87,7 +88,7 @@ export default defineComponent({
                 ]"
                 @click="consoleFilePreviewMode = 'render'"
               >
-                {{ selectedConsoleIsMermaid ? '图' : '预览' }}
+                {{ selectedConsoleIsMermaid ? '图' : selectedConsoleIsTtl ? '图谱' : '预览' }}
               </button>
               <button
                 type="button"
@@ -261,8 +262,22 @@ export default defineComponent({
             </tbody>
           </table>
           </div>
+          <!-- Turtle 本体文件：渲染模式出图谱，复用后台本体建模页同一套图谱组件 -->
+          <div
+            v-else-if="selectedConsoleIsTtl && consoleFilePreviewMode === 'render'"
+            :class="isWorkspaceFilePreviewFullscreen
+              ? 'flex h-[calc(100vh-48px)] min-h-0 flex-col rounded-md border border-slate-100 bg-white'
+              : 'flex min-h-0 flex-1 flex-col rounded-md border border-slate-100 bg-white'"
+          >
+            <OntologyTtlGraphPreview
+              :key="selectedConsoleFilePath"
+              :content="selectedConsoleFileText"
+              :file-name="selectedConsolePathParts.name"
+              :loading="loadingWorkspaceFilePath === selectedConsoleFilePath"
+            />
+          </div>
           <CodeFilePreview
-            v-else-if="selectedConsoleIsYaml && consoleFilePreviewMode === 'render'"
+            v-else-if="selectedConsoleIsCodePreview && consoleFilePreviewMode === 'render'"
             :content="selectedConsoleFileText"
             :class="workspaceFilePreviewHeightClass"
           />

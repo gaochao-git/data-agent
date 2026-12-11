@@ -996,7 +996,10 @@ const selectedConsoleIsOfficeFile = computed(() => OFFICE_HTML_PREVIEW_EXTENSION
 const selectedConsoleIsImage = computed(() => IMAGE_PREVIEW_EXTENSIONS.has(selectedConsoleFileExt.value))
 const selectedConsoleIsMarkdown = computed(() => selectedConsoleFileExt.value === 'md')
 const selectedConsoleIsMermaid = computed(() => selectedConsoleFileExt.value === 'mmd')
-const selectedConsoleIsYaml = computed(() => ['yaml', 'yml'].includes(selectedConsoleFileExt.value))
+// 代码/文本类预览：YAML 配置与 Turtle 本体（.ttl）都走 CodeFilePreview 的只读代码视图
+const selectedConsoleIsCodePreview = computed(() => ['yaml', 'yml', 'ttl'].includes(selectedConsoleFileExt.value))
+// Turtle 本体文件：渲染模式默认出图谱（复用后台本体建模页的图谱组件），文本模式仍是源码
+const selectedConsoleIsTtl = computed(() => selectedConsoleFileExt.value === 'ttl')
 const selectedConsoleIsHtml = computed(() => selectedConsoleFileExt.value === 'html' || selectedConsoleFileExt.value === 'htm')
 // HTML 渲染必须用原始文本：展示层的路径改写会破坏内联 JSON 数据与代码。仅源码视图走替换后的展示文案。
 const selectedConsoleHtmlDocument = computed(() => {
@@ -1479,7 +1482,7 @@ watch(
     selectedConsoleIsMarkdown.value,
     selectedConsoleIsMermaid.value,
     selectedConsoleIsHtml.value,
-    selectedConsoleIsYaml.value,
+    selectedConsoleIsCodePreview.value,
   ] as const,
   () => {
     if (selectedConsoleChartSpec.value) {
@@ -1494,7 +1497,7 @@ watch(
       consoleFilePreviewMode.value = 'render'
       return
     }
-    if (selectedConsoleIsYaml.value) {
+    if (selectedConsoleIsCodePreview.value) {
       consoleFilePreviewMode.value = 'render'
       return
     }
@@ -1541,6 +1544,7 @@ provide(WorkspaceFilesContextKey, {
   producedFiles,
   runBusy: computed(() => props.runBusy),
   selectedConsoleFilePath,
+  selectedConsoleIsTtl,
   SHOW_CONSOLE_EMPTY_STATE,
   syncTruncatedTitle,
   toggleConsoleDirectory,
@@ -1573,7 +1577,7 @@ provide(WorkspaceFilesContextKey, {
   selectedConsoleIsMermaid,
   selectedConsoleIsOfficeFile,
   selectedConsoleIsPdf,
-  selectedConsoleIsYaml,
+  selectedConsoleIsCodePreview,
   selectedConsoleOfficeHtml,
   selectedConsoleOfficePreviewReason,
   selectedConsolePathParts,

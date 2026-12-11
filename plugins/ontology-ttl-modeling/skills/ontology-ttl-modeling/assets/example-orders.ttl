@@ -1,0 +1,109 @@
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix :     <https://chatdata.local/ontology/orders#> .
+
+<https://chatdata.local/ontology/orders> a owl:Ontology ;
+    rdfs:label "订单域本体"@zh ;
+    rdfs:comment "订单域最小示例：订单、客户、商品与订单行。" .
+
+# ---------- 对象类型 ----------
+
+:Order a owl:Class ;
+    rdfs:label "订单"@zh ;
+    rdfs:comment "一笔成交的订单，来源表 orders" ;
+    owl:hasKey ( :order_id ) .
+
+:Customer a owl:Class ;
+    rdfs:label "客户"@zh ;
+    owl:hasKey ( :customer_id ) .
+
+:Product a owl:Class ;
+    rdfs:label "商品"@zh ;
+    owl:hasKey ( :product_id ) .
+
+:OrderLine a owl:Class ;
+    rdfs:label "订单行"@zh ;
+    rdfs:comment "订单与商品之间的明细行，承载多对多" ;
+    owl:hasKey ( :order_line_id ) .
+
+# ---------- 属性 ----------
+
+:order_id a owl:DatatypeProperty ;
+    rdfs:label "订单号"@zh ;
+    rdfs:domain :Order ;
+    rdfs:range xsd:string .
+
+:placed_at a owl:DatatypeProperty ;
+    rdfs:label "下单时间"@zh ;
+    rdfs:domain :Order ;
+    rdfs:range xsd:dateTime .
+
+:amount a owl:DatatypeProperty ;
+    rdfs:label "订单金额"@zh ;
+    rdfs:comment "不含税，单位：元" ;
+    rdfs:domain :Order ;
+    rdfs:range xsd:decimal .
+
+:customer_id a owl:DatatypeProperty ;
+    rdfs:label "客户号"@zh ;
+    rdfs:domain :Customer ;
+    rdfs:range xsd:string .
+
+:customer_name a owl:DatatypeProperty ;
+    rdfs:label "客户名称"@zh ;
+    rdfs:domain :Customer ;
+    rdfs:range xsd:string .
+
+:product_id a owl:DatatypeProperty ;
+    rdfs:label "商品编号"@zh ;
+    rdfs:domain :Product ;
+    rdfs:range xsd:string .
+
+:product_name a owl:DatatypeProperty ;
+    rdfs:label "商品名称"@zh ;
+    rdfs:domain :Product ;
+    rdfs:range xsd:string .
+
+:quantity a owl:DatatypeProperty ;
+    rdfs:label "数量"@zh ;
+    rdfs:domain :OrderLine ;
+    rdfs:range xsd:integer .
+
+# ---------- 关系 ----------
+
+:placedBy a owl:ObjectProperty ;
+    rdfs:label "下单客户"@zh ;
+    rdfs:domain :Order ;
+    rdfs:range :Customer ;
+    owl:inverseOf :placedOrders .
+
+:placedOrders a owl:ObjectProperty ;
+    rdfs:label "该客户的订单"@zh ;
+    rdfs:domain :Customer ;
+    rdfs:range :Order .
+
+:hasLine a owl:ObjectProperty ;
+    rdfs:label "包含明细"@zh ;
+    rdfs:domain :Order ;
+    rdfs:range :OrderLine .
+
+:lineProduct a owl:ObjectProperty ;
+    rdfs:label "行商品"@zh ;
+    rdfs:domain :OrderLine ;
+    rdfs:range :Product .
+
+# ---------- 基数限制 ----------
+
+:Order rdfs:subClassOf [
+    a owl:Restriction ;
+    owl:onProperty :placedBy ;
+    owl:maxCardinality 1
+] .
+
+:OrderLine rdfs:subClassOf [
+    a owl:Restriction ;
+    owl:onProperty :lineProduct ;
+    owl:maxCardinality 1
+] .

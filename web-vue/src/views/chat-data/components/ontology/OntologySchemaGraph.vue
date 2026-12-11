@@ -31,12 +31,18 @@ import OntologyGraphEchartsCanvas from './OntologyGraphEchartsCanvas.vue'
 const props = defineProps({
   ontologyId: { type: Number, default: undefined },
   ontologyLabel: { type: String, default: '' },
-  graphEngine: { type: String as PropType<GraphEngine>, default: 'g6' }
+  graphEngine: { type: String as PropType<GraphEngine>, default: 'g6' },
+  agentPanelVisible: { type: Boolean, default: false },
+  // 外部数据源（如会话工作区里的 .ttl 预览）：传入后不再请求本体管理接口，
+  // 节点详情直接从传入数据读取，保持与后台本体图谱同一套渲染与交互。
+  objects: { type: Array as PropType<OntologyObjectTypeItem[]>, default: null },
+  relations: { type: Array as PropType<OntologyRelationTypeItem[]>, default: null }
 })
 
 const emit = defineEmits<{
   select: [objectTypeName: string]
   close: []
+  'toggle-agent': []
 }>()
 
 const loading = ref(false)
@@ -375,11 +381,21 @@ const observeGraphContainer = (container: HTMLElement) => {
   resizeObserver.observe(container)
 }
 
+// 外部数据模式：图谱数据由调用方给出（例如工作区 .ttl 文件解析结果），不请求本体接口
+const externalData = computed(() => Array.isArray(props.objects))
+
 const selectNode = async (objectTypeName: string) => {
   panelCollapsed.value = false
   selectedName.value = objectTypeName
   selectedDetail.value = null
   selectedError.value = ''
+  if (externalData.value) {
+    selectedDetail.value = objects.value.find(item => item.object_type_name === objectTypeName) ?? null
+    selectedLoading.value = false
+    await nextTick()
+    graph?.resize()
+    return
+  }
   selectedLoading.value = true
   await nextTick()
   graph?.resize()
@@ -536,11 +552,33 @@ const initGraph = async () => {
   observeGraphContainer(container)
 }
 
+// 应用一份图谱数据集：两端对象都存在的关系统一过滤，选中态与面板状态回到初始
+const applyDataset = async (
+  nextObjects: OntologyObjectTypeItem[],
+  nextRelations: OntologyRelationTypeItem[]
+) => {
+  const names = new Set(nextObjects.map(item => item.object_type_name))
+  objects.value = nextObjects
+  relations.value = nextRelations.filter(
+    relation => names.has(relation.from_object_type_name || '') && names.has(relation.to_object_type_name || '')
+  )
+  selectedName.value = ''
+  selectedDetail.value = null
+  selectedError.value = ''
+  panelCollapsed.value = true
+  if (objects.value.length > 0) await initGraph()
+}
+
 const load = async () => {
   const sequence = ++loadSequence
   loading.value = true
   error.value = ''
   destroyGraph()
+  if (externalData.value) {
+    await applyDataset(props.objects || [], props.relations || [])
+    if (sequence === loadSequence) loading.value = false
+    return
+  }
   try {
     const [objectRes, relationRes] = await Promise.all([
       getAdminOntologyObjectTypes(props.ontologyId != null ? { ontology_id: props.ontologyId } : {}),
@@ -548,17 +586,7 @@ const load = async () => {
     ])
     if (sequence !== loadSequence) return
     if (objectRes.status === 'success' && relationRes.status === 'success') {
-      objects.value = objectRes.data.object_types || []
-      const names = new Set(objects.value.map(item => item.object_type_name))
-      relations.value = (relationRes.data.relation_types || []).filter(
-        relation =>
-          names.has(relation.from_object_type_name || '') && names.has(relation.to_object_type_name || '')
-      )
-      selectedName.value = ''
-      selectedDetail.value = null
-      selectedError.value = ''
-      panelCollapsed.value = true
-      if (objects.value.length > 0) await initGraph()
+      await applyDataset(objectRes.data.object_types || [], relationRes.data.relation_types || [])
     } else {
       objects.value = []
       relations.value = []
@@ -666,6 +694,15 @@ watch(
   { immediate: true }
 )
 
+// 外部数据变化（切换 .ttl 文件、内容重写）时重新出图，与后台切换本体一致
+watch(
+  () => [props.objects, props.relations],
+  () => {
+    if (externalData.value) void load()
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   document.addEventListener('keydown', onFullscreenKeydown, true)
 })
@@ -696,6 +733,21 @@ onBeforeUnmount(() => {
       <span class="graph-header-stat shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
         {{ graphModel.edges.length }} 条关系
       </span>
+      <!-- 每个图谱自带 AI 助手入口：针对当前图谱的本体建模对话；工作区 .ttl 预览里不出现（本身就在对话内） -->
+      <button
+        v-if="!externalData"
+        type="button"
+        class="ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors"
+        :class="agentPanelVisible
+          ? 'border-blue-300 bg-blue-50 text-blue-600'
+          : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:text-blue-600'"
+        :aria-pressed="agentPanelVisible"
+        :title="`针对「${ontologyLabel || '当前图谱'}」对话建模`"
+        @click="emit('toggle-agent')"
+      >
+        <i class="fa-solid fa-robot text-[10px]"></i>
+        <span>AI 建模助手</span>
+      </button>
     </header>
 
     <div v-if="error" class="shrink-0 px-3 pt-3">

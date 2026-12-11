@@ -174,6 +174,8 @@ ARTIFACT_DEFINITIONS: tuple[ArtifactDefinition, ...] = (
     ArtifactDefinition("html", "html", _matches_suffixes(".html", ".htm"), _generic_artifact),
     # YAML 产物（如业务导出的配置快照），前端以纯文本预览
     ArtifactDefinition("yaml", "yaml", _matches_suffixes(".yaml", ".yml"), _generic_artifact),
+    # Turtle 本体文件（OWL/RDF 文本），前端以代码/纯文本预览，支持下载后离线校验
+    ArtifactDefinition("ttl", "ttl", _matches_suffixes(".ttl"), _generic_artifact),
     ArtifactDefinition("dashboard_spec", "dashboard", _matches_json, _dashboard_artifact),
     ArtifactDefinition("chart_spec", "chart", _matches_json, _chart_artifact),
 )

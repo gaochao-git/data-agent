@@ -145,7 +145,7 @@ const activeRunEventId = ref('0-0')
 const activeRunResumeRunId = ref<string | null>(null)
 /** 恢复运行时的真实起点（服务端落库的点击墙钟），优先于历史消息时间戳 */
 const activeRunStartedAtMs = ref<number | null>(null)
-let steerRestoreTimer: ReturnType<typeof setInterval> | null = null
+let steerRestoreTimer: number | null = null
 const pendingSteerMessages = ref<InboxQueueItem[]>([])
 const pendingUserQuestion = ref<PendingUserQuestion | null>(null)
 const isSubmittingQuestion = ref(false)

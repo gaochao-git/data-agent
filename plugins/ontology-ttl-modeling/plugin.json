@@ -1,0 +1,10 @@
+{
+  "name": "ontology-ttl-modeling",
+  "version": "1.0.0",
+  "display_name": "本体建模（TTL）",
+  "description": "通过对话把业务域描述整理成 OWL/Turtle 本体文件（.ttl）：对象类型、属性、关系与标识键，写入会话产物区供右侧控制台预览与下载，后续由后台导入生效。",
+  "skills": [
+    "ontology-ttl-modeling"
+  ],
+  "mcp_servers": []
+}

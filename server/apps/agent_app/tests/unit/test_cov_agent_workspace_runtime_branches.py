@@ -111,3 +111,14 @@ def test_output_relative_path_accepts_outputs_prefixed_paths():
 def test_parse_output_artifact_returns_empty_for_non_outputs_path():
     """非 outputs 产物直接返回空 payload。"""
     assert artifact_registry.parse_output_artifact(visible_path="workspace/notes.md", data=b"hello") == {}
+
+
+def test_parse_output_artifact_detects_ttl_ontology_file():
+    """本体 .ttl 按独立产物类型返回，供前端预览与下载。"""
+    payload = artifact_registry.parse_output_artifact(
+        visible_path="/mnt/user-data/outputs/orders-ontology.ttl",
+        data=b"@prefix owl: <http://www.w3.org/2002/07/owl#> .",
+    )
+    assert payload["artifact_type"] == "ttl"
+    assert payload["renderer"] == "ttl"
+    assert payload["file_path"] == "/mnt/user-data/outputs/orders-ontology.ttl"
