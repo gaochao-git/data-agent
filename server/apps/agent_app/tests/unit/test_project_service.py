@@ -439,12 +439,14 @@ def test_build_project_runtime_context_uses_project_directory(tmp_path, monkeypa
         project_directory="ontology",
         owner_user_id="u1",
         plugin_names_json="[]",
+        datasource_group_id="ds_1",
     )
 
     context = project_service.build_project_runtime_context(project)
 
     assert context.project_root == str(root)
     assert context.project_directory_name == "ontology"
+    assert context.bindings == {"datasource_group_id": "ds_1"}
 
 
 @pytest.mark.asyncio

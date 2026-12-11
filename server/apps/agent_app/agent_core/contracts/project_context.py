@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -17,6 +18,8 @@ class ProjectRuntimeContext:
     # 智能体可见的项目目录名：优先取项目内唯一的原始目录名，否则退回项目名。
     project_directory_name: str = ""
     plugin_names: tuple[str, ...] = ()
+    # 项目绑定的业务资源键值：内核只透传不解读，键名由业务侧共享常量定义。
+    bindings: Mapping[str, str] = field(default_factory=dict)
 
     def to_run_context(self) -> dict[str, Any]:
         """转换为 LangGraph 可信运行上下文；不包含文件正文等大对象。"""

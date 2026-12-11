@@ -17,7 +17,7 @@
   只有对象定义没有可用数据源绑定不算「有本体」——那种对象查不了数，进本体模式
   只会把可用链路一起关掉。
 - **无本体**：其余情况（含配置为 semantic、会话未绑定数据源组、探测异常）。
-  无本体域保持语义模型目录与 ``data_analyzing_tool`` 链路。
+  无本体域保持语义模型目录与 ``semantic_query_tool`` 链路。
 
 部署级模式 ``CHAT_DATA_QUERY_MODE`` 只有 ``semantic`` / ``ontology`` 两个取值
 （缺省和非法值按 ``semantic`` 安全降级）。``semantic`` 一律走语义模型；

@@ -118,7 +118,7 @@ export interface SkillInfo {
   category?: string
   output_type?: string
   input_schema?: Record<string, unknown>
-  source?: 'system' | 'user' | 'plugin'
+  source?: 'system' | 'user' | 'plugin' | 'project'
   visibility_type?: 'private' | 'global'
   publish_status?: 'draft' | 'published' | 'disabled'
   current_version_no?: number

@@ -210,6 +210,8 @@ async def test_skill_list_routes_normalize_scope_and_handle_errors(skills_contex
     runtime = payload(await skills_routes.list_skills(request, scope="runtime"))
     assert runtime["data"]["total"] == 1
     assert service.calls[-1][2]["scope"] == "runtime"
+    # 无项目上下文时不传绑定，项目专属技能不出现。
+    assert service.calls[-1][2]["project_bindings"] == {}
 
     mine = payload(await skills_routes.list_skills(request, scope="mine"))
     assert mine["data"]["skills"][0]["name"] == "demo-skill"

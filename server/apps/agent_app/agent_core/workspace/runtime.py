@@ -220,6 +220,8 @@ class ConversationWorkspaceRuntime:
     # 智能体可见的项目目录名（通常是导入时的原始目录名），缺省退回 project_name。
     project_directory_name: str = ""
     project_plugin_names: tuple[str, ...] | None = None
+    # 项目绑定的业务资源键值：内核只透传给技能端口，不解读、不落业务分支。
+    project_bindings: Mapping[str, str] = field(default_factory=dict)
     project_root: Path | None = None
     _runtime_skills_dir: Path | None = field(default=None, init=False, repr=False)
 
@@ -263,6 +265,7 @@ class ConversationWorkspaceRuntime:
             cid,
             username=self.username,
             project_id=self.project_id,
+            project_bindings=self.project_bindings,
             plugin_names=self.project_plugin_names,
         )
         return self._runtime_skills_dir
@@ -287,6 +290,7 @@ class ConversationWorkspaceRuntime:
                 cid,
                 username=self.username,
                 project_id=self.project_id,
+                project_bindings=self.project_bindings,
                 plugin_names=self.project_plugin_names,
                 target_dir=snapshot_dir,
             )

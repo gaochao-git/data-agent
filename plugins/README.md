@@ -9,20 +9,20 @@ plugins/<plugin-name>/
     └── SKILL.md             # 技能入口（可带 references/ 子文档）
 ```
 
-## semantic-query 语义查询插件
+当前仓库只保留 `ontology-query`（本体查询）与 `fault-analysis`（MCP 接入示例）。
+语义查询与看板生成已改为**项目绑定型内置能力**（`semantic_query_tool` + `semantic-query` 技能），
+不再以插件形态分发，见 `server/apps/chat_data_app/services/project_capabilities/README.md`。
 
-`semantic-query/plugin.json` 提供 `semantic-query` 技能，并声明必需的语义查询 MCP
-（server id 为 `semantic`，对应工具 `mcp_semantic_*`）。插件 manifest 直接声明端点和工具策略，
-不依赖宿主环境变量。
+## 插件 manifest 与 MCP 鉴权
 
-插件 manifest 直接声明端点与工具策略，JWT `audience` 固定取该 server 的 `id`
+插件 manifest 直接声明端点与工具策略，不依赖宿主环境变量。JWT `audience` 固定取该 server 的 `id`
 （`id` 全局唯一，无需另外配置），ChatData 每次调用前动态签发短时 JWT：
 
 ```json
 {
-  "id": "semantic",
+  "id": "ontology",
   "transport": "streamable_http",
-  "url": "http://127.0.0.1:5001/mcp/semantic"
+  "url": "http://127.0.0.1:5001/mcp/ontology"
 }
 ```
 
@@ -30,22 +30,6 @@ ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE`、`MCP_IDENTITY_KEY_ID`（必
 和 `MCP_IDENTITY_TTL_SECONDS`；每个 MCP Server 配置 `MCP_IDENTITY_PUBLIC_KEY_DIR`（公钥目录）
 和 `MCP_IDENTITY_AUDIENCE`；内置 MCP 端点由主进程提供，audience 固定为插件声明的 server `id`。
 JWT `iss` 固定为 `chatdata`，不需要配置。
-
-数据源组不绑定在进程上：工具参数显式传 `datasource_id`，服务端校验当前用户权限，
-因此同一部署可服务多个数据源组。调用前先用对应插件的
-`mcp_*_list_datasources` 获取当前用户可用清单。
-
-工具：`mcp_semantic_list_targets` / `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` / `mcp_semantic_help`。
-
-技能边界：
-
-- `semantic-query`：语义模型检索、DSL/SQL 查询与结果分析；
-- 看板能力不在查询插件内，见下节独立的 `dashboard-builder` 插件。
-
-语义模型治理在项目文件侧完成；Agent 侧不再提供治理技能或 YAML 自检 MCP 工具。
-
-该 MCP 声明为 `required=true`：插件安装时会严格校验 MCP 配置。运行期连接、鉴权或
-工具枚举失败只跳过该 MCP，Agent 仍可进行基础问答和其它可用工具调用。
 
 ## ontology-query 本体查询插件
 
@@ -57,19 +41,10 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 - 工具：`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
   `mcp_ontology_object_detail` / `mcp_ontology_help`；
 - 端点（默认 `http://127.0.0.1:5001/mcp/ontology`）与独立 JWT `audience`（`ontology`），
-  与语义查询插件（`/mcp/semantic` / `semantic`）共用主 API 端口、按路径区分；
+  与其它内置 MCP 端点共用主 API 端口、按路径区分；
 - 数据源组由工具参数 `datasource_id` 传入（取 `_catalog.yaml` 的 `datasource_group_id`），
   服务端校验当前用户访问权限，同一实例可服务多个数据源组；未启用本体时工具直接报错，
   不回退语义查询。
-
-## dashboard-builder 看板插件
-
-`dashboard-builder/plugin.json` 提供 `dashboard-builder` 技能，并声明内置 Dashboard MCP
-（server id 为 `dashboard`，工具 `mcp_dashboard_validate`，端点 `/mcp/dashboard`）。
-MCP 地址和工具策略由插件 manifest 直接声明。
-
-看板卡片全部使用直接只读 SQL，不接收 `semantic_config_id`、DSL 或查询结果数据。
-需要生成 SQL 时，项目同时绑定 `semantic-query` 或 `ontology-query` 插件。
 
 ## fault-analysis 示例的 MCP 接入
 
@@ -109,6 +84,3 @@ curl -X POST -H "X-Service-Token: <token>" -F "file=@/tmp/fault-analysis.zip" \
 插件技能对新会话生效（进入会话 runtime-skills 快照），声明了 `mcp_servers` 的插件
 同时参与 agent 装配的 MCP 工具枚举（工具完整名由 server 定义，形如 `mcp_<id>_<tool>`）。校验规则与生效
 链路见 `server/apps/agent_app/plugins/README.md`。
-
-
-

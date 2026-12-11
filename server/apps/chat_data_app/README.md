@@ -134,29 +134,32 @@ index.vue
   -> services/sql_run/executor.py
 ```
 
-查询能力整体由 `plugins/semantic-query` 与 `plugins/ontology-query` 提供：语义插件声明
-`semantic-query` 技能和必需的语义查询 MCP，工具为 `list_targets`、`query_dsl`、`query_sql`、`help`；
-本体插件声明 `ontology-query` 技能和必需的本体查询 MCP，工具为 `list_targets`、`query_dsl`、
-`query_sql`、`object_detail`、`help`。
+语义查询与看板已改为**项目绑定型内置能力**：项目行带 `datasource_group_id` 时，装配
+`semantic_query_tool`（`list_execution_targets` / `validate_dsl` / `execute_query` /
+`validate_dashboard`）并把 `semantic-query` 技能纳入会话技能快照；目录型项目两者都不出现。
+实现见 `services/project_capabilities/`，技能资产见 `skills/semantic-query/`。
+本体查询仍由 `plugins/ontology-query` 提供：插件声明 `ontology-query` 技能和必需的本体查询 MCP，
+工具为 `list_targets`、`query_dsl`、`query_sql`、`object_detail`、`help`。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
-`services/query/actions.py`（内置 MCP 直调 service）。
-插件未安装/未启用或必需 MCP 不可用时，Agent 不装配查询能力并直接报错，
-不存在内建查询工具或静默降级。
+`services/query/actions.py`（内置工具与 MCP 直调同一套 service）。
 
-看板能力由 `plugins/dashboard-builder` 提供：插件声明 `dashboard-builder` 技能和独立的
-Dashboard MCP，工具为 `mcp_dashboard_validate`。看板卡片全部使用直接只读 SQL，不接受
-`semantic_config_id`、DSL 或查询结果数据；需要生成 SQL 时由项目同时绑定查询或本体查询插件。
-`/mcp/dashboard` 直接调用看板校验 service，不借用 Query MCP。
+看板能力内置在同一工具与技能里：卡片全部使用直接只读 SQL，不接受 `semantic_config_id`、DSL
+或查询结果数据；卡片 SQL 由 `validate_dsl` 从已确认 DSL 编译得到，整份 spec 用
+`validate_dashboard` 批量校验。看板文件落到 `outputs/*.dashboard.json` 后由
+`present_artifacts` 展示，用户在前端点击“写入看板”才写库。
+
+历史上承载这两类能力的插件 `semantic-query` / `dashboard-builder` 已下线；主进程里的
+`/mcp/semantic`、`/mcp/dashboard` 端点与对应 `mcp_*` 工具不再被任何插件声明，属待清理的遗留入口。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。
 
-DSL 模式为默认主链路：`NL -> DSL -> query_dsl`；只有 DSL 无法表达查询结构时，才允许 `query_sql` 直接执行只读 SQL。两种工具分开调用，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
+DSL 模式为默认主链路：`NL -> DSL -> semantic_query_tool(action="execute_query")`；只有 DSL 无法表达查询结构时，才允许 `action_payload.sql` 直接执行只读 SQL。两种模式在 `action_payload` 里二选一，不传 `mode`；分析、技能和产物处理都在同一 Agent 的会话工作区内完成。
 
 执行模式：
 
 - 前端只发起 `streamCompletion()` SSE，不拿 `task_id` 轮询。
-- 语义/本体查询 MCP 的 `query_dsl` / `query_sql` 通过内部接口调用同一套 query action，内部执行 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
+- 内置工具的查询动作与遗留 MCP 的 `query_dsl` / `query_sql` 都调用同一套 query action，内部执行 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
 - SQL 执行在当前工具调用内等待完成，结果通过结构化 JSON 工具结果回到智能体和 SSE 流。
 - 如果任务记录或执行明细创建失败，当前 SQL 工具调用直接失败，不再绕过任务审计降级查询；智能问数的用户交互主口径仍是“对话流内同步等待工具结果”。
 

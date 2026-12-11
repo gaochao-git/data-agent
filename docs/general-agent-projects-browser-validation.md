@@ -37,8 +37,8 @@
 
 | 项目 | 已绑定插件 | 主要验证点 |
 | --- | --- | --- |
-| `支付领域本体查询` | `ontology-query`、`dashboard-builder` | 项目上下文、本体查询、看板预览和写入 |
-| `hive-localhost语义查询` | `chatdata-query` | 项目级语义查询、成员权限、查询结果渲染 |
+| `支付领域本体查询` | `ontology-query` | 项目上下文、本体查询、看板预览和写入（看板能力已内置，无需绑插件） |
+| `hive-localhost语义查询` | 无（绑定数据源组后自动挂载内置 `semantic_query_tool` + `semantic-query` 技能） | 项目级语义查询、成员权限、查询结果渲染、看板生成 |
 | `电商项目` | `example-plugin`、`fault-analysis`、`ontology-auto-modeling` | 多插件、技能和 MCP 组合 |
 
 主要数据源组：
@@ -98,7 +98,7 @@
 
 步骤：
 
-1. 核对 `chatdata-query`、`ontology-query`、`dashboard-builder` 均为启用状态。
+1. 核对 `ontology-query` 与 `fault-analysis` 等仍保留的插件均为启用状态；语义查询与看板已是内置能力，插件管理页不应再出现 `semantic-query` / `dashboard-builder`。
 2. 点击各插件 MCP server 数量，打开探测弹窗。
 3. 探测 Query MCP，确认只有 `query_list_targets`、`query_compile`、`query_execute`。
 4. 探测 Dashboard MCP，确认只有 `validate`。

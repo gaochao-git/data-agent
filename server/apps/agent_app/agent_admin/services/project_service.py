@@ -25,6 +25,7 @@ from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeCo
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
 from utils.project_asset import ProjectAssetBundle, ProjectAssetError, render_project_assets
+from utils.project_binding import DATASOURCE_GROUP_BINDING
 from utils.redis_lock import (
     file_lock,
     project_directory_lease_key,
@@ -774,6 +775,7 @@ def build_project_runtime_context(
     可见的挂载名。新建项目尚未导入目录时以项目名作为占位目录。
     """
     storage_directory = _project_storage_directory(project)
+    datasource_group_id = str(project.datasource_group_id or "").strip()
     return ProjectRuntimeContext(
         project_id=project.project_id,
         project_name=project.project_name,
@@ -781,6 +783,8 @@ def build_project_runtime_context(
         project_root=str(project_dir(storage_directory)),
         project_directory_name=storage_directory,
         plugin_names=tuple(_json_list(project.plugin_names_json)),
+        # 已绑定的业务资源才进 bindings；空映射即目录型项目。
+        bindings={DATASOURCE_GROUP_BINDING: datasource_group_id} if datasource_group_id else {},
     )
 
 

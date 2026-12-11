@@ -37,6 +37,9 @@
   `explore` 仍按只读白名单隔离；MCP 工具固定按需检索（目录 + 检索网关），见 `mcp/README.md`；
 - **插件技能**：插件 `skills/` 声明经 `chat_data_app.services.skill_service.list_runtime_skill_sources_async`
   进入会话技能快照（与系统/用户技能同名时跳过）。
+- **项目专属工具与技能**：项目绑定业务资源（如数据源组）时，由业务端口
+  `ProjectToolPort` / `ProjectSkillPort` 追加 `semantic_query_tool` 与 `semantic-query` 技能；
+  未绑定的项目两者都不出现，内核只保留槽位、不出现业务词汇。
 
 ## 依赖方向约定
 
@@ -55,8 +58,8 @@
 
 `agent_app/contracts/` 只放 `Protocol` 与纯类型，供上层依赖、由装配层注入实现；目前
 `InboxPort`、`ModelRuntimePort`、`RuntimeSettingsPort`、`ProjectAccessPort`、
-`MemoryRuntimePort`、`SkillSourcePort`、`McpServerSourcePort` 等断开 Agent
-与业务实现。新增跨层 Port 前先确认确实存在可变业务实现或反向依赖；普通工具函数不抽 Port。
+`MemoryRuntimePort`、`SkillSourcePort`、`McpServerSourcePort`、`ProjectToolPort` /
+`ProjectSkillPort` 等断开 Agent 与业务实现。新增跨层 Port 前先确认确实存在可变业务实现或反向依赖；普通工具函数不抽 Port。
 
 ## 装配诊断
 

@@ -33,6 +33,7 @@ async def test_projectless_conversation_snapshot_disables_plugin_skills(monkeypa
         "user_id": "user-1",
         "conversation_id": "conv-ordinary",
         "project_id": "",
+        "project_bindings": {},
         "plugin_names": (),
     }
 

@@ -4,7 +4,7 @@
  */
 import type { SkillInfo } from '../types'
 
-export type SkillSource = 'system' | 'user' | 'plugin'
+export type SkillSource = 'system' | 'user' | 'plugin' | 'project'
 export type SkillTagType = 'success' | 'info' | 'warning' | 'danger' | 'primary'
 
 /** 管理端列表行：插件技能额外带所属插件名，供目录树按「插件 → 技能」分组。 */
@@ -18,18 +18,20 @@ export interface SkillSourceMeta {
 export const SKILL_SOURCE_META: Record<SkillSource, SkillSourceMeta> = {
   system: { label: '系统', tagType: 'primary' },
   user: { label: '用户', tagType: 'success' },
-  plugin: { label: '插件', tagType: 'warning' }
+  plugin: { label: '插件', tagType: 'warning' },
+  project: { label: '项目', tagType: 'info' }
 }
 
 export const skillSource = (item: SkillInfo): SkillSource => item.source || 'user'
 
 export const skillSourceMeta = (item: SkillInfo): SkillSourceMeta => SKILL_SOURCE_META[skillSource(item)]
 
-/** 归属：系统/插件技能没有个人归属，用户技能按创建人展示。 */
+/** 归属：系统/插件/项目技能没有个人归属，用户技能按创建人展示。 */
 export const skillOwnerText = (item: SkillInfo): string => {
   const source = skillSource(item)
   if (source === 'system') return '系统内置'
   if (source === 'plugin') return '插件自带'
+  if (source === 'project') return '项目绑定'
   return item.creator_name || item.create_by_name || item.owner_user_id || '-'
 }
 

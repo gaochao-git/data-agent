@@ -426,6 +426,7 @@ async def build_runtime_skill_snapshot_async(
     *,
     username: str = "",
     project_id: str = "",
+    project_bindings: Mapping[str, str] | None = None,
     plugin_names: tuple[str, ...] | None = None,
     target_dir: Path | None = None,
 ) -> Path:
@@ -449,18 +450,14 @@ async def build_runtime_skill_snapshot_async(
     source = get_skill_snapshot_source()
     if source is None:
         sources = []
-    elif username and plugin_names is not None:
+    else:
         sources = await source.list_runtime_skill_sources_async(
             user_id,
             username=username,
             plugin_names=plugin_names,
+            project_id=project_id,
+            project_bindings=project_bindings,
         )
-    elif username:
-        sources = await source.list_runtime_skill_sources_async(user_id, username=username)
-    elif plugin_names is not None:
-        sources = await source.list_runtime_skill_sources_async(user_id, plugin_names=plugin_names)
-    else:
-        sources = await source.list_runtime_skill_sources_async(user_id)
     current_fingerprints = compute_skill_fingerprints(sources)
     if was_ready and _read_snapshot_fingerprints(target) == current_fingerprints:
         return target

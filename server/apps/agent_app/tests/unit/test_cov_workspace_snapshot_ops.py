@@ -38,7 +38,7 @@ def _make_skill(root: Path, name: str) -> Path:
 
 def _patch_skill_sources(monkeypatch, sources):
     class FakeSkillSource:
-        async def list_runtime_skill_sources_async(self, user_id, username="", plugin_names=None):
+        async def list_runtime_skill_sources_async(self, user_id, username="", plugin_names=None, **_kwargs):
             return sources
 
     monkeypatch.setattr(skill_source, "get_skill_snapshot_source", lambda: FakeSkillSource())

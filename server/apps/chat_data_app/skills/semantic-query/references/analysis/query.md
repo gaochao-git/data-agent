@@ -1,4 +1,3 @@
-
 # 查询与结果分析
 
 ## 适用范围
@@ -9,7 +8,7 @@
 
 ## 必读资料
 
-- 当前数据库方言以 `mcp_semantic_list_targets` 返回的 `dialect` 为准，调用该工具前不要假设方言；涉及原生 SQL 的日期、字符串、窗口等方言差异时，读取：
+- 当前数据库方言以 `semantic_query_tool(action="list_execution_targets")` 返回的 `dialect` 为准，调用该动作前不要假设方言；涉及原生 SQL 的日期、字符串、窗口等方言差异时，读取：
   `/mnt/skills/semantic-query/references/analysis/dialect.md`
 - DSL 查询只使用 `time_grain`，不要把 SQL 日期格式串写入 DSL。
 
@@ -18,25 +17,24 @@
 - 所有业务查询先确认语义模型和字段定义，不凭常识编造指标、维度、表、字段、枚举或查询结果。
 - 查询支持两种模式：**DSL 模式**和**SQL 模式**。这是查询路径术语，不是 `mode` 参数。
 - 常规查询使用 DSL 模式；只有 DSL 确实无法表达查询结构时，才使用 SQL 模式。
-- 查询一律优先走语义查询 MCP：DSL 模式使用 `mcp_semantic_query_dsl`，SQL 模式使用 `mcp_semantic_query_sql`。两种工具分开调用，不要传 `mode`。
-- 查询能力由当前启用的查询插件提供；只看插件实际挂载的 MCP 工具，不使用内建兼容入口。
+- 查询一律走 `semantic_query_tool`：DSL 模式与 SQL 模式都走 `action="execute_query"`，`action_payload` 里 `dsl` 与 `sql` 二选一，不要传 `mode`。
+- 本技能只在项目已绑定数据源组时可用；数据源组由项目绑定决定，不接受模型指定。
 - 指标、维度或业务口径本身不明确时必须澄清，不能用 SQL 绕过；字段已经确认、只是枚举值或时间存储格式未知时，才允许少量抽样确认。
 - 过滤值必须与真实入库值一致，不凭用户原词或常识猜测存储格式：带 `column_dict.enum_values` 的维度只能使用字典内的 value；开放维度（城市、渠道、名称等无法穷举）不确定真实存储格式时（如用户说“北京”，库里可能存“北京市”或任意格式），先定向探查真实值域，探查确认后再写过滤条件。探查可将用户原词的常见变体（全称、简称、英文、编码）用 OR 合并为一次查询，每个 `LIKE` 必须独立完整，模式取紧凑变体、不用单字宽模式（`%京%` 会误捞“南京”），`LIMIT` 保留：`SELECT DISTINCT 字段 FROM 原始表 WHERE 字段 LIKE '%北京%' OR 字段 LIKE '%beijing%' OR 字段 LIKE '%BJ%' LIMIT 20`。英文变体注意方言大小写敏感性（MySQL 默认不敏感，PostgreSQL/Oracle 敏感，必要时按方言资料用 `LOWER()`）。禁止全表摸底。
 - 一次查询执行只能使用一个 `semantic_config_id`，不能混合多个模型的字段、分组或 JOIN。
 - 机构范围由 `member_datasource_ids` 控制，不在 DSL 过滤机构名称、编码或 ID。
-- 可用执行对象清单不进系统提示词：查询前先用 `mcp_semantic_list_datasources` 获取当前用户可用数据源组，再对选定的 `datasource_id` 调用 `mcp_semantic_list_targets` 实时获取执行对象清单；`member_datasource_ids` 只能从返回清单中选，不要凭记忆或历史轮次假设。
+- 可用执行对象清单不进系统提示词：查询前先调用 `semantic_query_tool(action="list_execution_targets")` 实时获取执行对象清单；`member_datasource_ids` 只能从返回清单中选，不要凭记忆或历史轮次假设。
 
 ## 标准流程
 
-### 1. 获取数据源组与执行对象清单
+### 1. 获取执行对象清单
 
-1. 标准流程第一步：调用 `mcp_semantic_list_datasources` 实时获取当前用户可查询的数据源组（`datasource_id`、名称、方言）。用户明确指定数据源组时按名称或 ID 匹配；未指定时按项目/会话上下文选择唯一匹配项，无法唯一确定时先澄清。
-2. 对选定的 `datasource_id` 调用 `mcp_semantic_list_targets(datasource_id=...)` 获取执行对象清单（机构名称、编码与 `member_datasource_id`）；返回同时携带当前方言 `dialect` 与智能问数说明 `query_context`。`query_context` 是该数据源组维护的业务规则，本轮所有检索与查询必须遵守，不得忽略；清单、方言与规则均以工具当次返回为准。清单为空时直接向用户说明无可用执行对象，不继续查询。
-3. 用户明确指定一个机构：只传该机构对应的 `member_datasource_ids`。
-4. 用户明确指定多个机构：只传这些机构对应的多个 ID。
-5. 只有用户明确说全部机构、各机构或所有执行对象时，才传全部可用 ID。
-6. 未指定机构且有多个可用机构时，默认传系统列表第 1 个机构，并在最终回答说明默认机构。
-7. 机构名称或编码无法唯一匹配时，先澄清范围。
+1. 标准流程第一步：调用 `semantic_query_tool(action="list_execution_targets")` 获取执行对象清单（机构名称、编码与 `member_datasource_id`）；返回同时携带当前方言 `dialect` 与智能问数说明 `query_context`。`query_context` 是该数据源组维护的业务规则，本轮所有检索与查询必须遵守，不得忽略；清单、方言与规则均以工具当次返回为准。清单为空时直接向用户说明无可用执行对象，不继续查询。
+2. 用户明确指定一个机构：只传该机构对应的 `member_datasource_ids`。
+3. 用户明确指定多个机构：只传这些机构对应的多个 ID。
+4. 只有用户明确说全部机构、各机构或所有执行对象时，才传全部可用 ID。
+5. 未指定机构且有多个可用机构时，默认传系统列表第 1 个机构，并在最终回答说明默认机构。
+6. 机构名称或编码无法唯一匹配时，先澄清范围。
 
 机构 ID 只放 `member_datasource_ids`，不要添加机构维度或机构过滤条件。
 
@@ -51,7 +49,7 @@
 
 ### 3. 通过查询门禁
 
-调用查询编译/执行工具或 `calculator_tool` 前，必须确认：
+调用 `semantic_query_tool` 或 `calculator_tool` 前，必须确认：
 
 - 当前使用的语义模型明确；
 - 用户问题中的指标、维度、筛选对象和时间范围能与模型高置信匹配；
@@ -182,16 +180,16 @@ DSL 顶层只使用以下字段：
 ### DSL 模式
 
 1. 生成完整 DSL。
-2. 调用 `mcp_semantic_query_dsl(datasource_id="<数据源组ID>", dsl=<完整 DSL>, semantic_config_id="<同一模型>", member_datasource_ids=["<清单里的 member_datasource_id>"])`。
+2. 调用 `semantic_query_tool(action="execute_query", action_payload={"dsl": <完整 DSL>, "semantic_config_id": "<同一模型>", "member_datasource_ids": ["<清单里的 member_datasource_id>"]})`。
    - `member_datasource_ids` 必须是 ID 字符串**数组**：单个机构传 `["ORG_CODE1"]`，多个机构传 `["ORG_CODE1", "ORG_CODE2"]`。
 3. 工具返回编译或执行错误时，按错误信息修正 DSL 后重新调用；不要直接修改工具生成的 SQL。
-4. 不确定 DSL 字段或参数时先调用 `mcp_semantic_help`。
+4. 只想先确认 DSL 能否编译时，用 `action="validate_dsl"`，它只返回编译后的 SQL、不执行。
 
 ## SQL 模式
 
-SQL 模式是 DSL 模式无法表达查询结构时的回退模式。只有满足该条件，才可以使用 `mcp_semantic_query_sql(datasource_id="<数据源组ID>", sql="...")`。典型结构包括 CTE、子查询、窗口函数、多阶段聚合、自连接、`UNION`、`EXISTS`、复杂 `CASE WHEN` 或 DSL 无法表达的中间结果计算。
+SQL 模式是 DSL 模式无法表达查询结构时的回退模式。只有满足该条件，才可以使用 `semantic_query_tool(action="execute_query", action_payload={"sql": "<只读 SQL>", "member_datasource_ids": [...]})`。典型结构包括 CTE、子查询、窗口函数、多阶段聚合、自连接、`UNION`、`EXISTS`、复杂 `CASE WHEN` 或 DSL 无法表达的中间结果计算。
 
-SQL 模式只传 `datasource_id`、`sql` 和 `member_datasource_ids`，不传 `dsl`，也不做编译校验。
+SQL 模式只传 `sql` 和 `member_datasource_ids`，不传 `dsl`，也不做编译校验。
 
 SQL 只能是只读查询。规划 SQL 时只能使用当前语义模型维度中维护的原始表名、原始列名和 `relationships` 中确认的关联关系；关联字段只用于连接路径，不能当作未暴露业务字段随意查询或过滤。已维护指标的表达式代表业务口径，不能擅自改写。不能因为指标、维度或口径不清就回退 SQL。
 
@@ -218,9 +216,14 @@ SQL 只能是只读查询。规划 SQL 时只能使用当前语义模型维度�
 - 洞察只能基于查询结果中已有字段和值；样本量少时只描述当前结果，不强行总结趋势或规律。
 - 不擅自改变查询结果的单位；结果为空时明确说明本次查询没有返回数据，不编造原因。
 
+## 看板校验
+
+组织看板 spec 后用 `semantic_query_tool(action="validate_dashboard", action_payload={"dashboard_spec": <完整 spec>})` 一次性校验全部卡片，按返回的逐卡结果修正错误卡片；不要逐卡手工试跑。
+
 ## 失败处理
 
 - 已确认当前模型、指标或维度不存在：说明当前配置缺少什么；候选不唯一或口径不清：向用户提出一个最关键的业务澄清问题。
 - 工具提示当前配置不支持、模型不存在或缺少必要配置：停止当前查询分支并用业务语言说明缺口。
+- 工具提示当前项目未绑定数据源或无权访问：说明该项目没有绑定可用数据源或当前用户无权访问，不要改用其它入口绕过。
 - 同类工具错误连续出现时停止重复尝试，改为修正输入、换合法路径或说明能力边界。
 - 不向用户展示工具参数、语义模型配置、DSL、SQL 或原始工具返回，除非用户明确要求解释技术原因。

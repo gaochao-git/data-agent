@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -44,6 +45,8 @@ class SkillSnapshotPort(Protocol):
         user_id: str,
         username: str = "",
         plugin_names: tuple[str, ...] | None = None,
+        project_id: str = "",
+        project_bindings: Mapping[str, str] | None = None,
     ) -> list[tuple[str, Path]]: ...
 
 

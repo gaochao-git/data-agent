@@ -1097,6 +1097,53 @@ def test_list_skills_async_filters_user_and_system_metadata(monkeypatch):
     assert [item["name"] for item in mine] == ["private-skill"]
 
 
+def test_runtime_skill_scope_includes_project_bound_skill(tmp_path, monkeypatch):
+    service = skill_service_module.SkillService()
+
+    async def fake_safe_db_skills_async(user_id="", include_disabled=False):
+        return []
+
+    monkeypatch.setattr(service, "_safe_db_skills_async", fake_safe_db_skills_async)
+    monkeypatch.setattr(skill_service_module, "load_metadata", lambda: {})
+    skill_dir = tmp_path / "semantic-query"
+    skill_dir.mkdir()
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: semantic-query\ntitle: 语义查询与看板\ndescription: 查数与看板\n---\n\n正文\n",
+        encoding="utf-8",
+    )
+
+    async def fake_project_skill_sources(**kwargs):
+        return [("semantic-query", skill_dir)] if kwargs.get("bindings") else []
+
+    monkeypatch.setattr(skill_service_module, "project_skill_sources_async", fake_project_skill_sources)
+
+    bound = asyncio.run(
+        service.list_skills_async(
+            scope="runtime",
+            user_id="u1",
+            project_id="p1",
+            project_bindings={"datasource_group_id": "g1"},
+        )
+    )
+    assert [(item["name"], item["source"], item["skill_id"]) for item in bound] == [
+        ("semantic-query", "project", "project:semantic-query")
+    ]
+
+    unbound = asyncio.run(service.list_skills_async(scope="runtime", user_id="u1", project_id="p1"))
+    assert unbound == []
+
+    # 管理端全量列表不混入项目专属技能。
+    management = asyncio.run(
+        service.list_skills_async(
+            scope="all",
+            user_id="u1",
+            project_id="p1",
+            project_bindings={"datasource_group_id": "g1"},
+        )
+    )
+    assert management == []
+
+
 def test_db_skill_metadata_and_detail_resolve_draft_and_published_versions(tmp_path, monkeypatch):
     service = skill_service_module.SkillService()
     # 版本目录按 owner_user_id + skill_name + version_no 推导，DB 列为废弃占位。
@@ -2460,11 +2507,7 @@ def test_list_runtime_skill_sources_async_includes_system_skills(monkeypatch, tm
         "load_metadata",
         lambda: {"demo-sys": {"name": "demo-sys", "path": str(skill_dir / "SKILL.md")}},
     )
-    monkeypatch.setattr(
-        skill_service_module,
-        "physical_skill_category_root",
-        lambda category, chat_data_home=None: system_root if category == "system" else tmp_path,
-    )
+    monkeypatch.setattr(skill_service_module, "system_skills_root", lambda: system_root)
 
     # 无用户技能（DB 不可用），仅验证系统技能纳入快照来源集合。
     async def fake_list_skills(*_args, **_kwargs):
@@ -2508,11 +2551,7 @@ def test_list_runtime_skill_sources_async_includes_enabled_plugin_skills(monkeyp
         "load_metadata",
         lambda: {"demo-sys": {"name": "demo-sys", "path": str(skill_dir / "SKILL.md")}},
     )
-    monkeypatch.setattr(
-        skill_service_module,
-        "physical_skill_category_root",
-        lambda category, chat_data_home=None: system_root if category == "system" else tmp_path,
-    )
+    monkeypatch.setattr(skill_service_module, "system_skills_root", lambda: system_root)
 
     async def fake_list_skills(*_args, **_kwargs):
         return None
@@ -2550,11 +2589,7 @@ def test_list_runtime_skill_sources_async_skips_conflicting_plugin_skill_name(mo
         "load_metadata",
         lambda: {"demo-sys": {"name": "demo-sys", "path": str(skill_dir / "SKILL.md")}},
     )
-    monkeypatch.setattr(
-        skill_service_module,
-        "physical_skill_category_root",
-        lambda category, chat_data_home=None: system_root if category == "system" else tmp_path,
-    )
+    monkeypatch.setattr(skill_service_module, "system_skills_root", lambda: system_root)
 
     async def fake_list_skills(*_args, **_kwargs):
         return None

@@ -13,6 +13,7 @@ from typing import Any, cast
 from sqlalchemy.exc import IntegrityError
 
 from apps.agent_app.agent_admin.daos.skill_dao import SkillDao
+from apps.agent_app.agent_core.contracts.project_capability import project_skill_sources_async
 from apps.agent_app.agent_core.contracts.skill_source import get_skill_source
 from apps.agent_app.agent_core.contracts.workspace_preview import get_workspace_preview_source
 from apps.agent_app.agent_core.skills import (
@@ -21,6 +22,7 @@ from apps.agent_app.agent_core.skills import (
     clear_metadata_cache,
     load_metadata,
     parse_metadata,
+    system_skills_root,
 )
 from utils.file_limits import (
     ALLOWED_FILE_EXTENSIONS,
@@ -34,7 +36,6 @@ from utils.logger import get_logger
 from utils.runtime_settings import get_runtime_setting, get_upload_size_limit
 from utils.skill_paths import (
     SKILL_MD_MAX_BYTES,
-    SYSTEM_SKILL_CATEGORY,
     USER_SKILL_CATEGORY,
     physical_skill_category_root,
 )
@@ -392,6 +393,43 @@ def _plugin_skill_rows(
     return rows
 
 
+async def _project_skill_rows(
+    existing_names: set[str],
+    *,
+    user_id: str = "",
+    project_id: str = "",
+    bindings: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """将项目专属技能转为前端展示行（source=project）。
+
+    与插件技能同语义：与系统/用户/插件技能同名时跳过（快照为扁平 /mnt/skills/<name>）。
+    只在运行期菜单（``scope=runtime``）调用，管理端分类树不展示项目专属技能。
+    """
+    from apps.agent_app.agent_core.skills import parse_metadata
+
+    rows: list[dict[str, Any]] = []
+    for name, skill_dir in await project_skill_sources_async(
+        user_id=user_id,
+        project_id=project_id,
+        bindings=bindings,
+    ):
+        if name in existing_names:
+            continue
+        try:
+            meta = parse_metadata(skill_dir / "SKILL.md")
+        except Exception as err:
+            logger.warning("读取项目专属技能元数据失败，跳过展示: %s: %s", name, err)
+            continue
+        if not meta:
+            continue
+        existing_names.add(name)
+        info = _system_metadata_to_info(meta)
+        info["source"] = "project"
+        info["skill_id"] = f"project:{name}"
+        rows.append(info)
+    return rows
+
+
 def _plugin_name_by_skill() -> dict[str, str]:
     """插件技能名 → 插件名，供管理端目录树按「插件 → 技能」分组。
 
@@ -582,6 +620,8 @@ class SkillService:
         user_names: dict[str, str] | None = None,
         username: str = "",
         plugin_names: tuple[str, ...] | None = None,
+        project_id: str = "",
+        project_bindings: Mapping[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         source = get_skill_source()
         if source is not None:
@@ -599,6 +639,16 @@ class SkillService:
             username,
             plugin_names,
         )
+        # 项目专属技能只在运行期菜单出现，且与 Agent 快照同源：无绑定即无技能。
+        if scope == "runtime" and project_bindings:
+            source_rows.extend(
+                await _project_skill_rows(
+                    {str(item.get("name") or "") for item in source_rows},
+                    user_id=user_id,
+                    project_id=project_id,
+                    bindings=project_bindings,
+                )
+            )
         for item in source_rows:
             if not self._skill_matches_scope(item, scope, user_id):
                 continue
@@ -729,17 +779,20 @@ class SkillService:
         user_id: str,
         username: str = "",
         plugin_names: tuple[str, ...] | None = None,
+        project_id: str = "",
+        project_bindings: Mapping[str, str] | None = None,
     ) -> list[tuple[str, Path]]:
         """返回运行期可加载技能的 ``(name, 当前版本目录)``。
 
-        可见集合 = 系统技能 + 当前用户自己的当前版本 + 他人 ``visibility_type=global``
-        的当前版本。``uniq_skill_name`` 保证名称全局唯一，调用方据此构建扁平快照。
+        可见集合 = 系统技能 + 当前项目专属技能 + 插件技能 + 当前用户自己的当前版本
+        + 他人 ``visibility_type=global`` 的当前版本。``uniq_skill_name`` 保证名称
+        全局唯一，调用方据此构建扁平快照。
         """
         source = get_skill_source()
         if source is not None:
             await source.refresh_plugin_state()
         out: list[tuple[str, Path]] = []
-        system_root = physical_skill_category_root(SYSTEM_SKILL_CATEGORY)
+        system_root = system_skills_root()
         system_metadata = await asyncio.to_thread(load_metadata)
         for name in system_metadata:
             skill_dir = system_root / name
@@ -747,6 +800,18 @@ class SkillService:
                 out.append((name, skill_dir))
         # 插件技能：与系统/用户技能同名时跳过（快照是扁平 /mnt/skills/<name>，不允许重名）。
         existing_names = {name for name, _dir in out}
+        # 项目专属技能：由业务端口按项目绑定决定，未绑定业务资源的项目返回空。
+        # 放在插件技能之前：项目级配置优先于插件级配置，同名时以项目版本为准。
+        for name, skill_dir in await project_skill_sources_async(
+            user_id=user_id,
+            project_id=project_id,
+            bindings=project_bindings,
+        ):
+            if name in existing_names:
+                logger.warning("项目专属技能与系统技能同名，跳过快照纳入: %s", name)
+                continue
+            existing_names.add(name)
+            out.append((name, skill_dir))
         if source is None:
             plugin_sources = []
         elif plugin_names is None:
@@ -1771,15 +1836,13 @@ class SkillSnapshotSource:
         user_id: str,
         username: str = "",
         plugin_names: tuple[str, ...] | None = None,
+        project_id: str = "",
+        project_bindings: Mapping[str, str] | None = None,
     ) -> list[tuple[str, Path]]:
-        if username and plugin_names is not None:
-            return await skill_service.list_runtime_skill_sources_async(
-                user_id,
-                username=username,
-                plugin_names=plugin_names,
-            )
-        if username:
-            return await skill_service.list_runtime_skill_sources_async(user_id, username=username)
-        if plugin_names is not None:
-            return await skill_service.list_runtime_skill_sources_async(user_id, plugin_names=plugin_names)
-        return await skill_service.list_runtime_skill_sources_async(user_id)
+        return await skill_service.list_runtime_skill_sources_async(
+            user_id,
+            username=username,
+            plugin_names=plugin_names,
+            project_id=project_id,
+            project_bindings=project_bindings,
+        )

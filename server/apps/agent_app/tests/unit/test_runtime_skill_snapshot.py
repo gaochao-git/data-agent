@@ -47,7 +47,7 @@ def _patch_env(monkeypatch, tmp_path, sources):
     monkeypatch.setattr(storage_paths_module, "THREADS_DIR", tmp_path / "threads")
 
     class FakeSkillService:
-        async def list_runtime_skill_sources_async(self, user_id):
+        async def list_runtime_skill_sources_async(self, user_id, **_kwargs):
             return sources
 
     # 快照模块对 skill_service 是函数内延迟 import，需 patch 真实服务实例的方法。
@@ -100,7 +100,7 @@ def test_build_snapshot_forwards_authenticated_username(tmp_path, monkeypatch):
     calls: list[tuple[str, str]] = []
 
     class FakeSkillService:
-        async def list_runtime_skill_sources_async(self, user_id, username=""):
+        async def list_runtime_skill_sources_async(self, user_id, username="", **_kwargs):
             calls.append((user_id, username))
             return []
 
@@ -398,7 +398,7 @@ def test_build_snapshot_removes_preexisting_tmp_dir(tmp_path, monkeypatch):
     conv_dir.mkdir(parents=True)
 
     class FakeSkillService:
-        async def list_runtime_skill_sources_async(self, user_id):
+        async def list_runtime_skill_sources_async(self, user_id, **_kwargs):
             return []
 
     monkeypatch.setattr(
@@ -425,7 +425,7 @@ def test_build_snapshot_reuses_snapshot_completed_during_populate(tmp_path, monk
     target = conv_dir / "skills"
 
     class FakeSkillService:
-        async def list_runtime_skill_sources_async(self, user_id):
+        async def list_runtime_skill_sources_async(self, user_id, **_kwargs):
             target.mkdir(parents=True, exist_ok=True)
             (target / "skill-other").mkdir()
             return [("skill-a", _make_skill(tmp_path / "mgmt", "skill-a"))]
@@ -632,7 +632,7 @@ def _cross_process_writer_script() -> str:
         cid = sys.argv[1]
 
         class Source:
-            async def list_runtime_skill_sources_async(self, user_id):
+            async def list_runtime_skill_sources_async(self, user_id, **_kwargs):
                 return [("skill-a", Path(os.environ["DA_SKILL_SRC"]))]
 
         skill_source.register_skill_snapshot_source(Source())

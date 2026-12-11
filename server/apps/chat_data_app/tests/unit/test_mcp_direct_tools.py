@@ -25,6 +25,8 @@ from apps.chat_data_app.mcp.auth import JwtAccessTokenVerifier, build_bearer_aut
 from apps.chat_data_app.mcp.caller import CallerContext, read_caller_context
 from apps.chat_data_app.mcp.mount import MCP_MOUNTS, mcp_lifespan, mount_mcp_servers
 from apps.chat_data_app.mcp.result import query_result
+from apps.chat_data_app.services.query import access as access_module
+from apps.chat_data_app.services.query import member_scope as member_scope_module
 from apps.chat_data_app.services.query.actions import QueryActionContext, QueryActionResult
 
 
@@ -56,7 +58,7 @@ def test_require_datasource_access_validates_user_permission(monkeypatch: pytest
         async def can_access_datasource_async(self, datasource_id, *, user_id, username):
             return datasource_id == "ds_allowed" and user_id == "u1"
 
-    monkeypatch.setattr(tools_module, "get_datasource_manager", lambda: _Manager())
+    monkeypatch.setattr(access_module, "get_datasource_manager", lambda: _Manager())
     monkeypatch.setattr(
         tools_module,
         "read_caller_context",
@@ -101,14 +103,14 @@ def test_authorized_member_ids_accepts_and_rejects(monkeypatch: pytest.MonkeyPat
             assert user_id == "u1"
             return _targets("m1", "m2")
 
-    monkeypatch.setattr(tools_module, "get_datasource_manager", lambda: _Manager())
-    accepted = asyncio.run(tools_module._authorized_member_ids(_action_context(), ["m1", "m1"]))
+    monkeypatch.setattr(member_scope_module, "get_datasource_manager", lambda: _Manager())
+    accepted = asyncio.run(member_scope_module.authorized_member_ids(_action_context(), ["m1", "m1"]))
     assert accepted == ["m1"]
-    with pytest.raises(ToolError):
-        asyncio.run(tools_module._authorized_member_ids(_action_context(), ["m3"]))
+    with pytest.raises(ValueError):
+        asyncio.run(member_scope_module.authorized_member_ids(_action_context(), ["m3"]))
     # 显式空列表不能被当成“全部授权成员”，直接拒绝
-    with pytest.raises(ToolError):
-        asyncio.run(tools_module._authorized_member_ids(_action_context(), []))
+    with pytest.raises(ValueError):
+        asyncio.run(member_scope_module.authorized_member_ids(_action_context(), []))
 
 
 def test_apply_member_scope_covers_ontology_params(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,13 +118,13 @@ def test_apply_member_scope_covers_ontology_params(monkeypatch: pytest.MonkeyPat
         async def list_authorized_execution_targets_async(self, datasource_id, *, user_id, username):
             return _targets("m1")
 
-    monkeypatch.setattr(tools_module, "get_datasource_manager", lambda: _Manager())
+    monkeypatch.setattr(member_scope_module, "get_datasource_manager", lambda: _Manager())
     payload = {"params": {"member_datasource_ids": ["m1"], "member_datasource_id": "m1"}}
-    asyncio.run(tools_module._apply_member_scope(_action_context(), payload))
+    asyncio.run(member_scope_module.apply_member_scope(_action_context(), payload))
     assert payload["params"]["member_datasource_ids"] == ["m1"]
-    with pytest.raises(ToolError):
+    with pytest.raises(ValueError):
         asyncio.run(
-            tools_module._apply_member_scope(
+            member_scope_module.apply_member_scope(
                 _action_context(),
                 {"params": {"member_datasource_id": "m9"}},
             )

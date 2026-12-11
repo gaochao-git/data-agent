@@ -27,4 +27,5 @@ from .loader import (
     parse_metadata,  # noqa: F401  # 包级重导出（__init__ 对外 API）
     # API
     parse_metadata_text,  # noqa: F401  # 包级重导出（__init__ 对外 API）
+    system_skills_root,  # noqa: F401  # 包级重导出（__init__ 对外 API）
 )

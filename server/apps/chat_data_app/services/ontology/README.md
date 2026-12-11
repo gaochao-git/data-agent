@@ -65,8 +65,8 @@
 | 模块 | 有本体 | 无本体 |
 |---|---|---|
 | 目录物化 | 只写 `_catalog.yaml` + `objects/*.yaml` + `tables/*.yaml`，清空语义模型快照 | 只写 `_semantic_catalog.yaml` + 模型 YAML，清空本体文件 |
-| 工具注册 | 只暴露 `ontology_query`（读）与 `ontology_write`（改） | 只暴露 `data_analyzing_tool`（语义查询） |
-| 系统提示词 | `ONTOLOGY_WORKFLOW_BLOCK` + 本体环境/技能/错误处理段 | 原语义提示词与 `data-analyzing` 技能链路 |
+| 工具注册 | 只暴露 `ontology_query`（读）与 `ontology_write`（改） | 只暴露 `semantic_query_tool`（语义查询） |
+| 系统提示词 | `ONTOLOGY_WORKFLOW_BLOCK` + 本体环境/技能/错误处理段 | 原语义提示词与 `semantic-query` 技能链路 |
 | 回退 | **禁止**回退语义查询/语义 DSL；`ontology_query(operation=object_sql)` 的只读 SQL 是本体内的显式逃生通道 | 不出现本体目录与本体工具 |
 
 ## 只读查询 MCP 链路（2026-12-05）

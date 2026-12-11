@@ -319,6 +319,7 @@ async def _initialize_chat_data_conversation(
             user_id,
             conversation_id,
             project_id=project_id,
+            project_bindings=(project_context.bindings if project_context is not None else {}),
             plugin_names=project_context.plugin_names if project_context is not None else (),
         )
     except Exception as err:

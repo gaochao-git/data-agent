@@ -18,11 +18,19 @@ from utils.chart_types import CHART_TYPE_ITEMS, get_chart_type_prompt_text
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 FRONTEND_CHART_TYPES_PATH = REPO_ROOT / "web-vue" / "src" / "views" / "chat-data" / "chartTypes.ts"
-# 图表类型清单的文档维护点是看板构建插件的看板主指南；SKILL.md 不重复罗列类型
+# 图表类型清单的文档维护点是看板生成主指南（项目绑定型内置技能）；SKILL.md 不重复罗列类型
 # （类型清单另有 chart_types.py 注册表与 get_chart_type_prompt_text 两处声明）。
-# 看板构建插件是图表类型清单的文档真值。
+# 内置看板指南是图表类型清单的文档真值。
 SKILL_DOC_PATHS = [
-    REPO_ROOT / "plugins" / "dashboard-builder" / "skills" / "dashboard-builder" / "references" / "guide.md",
+    REPO_ROOT
+    / "server"
+    / "apps"
+    / "chat_data_app"
+    / "skills"
+    / "semantic-query"
+    / "references"
+    / "dashboard"
+    / "guide.md",
 ]
 
 BACKEND_KEYS = [item["key"] for item in CHART_TYPE_ITEMS]

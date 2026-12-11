@@ -9,15 +9,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from apps.chat_data_app.services.dashboard.spec_service import validate_dashboard_spec_payload
 from apps.chat_data_app.services.datasource.manager import get_datasource_manager
-from apps.chat_data_app.services.datasource.target_context import (
-    get_execution_target_member_id,
-    source_type_to_dialect,
-)
+from apps.chat_data_app.services.datasource.target_context import source_type_to_dialect
+from apps.chat_data_app.services.query.access import build_query_action_context
 from apps.chat_data_app.services.query.actions import (
     QueryActionContext,
     QueryActionResult,
     dispatch_query_action,
 )
+from apps.chat_data_app.services.query.member_scope import apply_member_scope
 from utils.logger import get_logger
 
 from .auth import build_bearer_auth
@@ -41,72 +40,16 @@ def _require_caller(ctx: Context) -> CallerContext:
 async def _require_datasource_access(ctx: Context, datasource_id: str) -> QueryActionContext:
     """数据源组由调用方显式传入，并校验当前用户确实有权访问。"""
     caller = _require_caller(ctx)
-    normalized = str(datasource_id or "").strip()
-    if not normalized:
-        raise ToolError("datasource_id is required")
-    manager = get_datasource_manager()
-    allowed = await manager.can_access_datasource_async(
-        normalized,
-        user_id=caller.user_id,
-        username=caller.user_name or None,
-    )
-    if not allowed:
-        raise ToolError(f"无权访问数据源: {normalized}")
-    query_text = str((ctx.request_context.meta or {}).get("query_text") or "").strip()
-    return QueryActionContext(
-        datasource_id=normalized,
-        user_id=caller.user_id,
-        operator_name=caller.user_name or None,
-        conversation_id=caller.conversation_id or None,
-        query_text=query_text,
-    )
-
-
-async def _authorized_member_ids(
-    context: QueryActionContext,
-    requested_member_ids: list[str] | None,
-) -> list[str] | None:
-    """把模型请求的成员范围收敛到当前用户真实授权清单。"""
-    normalized = [str(member_id or "").strip() for member_id in (requested_member_ids or [])]
-    normalized = [member_id for member_id in normalized if member_id]
-    if requested_member_ids is not None and not normalized:
-        raise ToolError("member_datasource_ids 不能为空列表；不传表示按当前用户授权范围选择")
-    if not normalized:
-        return None
-    manager = get_datasource_manager()
-    targets = await manager.list_authorized_execution_targets_async(
-        context.normalized_datasource_id,
-        user_id=context.normalized_user_id,
-        username=context.operator_name,
-    )
-    allowed = {get_execution_target_member_id(target) for target in targets if isinstance(target, dict)}
-    allowed.discard("")
-    denied = sorted(set(normalized) - allowed)
-    if denied:
-        raise ToolError(f"无权查询成员: {', '.join(denied)}")
-    return list(dict.fromkeys(normalized))
-
-
-async def _apply_member_scope(context: QueryActionContext, payload: dict[str, Any]) -> None:
-    """收敛顶层与 ontology params 内的成员范围，防止越权查询。"""
-    if "member_datasource_ids" in payload:
-        payload["member_datasource_ids"] = await _authorized_member_ids(
-            context,
-            payload.get("member_datasource_ids"),
+    try:
+        return await build_query_action_context(
+            datasource_id=datasource_id,
+            user_id=caller.user_id,
+            operator_name=caller.user_name or "",
+            conversation_id=caller.conversation_id or "",
+            query_text=str((ctx.request_context.meta or {}).get("query_text") or "").strip(),
         )
-    params = payload.get("params")
-    if not isinstance(params, dict):
-        return
-    params = dict(params)
-    payload["params"] = params
-    if "member_datasource_ids" in params:
-        params["member_datasource_ids"] = await _authorized_member_ids(
-            context,
-            params.get("member_datasource_ids"),
-        )
-    single_member_id = str(params.get("member_datasource_id") or "").strip()
-    if single_member_id:
-        await _authorized_member_ids(context, [single_member_id])
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 async def _call_action(
@@ -118,8 +61,8 @@ async def _call_action(
 ) -> QueryActionResult:
     context = await _require_datasource_access(ctx, datasource_id)
     payload = dict(action_payload)
-    await _apply_member_scope(context, payload)
     try:
+        await apply_member_scope(context, payload)
         return await dispatch_query_action(action=action, action_payload=payload, context=context)
     except ToolError:
         raise

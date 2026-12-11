@@ -9,6 +9,7 @@ from apps.agent_app.agent_admin.services.plugin_loader import PluginMcpServerSou
 from apps.agent_app.agent_admin.services.skill_service import SkillSnapshotSource
 from apps.agent_app.agent_core import create_default_agent
 from apps.agent_app.agent_core.contracts.mcp_server_source import register_mcp_server_source
+from apps.agent_app.agent_core.contracts.project_capability import register_project_skills, register_project_tools
 from apps.agent_app.agent_core.contracts.skill_source import register_skill_snapshot_source, register_skill_source
 from apps.agent_app.agent_core.contracts.subagent_task import register_subagent_task_service
 from apps.agent_app.agent_core.mcp_identity import register_mcp_identity
@@ -22,6 +23,7 @@ from apps.agent_app.agent_service.run.subagent_task_service import subagent_task
 from apps.agent_app.agent_service.schedule.runtime import init_agent_schedule_runtime
 from apps.chat_data_app import AGENT_ID
 from apps.chat_data_app.services.project_assets import ChatDataProjectAssets
+from apps.chat_data_app.services.project_capabilities import ChatDataProjectSkills, ChatDataProjectTools
 from apps.chat_data_app.services.runtime_settings_adapter import ChatDataRuntimeSettings
 from routes import router
 from utils.model_runtime import register_model_runtime
@@ -36,6 +38,8 @@ def initialize_chat_data_app() -> APIRouter:
     register_model_runtime(ChatDataModelRuntime())
     register_project_access(ChatDataProjectAccess())
     register_project_assets(ChatDataProjectAssets())
+    register_project_tools(ChatDataProjectTools())
+    register_project_skills(ChatDataProjectSkills())
     register_runtime_settings(ChatDataRuntimeSettings())
     register_skill_source(PluginSkillSource())
     register_mcp_server_source(PluginMcpServerSource())

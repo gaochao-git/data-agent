@@ -234,7 +234,7 @@ KPI 行之后再放趋势、结构、排行和明细。不要让柱状图、折�
 
 ## SQL 规则
 
-看板卡片的 `sql` 是唯一查询定义。SQL 必须来自当前项目查询工具或用户确认，不允许依赖 `semantic_config_id`、DSL 或平台二次编译。
+看板卡片的 `sql` 是唯一查询定义。SQL 必须来自 `semantic_query_tool(action="validate_dsl")` 的编译结果或用户确认；看板校验不依赖 `semantic_config_id`、DSL 或平台二次编译。
 
 - SQL 只允许单条 `SELECT` / `WITH ... SELECT`。
 - 禁止 DML、DDL、多语句、结果写出和锁表语句。
@@ -249,14 +249,14 @@ SQL 应输出图表所需字段。常用约定：
 - KPI：一个或少量数值指标。
 - 明细表：需要展示的维度字段和指标字段。
 
-禁止把 `execute_query` 返回的数据写入卡片。SQL 抽样结果只用于确认字段形态和口径，不能替代看板规格。
+禁止把 `semantic_query_tool(action="execute_query")` 返回的数据写入卡片。SQL 抽样结果只用于确认字段形态和口径，不能替代看板规格。
 
 ## 校验流程
 
 1. 为每张卡片取得已经确认的只读 SQL，再生成完整 `dashboard_spec`；每张卡片必须包含 `sql`。
 2. SQL 必须是当前会话绑定数据源可执行的单条只读查询。
-3. **看板必须批量校验**：调用一次 `mcp_dashboard_validate(dashboard_spec=dashboard_spec)`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会返回绑定数据源、`valid_count`、逐卡 `panels` 和 `warnings`。
-4. 根据批量返回的 `panels`、`warnings` 和执行错误修正完整 `dashboard_spec`，再整体调用 `mcp_dashboard_validate`；禁止将每张卡片的 SQL 拆开单独校验。
+3. **看板必须批量校验**：调用一次 `semantic_query_tool(action="validate_dashboard", action_payload={"dashboard_spec": dashboard_spec})`，传入包含 `dashboard_name` 和完整 `cards` 数组的整个规格。工具会返回绑定数据源、`valid_count`、逐卡 `panels` 和 `warnings`。
+4. 根据批量返回的 `panels`、`warnings` 和执行错误修正完整 `dashboard_spec`，再整体调用 `semantic_query_tool(action="validate_dashboard")`；禁止将每张卡片的 SQL 拆开单独校验。
 5. 有效卡片数量满足用户目标后，写入 `/mnt/user-data/workspace/dashboard_draft.json` 草稿。
 6. 新建预览时用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将校验完成的草稿移入新的预览文件；只有用户明确要求修改已有预览时，才先 `file_read` 再用 `file_edit` 精确替换唯一内容，或直接在该 outputs 文件用 `file_write` 整体覆盖。
 7. 调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>.dashboard.json"])` 显式展示最终看板预览。
@@ -267,7 +267,7 @@ SQL 应输出图表所需字段。常用约定：
 
 - 校验返回 SQL 语法错误：检查表名、字段名、函数和方言，修正后重新校验。
 - 校验返回权限或只读门禁错误：不要尝试绕过，改用允许的单条 `SELECT` / `WITH ... SELECT`。
-- 校验返回无数据或字段错误：回到当前项目查询工具确认真实表和字段，再修正 SQL。
+- 校验返回无数据或字段错误：回到 `semantic_query_tool` 确认真实表和字段，再修正 SQL。
 - 趋势卡片校验失败：确认 SQL 返回时间字段和数值指标，并按时间升序排列。
 - 排行卡片校验失败：确认 SQL 返回对象字段和数值指标，并包含合法排序和限制。
 - 有卡片长期无法通过校验：删除该卡片或改成可通过校验的替代视角，不要反复使用同一错误 SQL。

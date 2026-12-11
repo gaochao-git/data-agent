@@ -1,68 +1,45 @@
-"""Semantic and ontology query capabilities are independent plugins."""
+"""项目绑定型内置技能与独立插件的能力边界。"""
 
 from pathlib import Path
 
 from apps.agent_app.agent_core.plugins.manifest import load_plugin_manifest
-from utils.skill_paths import system_skills_source_root
+from apps.agent_app.agent_core.skills import system_skills_root
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
-SEMANTIC_PLUGIN_DIR = REPO_ROOT / "plugins" / "semantic-query"
-DASHBOARD_PLUGIN_DIR = REPO_ROOT / "plugins" / "dashboard-builder"
+BUILTIN_SEMANTIC_SKILL_DIR = REPO_ROOT / "server" / "apps" / "chat_data_app" / "skills" / "semantic-query"
 FAULT_ANALYSIS_PLUGIN_DIR = REPO_ROOT / "plugins" / "fault-analysis"
 ONTOLOGY_PLUGIN_DIR = REPO_ROOT / "plugins" / "ontology-query"
-DASHBOARD_SKILL_DIR = DASHBOARD_PLUGIN_DIR / "skills" / "dashboard-builder"
 
 
-def test_semantic_query_is_not_a_system_skill():
-    system_skills = system_skills_source_root()
+def _read_skill_docs(skill_dir: Path) -> str:
+    return "\n".join(path.read_text(encoding="utf-8") for path in skill_dir.rglob("*.md"))
+
+
+def test_semantic_query_is_project_bound_builtin_skill():
+    system_skills = system_skills_root()
     assert not (system_skills / "semantic-query").exists()
-    assert not (system_skills / "dashboard-builder").exists()
-    assert (SEMANTIC_PLUGIN_DIR / "skills" / "semantic-query" / "SKILL.md").is_file()
-    assert (DASHBOARD_SKILL_DIR / "SKILL.md").is_file()
-    assert not (SEMANTIC_PLUGIN_DIR / "skills" / "dashboard-builder").exists()
-    assert not (SEMANTIC_PLUGIN_DIR / "skills" / "semantic-query" / "references" / "dashboard").exists()
-    assert not (SEMANTIC_PLUGIN_DIR / "skills" / "semantic-query" / "assets" / "dashboard").exists()
+    assert (BUILTIN_SEMANTIC_SKILL_DIR / "SKILL.md").is_file()
+    # 查数与看板两条路径都内置在同一技能里，不再拆成两个插件。
+    assert (BUILTIN_SEMANTIC_SKILL_DIR / "references" / "analysis" / "query.md").is_file()
+    assert (BUILTIN_SEMANTIC_SKILL_DIR / "references" / "dashboard" / "workflow.md").is_file()
+    assert (BUILTIN_SEMANTIC_SKILL_DIR / "references" / "dashboard" / "guide.md").is_file()
+    assert list((BUILTIN_SEMANTIC_SKILL_DIR / "assets" / "dashboard" / "examples").glob("*.json"))
 
 
-def test_semantic_plugin_manifest_declares_required_mcp_and_four_tools():
-    manifest = load_plugin_manifest(SEMANTIC_PLUGIN_DIR)
+def test_builtin_skill_uses_builtin_tool_names_only():
+    combined = _read_skill_docs(BUILTIN_SEMANTIC_SKILL_DIR)
 
-    assert manifest.name == "semantic-query"
-    assert manifest.skills == ("semantic-query",)
-    assert len(manifest.mcp_servers) == 1
-    server = manifest.mcp_servers[0]
-    assert server["url"] == "http://127.0.0.1:5001/mcp/semantic"
-    assert server["required"] is True
-    assert server["id"] == "semantic"
-    assert set(server["tools"]) == {
-        "mcp_semantic_list_datasources",
-        "mcp_semantic_list_targets",
-        "mcp_semantic_query_dsl",
-        "mcp_semantic_query_sql",
-        "mcp_semantic_help",
-    }
-    query_tool_names = {
-        "mcp_semantic_list_datasources",
-        "mcp_semantic_list_targets",
-        "mcp_semantic_query_dsl",
-        "mcp_semantic_query_sql",
-        "mcp_semantic_help",
-    }
-    assert all(server["tools"][name]["required_skills"] == ["semantic-query"] for name in query_tool_names)
-
-
-def test_dashboard_plugin_manifest_declares_required_mcp_and_tool():
-    manifest = load_plugin_manifest(DASHBOARD_PLUGIN_DIR)
-
-    assert manifest.name == "dashboard-builder"
-    assert manifest.skills == ("dashboard-builder",)
-    assert len(manifest.mcp_servers) == 1
-    server = manifest.mcp_servers[0]
-    assert server["url"] == "http://127.0.0.1:5001/mcp/dashboard"
-    assert server["required"] is True
-    assert server["id"] == "dashboard"
-    assert set(server["tools"]) == {"mcp_dashboard_list_datasources", "mcp_dashboard_validate"}
-    assert server["tools"]["mcp_dashboard_validate"]["required_skills"] == ["dashboard-builder"]
+    assert "semantic_query_tool" in combined
+    assert 'action="validate_dashboard"' in combined
+    assert "mcp_semantic_" not in combined
+    assert "mcp_dashboard_" not in combined
+    # 卡片 SQL 由 DSL 编译得到，不能在文档里退回 MCP 工具。
+    assert "mcp_dashboard_validate" not in combined
+    for example_path in (BUILTIN_SEMANTIC_SKILL_DIR / "assets" / "dashboard" / "examples").glob("*.json"):
+        example = example_path.read_text(encoding="utf-8")
+        assert '"semantic_config_id"' not in example
+        assert '"dsl"' not in example
+        assert '"sql"' in example
 
 
 def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
@@ -107,23 +84,3 @@ def test_fault_analysis_plugin_declares_authenticated_servers():
     manifest = load_plugin_manifest(FAULT_ANALYSIS_PLUGIN_DIR)
 
     assert [server["id"] for server in manifest.mcp_servers] == ["fault-db", "fault-ssh"]
-
-
-def test_dashboard_skill_commands_use_runtime_paths_and_mcp_tool_names():
-    skill_docs = [
-        DASHBOARD_SKILL_DIR / "SKILL.md",
-        DASHBOARD_SKILL_DIR / "references" / "workflow.md",
-        DASHBOARD_SKILL_DIR / "references" / "guide.md",
-    ]
-    combined = "\n".join(path.read_text(encoding="utf-8") for path in skill_docs)
-
-    assert 'file_write(file_path="workspace/' not in combined
-    assert 'file_move(source_path="workspace/' not in combined
-    assert "`validate_dashboard`" not in combined
-    assert "`validate_dsl`" not in combined
-    assert "mcp_dashboard_validate" in combined
-    for example_path in (DASHBOARD_SKILL_DIR / "assets" / "examples").glob("*.json"):
-        example = example_path.read_text(encoding="utf-8")
-        assert '"semantic_config_id"' not in example
-        assert '"dsl"' not in example
-        assert '"sql"' in example

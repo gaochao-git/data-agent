@@ -8,6 +8,9 @@ Harness 内部跨层契约（Port）层。
 - `ModelRuntimePort` / `RuntimeSettingsPort`：模型与热配置不再回读 ChatData DAO/配置模块；
 - `ProjectAccessPort` / `MemoryRuntimePort`：项目权限与会话记忆由业务实现注入；
 - `SkillSourcePort` / `SkillSnapshotPort`：技能来源和快照不再直接依赖业务技能服务；
+- `ProjectToolPort` / `ProjectSkillPort`：项目专属工具与技能的槽位契约。内核只提供
+  `TOOL_BUILD_GROUPS` 里的构建槽位和技能快照的询问点，绑定条件与具体工具/技能由业务域
+  实现决定，未装配或项目未绑定时返回空；
 - `McpServerSourcePort`：MCP 配置加载不再直接依赖业务插件加载器；
 - `McpIdentityPort`：MCP 调用者 JWT 由业务层签发，Agent 内核不持有签名私钥；
 - `WorkspacePreviewPort`：技能 Office 预览不再直接依赖 workspace 实现；

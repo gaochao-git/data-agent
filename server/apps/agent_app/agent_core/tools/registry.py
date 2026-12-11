@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from utils.builtin_skills import OFFICE_SKILL
 
+from ..contracts.project_capability import build_project_tools
 from .ask_user_question import ask_user_question_tool
 from .bash_run import create_bash_run_tool
 from .calculator import calculator_tool
@@ -128,6 +129,11 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
         note="精确数值计算",
     ),
     ToolBuildGroup(
+        provides=("semantic_query_tool",),
+        build=build_project_tools,
+        note="项目专属语义查询工具：由业务端口按项目绑定装配，未绑定或未装配实现时不出现",
+    ),
+    ToolBuildGroup(
         provides=("ask_user_question",),
         build=lambda _ctx: [ask_user_question_tool],
         note="向用户提问（仅主智能体）",
@@ -193,6 +199,7 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "get_current_time": ToolDefinition(approval="allow", risk="low", display_name="获取当前时间"),
     "load_skill": ToolDefinition(approval="allow", risk="low", display_name="加载技能"),
     "calculator_tool": ToolDefinition(approval="allow", risk="low", display_name="精确计算"),
+    "semantic_query_tool": ToolDefinition(approval="allow", risk="medium", display_name="语义查询"),
     "ask_user_question": ToolDefinition(
         approval="allow",
         risk="low",

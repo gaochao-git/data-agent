@@ -15,7 +15,6 @@ from typing import Any, TypedDict
 from xml.sax.saxutils import escape as xml_escape
 
 from utils.logger import get_logger
-from utils.skill_paths import SYSTEM_SKILL_CATEGORY, physical_skill_category_root
 
 # 兼容旧导入/包级重导出：skills 包和测试仍可从 loader 取这些符号。
 from ..contracts.skill_metadata import (  # noqa: F401
@@ -60,12 +59,13 @@ def clear_metadata_cache() -> None:
 
 
 def system_skills_root() -> Path:
-    """系统技能源目录：代码包 ``agent_app/skills``，随发版更新、只读。
+    """系统技能源目录：本包目录 ``agent_core/skills``，随发版更新、只读。
 
-    路径口径统一由 ``utils/skill_paths.py`` 决定；不要再引入 ``CHAT_DATA_HOME``
-    下的数据根副本（历史实现会与代码包漂移）。
+    这是系统技能路径的唯一真值：历史实现由发布流程复制到 ``CHAT_DATA_HOME/skills/system``
+    再读副本，会与代码包漂移；现由 Agent 层自持，公共层 ``utils/skill_paths.py`` 不再
+    硬编码该路径，避免公共底座反向依赖 Agent 包结构。
     """
-    return physical_skill_category_root(SYSTEM_SKILL_CATEGORY)
+    return Path(__file__).resolve().parent
 
 
 def discover_skills(directories: list[Path]) -> list[Path]:

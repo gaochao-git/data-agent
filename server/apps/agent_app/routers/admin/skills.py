@@ -38,6 +38,7 @@ async def list_skills(
         if normalized_scope not in {"all", "favorites", "mine", "system", "runtime"}:
             normalized_scope = "all"
         plugin_names: tuple[str, ...] | None = None
+        project_bindings: dict[str, str] = {}
         if normalized_scope == "runtime":
             runtime_project_id = str(project_id or "").strip()
             project_context = (
@@ -47,6 +48,8 @@ async def list_skills(
             )
             # 运行期菜单必须与 Agent 技能快照使用同一项目插件边界。
             plugin_names = project_context.plugin_names if project_context is not None else ()
+            # 项目专属技能同样按项目绑定决定，与工具装配同源。
+            project_bindings = dict(project_context.bindings) if project_context is not None else {}
         skills = await skill_service.list_skills_async(
             search=search,
             category=category,
@@ -55,6 +58,8 @@ async def list_skills(
             user_names=_current_user_names(user),
             username=str(user.username or "").strip(),
             plugin_names=plugin_names,
+            project_id=str(project_id or "").strip(),
+            project_bindings=project_bindings,
         )
         return business_response(data={"skills": skills, "total": len(skills)}, msg="获取成功")
     except HTTPException:
