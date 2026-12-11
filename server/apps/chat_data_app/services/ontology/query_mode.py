@@ -23,11 +23,10 @@
 （缺省和非法值按 ``semantic`` 安全降级）。``semantic`` 一律走语义模型；
 ``ontology`` 再按数据源组探测是否有可用本体，没有可用本体时仍回退语义模式。
 
-一次 run 内经过 ``prematerialize_enabled_semantic_models`` 时把判定结果发布到
-ContextVar，供同步装配路径（工具注册）与提示词构建读取；未发布时默认语义模式
-（历史回放、测试直连装配等入口保持原行为）。判定结果按数据源组做短 TTL 缓存，
-避免一次 run 内目录物化 / 导航工具重复探测；管理端修改对象类型后最迟
-``_BUNDLE_CACHE_TTL_SECONDS`` 秒生效。
+一次 run 内解析查询模式时把判定结果发布到 ContextVar，供同步装配路径（工具注册）
+与提示词构建读取；未发布时默认语义模式（历史回放、测试直连装配等入口保持原行为）。
+判定结果按数据源组做短 TTL 缓存，避免一次 run 内导航工具重复探测；管理端修改对象
+类型后最迟 ``_BUNDLE_CACHE_TTL_SECONDS`` 秒生效。
 """
 
 from __future__ import annotations

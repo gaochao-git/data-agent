@@ -36,6 +36,8 @@ export interface ChatDataProject extends ChatDataProjectConfig {
   owner_user_id: string
   owner_user_name: string
   is_member: boolean
+  /** 数据源组型项目绑定的数据源组；为空表示目录型项目。 */
+  datasource_group_id?: string
   create_time: string
   update_time: string
 }
@@ -59,6 +61,26 @@ export interface ChatDataProjectConfigPayload {
 export interface ChatDataProjectCreatePayload extends ChatDataProjectConfigPayload {
   project_name: string
   description: string
+  /** 绑定的数据源组；非空表示数据源组型项目（走语义查询），创建时自动物化语义模型，且不能再提交 project_files。 */
+  datasource_group_id?: string
+}
+
+/** 资产刷新预览：平台渲染结果与项目现有文件的差异。 */
+export interface ChatDataProjectAssetDiff {
+  project_id: string
+  datasource_group_id: string
+  rendered_file_count: number
+  counts: {
+    added: number
+    changed: number
+    deleted: number
+  }
+  added: string[]
+  /** 已存在且内容不同的文件，可能被人工修改，默认不覆盖。 */
+  changed: string[]
+  /** 平台不再生成、默认不删除的文件。 */
+  deleted: string[]
+  truncated: boolean
 }
 
 export interface ChatDataProjectFileChangePayload {

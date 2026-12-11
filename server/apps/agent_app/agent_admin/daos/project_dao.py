@@ -42,6 +42,7 @@ class ProjectDao:
         owner_user_name: str,
         plugin_names_json: str,
         now: datetime,
+        datasource_group_id: str = "",
     ) -> ChatDataProject:
         """原子创建项目；负责人只是元信息，不自动授予成员权限。"""
         async with self._session_context() as session:
@@ -53,6 +54,7 @@ class ProjectDao:
                 owner_user_id=owner_user_id,
                 owner_user_name=owner_user_name,
                 plugin_names_json=plugin_names_json,
+                datasource_group_id=datasource_group_id,
                 delete_flag=0,
                 create_time=now,
                 update_time=now,
@@ -164,6 +166,23 @@ class ProjectDao:
             query = select(ChatDataProject).where(
                 ChatDataProject.delete_flag == 0,
                 ChatDataProject.project_directory == project_directory,
+            )
+            if exclude_project_id:
+                query = query.where(ChatDataProject.project_id != exclude_project_id)
+            result = await session.execute(query.limit(1))
+            return result.scalar_one_or_none()
+
+    async def get_active_by_datasource_group_id(
+        self,
+        datasource_group_id: str,
+        *,
+        exclude_project_id: str = "",
+    ) -> ChatDataProject | None:
+        """按数据源组查未删除项目；一个数据源组只允许一个项目（目录名即组名）。"""
+        async with self._session_context() as session:
+            query = select(ChatDataProject).where(
+                ChatDataProject.delete_flag == 0,
+                ChatDataProject.datasource_group_id == datasource_group_id,
             )
             if exclude_project_id:
                 query = query.where(ChatDataProject.project_id != exclude_project_id)

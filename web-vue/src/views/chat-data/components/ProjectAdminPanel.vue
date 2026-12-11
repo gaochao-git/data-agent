@@ -23,11 +23,14 @@ import {
   getAdminProjectMembers,
   listAdminProjects,
   moveProjectNode,
+  previewProjectAssetRefresh,
   putProjectFileContent,
+  refreshProjectAssets,
   replaceProjectMembers
 } from '../api'
 import type {
   ChatDataProject,
+  ChatDataProjectAssetDiff,
   ChatDataProjectDirectoryEntry,
   ChatDataProjectFileEntry,
   ChatDataProjectMember,
@@ -114,6 +117,12 @@ watch(
 const savingMembers = ref(false)
 const deletingProject = ref(false)
 const exportingProject = ref(false)
+const assetDiff = ref<ChatDataProjectAssetDiff | null>(null)
+const assetDialogVisible = ref(false)
+const assetDiffLoading = ref(false)
+const assetRefreshing = ref(false)
+const assetConfirmDelete = ref(false)
+const assetOverwriteConflicts = ref(false)
 const memberDialogVisible = ref(false)
 const editingMemberIndex = ref<number | null>(null)
 const memberForm = reactive<ChatDataProjectMemberPayload>({
@@ -224,8 +233,8 @@ const currentDirectories = computed<ChatDataProjectDirectoryEntry[]>(() =>
 const currentFileMap = computed(
   () => new Map(currentFiles.value.map(item => [item.path, item] as const))
 )
-// 文件树以用户上传的一级目录名作为根节点；根节点只展示目录名，
-// 不支持重命名/删除，内部的相对路径仍由后端按项目根解析。
+// 文件树以项目物理目录名作为根节点：数据源组型即数据源组名，目录型即上传的一级
+// 目录名；根节点只展示目录名，不支持重命名/删除，内部相对路径仍由后端按项目根解析。
 const projectFileTree = computed(() => {
   const children = buildProjectFileTree(
     currentFiles.value.map(item => ({ key: item.path, path: item.path, size: item.size })),
@@ -484,6 +493,77 @@ const openCreateProject = () => {
 const openEditProject = () => {
   if (!project.value) return
   editorRef.value?.openEdit(project.value)
+}
+
+const assetDiffNeedsConfirm = computed(() => {
+  const counts = assetDiff.value?.counts
+  return Boolean(counts && (counts.deleted > 0 || counts.changed > 0))
+})
+
+const assetRefreshDisabled = computed(() => {
+  const counts = assetDiff.value?.counts
+  if (!counts) return true
+  if (counts.deleted > 0 && !assetConfirmDelete.value) return true
+  if (counts.changed > 0 && !assetOverwriteConflicts.value) return true
+  return false
+})
+
+const assetDiffGroups = computed(() => {
+  const diff = assetDiff.value
+  if (!diff) return []
+  return [
+    { key: 'added', label: '新增', paths: diff.added },
+    { key: 'changed', label: '已存在但内容不同（默认不覆盖）', paths: diff.changed },
+    { key: 'deleted', label: '待删除（默认不删除）', paths: diff.deleted }
+  ].filter(group => group.paths.length > 0)
+})
+
+const openAssetRefresh = async () => {
+  if (!project.value?.datasource_group_id || assetDiffLoading.value) return
+  assetDiffLoading.value = true
+  try {
+    const res = await previewProjectAssetRefresh(project.value.project_id)
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '预览语义资产刷新失败')
+      return
+    }
+    const diff = res.data
+    const total = diff.counts.added + diff.counts.changed + diff.counts.deleted
+    if (total === 0) {
+      ElMessage.success('语义资产已是最新')
+      return
+    }
+    assetDiff.value = diff
+    assetConfirmDelete.value = false
+    assetOverwriteConflicts.value = false
+    assetDialogVisible.value = true
+  } catch (err) {
+    console.error('预览语义资产刷新失败:', err)
+  } finally {
+    assetDiffLoading.value = false
+  }
+}
+
+const applyAssetRefresh = async () => {
+  if (!project.value || assetRefreshing.value) return
+  assetRefreshing.value = true
+  try {
+    const res = await refreshProjectAssets(project.value.project_id, {
+      confirm_delete: assetConfirmDelete.value,
+      overwrite_conflicts: assetOverwriteConflicts.value
+    })
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '刷新语义资产失败')
+      return
+    }
+    assetDialogVisible.value = false
+    ElMessage.success('语义资产已刷新')
+    await loadProjectData(project.value.project_id)
+  } catch (err) {
+    console.error('刷新语义资产失败:', err)
+  } finally {
+    assetRefreshing.value = false
+  }
 }
 
 const deleteCurrentProject = async () => {
@@ -1339,6 +1419,34 @@ defineExpose({ ensureLoaded })
                     <dd class="text-slate-600">{{ project.plugin_names?.length || 0 }} 个</dd>
                   </div>
                   <div class="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-x-3">
+                    <dt class="text-slate-400">项目来源</dt>
+                    <dd class="truncate text-slate-700">
+                      {{
+                        project.datasource_group_id
+                          ? `数据源组（语义查询）· ${projectDisplayDirectory(project) || project.datasource_group_id}`
+                          : '目录导入'
+                      }}
+                    </dd>
+                  </div>
+                  <div
+                    v-if="project.datasource_group_id"
+                    class="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-x-3"
+                  >
+                    <dt class="text-slate-400">语义资产</dt>
+                    <dd class="flex min-w-0 items-center gap-2 text-slate-600">
+                      <span class="truncate">按数据源组生成，可手动刷新</span>
+                      <el-button
+                        size="small"
+                        circle
+                        class="!m-0 !h-6 !w-6 !p-0"
+                        :icon="Refresh"
+                        :loading="assetDiffLoading"
+                        title="刷新语义资产"
+                        @click="openAssetRefresh"
+                      />
+                    </dd>
+                  </div>
+                  <div class="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-x-3">
                     <dt class="text-slate-400">创建时间</dt>
                     <dd class="text-slate-600">{{ project.create_time || '-' }}</dd>
                   </div>
@@ -1745,6 +1853,67 @@ defineExpose({ ensureLoaded })
         </template>
       </main>
     </div>
+
+    <el-dialog
+      v-model="assetDialogVisible"
+      title="刷新语义资产"
+      :width="'min(680px, 94vw)'"
+      :close-on-click-modal="!assetRefreshing"
+      append-to-body
+    >
+      <div v-if="assetDiff" class="space-y-3 text-xs text-slate-600">
+        <div class="text-[11px] text-slate-400">
+          数据源组 {{ assetDiff.datasource_group_id }} 本次渲染 {{ assetDiff.rendered_file_count }} 个文件；
+          只写入缺失文件，已存在且内容不同、以及平台不再生成的文件需要显式确认。
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <el-tag size="small" type="success">新增 {{ assetDiff.counts.added }}</el-tag>
+          <el-tag size="small" type="warning">内容不同 {{ assetDiff.counts.changed }}</el-tag>
+          <el-tag size="small" type="danger">待删除 {{ assetDiff.counts.deleted }}</el-tag>
+        </div>
+        <div
+          v-for="group in assetDiffGroups"
+          :key="group.key"
+          class="rounded border border-slate-200 p-2"
+        >
+          <div class="mb-1 text-[11px] font-medium text-slate-500">{{ group.label }}</div>
+          <div class="max-h-32 overflow-y-auto font-mono text-[11px] text-slate-600">
+            <div v-for="path in group.paths" :key="path">{{ path }}</div>
+          </div>
+        </div>
+        <div v-if="assetDiff.truncated" class="text-[11px] text-slate-400">
+          文件较多，列表只展示前 50 个；完整数量以上方统计为准。
+        </div>
+        <div v-if="assetDiffNeedsConfirm" class="space-y-2 rounded border border-amber-200 bg-amber-50 p-2">
+          <el-checkbox v-if="assetDiff.counts.deleted > 0" v-model="assetConfirmDelete" size="small">
+            确认删除平台不再生成的文件（{{ assetDiff.counts.deleted }} 个）
+          </el-checkbox>
+          <el-checkbox
+            v-if="assetDiff.counts.changed > 0"
+            v-model="assetOverwriteConflicts"
+            size="small"
+          >
+            确认覆盖内容不同的现有文件（{{ assetDiff.counts.changed }} 个）
+          </el-checkbox>
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <el-button size="small" :disabled="assetRefreshing" @click="assetDialogVisible = false">
+            取消
+          </el-button>
+          <el-button
+            size="small"
+            type="primary"
+            :loading="assetRefreshing"
+            :disabled="assetRefreshDisabled"
+            @click="applyAssetRefresh"
+          >
+            执行刷新
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
 
     <ProjectEditorDialog ref="editorRef" @saved="handleEditorSaved" />
 

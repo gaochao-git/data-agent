@@ -20,6 +20,7 @@ from utils.logger import get_logger
 from utils.response import business_response
 
 from ...agent_admin.schema import (
+    ProjectAssetRefreshRequest,
     ProjectCreateRequest,
     ProjectDirectoryCreateRequest,
     ProjectFileWriteRequest,
@@ -444,6 +445,58 @@ async def delete_project_directory(
             exc,
             f"删除项目目录失败: project_id={project_id} directory_path={directory_path}",
             "删除项目目录失败，请稍后重试",
+            ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
+        )
+
+
+@admin_router.get("/{project_id}/assets/refresh")
+async def preview_project_asset_refresh(project_id: str, request: Request) -> JSONResponse:
+    """预览数据源组资产刷新差异（不写文件）。"""
+    try:
+        user_id, user_name = _operator(request)
+        data = await project_service.preview_project_asset_refresh(
+            project_id,
+            user_id=user_id,
+            user_name=user_name,
+            allow_non_member=True,
+        )
+        return business_response(data=data, msg="获取成功")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        return _unexpected_error(
+            exc,
+            f"预览项目资产刷新失败: project_id={project_id}",
+            "预览项目资产刷新失败，请稍后重试",
+            ErrorCode.CHATDATA_PROJECT_OPERATION_FAILED,
+        )
+
+
+@admin_router.post("/{project_id}/assets/refresh")
+async def refresh_project_assets(
+    project_id: str,
+    payload: ProjectAssetRefreshRequest,
+    request: Request,
+) -> JSONResponse:
+    """增量刷新数据源组资产；删除与人工修改覆盖必须显式确认。"""
+    try:
+        user_id, user_name = _operator(request)
+        data = await project_service.refresh_project_assets(
+            project_id,
+            confirm_delete=payload.confirm_delete,
+            overwrite_conflicts=payload.overwrite_conflicts,
+            user_id=user_id,
+            user_name=user_name,
+            allow_non_member=True,
+        )
+        return business_response(data=data, msg="项目资产已刷新")
+    except project_service.ProjectError as exc:
+        return _error_response(exc)
+    except Exception as exc:
+        return _unexpected_error(
+            exc,
+            f"刷新项目资产失败: project_id={project_id}",
+            "刷新项目资产失败，请稍后重试",
             ErrorCode.CHATDATA_PROJECT_SAVE_FAILED,
         )
 

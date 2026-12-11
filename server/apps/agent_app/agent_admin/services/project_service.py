@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
+from utils.project_asset import ProjectAssetBundle, ProjectAssetError, render_project_assets
 from utils.redis_lock import (
     file_lock,
     project_directory_lease_key,
@@ -49,6 +50,9 @@ PROJECT_FILE_ALLOWED_EXTENSIONS = PROJECT_FILE_TEXT_EXTENSIONS | PROJECT_FILE_BI
 PROJECT_OFFICE_PREVIEW_EXTENSIONS = frozenset({"docx", "xlsx", "pptx"})
 PROJECT_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 PROJECT_FILE_SYSTEM_NAMES = frozenset({".DS_Store"})
+# 平台物化资产所在目录：刷新差异只在这个范围内比对，用户导入的其它文件不受影响。
+ASSET_SCOPE_DIR = "semantic"
+ASSET_DIFF_PREVIEW_LIMIT = 50
 
 
 def _is_project_system_file(name: str) -> bool:
@@ -526,6 +530,7 @@ def _normalize_project_payload(payload: Any) -> dict[str, Any]:
         "description": str(data.get("description") or "").strip(),
         "project_files": _normalize_project_files(data.get("project_files")),
         "plugin_names": _normalize_plugin_names(data.get("plugin_names")),
+        "datasource_group_id": str(data.get("datasource_group_id") or "").strip(),
     }
 
 
@@ -747,6 +752,7 @@ async def _project_to_dict(
         "owner_user_id": project.owner_user_id,
         "owner_user_name": project.owner_user_name,
         "is_member": member is not None,
+        "datasource_group_id": project.datasource_group_id or "",
         "create_time": _format_time(project.create_time),
         "update_time": _format_time(project.update_time),
         **result,
@@ -790,11 +796,106 @@ async def _ensure_project_directory_available(project_directory: str, *, exclude
         raise ProjectValidationError(f"项目目录已存在: {project_directory}")
 
 
+async def _render_project_assets(
+    datasource_group_id: str,
+    *,
+    user_id: str,
+    user_name: str,
+) -> ProjectAssetBundle:
+    """渲染数据源组资产，失败统一转项目校验错误，调用方不会落半套文件。"""
+    try:
+        bundle = await render_project_assets(
+            datasource_group_id,
+            user_id=user_id,
+            operator_name=user_name,
+        )
+    except ProjectAssetError as exc:
+        raise ProjectValidationError(f"项目资产物化失败: {exc}") from exc
+    if not bundle.files:
+        raise ProjectValidationError("项目资产物化结果为空，请检查数据源组配置")
+    if len(bundle.files) > PROJECT_FILE_MAX_COUNT:
+        raise ProjectValidationError(f"项目资产文件超过项目上限 {PROJECT_FILE_MAX_COUNT} 个")
+    return bundle
+
+
+def _project_directory_from_group_name(group_name: str) -> str:
+    """数据源组型项目的物理目录就是数据源组名，后续可在同目录追加其它文件。"""
+    try:
+        return validate_project_directory_name(group_name)
+    except ValueError as exc:
+        raise ProjectValidationError(f"数据源组名不能作为项目目录: {exc}") from exc
+
+
+def _raise_datasource_project_exists(existing: ChatDataProject) -> NoReturn:
+    raise ProjectValidationError(
+        f"该数据源组已创建项目: {existing.project_name}（{existing.project_id}），一个数据源组只允许一个项目"
+    )
+
+
+async def _prepare_asset_project(
+    datasource_group_id: str,
+    *,
+    user_id: str,
+    user_name: str,
+) -> tuple[dict[str, str], str]:
+    """渲染数据源组资产并推导物理目录；返回 (项目文件, 项目目录名)。"""
+    bundle = await _render_project_assets(
+        datasource_group_id,
+        user_id=user_id,
+        user_name=user_name,
+    )
+    return bundle.files, _project_directory_from_group_name(bundle.datasource_group_name)
+
+
+def _normalize_uploaded_project_files(
+    project_files: dict[str, str],
+) -> tuple[dict[str, str], str]:
+    """目录型项目：上传的一级目录同时作物理目录；只有根级散文件时不建上传目录。"""
+    upload_directory = _project_upload_top_directory(project_files)
+    if not upload_directory:
+        return project_files, ""
+    if any(len(PurePosixPath(path).parts) == 1 for path in project_files):
+        raise ProjectValidationError("项目文件必须位于同一个一级目录下")
+    stripped = {
+        _strip_upload_prefix(path, upload_directory): content for path, content in project_files.items()
+    }
+    return stripped, upload_directory
+
+
+async def _ensure_datasource_group_unbound(datasource_group_id: str) -> None:
+    """同一个数据源组只允许一个未删除项目；空 ID（目录型项目）直接跳过。"""
+    if not datasource_group_id:
+        return
+    existing = await project_dao.get_active_by_datasource_group_id(datasource_group_id)
+    if existing is not None:
+        _raise_datasource_project_exists(existing)
+
+
+async def _resolve_project_source(
+    datasource_group_id: str,
+    project_files: dict[str, str],
+    *,
+    user_id: str,
+    user_name: str,
+) -> tuple[dict[str, str], str]:
+    """解析项目来源：数据源组型先查重再物化，目录型按上传目录归一。"""
+    if not datasource_group_id:
+        return _normalize_uploaded_project_files(project_files)
+    # 先查重再渲染：重复创建不必付一次全量物化成本
+    await _ensure_datasource_group_unbound(datasource_group_id)
+    return await _prepare_asset_project(
+        datasource_group_id,
+        user_id=user_id,
+        user_name=user_name,
+    )
+
+
 async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[str, Any]:
     """创建项目；负责人仅作元信息，不自动授予成员权限。
 
-    带目录创建时，上传的一级目录直接作为项目物理目录和挂载名；只上传根级
-    文件时不建立上传目录，暂以项目名作为占位目录。
+    项目来源二选一：绑定数据源组时创建即物化该组语义模型文件，物理目录直接用
+    数据源组名（同一组只允许一个项目）；否则按上传目录建立目录型项目，上传的
+    一级目录直接作为项目物理目录和挂载名。
     """
     data = _normalize_project_payload(payload)
     if not data["project_name"]:
@@ -802,17 +903,21 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
     if not str(user_name or "").strip():
         raise ProjectValidationError("当前用户缺少用户名，无法创建项目")
     project_name = data["project_name"]
+    datasource_group_id = data["datasource_group_id"]
     project_files = data["project_files"] or {}
-    upload_directory = _project_upload_top_directory(project_files)
-    if upload_directory:
-        if any(len(PurePosixPath(path).parts) == 1 for path in project_files):
-            raise ProjectValidationError("项目文件必须位于同一个一级目录下")
-        project_files = {
-            _strip_upload_prefix(path, upload_directory): content for path, content in project_files.items()
-        }
-    project_directory = upload_directory or project_name
+    if datasource_group_id and project_files:
+        raise ProjectValidationError("数据源组型项目不能同时提交项目文件，项目来源只能二选一")
+    project_files, project_directory = await _resolve_project_source(
+        datasource_group_id,
+        project_files,
+        user_id=user_id,
+        user_name=user_name,
+    )
+    project_directory = project_directory or project_name
     async with _project_directory_lock(project_directory):
         await _ensure_project_name_available(project_name)
+        # 目录锁内二次查重：并发创建同一数据源组的项目时只允许一个成功
+        await _ensure_datasource_group_unbound(datasource_group_id)
         await _ensure_project_directory_available(project_directory)
         if _project_directory_has_content(project_dir(project_directory)):
             raise ProjectValidationError(f"项目目录已存在且不为空，请先清理: {project_directory}")
@@ -829,6 +934,7 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
                 owner_user_name=user_name,
                 plugin_names_json=json.dumps(data["plugin_names"], ensure_ascii=False),
                 now=now,
+                datasource_group_id=datasource_group_id,
             )
         except Exception as err:
             await _remove_project_files(project_directory)
@@ -841,6 +947,200 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
             raise
     # 负责人只是元信息，权限只来自成员表；创建人需要被显式添加为成员后才能使用项目。
     return await _project_to_dict(project, member=None)
+
+
+def _read_asset_scope_sync(project_directory: str) -> dict[str, str]:
+    """读取平台管理范围内的现有资产文件（语义目录），用于刷新差异。"""
+    root = project_dir(project_directory)
+    scope = root / ASSET_SCOPE_DIR
+    if not scope.is_dir():
+        return {}
+    contents: dict[str, str] = {}
+    for path in sorted(scope.rglob("*")):
+        if path.is_symlink() or not path.is_file() or _is_project_system_file(path.name):
+            continue
+        contents[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8", errors="replace")
+    return contents
+
+
+def _read_asset_contents_sync(project_directory: str, paths: list[str]) -> dict[str, str]:
+    """读取指定相对路径的文件原文；缺失文件直接跳过（资产文件都是文本）。"""
+    root = project_dir(project_directory)
+    contents: dict[str, str] = {}
+    for path in paths:
+        target = _safe_project_file_target(root, path)
+        if target.is_file():
+            contents[path] = target.read_text(encoding="utf-8", errors="replace")
+    return contents
+
+
+def _asset_diff(files: dict[str, str], disk: dict[str, str]) -> dict[str, list[str]]:
+    """平台渲染结果与项目现有文件的差异。
+
+    不落文件指纹：磁盘内容与渲染一致视为无变化；不一致一律视为「可能被人工修改」，
+    需要显式确认才覆盖；平台不再生成但磁盘仍存在的文件进待删除，同样需要确认。
+    """
+    added = sorted(path for path in files if path not in disk)
+    changed = sorted(path for path in files if path in disk and disk[path] != files[path])
+    deleted = sorted(path for path in disk if path not in files)
+    return {"added": added, "changed": changed, "deleted": deleted}
+
+
+async def _load_asset_render(
+    project: ChatDataProject,
+    *,
+    user_id: str,
+    user_name: str,
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """渲染资产并计算差异；返回 (渲染文件, 差异)。"""
+    bundle = await _render_project_assets(
+        project.datasource_group_id,
+        user_id=user_id,
+        user_name=user_name,
+    )
+    disk = await asyncio.to_thread(_read_asset_scope_sync, _project_storage_directory(project))
+    return bundle.files, _asset_diff(bundle.files, disk)
+
+
+def _asset_diff_payload(
+    project: ChatDataProject,
+    files: dict[str, str],
+    diff: dict[str, list[str]],
+) -> dict[str, Any]:
+    """资产差异响应：列表按上限截断，完整计数单独返回，供后台确认弹窗展示。"""
+    counts = {key: len(value) for key, value in diff.items()}
+    payload: dict[str, Any] = {
+        "project_id": project.project_id,
+        "datasource_group_id": project.datasource_group_id or "",
+        "rendered_file_count": len(files),
+        "counts": counts,
+        "truncated": any(len(value) > ASSET_DIFF_PREVIEW_LIMIT for value in diff.values()),
+    }
+    for key, value in diff.items():
+        payload[key] = value[:ASSET_DIFF_PREVIEW_LIMIT]
+    return payload
+
+
+def _ensure_asset_project(project: ChatDataProject) -> None:
+    """只有绑定数据源组的项目才有平台资产需要刷新。"""
+    if not (project.datasource_group_id or ""):
+        raise ProjectValidationError("项目未绑定数据源组，无需物化资产")
+
+
+async def preview_project_asset_refresh(
+    project_id: str,
+    *,
+    user_id: str = "",
+    user_name: str,
+    allow_non_member: bool = False,
+) -> dict[str, Any]:
+    """预览资产刷新差异，不写任何文件。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_asset_project(project)
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+    files, diff = await _load_asset_render(project, user_id=user_id, user_name=user_name)
+    return _asset_diff_payload(project, files, diff)
+
+
+def _asset_delete_confirmation_error(deleted: list[str]) -> ProjectValidationError:
+    preview = "、".join(deleted[:ASSET_DIFF_PREVIEW_LIMIT])
+    return ProjectValidationError(f"以下平台文件已不再生成，确认删除后重试: {preview}")
+
+
+def _asset_conflict_error(changed: list[str]) -> ProjectValidationError:
+    preview = "、".join(changed[:ASSET_DIFF_PREVIEW_LIMIT])
+    return ProjectValidationError(f"以下文件已存在且内容不同（可能被人工修改），确认覆盖后重试: {preview}")
+
+
+def _validate_asset_quota(existing_paths: set[str], writes: dict[str, str], deletes: list[str]) -> None:
+    final_count = len(existing_paths) - len([path for path in deletes if path in existing_paths])
+    final_count += len([path for path in writes if path not in existing_paths])
+    if final_count > PROJECT_FILE_MAX_COUNT:
+        raise ProjectValidationError(f"项目文件最多 {PROJECT_FILE_MAX_COUNT} 个")
+
+
+def _apply_asset_files_sync(project_directory: str, writes: dict[str, str], deletes: list[str]) -> None:
+    root = project_dir(project_directory)
+    for path in deletes:
+        target = _safe_project_file_target(root, path)
+        if target.is_file():
+            target.unlink()
+    for path, content in sorted(writes.items()):
+        _write_project_file(root, path, content)
+
+
+def _restore_asset_snapshot_sync(project_directory: str, snapshot: dict[str, str], written: list[str]) -> None:
+    """失败回滚：删掉本轮新增文件，把原有文件内容写回。"""
+    root = project_dir(project_directory)
+    for path in written:
+        if path in snapshot:
+            continue
+        target = _safe_project_file_target(root, path)
+        if target.is_file():
+            target.unlink()
+    for path, content in snapshot.items():
+        _write_project_file(root, path, content)
+
+
+async def refresh_project_assets(
+    project_id: str,
+    *,
+    confirm_delete: bool = False,
+    overwrite_conflicts: bool = False,
+    user_id: str,
+    user_name: str,
+    allow_non_member: bool = False,
+) -> dict[str, Any]:
+    """增量刷新项目资产：只写新增/变更文件，删除与覆盖必须显式确认。"""
+    project = await project_dao.get_project(project_id)
+    if project is None:
+        raise ProjectNotFoundError(f"项目不存在: {project_id}")
+    _ensure_asset_project(project)
+    if not allow_non_member:
+        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+    async with _project_write_lock(project_id):
+        current = await project_dao.get_project(project_id)
+        if current is None:
+            raise ProjectNotFoundError(f"项目不存在: {project_id}")
+        files, diff = await _load_asset_render(current, user_id=user_id, user_name=user_name)
+        if diff["deleted"] and not confirm_delete:
+            raise _asset_delete_confirmation_error(diff["deleted"])
+        if diff["changed"] and not overwrite_conflicts:
+            raise _asset_conflict_error(diff["changed"])
+        writes = {path: files[path] for path in [*diff["added"], *diff["changed"]]}
+        deletes = diff["deleted"]
+        project_directory = _project_storage_directory(current)
+        snapshot = await asyncio.to_thread(
+            _read_asset_contents_sync, project_directory, sorted(set(writes) | set(deletes))
+        )
+        entries = await asyncio.to_thread(_project_file_entries_sync, project_directory)
+        _validate_asset_quota({path for path, _, _ in entries}, writes, deletes)
+        try:
+            await asyncio.to_thread(_apply_asset_files_sync, project_directory, writes, deletes)
+        except Exception as err:
+            logger.error(
+                "项目资产刷新失败，回滚文件: project_id=%s error=%s",
+                project_id,
+                err,
+                exc_info=True,
+            )
+            await asyncio.to_thread(_restore_asset_snapshot_sync, project_directory, snapshot, sorted(writes))
+            raise
+    return _asset_diff_payload(current, files, diff)
+
+
+def _ensure_asset_binding_unchanged(project: ChatDataProject, datasource_group_id: str) -> None:
+    """项目来源创建后不可变更：目录型不能补绑数据源组，数据源组型也不能换组。
+
+    更新请求省略该字段（空串）表示不改动；显式传了不同值就拒绝，不静默忽略。
+    """
+    requested = str(datasource_group_id or "").strip()
+    if not requested or requested == (project.datasource_group_id or ""):
+        return
+    raise ProjectValidationError("项目数据源组绑定创建后不可修改，请新建项目")
 
 
 def _normalize_project_update(
@@ -1038,6 +1338,7 @@ async def update_project(
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     member = await project_dao.get_member(project_id, user_name)
     data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
+    _ensure_asset_binding_unchanged(project, data["datasource_group_id"])
     await _ensure_project_name_available(data["project_name"], exclude_project_id=project_id)
     has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
     if has_file_mutation and not allow_non_member:
@@ -1485,6 +1786,8 @@ __all__ = [
     "resolve_project_office_preview_file",
     "resolve_project_for_conversation",
     "move_project_node",
+    "preview_project_asset_refresh",
+    "refresh_project_assets",
     "update_project",
     "write_project_file",
 ]

@@ -78,6 +78,13 @@ class ProjectConfigPayload(BaseModel):
     plugin_names: list[str] = Field(default_factory=list, description="项目绑定的插件名列表")
 
 
+class ProjectAssetRefreshRequest(BaseModel):
+    """项目资产刷新请求；覆盖已有文件与删除文件必须显式确认。"""
+
+    confirm_delete: bool = Field(default=False, description="确认删除平台不再生成的文件")
+    overwrite_conflicts: bool = Field(default=False, description="确认覆盖已存在且内容不同的文件")
+
+
 class ProjectFileWriteRequest(BaseModel):
     """单个项目文件写入请求。"""
 
@@ -116,10 +123,19 @@ class ProjectFileChangeRequest(BaseModel):
 
 
 class ProjectCreateRequest(ProjectConfigPayload):
-    """创建项目请求。"""
+    """创建项目请求。
+
+    项目来源二选一：``datasource_group_id`` 非空表示数据源组型项目（走语义查询），
+    创建时按该组自动物化语义模型文件；``project_files`` 非空表示目录型项目。
+    """
 
     project_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1000)
+    datasource_group_id: str = Field(
+        default="",
+        max_length=128,
+        description="绑定的数据源组 ID；非空时创建即物化该组语义模型，且不能同时提交 project_files",
+    )
 
 
 class ProjectUpdateRequest(ProjectCreateRequest):

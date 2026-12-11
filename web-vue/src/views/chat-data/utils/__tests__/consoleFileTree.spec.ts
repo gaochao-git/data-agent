@@ -7,6 +7,7 @@ import {
   collectCollapsibleDirectoryPaths,
   DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES,
   expandAllDirectories,
+  flattenFileTreeNodes,
   formatFileSize,
   getFileSize,
   isTreeFullyCollapsed,
@@ -333,6 +334,29 @@ describe('isWorkspaceDirectoryArchiveDownloadable（目录打包下载白名单�
   })
 })
 
+describe('buildProducedFileTree 项目挂载根展示', () => {
+  const entry = (relativePath: string): ProducedFileInput => ({ relative_path: relativePath, size: 1, mtime: 0 })
+
+  it('.system 下按数据源组名展示项目目录，semantic 在其下一层', () => {
+    const { directories } = buildProducedFileTree(
+      buildProducedFiles([
+        entry('workspace/.system/监管数据组/semantic/a.yaml'),
+        entry('workspace/.system/tool-result/r.json'),
+      ])
+    )
+    const workspace = directories.find(node => node.path === 'workspace')!
+    const system = workspace.children.find(node => node.path === 'workspace/.system')!
+    const rows = flattenFileTreeNodes(system.children, 2)
+    expect(rows.find(row => row.node.name === '监管数据组')!.depth).toBe(2)
+    expect(rows.find(row => row.node.name === 'tool-result')!.depth).toBe(2)
+    // 组名目录与 tool-result 平级，semantic 在组名目录下一层
+    expect(rows.find(row => row.node.name === 'semantic')!.node.path).toBe('workspace/.system/监管数据组/semantic')
+    expect(rows.find(row => row.node.name === 'a.yaml')!.node.path).toBe(
+      'workspace/.system/监管数据组/semantic/a.yaml'
+    )
+  })
+})
+
 describe('buildProducedFileTree 同级排序', () => {
   const entry = (relativePath: string): ProducedFileInput => ({ relative_path: relativePath, size: 1, mtime: 0 })
   const tree = (inputs: ProducedFileInput[]) => buildProducedFileTree(buildProducedFiles(inputs))
@@ -379,7 +403,7 @@ describe('buildProducedFileTree 同级排序', () => {
     expect(outputs.children[1]!.file).toBeTruthy()
   })
 
-  it('项目目录按真实项目名直接展示在 .system 下', () => {
+  it('项目目录在 .system 下按真实目录名展示，子节点保留真实路径', () => {
     const relativePath = 'workspace/.system/非现场管理项目/制度.xlsx'
     const { directories } = buildProducedFileTree(
       buildProducedFiles([{ relative_path: relativePath, size: 1, mtime: 0 }]),
@@ -390,11 +414,11 @@ describe('buildProducedFileTree 同级排序', () => {
     )
     const workspace = directories.find(node => node.path === 'workspace')!
     const system = workspace.children.find(node => node.name === '.system')!
-    const project = system.children.find(node => node.name === '非现场管理项目')!
+    const project = system.children.find(node => node.path === 'workspace/.system/非现场管理项目')!
     const emptyDirectory = project.children.find(node => node.name === '空目录')!
     const projectFile = project.children.find(node => node.name === '制度.xlsx')!
 
-    expect(project.path).toBe('workspace/.system/非现场管理项目')
+    expect(project.name).toBe('非现场管理项目')
     expect(emptyDirectory.file).toBeUndefined()
     expect(projectFile.file?.relativePath).toBe(relativePath)
   })

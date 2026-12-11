@@ -10,6 +10,7 @@ import requestStream from '@/utils/requestStream'
 import type { AdminSkillInfo } from '../utils/skillAdmin'
 import type {
   ChatDataProject,
+  ChatDataProjectAssetDiff,
   ChatDataProjectCreatePayload,
   ChatDataProjectUpdatePayload,
   ChatDataProjectFileContent,
@@ -230,6 +231,28 @@ export function deleteProject(projectId: string): Promise<ApiResponse<null>> {
   return request({
     url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
     method: 'delete'
+  })
+}
+
+/** 后台管理：预览数据源组资产刷新差异（不写文件）。 */
+export function previewProjectAssetRefresh(
+  projectId: string
+): Promise<ApiResponse<ChatDataProjectAssetDiff>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/assets/refresh`,
+    method: 'get'
+  })
+}
+
+/** 后台管理：增量刷新数据源组语义资产；覆盖已有文件与删除文件需显式确认。 */
+export function refreshProjectAssets(
+  projectId: string,
+  payload: { confirm_delete?: boolean; overwrite_conflicts?: boolean }
+): Promise<ApiResponse<ChatDataProjectAssetDiff>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/assets/refresh`,
+    method: 'post',
+    data: payload
   })
 }
 

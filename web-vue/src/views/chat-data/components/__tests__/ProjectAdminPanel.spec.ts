@@ -185,7 +185,7 @@ const emptyProject = {
   project_files: []
 }
 
-type ProjectFixture = typeof nestedProject
+type ProjectFixture = typeof nestedProject & { datasource_group_id?: string }
 
 const loadProject = async () => {
   const wrapper = mountPanel()
@@ -355,6 +355,21 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     const docsText = nodeRow(wrapper, 'docs').textContent || ''
     expect(docsText).toContain('重命名')
     expect(docsText).toContain('删除目录')
+  })
+
+  it('数据源组项目以数据源组名作为文件树根节点', async () => {
+    const wrapper = await loadProjectWith({
+      ...nestedProject,
+      datasource_group_id: 'ds_1',
+      project_directory: '监管数据组'
+    })
+
+    const nodes = treeData(wrapper)
+    expect(nodes).toHaveLength(1)
+    const root = required(nodes[0])
+    expect(root.label).toBe('监管数据组')
+    expect(root.virtual).toBe(true)
+    expect(root.children?.map(node => node.path)).toEqual(['docs'])
   })
 
   it('默认只展开项目根节点，一级目录保持折叠', async () => {
