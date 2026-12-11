@@ -1,82 +1,180 @@
 ---
 name: ontology-ttl-modeling
-title: 本体建模（TTL）
-description: 通过对话把业务概念、字段口径或已有资料整理成 OWL 本体文件（Turtle/.ttl），产出对象类型（owl:Class）、属性、关系与标识键，写入会话产物区供控制台预览下载；用户要求生成、补全或修改本体 .ttl / OWL / 本体文件时使用。
+title: 本体建模（YAML bundle）
+description: 通过对话把业务域整理成 chatdata.ontology-modeling 细粒度建模包（main.yaml 统筹 + 每个对象一个 objects/*.yaml），产出对象类型、属性、标识键与关系，写入会话产物区供右侧控制台预览图谱与下载；用户要求生成、补全或修改本体建模文件、本体 YAML、对象/关系定义时使用。
 metadata:
   domain: 本体建模
   category: ontology_modeling
   output_type: files
 ---
 
-# 本体建模（TTL）
+# 本体建模（YAML bundle）
 
 ## 目标
 
-把用户描述的业务域整理成一份可直接导入的 OWL 本体文件，交付物是 Turtle 语法单文件：
+把用户描述的业务域整理成一个可直接导入平台的建模包（bundle），主文件统筹、对象分文件：
 
 ```text
-/mnt/user-data/outputs/<domain>-ontology.ttl
+/mnt/user-data/outputs/<domain>-ontology/
+├── main.yaml
+└── objects/
+    ├── <object_a>.yaml
+    └── <object_b>.yaml
 ```
 
-本技能只产出文件，不写数据库、不调用任何本体写接口。是否生效由用户在后台导入决定。
+- `main.yaml`：本体元数据、数据源组、对象清单（`ref` 引用或内联）、全部关系。
+- `objects/<object>.yaml`：一个文件完整定义一个对象（基本信息、全部属性、标识键、物理来源）。
+- 一个领域对象多时必须拆分：单文件几百个对象既难维护也无法增量修改。
+
+本技能只产出文件，不写数据库、不调用任何本体写接口。是否生效由用户在后台「本体建模 → 导入」多选主文件与对象文件后决定。
 
 ## 交付口径
 
-1. 一次交付一个 `.ttl` 文件；用户要求多个域时按域拆成多个文件，文件名用域名的英文小写下划线形式。
-2. 产出后必须调用 `present_artifacts` 展示该文件，并在回复里给出文件路径与「可在右侧控制台预览、下载」的说明。
-3. 正文不粘贴文件全文；只在需要确认时引用少量关键片段。
-4. 修改已有本体时，先 `file_read` 读回全文，再整体 `file_write` 覆盖；保持既有 IRI 不变，只增量补充，不要重新生成一套 IRI。
+1. 唯一交付是 YAML bundle：不产出 OWL/Turtle，平台导入与图谱预览都只认 `chatdata.ontology-*` YAML。
+2. 每个对象一个文件，文件名用对象 API 名（英文小写下划线），放在 `objects/` 下。
+3. 关系只写在主文件，用 `object_type_name` 引用两端对象，不在对象文件里写关系。
+4. 产出后必须 `present_artifacts` 展示 `main.yaml` 与对象文件，并在回复里给出目录路径与「右侧控制台可预览图谱、下载；后台本体建模页可多选导入」的说明。
+5. 正文不粘贴文件全文；只在需要确认时引用少量关键片段。
+6. 修改已有 bundle 时：只改对应对象文件；增删对象或关系时才改主文件。改前先 `file_read` 读回，不要重新生成一套命名。
+
+## 主文件 `main.yaml`
+
+```yaml
+format: chatdata.ontology-modeling
+schema_version: 1
+datasource_group_name: mysql-fxcjg_ai
+ontology:
+  ontology_name: ecommerce
+  display_name: 电商本体
+  description: 订单与客户
+objects:
+  - ref: objects/sales_order.yaml
+  - ref: objects/customer.yaml
+relations:
+  - import_mode: auto
+    relation_type_name: order_of_customer
+    from_object_type_name: sales_order
+    to_object_type_name: customer
+    multiplicity: many_to_one
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+    from_display_name: 下单客户
+    to_display_name: 该客户订单
+    from_verbalize: 订单属于客户
+    to_verbalize: 客户拥有订单
+```
+
+字段口径：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `format` | 是 | 固定 `chatdata.ontology-modeling` |
+| `schema_version` | 是 | 固定 `1` |
+| `datasource_group_name` | 是 | 目标数据源组名，预览时平台校验是否存在 |
+| `ontology.ontology_name` | 是 | 本体 API 名，字母数字下划线，1-64 |
+| `ontology.display_name` | 是 | 本体中文名，≤128 |
+| `ontology.description` | 否 | ≤512 |
+| `objects[]` | 是 | 1-200 项；每项要么 `- ref: objects/x.yaml`，要么是完整对象定义（不建议） |
+| `relations[]` | 否 | ≤500；只能引用本 bundle 内的对象 |
+
+## 对象文件 `objects/<object>.yaml`
+
+```yaml
+format: chatdata.ontology-object
+schema_version: 1
+object:
+  import_mode: auto
+  object_type_name: sales_order
+  display_name: 订单
+  description: 一笔成交的订单
+  write_mode: read_only
+  physical_source:
+    source_type: mysql
+    database: fxcjg_ai
+    table: orders
+  identifier_properties: [order_id]
+  title_property: order_no
+  properties:
+    - property_name: order_id
+      display_name: 订单ID
+      value_type: Integer
+      physical_column: order_id
+    - property_name: order_no
+      display_name: 订单编号
+      value_type: String
+      physical_column: order_no
+```
+
+字段口径：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `format` / `schema_version` | 是 | 固定 `chatdata.ontology-object` / `1` |
+| `object.import_mode` | 是 | `create` / `update` / `reuse` / `auto`；不确定用 `auto`（已存在时按 reuse 严格校验，不会覆盖） |
+| `object.object_type_name` | 是 | 字母数字下划线，1-128，bundle 内唯一 |
+| `object.display_name` | 是 | ≤128 |
+| `object.description` | 否 | ≤1024 |
+| `object.write_mode` | 否 | `read_only`（默认）/ `action_writable` |
+| `object.physical_source` | 是 | `source_type`（mysql/hive）、`database`、`table`，必须与数据源组内真实表/View 一致 |
+| `object.identifier_properties` | 是 | 1-20 个属性名，必须是已定义属性，不能是派生属性或 Decimal |
+| `object.title_property` | 否 | 展示标题属性，必须已定义且非派生 |
+| `object.properties[]` | 是 | 1-500；存储属性给 `physical_column`，派生属性给 `derivation` |
+
+属性字段：`property_name`（字母数字下划线，1-128）、`display_name`、`description`、`value_type`
+（`String`/`Integer`/`Decimal`/`Boolean`/`Date`/`DateTime`/`enum`）、`physical_column`、`enum_ref`、`derivation`
+（仅 `kind: expression` + 当前行表达式）。
+
+枚举属性：`value_type: enum` 必须同时给 `enum_ref`（平台全局枚举名，`枚举名` 或 `业务域:枚举名`），
+枚举值不在建模文件里重复写，由全局枚举/物理列数据字典提供；物理列仍写承载编码的普通列。
 
 ## 建模规则
 
-| 业务概念 | TTL 表达 | 说明 |
+| 业务概念 | 表达 | 说明 |
 |---|---|---|
-| 对象类型 | `owl:Class` | 类 IRI 用大驼峰英文；`rdfs:label` 放中文名 |
-| 属性 | `owl:DatatypeProperty` | 小驼峰英文；`rdfs:domain` 指向所属类；`rdfs:range` 用 XSD 类型 |
-| 关系 | `owl:ObjectProperty` | `rdfs:domain` / `rdfs:range` 指明两端类；反向关系用 `owl:inverseOf` |
-| 标识键 | `owl:hasKey` | 挂在类上，值是被标记为标识属性的 property IRI 列表 |
-| 标题 | `rdfs:label` | 类与属性都要有中文 label，便于导入后展示 |
-| 基数 | `owl:Restriction` | 多对一用 `owl:maxCardinality 1`（关系指向单值端），一对一两端都加 |
-| 枚举 | `owl:oneOf` + `owl:NamedIndividual` | 值较少时展开；值多时只建枚举类，不逐个列个体 |
-| 注释 | `rdfs:comment` | 写口径说明、取值范围或来源表，一段不超过 200 字 |
+| 对象类型 | 一个对象文件 | 名字用英文小写下划线，中文名放 `display_name` |
+| 物理来源 | `physical_source` | 必须来自项目数据源组里的真实库表/View，不编造 |
+| 属性 | `properties[]` | 列名写在 `physical_column`，不把物理列名当属性 API 名 |
+| 派生属性 | `derivation.expression` | 只用当前行表达式，不写 SQL、不做关系聚合 |
+| 标识键 | `identifier_properties` | 业务唯一键，多列组合时按顺序列出 |
+| 标题 | `title_property` | 前端展示用，通常是业务编码或名称 |
+| 关系 | 主文件 `relations[]` | 两端用 `object_type_name`；多对多必须建关联对象类型，不要硬写一条关系 |
+| 基数 | `multiplicity` | 默认 `many_to_one`；一对一用 `one_to_one` 且两侧列等长 |
 
-建模前先确认三件事，缺失时向用户提一个最关键的问题，不要自行编造：
+建模前先确认三件事，缺失时只提一个最关键的问题，不要自行编造：
 
-- 域内有哪些对象类型（业务实体），各自靠什么唯一标识；
+- 域内有哪些对象类型，各自靠什么唯一标识；
 - 对象之间有哪些关系，方向与基数是什么；
-- 属性值类型与单位口径（金额/比率/日期时间）。
+- 每个对象落到哪张表/View，标识键与关键属性对应哪些列。
 
-物理表信息（库表名、列名、主键）只在用户明确提供时使用，写入 `rdfs:comment` 作为来源说明，
-不要把物理表名当作类名或属性名。
+## 硬约束
 
-## Turtle 语法硬约束
-
-- 文件开头声明前缀，至少包含 `rdf`、`rdfs`、`owl`、`xsd` 与域命名空间。
-- 域命名空间固定为 `https://chatdata.local/ontology/<domain>#`，同一域的所有 IRI 都在该命名空间下。
-- 每条三元组以 `.` 结尾；多行写法时主语只写一次，谓词宾语逐行列出，最后一行以 `.` 收尾。
-- IRI 用尖括号包裹；中文标签写成 `"中文名"@zh`；字符串值写成 `"..."`，带类型时用 `"1"^^xsd:integer`。
-- 布尔值写 `true` / `false`，数值不加引号。
-- 不使用 JSON-LD、RDF/XML 或 YAML 语法混写；文件扩展名必须是 `.ttl`。
+- `ref` 只能写 bundle 内相对路径（如 `objects/sales_order.yaml`），禁止 `..`、绝对路径、反斜杠、空段；被引用文件必须一起交付。
+- 一个对象只能被一个文件定义；同一 bundle 内一张物理表只能支撑一个对象；对象名、关系名全局唯一。
+- 关系两端必须在同一 bundle 内定义；`from_columns` 与 `to_columns` 等长。
+- 更新已有对象时属性必须全量给出，只写改动项会被判为阻断。
+- 限额：对象 ≤200、关系 ≤500、每对象属性 ≤500；主文件 ≤2,000,000 字符，单个对象文件 ≤2,000,000 字符，合计 ≤10,000,000 字符。
+- 所有文件必须是合法 YAML，不允许重复键；缩进用 2 空格，不用 Tab。
 
 ## 工作流程
 
-1. 读取输入：用户给的业务描述、既有本体文件（`file_read`）或项目里的资料。
-2. 先列出对象类型清单与关系清单，与用户确认一版后再写文件；用户已明确要求直接产出时跳过确认。
-3. 按「类 → 属性 → 关系 → 标识键 → 基数」顺序写文件，保证同一主语的三元组写在一起。
-4. 自检：每个 `owl:Class` 至少有一个 `rdfs:label`；每个对象属性两端都有 `rdfs:domain` / `rdfs:range`；
-   每个类至多一个 `owl:hasKey`；不存在未被引用的孤立属性。
-5. `file_write` 落盘到 `outputs`，`present_artifacts` 展示，回复交付说明。
+1. 读取输入：用户业务描述、既有 bundle（`file_read`）或项目资料；需要表结构时先查数据源组的表与列，不猜。
+2. 先给出对象清单与关系清单确认一版；用户已要求直接产出时跳过确认。
+3. 先写 `main.yaml`（定对象清单与关系），再逐个写 `objects/*.yaml`。
+4. 自检：每个对象都有 `physical_source` 与 `identifier_properties`；标识键属性都在 `properties` 里；
+   关系两端对象都存在；没有两个对象共用一张物理表；没有重复对象名。
+5. `file_write` 落盘、`present_artifacts` 展示，回复交付说明。
 
 ## 常见错误
 
-- 写完三元组忘记结尾的 `.`，导致整个文件解析失败。
-- 类名用中文或物理表名，导入后与平台对象类型对不上。
-- 关系只写 `rdfs:domain` 不写 `rdfs:range`，导入时无法判断目标对象类型。
-- 一个类重复声明多个 `owl:hasKey`，标识键口径冲突。
-- 把「多对多」硬写成对象属性；多对多应通过关联对象类型（junction class）表达。
-- 修改时重建 IRI，导致本应保留的对象类型被当成新对象。
+- 把属性和关系都塞进主文件，用户无法按对象增量维护。
+- `ref` 写成绝对路径或 `../`，导入时被拒绝。
+- 对象文件里漏了 `format: chatdata.ontology-object`，被当成主文件解析。
+- 标识键用了派生属性或 Decimal 属性。
+- 关系引用了一个没有在 bundle 里定义的对象。
+- 两个对象映射同一张物理表，导入被判为冲突。
+- 只写改动的属性去更新既有对象，被当作缺属性阻断。
 
 ## 参考
 
-- 语法模板与完整示例：`references/ttl-conventions.md`
-- 示例文件：`assets/example-orders.ttl`
+- bundle 完整字段契约与模板：`references/modeling-bundle-conventions.md`
+- 示例 bundle：`assets/example-orders/main.yaml`、`assets/example-orders/objects/*.yaml`

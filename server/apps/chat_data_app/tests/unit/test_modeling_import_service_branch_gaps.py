@@ -47,7 +47,7 @@ ontology:
   display_name: 电商本体
   description: 订单与客户
 objects:
-  - action: {action}
+  - import_mode: {action}
     object_type_name: sales_order
     display_name: {display_name}
     description: 销售订单
@@ -71,7 +71,7 @@ relations: []
 
 
 RELATION_BLOCK = """relations:
-  - action: {action}
+  - import_mode: {action}
     relation_type_name: order_belongs_to_customer
     from_object_type_name: sales_order
     to_object_type_name: customer
@@ -103,7 +103,7 @@ ontology:
   display_name: 电商本体
   description: 订单与客户
 objects:
-  - action: create
+  - import_mode: create
     object_type_name: sales_order
     display_name: 订单
     description: 销售订单
@@ -122,7 +122,7 @@ objects:
         display_name: 客户ID
         value_type: String
         physical_column: user_id
-  - action: create
+  - import_mode: create
     object_type_name: customer
     display_name: 客户
     description: 客户主数据

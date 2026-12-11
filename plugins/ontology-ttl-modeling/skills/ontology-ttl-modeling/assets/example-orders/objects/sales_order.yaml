@@ -1,0 +1,35 @@
+format: chatdata.ontology-object
+schema_version: 1
+object:
+  import_mode: auto
+  object_type_name: sales_order
+  display_name: 订单
+  description: 一笔成交的订单
+  write_mode: read_only
+  physical_source:
+    source_type: mysql
+    database: fxcjg_ai
+    table: orders
+  identifier_properties: [order_id]
+  title_property: order_no
+  properties:
+    - property_name: order_id
+      display_name: 订单ID
+      value_type: Integer
+      physical_column: order_id
+    - property_name: order_no
+      display_name: 订单编号
+      value_type: String
+      physical_column: order_no
+    - property_name: customer_id
+      display_name: 客户ID
+      value_type: Integer
+      physical_column: customer_id
+    - property_name: amount
+      display_name: 订单金额
+      value_type: Decimal
+      physical_column: amount
+    - property_name: created_at
+      display_name: 下单时间
+      value_type: DateTime
+      physical_column: created_at

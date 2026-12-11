@@ -1,39 +1,20 @@
 <script setup lang="ts">
 /**
  * 本体对象类型关系图：节点=对象类型，边=关系类型。
- * G6 只负责布局、视口和交互，数据与对象详情仍走平台管理端接口。
+ * 数据与对象详情走平台管理端接口；渲染层由 ECharts / 3D 两个可切换内核承担。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
-import {
-  Graph,
-  NodeEvent,
-  type EdgeData,
-  type GraphData,
-  type IElementEvent,
-  type LayoutOptions,
-  type NodeData
-} from '@antv/g6'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import { getAdminOntologyObjectType, getAdminOntologyObjectTypes, getAdminOntologyRelationTypes } from '../../api'
-import type {
-  OntologyObjectTypeItem,
-  OntologyObjectTypeStatus,
-  OntologyRelationTypeItem
-} from '../../types'
-import { ONTOLOGY_STATUS_META } from './ontologyMeta'
-import {
-  buildOntologySchemaGraphModel,
-  relationSideLabels,
-  type OntologySchemaEdgeMeta,
-  type OntologySchemaNodeMeta
-} from './ontologySchemaGraphData'
+import type { OntologyObjectTypeItem, OntologyRelationTypeItem } from '../../types'
+import { buildOntologySchemaGraphModel, relationSideLabels } from './ontologySchemaGraphData'
 import OntologyGraphEchartsCanvas from './OntologyGraphEchartsCanvas.vue'
+import OntologyGraph3DCanvas from './OntologyGraph3DCanvas.vue'
 
 const props = defineProps({
   ontologyId: { type: Number, default: undefined },
   ontologyLabel: { type: String, default: '' },
-  graphEngine: { type: String as PropType<GraphEngine>, default: 'g6' },
-  agentPanelVisible: { type: Boolean, default: false },
-  // 外部数据源（如会话工作区里的 .ttl 预览）：传入后不再请求本体管理接口，
+  graphEngine: { type: String as PropType<GraphEngine>, default: '3d' },
+  // 外部数据源（如会话工作区里的本体建模 YAML 预览）：传入后不再请求本体管理接口，
   // 节点详情直接从传入数据读取，保持与后台本体图谱同一套渲染与交互。
   objects: { type: Array as PropType<OntologyObjectTypeItem[]>, default: null },
   relations: { type: Array as PropType<OntologyRelationTypeItem[]>, default: null }
@@ -42,7 +23,7 @@ const props = defineProps({
 const emit = defineEmits<{
   select: [objectTypeName: string]
   close: []
-  'toggle-agent': []
+  'change-engine': [engine: GraphEngine]
 }>()
 
 const loading = ref(false)
@@ -55,7 +36,6 @@ const selectedDetail = ref<OntologyObjectTypeItem | null>(null)
 const selectedLoading = ref(false)
 const selectedError = ref('')
 const panelCollapsed = ref(false)
-const graphContainerRef = ref<HTMLElement | null>(null)
 const zoomPercent = ref(100)
 const isFullscreen = ref(false)
 
@@ -67,70 +47,24 @@ interface OntologyGraphCanvasExposed {
   focusNode: (name: string) => void
 }
 
-type GraphEngine = 'g6' | 'echarts'
+type GraphEngine = 'echarts' | '3d'
 
-// 对比期开关：由渲染方传入，默认保持 G6。
-const useEchartsGraph = computed(() => props.graphEngine === 'echarts')
+/** 渲染引擎切换项：给评审现场对比用，标签保持短，完整说明放 title */
+const GRAPH_ENGINE_OPTIONS: { id: GraphEngine; label: string; hint: string }[] = [
+  { id: '3d', label: '3D', hint: '3D 星系视图：可旋转缩放的深空关系图' },
+  { id: 'echarts', label: 'ECharts', hint: 'ECharts 力导向图：圆形节点，整体更轻' }
+]
+
+// 渲染引擎：由调用方传入，默认 3D。
+const useSpatialGraph = computed(() => props.graphEngine === '3d')
 const echartsCanvasRef = ref<OntologyGraphCanvasExposed | null>(null)
+const spatialCanvasRef = ref<OntologyGraphCanvasExposed | null>(null)
 
-let graph: Graph | null = null
-let resizeObserver: ResizeObserver | null = null
-let resizeFrame = 0
-let fullscreenFrame = 0
 let loadSequence = 0
 
 const graphModel = computed(() => buildOntologySchemaGraphModel(objects.value, relations.value))
 const zoomOutDisabled = computed(() => zoomPercent.value <= 20)
 const zoomInDisabled = computed(() => zoomPercent.value >= 220)
-
-const NODE_STATUS_STYLE: Record<
-  OntologyObjectTypeStatus,
-  { fill: string; focusFill: string; stroke: string; focusStroke: string }
-> = {
-  certified: {
-    fill: '#ffffff',
-    focusFill: '#eef6ff',
-    stroke: '#9db4ce',
-    focusStroke: '#4f7cac'
-  },
-  experimental: {
-    fill: '#fffdf7',
-    focusFill: '#fff7e6',
-    stroke: '#d6a442',
-    focusStroke: '#c27a18'
-  },
-  draft: {
-    fill: '#fbfdff',
-    focusFill: '#f1f5f9',
-    stroke: '#9aa9ba',
-    focusStroke: '#64748b'
-  },
-  deprecated: {
-    fill: '#f8fafc',
-    focusFill: '#f1f5f9',
-    stroke: '#cbd5e1',
-    focusStroke: '#94a3b8'
-  }
-}
-
-const nodeMetaOf = (datum: NodeData) => datum.data as unknown as OntologySchemaNodeMeta
-const nodeIsFocus = (meta: OntologySchemaNodeMeta) =>
-  meta.objectTypeName === graphModel.value.focusNodeId
-
-const textPixelWidth = (text: string, wideCharWidth: number, narrowCharWidth: number) =>
-  Array.from(text).reduce(
-    (width, character) =>
-      width + (character.charCodeAt(0) > 255 ? wideCharWidth : narrowCharWidth),
-    0
-  )
-
-const nodeSizeFor = (meta: OntologySchemaNodeMeta): [number, number] => {
-  const focus = nodeIsFocus(meta)
-  const minWidth = focus ? 190 : meta.degree >= 3 ? 170 : meta.degree >= 1 ? 150 : 136
-  const height = focus ? 62 : meta.degree >= 3 ? 56 : meta.degree >= 1 ? 50 : 46
-  const contentWidth = textPixelWidth(meta.displayName, 12, 6.5) + 34
-  return [Math.min(220, Math.max(minWidth, contentWidth)), height]
-}
 
 const selectedRelations = computed(() => {
   if (!selectedName.value) return []
@@ -162,199 +96,13 @@ const selectedRelations = computed(() => {
     })
 })
 
-const tooltipLine = (text: string, color: string, fontSize: string) => {
-  const line = document.createElement('div')
-  line.textContent = text
-  line.style.color = color
-  line.style.fontSize = fontSize
-  line.style.lineHeight = '18px'
-  line.style.whiteSpace = 'pre-wrap'
-  return line
-}
-
-const createTooltip = (title: string, subtitle: string, description: string) => {
-  const content = document.createElement('div')
-  content.style.maxWidth = '320px'
-  content.style.padding = '2px 0'
-  content.appendChild(tooltipLine(title, '#1e293b', '12px'))
-  if (subtitle) content.appendChild(tooltipLine(subtitle, '#64748b', '11px'))
-  if (description) {
-    const descriptionLine = tooltipLine(description, '#475569', '11px')
-    descriptionLine.style.marginTop = '4px'
-    content.appendChild(descriptionLine)
-  }
-  return content
-}
-
-const graphTooltipContent = (_event: IElementEvent, items: unknown[]) => {
-  const item = items[0] as NodeData | EdgeData | undefined
-  if (!item) return ''
-  if (_event.targetType === 'edge') {
-    const meta = item.data as unknown as OntologySchemaEdgeMeta
-    const direction = `${meta.toDisplayName} ⇄ ${meta.fromDisplayName}`
-    return createTooltip(meta.label || meta.relationName, `${direction} · ${meta.relationName}`, meta.description)
-  }
-  if (_event.targetType === 'node') {
-    const meta = item.data as unknown as OntologySchemaNodeMeta
-    const statusLabel = ONTOLOGY_STATUS_META[meta.status]?.label || meta.status
-    const degreeLabel = meta.degree > 0 ? `${meta.degree} 条关联` : '暂无关联'
-    return createTooltip(
-      meta.displayName || meta.objectTypeName,
-      `${meta.objectTypeName} · ${statusLabel} · ${degreeLabel}`,
-      meta.description
-    )
-  }
-  return ''
-}
-
-type D3ForceGraphLayout = Extract<LayoutOptions, { type: 'd3-force' }>
-
-const createGraphLayout = (): D3ForceGraphLayout => {
-  const dense = graphModel.value.nodes.length >= 12
-  const container = graphContainerRef.value
-  const width = container?.clientWidth || 1100
-  const height = container?.clientHeight || 520
-  const nodeStrength = dense ? -1250 : -820
-  return {
-    type: 'd3-force',
-    width,
-    height,
-    linkDistance: dense ? 240 : 190,
-    edgeStrength: dense ? 0.32 : 0.48,
-    nodeStrength,
-    preventOverlap: true,
-    collideStrength: 1,
-    collideIterations: 4,
-    collide: {
-      radius: 132,
-      strength: 1,
-      iterations: 4
-    },
-    manyBody: {
-      strength: nodeStrength,
-      distanceMin: 100,
-      distanceMax: 1000
-    },
-    center: {
-      x: width / 2,
-      y: height / 2,
-      strength: 0.025
-    },
-    iterations: 360,
-    alphaDecay: 0.02,
-    velocityDecay: 0.32,
-    preLayout: true
-  }
-}
-
-const edgeLabelOffset = (edge: EdgeData) => {
-  const id = String(edge.id || '')
-  let hash = 0
-  for (let index = 0; index < id.length; index += 1) {
-    hash = (hash * 31 + id.charCodeAt(index)) | 0
-  }
-  return hash % 2 === 0 ? 7 : -7
-}
-
-const createEdgeStyle = () => {
-  const dense = graphModel.value.nodes.length >= 12
-  return {
-    stroke: dense ? '#afbdcf' : '#9db1c7',
-    lineWidth: dense ? 1 : 1.15,
-    opacity: dense ? 0.82 : 0.92,
-    cursor: 'help' as const,
-    endArrow: true,
-    endArrowSize: 5,
-    endArrowFill: '#8ba0b8',
-    label: (datum: EdgeData) => Boolean((datum.data as unknown as OntologySchemaEdgeMeta).label),
-    labelText: (datum: EdgeData) => (datum.data as unknown as OntologySchemaEdgeMeta).label,
-    // 密集团把标签推向目标节点，避免所有关系名称堆在中心节点附近。
-    labelPlacement: dense ? 0.74 : 0.6,
-    labelOffsetY: edgeLabelOffset,
-    labelFill: '#526174',
-    labelFontSize: dense ? 8.5 : 9.5,
-    labelFontWeight: 500,
-    labelAutoRotate: false,
-    labelBackground: true,
-    labelBackgroundFill: 'rgba(255, 255, 255, 0.94)',
-    labelBackgroundStroke: '#e2e8f0',
-    labelBackgroundLineWidth: 1,
-    labelBackgroundRadius: 8,
-    labelBackgroundPadding: [2, 6],
-    labelMaxWidth: dense ? 88 : 112,
-    labelWordWrap: true,
-    labelMaxLines: 1,
-    labelTextOverflow: 'ellipsis'
-  }
-}
-
-const createGraphEdge = () => ({
-  type: 'quadratic',
-  style: createEdgeStyle(),
-  state: {
-    selected: {
-      stroke: '#2563eb',
-      lineWidth: 2.1,
-      endArrowFill: '#2563eb',
-      labelFill: '#1d4ed8'
-    },
-    active: {
-      stroke: '#60a5fa',
-      lineWidth: 1.6,
-      endArrowFill: '#60a5fa',
-      labelFill: '#1d4ed8'
-    }
-  }
-})
-
-const updateZoom = (instance: Graph | null = graph) => {
-  if (!instance || instance.destroyed) return
-  // G6 初始化与销毁交界处可能尚未销毁，但内部 context 已不可用；这是外部库边界检查。
-  const viewport = (
-    instance as unknown as {
-      context?: { viewport?: { getZoom?: () => number } }
-    }
-  ).context?.viewport
-  if (!viewport?.getZoom) return
-  const zoom = viewport.getZoom()
-  if (Number.isFinite(zoom)) zoomPercent.value = Math.round(zoom * 100)
-}
-
-const destroyGraph = () => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-  if (resizeFrame) cancelAnimationFrame(resizeFrame)
-  resizeFrame = 0
-  const current = graph
-  graph = null
-  current?.destroy()
-  zoomPercent.value = 100
-}
-
-const fitGraph = async (animate = true) => {
-  if (useEchartsGraph.value) {
-    echartsCanvasRef.value?.resetView()
-    return
-  }
-  if (!graph) return
-  await graph.fitView({ when: 'always', direction: 'both' }, animate ? { duration: 180 } : false)
-  updateZoom()
-}
-
-const syncGraphViewport = async () => {
-  await nextTick()
-  if (fullscreenFrame) cancelAnimationFrame(fullscreenFrame)
-  fullscreenFrame = requestAnimationFrame(() => {
-    fullscreenFrame = 0
-    if (!graph) return
-    graph.resize()
-    void fitGraph(false)
-  })
+const fitGraph = () => {
+  if (useSpatialGraph.value) spatialCanvasRef.value?.resetView()
+  else echartsCanvasRef.value?.resetView()
 }
 
 const setFullscreen = (value: boolean) => {
   isFullscreen.value = value
-  void syncGraphViewport()
 }
 
 const toggleFullscreen = () => {
@@ -368,20 +116,7 @@ const onFullscreenKeydown = (event: KeyboardEvent) => {
   setFullscreen(false)
 }
 
-const observeGraphContainer = (container: HTMLElement) => {
-  if (typeof ResizeObserver === 'undefined') return
-  resizeObserver = new ResizeObserver(() => {
-    if (!graph || container.clientWidth === 0 || container.clientHeight === 0) return
-    if (resizeFrame) cancelAnimationFrame(resizeFrame)
-    resizeFrame = requestAnimationFrame(() => {
-      if (!graph) return
-      graph.resize()
-    })
-  })
-  resizeObserver.observe(container)
-}
-
-// 外部数据模式：图谱数据由调用方给出（例如工作区 .ttl 文件解析结果），不请求本体接口
+// 外部数据模式：图谱数据由调用方给出（例如工作区本体建模 YAML 解析结果），不请求本体接口
 const externalData = computed(() => Array.isArray(props.objects))
 
 const selectNode = async (objectTypeName: string) => {
@@ -392,13 +127,9 @@ const selectNode = async (objectTypeName: string) => {
   if (externalData.value) {
     selectedDetail.value = objects.value.find(item => item.object_type_name === objectTypeName) ?? null
     selectedLoading.value = false
-    await nextTick()
-    graph?.resize()
     return
   }
   selectedLoading.value = true
-  await nextTick()
-  graph?.resize()
   try {
     const res = await getAdminOntologyObjectType(objectTypeName)
     if (res.status === 'success') selectedDetail.value = res.data
@@ -411,149 +142,8 @@ const selectNode = async (objectTypeName: string) => {
   }
 }
 
-const handleNodeClick = (event: IElementEvent) => {
-  void selectNode(String(event.target.id))
-}
-
-const initGraph = async () => {
-  if (useEchartsGraph.value) {
-    destroyGraph()
-    return
-  }
-  await nextTick()
-  const container = graphContainerRef.value
-  const model = graphModel.value
-  if (!container || model.nodes.length === 0) {
-    destroyGraph()
-    return
-  }
-  destroyGraph()
-  graph = new Graph({
-    container,
-    data: model as unknown as GraphData,
-    autoResize: false,
-    autoFit: {
-      type: 'view',
-      options: { when: 'always', direction: 'both' },
-      animation: { duration: 180 }
-    },
-    padding: 72,
-    zoomRange: [0.2, 2.5],
-    background: '#f8fafc',
-    layout: createGraphLayout(),
-    transforms: [{ type: 'process-parallel-edges', mode: 'bundle', distance: 14, loopMode: 'spread' }],
-    node: {
-      type: 'rect',
-      style: {
-        size: (datum: NodeData) => nodeSizeFor(nodeMetaOf(datum)),
-        radius: 8,
-        fill: (datum: NodeData) => {
-          const meta = nodeMetaOf(datum)
-          const style = NODE_STATUS_STYLE[meta.status] || NODE_STATUS_STYLE.draft
-          return nodeIsFocus(meta) ? style.focusFill : style.fill
-        },
-        stroke: (datum: NodeData) => {
-          const meta = nodeMetaOf(datum)
-          const style = NODE_STATUS_STYLE[meta.status] || NODE_STATUS_STYLE.draft
-          return nodeIsFocus(meta) ? style.focusStroke : style.stroke
-        },
-        lineWidth: (datum: NodeData) => (nodeIsFocus(nodeMetaOf(datum)) ? 1.6 : 1.1),
-        shadowColor: 'rgba(15, 23, 42, 0.07)',
-        shadowBlur: (datum: NodeData) => (nodeIsFocus(nodeMetaOf(datum)) ? 14 : 6),
-        shadowOffsetY: 2,
-        halo: (datum: NodeData) => nodeIsFocus(nodeMetaOf(datum)),
-        haloStroke: 'rgba(59, 130, 246, 0.16)',
-        haloLineWidth: 7,
-        opacity: (datum: NodeData) => (nodeMetaOf(datum).status === 'deprecated' ? 0.68 : 1),
-        cursor: 'pointer',
-        labelText: (datum: NodeData) => nodeMetaOf(datum).displayName || nodeMetaOf(datum).objectTypeName,
-        labelPlacement: 'center',
-        labelFill: '#1e293b',
-        labelFontSize: (datum: NodeData) => (nodeIsFocus(nodeMetaOf(datum)) ? 12 : 11),
-        labelFontWeight: (datum: NodeData) => (nodeIsFocus(nodeMetaOf(datum)) ? 600 : 500),
-        labelLineHeight: 16,
-        labelTextAlign: 'center',
-        labelTextBaseline: 'middle',
-        labelMaxWidth: (datum: NodeData) => nodeSizeFor(nodeMetaOf(datum))[0] - 28,
-        labelWordWrap: true,
-        labelMaxLines: 2
-      },
-      state: {
-        selected: {
-          fill: '#e7f2ff',
-          stroke: '#2563eb',
-          lineWidth: 2.3,
-          labelFill: '#1d4ed8',
-          halo: true,
-          haloStroke: 'rgba(37, 99, 235, 0.2)',
-          haloLineWidth: 8
-        },
-        active: {
-          fill: '#f4f9ff',
-          stroke: '#60a5fa',
-          lineWidth: 1.8
-        }
-      }
-    },
-    edge: createGraphEdge(),
-    behaviors: [
-      {
-        type: 'drag-canvas',
-        key: 'drag-canvas',
-        enable: (event: { targetType: string }) => event.targetType === 'canvas'
-      },
-      {
-        type: 'zoom-canvas',
-        key: 'zoom-canvas',
-        sensitivity: 1.2
-      },
-      { type: 'drag-element', key: 'drag-element', hideEdge: 'none' },
-      {
-        type: 'click-select',
-        key: 'click-select',
-        enable: (event: { targetType: string }) => event.targetType === 'node',
-        degree: 1,
-        neighborState: 'active'
-      },
-      {
-        type: 'hover-activate',
-        key: 'hover-activate',
-        enable: (event: { targetType: string }) => event.targetType !== 'canvas',
-        degree: 1
-      }
-    ],
-    plugins: [
-      {
-        type: 'grid-line',
-        key: 'grid-line',
-        size: 24,
-        stroke: 'rgba(148, 163, 184, 0.14)',
-        lineWidth: 1,
-        border: false,
-        follow: { translate: true, zoom: false }
-      },
-      {
-        type: 'tooltip',
-        key: 'tooltip',
-        trigger: 'hover',
-        getContent: graphTooltipContent
-      }
-    ]
-  })
-  graph.on(NodeEvent.CLICK, handleNodeClick)
-  const currentGraph = graph
-  currentGraph.on('aftertransform', () => {
-    // G6 销毁实例时也会异步发 aftertransform；只允许当前实例自己的事件更新缩放状态。
-    if (graph !== currentGraph) return
-    updateZoom(currentGraph)
-  })
-  await graph.render()
-  await fitGraph(false)
-  observeGraphContainer(container)
-}
-
 // 应用一份图谱数据集：两端对象都存在的关系统一过滤，选中态与面板状态回到初始
-const applyDataset = async (
+const applyDataset = (
   nextObjects: OntologyObjectTypeItem[],
   nextRelations: OntologyRelationTypeItem[]
 ) => {
@@ -566,14 +156,12 @@ const applyDataset = async (
   selectedDetail.value = null
   selectedError.value = ''
   panelCollapsed.value = true
-  if (objects.value.length > 0) await initGraph()
 }
 
 const load = async () => {
   const sequence = ++loadSequence
   loading.value = true
   error.value = ''
-  destroyGraph()
   if (externalData.value) {
     await applyDataset(props.objects || [], props.relations || [])
     if (sequence === loadSequence) loading.value = false
@@ -603,42 +191,22 @@ const load = async () => {
   }
 }
 
-const zoomIn = async () => {
-  if (useEchartsGraph.value) {
-    echartsCanvasRef.value?.zoomIn()
-    return
-  }
-  if (!graph) return
-  await graph.zoomBy(1.2, { duration: 120 })
-  updateZoom()
+const zoomIn = () => {
+  if (useSpatialGraph.value) spatialCanvasRef.value?.zoomIn()
+  else echartsCanvasRef.value?.zoomIn()
 }
 
-const zoomOut = async () => {
-  if (useEchartsGraph.value) {
-    echartsCanvasRef.value?.zoomOut()
-    return
-  }
-  if (!graph) return
-  await graph.zoomBy(1 / 1.2, { duration: 120 })
-  updateZoom()
+const zoomOut = () => {
+  if (useSpatialGraph.value) spatialCanvasRef.value?.zoomOut()
+  else echartsCanvasRef.value?.zoomOut()
 }
 
-const runAutoLayout = async () => {
-  if (useEchartsGraph.value) {
-    if (layouting.value) return
-    layouting.value = true
-    try {
-      echartsCanvasRef.value?.relayout()
-    } finally {
-      layouting.value = false
-    }
-    return
-  }
-  if (!graph || layouting.value) return
+const runAutoLayout = () => {
+  if (layouting.value) return
   layouting.value = true
   try {
-    await graph.layout(createGraphLayout())
-    await fitGraph()
+    if (useSpatialGraph.value) spatialCanvasRef.value?.relayout()
+    else echartsCanvasRef.value?.relayout()
   } finally {
     layouting.value = false
   }
@@ -648,19 +216,13 @@ const selectByKey = (name?: string) => {
   if (!name) return
   const object = objects.value.find(item => item.object_type_name === name)
   if (!object) return
-  if (useEchartsGraph.value) {
-    echartsCanvasRef.value?.focusNode(name)
-    void selectNode(name)
-    return
-  }
-  void graph?.focusElement(name, { duration: 180 })
+  if (useSpatialGraph.value) spatialCanvasRef.value?.focusNode(name)
+  else echartsCanvasRef.value?.focusNode(name)
   void selectNode(name)
 }
 
-const collapsePanel = async () => {
+const collapsePanel = () => {
   panelCollapsed.value = true
-  await nextTick()
-  graph?.resize()
 }
 
 const openSelected = () => {
@@ -669,15 +231,11 @@ const openSelected = () => {
   emit('close')
 }
 
+// 切换渲染引擎：新内核挂载后会通过 zoom-change 上报真实缩放，这里先把显示归位
 watch(
   () => props.graphEngine,
-  async engine => {
-    if (engine === 'echarts') {
-      destroyGraph()
-      zoomPercent.value = 100
-      return
-    }
-    await initGraph()
+  () => {
+    zoomPercent.value = 100
   }
 )
 
@@ -689,12 +247,11 @@ watch(
       return
     }
     loadSequence += 1
-    destroyGraph()
   },
   { immediate: true }
 )
 
-// 外部数据变化（切换 .ttl 文件、内容重写）时重新出图，与后台切换本体一致
+// 外部数据变化（切换建模文件、内容重写）时重新出图，与后台切换本体一致
 watch(
   () => [props.objects, props.relations],
   () => {
@@ -710,9 +267,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   loadSequence += 1
   document.removeEventListener('keydown', onFullscreenKeydown, true)
-  if (fullscreenFrame) cancelAnimationFrame(fullscreenFrame)
-  fullscreenFrame = 0
-  destroyGraph()
 })
 </script>
 
@@ -733,21 +287,28 @@ onBeforeUnmount(() => {
       <span class="graph-header-stat shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
         {{ graphModel.edges.length }} 条关系
       </span>
-      <!-- 每个图谱自带 AI 助手入口：针对当前图谱的本体建模对话；工作区 .ttl 预览里不出现（本身就在对话内） -->
-      <button
-        v-if="!externalData"
-        type="button"
-        class="ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors"
-        :class="agentPanelVisible
-          ? 'border-blue-300 bg-blue-50 text-blue-600'
-          : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:text-blue-600'"
-        :aria-pressed="agentPanelVisible"
-        :title="`针对「${ontologyLabel || '当前图谱'}」对话建模`"
-        @click="emit('toggle-agent')"
+      <!-- 引擎切换：同一份数据换渲染方式，便于现场对比选型 -->
+      <div
+        class="graph-engine-switch ml-auto flex shrink-0 items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-0.5"
+        role="group"
+        aria-label="切换图谱渲染引擎"
       >
-        <i class="fa-solid fa-robot text-[10px]"></i>
-        <span>AI 建模助手</span>
-      </button>
+        <span class="graph-engine-switch-label px-1 text-[10px] text-slate-400">渲染</span>
+        <button
+          v-for="option in GRAPH_ENGINE_OPTIONS"
+          :key="option.id"
+          type="button"
+          class="h-6 rounded px-1.5 text-[11px] transition-colors"
+          :class="graphEngine === option.id
+            ? 'bg-white font-medium text-blue-600 shadow-sm'
+            : 'text-slate-500 hover:text-slate-700'"
+          :aria-pressed="graphEngine === option.id"
+          :title="option.hint"
+          @click="emit('change-engine', option.id)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
     </header>
 
     <div v-if="error" class="shrink-0 px-3 pt-3">
@@ -758,8 +319,18 @@ onBeforeUnmount(() => {
         v-loading="loading"
         class="graph-stage relative min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
       >
+        <OntologyGraph3DCanvas
+          v-if="useSpatialGraph"
+          ref="spatialCanvasRef"
+          :model="graphModel"
+          :selected-name="selectedName"
+          class="h-full w-full"
+          data-testid="ontology-schema-graph"
+          @select="selectNode"
+          @zoom-change="zoomPercent = $event"
+        />
         <OntologyGraphEchartsCanvas
-          v-if="useEchartsGraph"
+          v-else
           ref="echartsCanvasRef"
           :model="graphModel"
           :selected-name="selectedName"
@@ -768,7 +339,6 @@ onBeforeUnmount(() => {
           @select="selectNode"
           @zoom-change="zoomPercent = $event"
         />
-        <div v-else ref="graphContainerRef" class="h-full w-full" data-testid="ontology-schema-graph" />
         <div
           v-if="!loading && !error && graphModel.nodes.length === 0"
           class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-slate-400"
@@ -943,6 +513,7 @@ onBeforeUnmount(() => {
 
 @container (max-width: 480px) {
   .graph-header-ontology,
+  .graph-engine-switch-label,
   .graph-legend {
     display: none;
   }

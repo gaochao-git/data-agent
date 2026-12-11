@@ -41,71 +41,10 @@ import ObjectInstanceExplorer from './ObjectInstanceExplorer.vue'
 import OntologySchemaGraph from './OntologySchemaGraph.vue'
 import OntologyRelationForm from './OntologyRelationForm.vue'
 import OntologyStatusDialog from './OntologyStatusDialog.vue'
-import ChatDataConversation from '../conversation/ChatDataConversation.vue'
 import { ONTOLOGY_MULTIPLICITY_META, ONTOLOGY_STATUS_META } from './ontologyMeta'
+import { ontologyGraphEngine, setOntologyGraphEngine } from '../../utils/ontologyGraphEngine'
 
 const emit = defineEmits<{ changed: [] }>()
-
-// 内嵌数据智能体：先把对话页面集成进本体建模页，工具面（本体写能力）后续单独装配。
-const agentPanelVisible = ref(false)
-
-// AI 助手面板宽度：面板贴右，指针左移变宽，与左侧本体树分隔条同一套交互
-const AGENT_PANEL_WIDTH_DEFAULT = 480
-const AGENT_PANEL_WIDTH_MIN = 360
-const AGENT_PANEL_WIDTH_MAX = 760
-const agentPanelWidth = ref(AGENT_PANEL_WIDTH_DEFAULT)
-const agentPanelResizing = ref(false)
-let cleanupAgentResize: (() => void) | null = null
-
-const clampAgentPanelWidth = (width: number) =>
-  Math.min(AGENT_PANEL_WIDTH_MAX, Math.max(AGENT_PANEL_WIDTH_MIN, width))
-
-const stopAgentResize = () => {
-  cleanupAgentResize?.()
-  cleanupAgentResize = null
-}
-
-const startAgentResize = (event: PointerEvent) => {
-  if (event.button !== 0) return
-  event.preventDefault()
-  stopAgentResize()
-  const startX = event.clientX
-  const startWidth = agentPanelWidth.value
-  agentPanelResizing.value = true
-  document.body.classList.add('is-resizing')
-
-  const onMove = (moveEvent: PointerEvent) => {
-    agentPanelWidth.value = clampAgentPanelWidth(startWidth - (moveEvent.clientX - startX))
-  }
-  const onEnd = () => {
-    agentPanelResizing.value = false
-    document.body.classList.remove('is-resizing')
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onEnd)
-    window.removeEventListener('pointercancel', onEnd)
-    cleanupAgentResize = null
-  }
-
-  cleanupAgentResize = onEnd
-  window.addEventListener('pointermove', onMove)
-  window.addEventListener('pointerup', onEnd)
-  window.addEventListener('pointercancel', onEnd)
-}
-
-const resetAgentPanelWidth = () => {
-  agentPanelWidth.value = AGENT_PANEL_WIDTH_DEFAULT
-}
-
-const onAgentResizeKeydown = (event: KeyboardEvent) => {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  event.preventDefault()
-  agentPanelWidth.value = clampAgentPanelWidth(
-    agentPanelWidth.value + (event.key === 'ArrowLeft' ? 16 : -16)
-  )
-}
-
-// 对比期临时开关：'g6' | 'echarts'，选定后删除开关并收敛为单一实现。
-const ONTOLOGY_GRAPH_ENGINE: 'g6' | 'echarts' = 'echarts'
 
 
 // ---------- 本体（对象类型容器，纯语义容器不绑数据源组） ----------
@@ -143,7 +82,6 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('click', closeCtxMenu)
   stopTreeResize()
-  stopAgentResize()
   document.body.classList.remove('is-resizing')
 })
 
@@ -1271,7 +1209,6 @@ const openOntologyGraph = (node: TreeRow) => {
 const closeOntologyGraph = () => {
   schemaGraphOntologyId.value = undefined
   schemaGraphOntologyLabel.value = ''
-  agentPanelVisible.value = false
 }
 
 const selectObjectFromGraph = (objectTypeName: string) => {
@@ -1561,11 +1498,10 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           v-if="schemaGraphOntologyId != null"
           :ontology-id="schemaGraphOntologyId"
           :ontology-label="schemaGraphOntologyLabel"
-          :graph-engine="ONTOLOGY_GRAPH_ENGINE"
-          :agent-panel-visible="agentPanelVisible"
+          :graph-engine="ontologyGraphEngine"
           @select="selectObjectFromGraph"
           @close="closeOntologyGraph"
-          @toggle-agent="agentPanelVisible = !agentPanelVisible"
+          @change-engine="setOntologyGraphEngine"
         />
         <template v-else>
         <!-- 空态 -->
@@ -1905,65 +1841,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
 
       </div>
 
-      <!-- 拖动分隔条：调整 AI 助手宽度（左移变宽，双击恢复默认） -->
-      <div
-        v-if="agentPanelVisible && schemaGraphOntologyId != null"
-        class="group relative w-2 shrink-0 cursor-col-resize touch-none select-none bg-slate-50 transition-colors hover:bg-blue-50 focus:outline-none focus-visible:bg-blue-50"
-        :class="{ 'bg-blue-50': agentPanelResizing }"
-        role="separator"
-        aria-orientation="vertical"
-        :aria-valuemin="AGENT_PANEL_WIDTH_MIN"
-        :aria-valuemax="AGENT_PANEL_WIDTH_MAX"
-        :aria-valuenow="agentPanelWidth"
-        aria-label="拖拽调整 AI 助手宽度"
-        title="左右拖动调整 AI 助手宽度；双击恢复默认"
-        tabindex="0"
-        data-testid="ontology-agent-splitter"
-        @pointerdown="startAgentResize"
-        @keydown="onAgentResizeKeydown"
-        @dblclick="resetAgentPanelWidth"
-      >
-        <div
-          class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-200 transition-colors group-hover:bg-blue-400"
-          :class="{ 'bg-blue-400': agentPanelResizing }"
-        ></div>
-        <div
-          class="absolute left-1/2 top-1/2 flex h-10 w-1.5 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-full bg-slate-300 shadow-sm transition-colors group-hover:bg-blue-500"
-          :class="{ 'bg-blue-500': agentPanelResizing }"
-        >
-          <span class="h-0.5 w-0.5 rounded-full bg-white"></span>
-          <span class="h-0.5 w-0.5 rounded-full bg-white"></span>
-          <span class="h-0.5 w-0.5 rounded-full bg-white"></span>
-        </div>
-      </div>
-
-      <!-- 最右：内嵌数据智能体对话（跟随当前图谱；本体建模走「本体建模（TTL）」插件技能，
-           产物 .ttl 落在会话 outputs，右侧控制台可预览与下载） -->
-      <div
-        v-if="agentPanelVisible && schemaGraphOntologyId != null"
-        class="flex shrink-0 flex-col overflow-hidden bg-white"
-        :style="{ width: `${agentPanelWidth}px` }"
-        data-testid="ontology-agent-panel"
-      >
-        <div class="flex h-9 shrink-0 items-center justify-between border-b border-slate-100 px-3">
-          <span class="min-w-0 truncate text-xs font-medium text-slate-600">
-            AI 建模助手
-            <span class="font-normal text-slate-400">· {{ schemaGraphOntologyLabel || '当前图谱' }}</span>
-          </span>
-          <button
-            type="button"
-            class="flex h-6 w-6 items-center justify-center border-0 bg-transparent text-slate-400 hover:text-slate-600"
-            aria-label="收起 AI 助手"
-            @click="agentPanelVisible = false"
-          >
-            <i class="fa-solid fa-xmark text-[11px]"></i>
-          </button>
-        </div>
-        <p class="shrink-0 break-words bg-slate-50 px-3 py-1.5 text-[11px] leading-relaxed text-slate-500">
-          描述业务域即可生成可导入的本体 .ttl；产物在右侧控制台预览、下载（需项目启用「本体建模（TTL）」插件）
-        </p>
-        <ChatDataConversation class="min-h-0 flex-1" :can-manage-datasource="false" :show-admin-entry="false" />
-      </div>
     </div>
 
     <!-- 本体新建/编辑弹窗 -->

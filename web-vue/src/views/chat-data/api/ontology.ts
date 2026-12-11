@@ -144,28 +144,37 @@ export function checkAdminOntologyConsistency(
   })
 }
 
+/** 建模 bundle 里被主文件 objects[].ref 引用的对象文件 */
+export interface OntologyModelingBundleFile {
+  path: string
+  content: string
+}
+
 /** 后台：按建模文件声明的数据源组预览物理源本体建模文件。 */
 export function previewAdminOntologyModeling(
-  content: string
+  content: string,
+  files: OntologyModelingBundleFile[] = []
 ): Promise<ApiResponse<OntologyModelingPreviewResult>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/modeling/preview`,
     method: 'post',
-    data: { content }
+    data: files.length ? { content, files } : { content }
   })
 }
 
 /** 后台：使用预览摘要确认后，在单事务内应用本体建模文件。 */
 export function applyAdminOntologyModeling(
   content: string,
-  expectedDigest: string
+  expectedDigest: string,
+  files: OntologyModelingBundleFile[] = []
 ): Promise<ApiResponse<OntologyModelingApplyResult>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/modeling/apply`,
     method: 'post',
     data: {
       content,
-      expected_digest: expectedDigest
+      expected_digest: expectedDigest,
+      ...(files.length ? { files } : {})
     }
   })
 }

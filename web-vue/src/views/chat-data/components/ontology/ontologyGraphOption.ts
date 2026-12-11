@@ -61,12 +61,15 @@ const nodeSymbolSize = (meta: OntologySchemaNodeMeta, focus: boolean) => {
   return Math.round(focus ? base + 4 : base)
 }
 
-const identityColor = (name: string) => {
+/** 身份色：按节点 id 稳定取色。多状态时颜色表达状态，单状态时它负责区分对象（3D 内核共用同一口径）。 */
+export const ontologyGraphIdentityColor = (name: string) => {
   let hash = 0
   for (let index = 0; index < name.length; index += 1) {
     hash = (hash * 31 + name.charCodeAt(index)) | 0
   }
-  return ONTOLOGY_GRAPH_IDENTITY_PALETTE[Math.abs(hash) % ONTOLOGY_GRAPH_IDENTITY_PALETTE.length]
+  return (
+    ONTOLOGY_GRAPH_IDENTITY_PALETTE[Math.abs(hash) % ONTOLOGY_GRAPH_IDENTITY_PALETTE.length] ?? '#3b82f6'
+  )
 }
 
 const tooltipLine = (text: unknown, color: string, fontSize: string, marginTop = 0) => {
@@ -114,7 +117,7 @@ const buildNodeData = (model: OntologySchemaGraphModel, selection: string) => {
   const nodes = model.nodes.map((node) => {
     const meta = node.data
     const status = statusOf(meta)
-    const color = multiStatus ? ONTOLOGY_GRAPH_STATUS_STYLE[status].color : identityColor(node.id)
+    const color = multiStatus ? ONTOLOGY_GRAPH_STATUS_STYLE[status].color : ontologyGraphIdentityColor(node.id)
     const focus = node.id === model.focusNodeId
     const selected = node.id === selection
     return {
@@ -143,7 +146,7 @@ const buildNodeData = (model: OntologySchemaGraphModel, selection: string) => {
 
 /**
  * 本体对象类型关系图 → ECharts graph option。
- * 数据口径与 G6 版本保持一致，仅负责视觉呈现，不做业务过滤。
+ * 数据口径与其它渲染内核保持一致，仅负责视觉呈现，不做业务过滤。
  */
 export const buildOntologyGraphOption = (
   model: OntologySchemaGraphModel,

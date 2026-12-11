@@ -612,6 +612,42 @@ async def read_conversation_workspace_file(
     )
 
 
+async def read_conversation_workspace_files(
+    conversation_id: str,
+    *,
+    user_id: str,
+    paths: list[str],
+    max_bytes: int | None = None,
+) -> dict[str, Any]:
+    """批量读取会话工作区文本文件。
+
+    会话归属与创建日期只解析一次，随后在同一个线程里顺序读文件；
+    单个文件不存在、超限或不可读只记入 missing，不影响其它文件。
+    """
+    effective_max = max_bytes if max_bytes is not None else await _text_preview_max_bytes()
+    created_date = await get_conversation_created_date(conversation_id, user_id=user_id)
+
+    def _read_batch() -> dict[str, Any]:
+        contents: dict[str, str] = {}
+        missing: list[str] = []
+        for path in paths:
+            try:
+                payload = read_workspace_text_file(
+                    conversation_id,
+                    path,
+                    effective_max,
+                    user_id,
+                    created_date=created_date,
+                )
+            except (FileNotFoundError, ValueError, OSError):
+                missing.append(path)
+                continue
+            contents[path] = str(payload.get("content") or "")
+        return {"contents": contents, "missing": missing}
+
+    return await asyncio.to_thread(_read_batch)
+
+
 async def save_conversation_workspace_file(
     conversation_id: str,
     *,

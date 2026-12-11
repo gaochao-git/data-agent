@@ -46,6 +46,8 @@ import {
 import {
   deleteConversationWorkspaceFile,
   getConversationWorkspaceFileContent,
+  getConversationWorkspaceFileContents,
+  toCanonicalWorkspacePath,
   getConversationWorkspaceFiles,
   getConversationWorkspaceOfficeHtmlPreview,
   getConversationWorkspaceRawFile,
@@ -77,6 +79,7 @@ import {
 import { evictWorkspaceFileCache } from '../../utils/workspacePreviewCache'
 import { IMAGE_PREVIEW_EXTENSIONS, IMAGE_PREVIEW_MIME, OFFICE_HTML_PREVIEW_EXTENSIONS, isBinaryPreviewPath } from '../../utils'
 import { formatToolTableCell, parseChartSpecValue, replaceVisiblePathsForDisplay } from '../../utils/messageArtifacts'
+import { isModelingOntologyDocument } from '../ontology/modelingOntologySchema'
 import ConversationTokenUsage from './ConversationTokenUsage.vue'
 import { extractChangedFilePathsFromResult, extractWrittenFilePathCandidates, getSubagentDispatchArgs, isSubagentDisplayToolName } from '../../utils/toolDisplay'
 import { resolveSubagentContextUsage } from '../../utils/subagentUsage'
@@ -434,6 +437,8 @@ const workspaceFiles = ref<ConversationWorkspaceFile[]>([])
 const workspaceDirectories = ref<ConversationWorkspaceDirectory[]>([])
 const workspaceUsage = ref<ConversationWorkspaceUsage>({ used_bytes: 0, limit_bytes: 0, limit_mb: 0, percentage: 0 })
 const workspaceFileContents = ref<Record<string, string>>({})
+// 图谱整理 bundle 需要完整 YAML；展示用的 workspaceFileContents 按 1MB 截断，不能共用
+const workspaceFileRawContents = ref<Record<string, string>>({})
 const workspaceFileContentMtimes = ref<Record<string, number>>({})
 const workspaceFileBlobs = ref<Record<string, { url: string; arrayBuffer: ArrayBuffer; ext: string; mime: string; error?: boolean }>>({})
 const workspaceFileEditorPath = ref<string | null>(null)
@@ -618,6 +623,7 @@ const loadWorkspaceFiles = async (conversationId: string | null | undefined) => 
     Object.values(workspaceFileBlobs.value).forEach(b => { if (b.url) URL.revokeObjectURL(b.url) })
     workspaceFileBlobs.value = {}
     workspaceFileContents.value = {}
+    workspaceFileRawContents.value = {}
     workspaceFileContentMtimes.value = {}
     workspaceFileEditorPath.value = null
     workspaceFileEditorDraft.value = ''
@@ -732,6 +738,8 @@ const loadWorkspaceFileContent = async (
       ...workspaceFileContents.value,
       [path]: capWorkspaceTextPreview(response.data?.content || ''),
     }
+    // 正文已刷新，图谱按需读取的完整正文缓存必须失效
+    forgetWorkspaceFileRawCache(path)
     workspaceFileContentMtimes.value = {
       ...workspaceFileContentMtimes.value,
       [path]: Number(response.data?.mtime || 0),
@@ -754,6 +762,92 @@ const loadWorkspaceFileContent = async (
       loadingWorkspaceFileSequence.value = null
     }
   }
+}
+
+const forgetWorkspaceFileRawCache = (path: string) => {
+  const key = normalizeVisiblePath(path)
+  if (workspaceFileRawContents.value[key] === undefined) return
+  const next = { ...workspaceFileRawContents.value }
+  delete next[key]
+  workspaceFileRawContents.value = next
+}
+
+/**
+ * 读取工作区任意文件正文：先按精确路径命中缓存，再按文件名在工作区文件列表里回退。
+ * 供本体图谱展开 bundle 主文件引用的对象文件使用；读不到返回 null 由调用方提示。
+ */
+const loadWorkspaceFileTextByPath = async (path: string): Promise<string | null> => {
+  const conversationId = props.conversationId
+  const wanted = normalizeVisiblePath(path || '')
+  if (!conversationId || !wanted) return null
+  const cached = workspaceFileRawContents.value[wanted]
+  if (cached !== undefined) return cached
+  const basename = wanted.split('/').pop() || ''
+  const fallback = workspaceFiles.value
+    .map(file => normalizeVisiblePath(file.relative_path || file.path))
+    .filter(candidate => (candidate.split('/').pop() || '') === basename)
+  for (const candidate of new Set([wanted, ...fallback])) {
+    try {
+      const response = await getConversationWorkspaceFileContent(conversationId, candidate)
+      const text = response.data?.content || ''
+      workspaceFileRawContents.value = { ...workspaceFileRawContents.value, [candidate]: text }
+      return text
+    } catch (err) {
+      console.warn(`读取工作区文件失败，继续尝试候选路径: ${candidate}`, err)
+    }
+  }
+  return null
+}
+
+const loadWorkspaceFileTextsByPath = async (paths: string[]): Promise<Record<string, string | null>> => {
+  const conversationId = props.conversationId
+  const result: Record<string, string | null> = {}
+  if (!conversationId) {
+    paths.forEach((path) => { result[path] = null })
+    return result
+  }
+  const pending: Array<{ original: string; wanted: string; canonical: string }> = []
+  for (const path of paths) {
+    const wanted = normalizeVisiblePath(path || '')
+    const cached = wanted ? workspaceFileRawContents.value[wanted] : undefined
+    if (cached !== undefined) {
+      result[path] = cached
+      continue
+    }
+    result[path] = null
+    if (wanted) pending.push({ original: path, wanted, canonical: toCanonicalWorkspacePath(wanted) })
+  }
+  let batchFailed = false
+  let batchHit = 0
+  if (pending.length) {
+    try {
+      const response = await getConversationWorkspaceFileContents(conversationId, pending.map(item => item.canonical))
+      const contents = response.data?.contents || {}
+      const fetched: Record<string, string> = {}
+      for (const item of pending) {
+        const text = contents[item.canonical]
+        if (typeof text !== 'string') continue
+        result[item.original] = text
+        fetched[item.wanted] = text
+        batchHit += 1
+      }
+      if (Object.keys(fetched).length) {
+        workspaceFileRawContents.value = { ...workspaceFileRawContents.value, ...fetched }
+      }
+    } catch (err) {
+      batchFailed = true
+      console.warn('批量读取工作区文件失败，放弃本次回退:', err)
+    }
+  }
+  // 只在批量命中过文件时才退回单文件读取（保留按文件名回退的既有兜底）；
+  // 整批 0 命中或整体失败都说明批量链路不可用，逐个重试只会放大请求量。
+  if (!batchFailed && batchHit > 0) {
+    for (const path of Object.keys(result)) {
+      if (result[path] !== null) continue
+      result[path] = await loadWorkspaceFileTextByPath(path)
+    }
+  }
+  return result
 }
 
 const isWorkspaceFileEditing = computed(() => (
@@ -845,6 +939,7 @@ const saveWorkspaceFileEdit = async () => {
       ...workspaceFileContents.value,
       [path]: capWorkspaceTextPreview(nextContent),
     }
+    forgetWorkspaceFileRawCache(path)
     workspaceFileContentMtimes.value = {
       ...workspaceFileContentMtimes.value,
       [path]: nextMtime,
@@ -996,10 +1091,15 @@ const selectedConsoleIsOfficeFile = computed(() => OFFICE_HTML_PREVIEW_EXTENSION
 const selectedConsoleIsImage = computed(() => IMAGE_PREVIEW_EXTENSIONS.has(selectedConsoleFileExt.value))
 const selectedConsoleIsMarkdown = computed(() => selectedConsoleFileExt.value === 'md')
 const selectedConsoleIsMermaid = computed(() => selectedConsoleFileExt.value === 'mmd')
-// 代码/文本类预览：YAML 配置与 Turtle 本体（.ttl）都走 CodeFilePreview 的只读代码视图
-const selectedConsoleIsCodePreview = computed(() => ['yaml', 'yml', 'ttl'].includes(selectedConsoleFileExt.value))
-// Turtle 本体文件：渲染模式默认出图谱（复用后台本体建模页的图谱组件），文本模式仍是源码
-const selectedConsoleIsTtl = computed(() => selectedConsoleFileExt.value === 'ttl')
+// 代码/文本类预览：YAML 配置走 CodeFilePreview 的只读代码视图
+const selectedConsoleIsCodePreview = computed(() => ['yaml', 'yml'].includes(selectedConsoleFileExt.value))
+// chatdata.ontology-* YAML：主文件 + 对象文件组成 bundle，渲染模式出本体图谱
+const selectedConsoleIsOntologyModeling = computed(() => {
+  if (!['yaml', 'yml'].includes(selectedConsoleFileExt.value)) return false
+  const path = selectedConsoleFilePath.value
+  if (!path) return false
+  return isModelingOntologyDocument(workspaceFileContents.value[path] ?? '')
+})
 const selectedConsoleIsHtml = computed(() => selectedConsoleFileExt.value === 'html' || selectedConsoleFileExt.value === 'htm')
 // HTML 渲染必须用原始文本：展示层的路径改写会破坏内联 JSON 数据与代码。仅源码视图走替换后的展示文案。
 const selectedConsoleHtmlDocument = computed(() => {
@@ -1265,6 +1365,7 @@ const forgetWorkspaceFileCache = (path: string) => {
   )
   workspaceFileContents.value = contents
   workspaceFileBlobs.value = blobs
+  forgetWorkspaceFileRawCache(path)
   if (workspaceFileContentMtimes.value[path] !== undefined) {
     const nextMtimes = { ...workspaceFileContentMtimes.value }
     delete nextMtimes[path]
@@ -1493,7 +1594,7 @@ watch(
       consoleFilePreviewMode.value = 'table'
       return
     }
-    if (selectedConsoleIsMarkdown.value || selectedConsoleIsMermaid.value || selectedConsoleIsHtml.value) {
+    if (selectedConsoleIsMarkdown.value || selectedConsoleIsMermaid.value || selectedConsoleIsHtml.value || selectedConsoleIsOntologyModeling.value) {
       consoleFilePreviewMode.value = 'render'
       return
     }
@@ -1544,7 +1645,9 @@ provide(WorkspaceFilesContextKey, {
   producedFiles,
   runBusy: computed(() => props.runBusy),
   selectedConsoleFilePath,
-  selectedConsoleIsTtl,
+  selectedConsoleIsOntologyModeling,
+  loadWorkspaceFileTextByPath,
+  loadWorkspaceFileTextsByPath,
   SHOW_CONSOLE_EMPTY_STATE,
   syncTruncatedTitle,
   toggleConsoleDirectory,

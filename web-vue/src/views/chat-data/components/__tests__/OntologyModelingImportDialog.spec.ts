@@ -37,7 +37,7 @@ const content = [
   '  ontology_name: ecommerce',
   '  display_name: 电商本体',
   'objects:',
-  '  - action: create',
+  '  - import_mode: create',
   '    object_type_name: sales_order',
   '    physical_source:',
   '      source_type: mysql',
@@ -175,7 +175,7 @@ describe('OntologyModelingImportDialog', () => {
     await wrapper.get('[data-testid="ontology-modeling-preview"]').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.previewAdminOntologyModeling).toHaveBeenCalledWith(content.join('\n'))
+    expect(apiMocks.previewAdminOntologyModeling).toHaveBeenCalledWith(content.join('\n'), [])
     expect(wrapper.text()).toContain('校验通过')
     expect(wrapper.text()).toContain('fxcjg_ai.orders')
     expect(wrapper.text()).toContain('1 个')
@@ -184,7 +184,11 @@ describe('OntologyModelingImportDialog', () => {
     await wrapper.get('[data-testid="ontology-modeling-apply"]').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.applyAdminOntologyModeling).toHaveBeenCalledWith(content.join('\n'), previewData.digest)
+    expect(apiMocks.applyAdminOntologyModeling).toHaveBeenCalledWith(
+      content.join('\n'),
+      previewData.digest,
+      [],
+    )
     expect(wrapper.emitted('imported')).toHaveLength(1)
     const visibleEvents = wrapper.emitted('update:visible') || []
     expect(visibleEvents[visibleEvents.length - 1]).toEqual([false])
@@ -199,7 +203,57 @@ describe('OntologyModelingImportDialog', () => {
     await wrapper.get('[data-testid="ontology-modeling-content"]').setValue(`${content.join('\n')}\n# changed`)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('文件正文已变化，请重新预览后再导入')
+    expect(wrapper.text()).toContain('文件内容已变化，请重新预览后再导入')
     expect(wrapper.get('[data-testid="ontology-modeling-apply"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('collects the main file and referenced object files in one selection', async () => {
+    const wrapper = await mountDialog()
+    const mainText = [
+      'format: chatdata.ontology-modeling',
+      'schema_version: 1',
+      `datasource_group_name: ${groupName}`,
+      'ontology:',
+      '  ontology_name: ecommerce',
+      '  display_name: 电商本体',
+      'objects:',
+      '  - ref: objects/sales_order.yaml',
+      'relations: []',
+    ].join('\n')
+    const objectText = [
+      'format: chatdata.ontology-object',
+      'schema_version: 1',
+      'object:',
+      '  import_mode: create',
+      '  object_type_name: sales_order',
+      '  display_name: 订单',
+      '  physical_source:',
+      '    source_type: mysql',
+      '    database: fxcjg_ai',
+      '    table: orders',
+      '  identifier_properties: [id]',
+      '  properties:',
+      '    - property_name: id',
+      '      value_type: String',
+      '      physical_column: id',
+    ].join('\n')
+    const input = wrapper.get('[data-testid="ontology-modeling-file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [
+        new File([mainText], 'main.yaml', { type: 'text/yaml' }),
+        new File([objectText], 'sales_order.yaml', { type: 'text/yaml' }),
+      ],
+      configurable: true,
+    })
+    await input.trigger('change')
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('1 个对象文件')
+    })
+    await wrapper.get('[data-testid="ontology-modeling-preview"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.previewAdminOntologyModeling).toHaveBeenCalledWith(mainText, [
+      { path: 'sales_order.yaml', content: objectText },
+    ])
   })
 })

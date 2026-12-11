@@ -1,7 +1,7 @@
-# 本体建模（TTL）插件
+# 本体建模（YAML bundle）插件
 
-以「技能 + 产物文件」形态提供本体建模能力：用户在对话里描述业务域，智能体产出 OWL/Turtle
-本体文件 `.ttl` 到会话产物区，右侧控制台可直接预览与下载，后续由后台导入生效。
+以「技能 + 产物文件」形态提供本体建模能力：用户在对话里描述业务域，智能体产出一个细粒度建模包
+（`main.yaml` + `objects/*.yaml`）到会话产物区，右侧控制台可预览本体图谱与下载，后续由后台导入生效。
 
 ## 内容
 
@@ -9,19 +9,26 @@
 ontology-ttl-modeling/
 ├── plugin.json
 └── skills/ontology-ttl-modeling/
-    ├── SKILL.md                       # 建模流程、建模规则、Turtle 语法硬约束
-    ├── references/ttl-conventions.md  # 语法模板、基数/多对多/枚举写法、自检清单
-    └── assets/example-orders.ttl      # 完整示例
+    ├── SKILL.md                                    # 建模流程、主文件/对象文件契约、硬约束
+    ├── references/modeling-bundle-conventions.md    # bundle 骨架、预览导入说明、自检清单
+    └── assets/example-orders/                       # 完整示例 bundle（main.yaml + objects/）
 ```
 
 本插件不声明 MCP server：建模只依赖对话输入与工作区文件，不读取数据库、不写本体库。
+
+## 交付形态
+
+- 主文件 `main.yaml`：本体元数据、数据源组、对象清单（`ref` 引用对象文件）、全部关系。
+- 对象文件 `objects/<object>.yaml`：一个文件完整定义一个对象（基本信息、属性、标识键、物理来源）。
+- 不产出 OWL/Turtle：平台导入与工作区图谱预览都只认 `chatdata.ontology-*` YAML。
 
 ## 使用方式
 
 1. 管理端安装并启用本插件，给目标用户授权；
 2. 新建一个项目（如「本体建模」），在项目里勾选本插件；
-3. 本体建模页打开 AI 助手，选择该项目，描述业务域即可产出 `.ttl`；
-4. 产物在 `outputs/` 下，右侧控制台可预览、下载。
+3. 本体建模页打开 AI 助手，选择该项目，描述业务域即可产出 bundle；
+4. 产物在 `outputs/` 下，右侧控制台可预览图谱、下载；
+5. 后台本体建模页「导入本体建模文件」多选主文件与全部对象文件完成导入。
 
 ## 打包与安装
 

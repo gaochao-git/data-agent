@@ -1002,6 +1002,26 @@
         "title": "ConversationWorkspaceFileSaveRequest",
         "type": "object"
       },
+      "ConversationWorkspaceFilesReadRequest": {
+        "description": "会话工作区批量读取请求。",
+        "properties": {
+          "paths": {
+            "description": "工作区路径列表，最多 50 个",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "title": "ConversationWorkspaceFilesReadRequest",
+        "type": "object"
+      },
       "CreateConversationRequest": {
         "description": "创建会话请求",
         "properties": {
@@ -2343,7 +2363,7 @@
         "description": "确认应用建模文件；摘要必须来自同一文件的 preview 响应。",
         "properties": {
           "content": {
-            "description": "YAML 建模文件全文",
+            "description": "YAML 建模主文件全文",
             "maxLength": 2000000,
             "minLength": 1,
             "title": "Content",
@@ -2355,6 +2375,15 @@
             "minLength": 64,
             "title": "Expected Digest",
             "type": "string"
+          },
+          "files": {
+            "description": "bundle 对象文件；主文件用 objects[].ref 按相对路径引用",
+            "items": {
+              "$ref": "#/components/schemas/OntologyModelingBundleFile"
+            },
+            "maxItems": 200,
+            "title": "Files",
+            "type": "array"
           }
         },
         "required": [
@@ -2364,15 +2393,49 @@
         "title": "OntologyModelingApplyRequest",
         "type": "object"
       },
-      "OntologyModelingPreviewRequest": {
-        "description": "物理源本体建模文件预览请求。",
+      "OntologyModelingBundleFile": {
+        "description": "建模 bundle 附带的对象文件；path 与主文件里的 objects[].ref 对应。",
         "properties": {
           "content": {
-            "description": "YAML 建模文件全文",
+            "description": "对象文件 YAML 全文",
             "maxLength": 2000000,
             "minLength": 1,
             "title": "Content",
             "type": "string"
+          },
+          "path": {
+            "description": "相对路径，与主文件 objects[].ref 一致",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "title": "OntologyModelingBundleFile",
+        "type": "object"
+      },
+      "OntologyModelingPreviewRequest": {
+        "description": "物理源本体建模文件预览请求：主文件 + 可选对象文件。",
+        "properties": {
+          "content": {
+            "description": "YAML 建模主文件全文",
+            "maxLength": 2000000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "files": {
+            "description": "bundle 对象文件；主文件用 objects[].ref 按相对路径引用",
+            "items": {
+              "$ref": "#/components/schemas/OntologyModelingBundleFile"
+            },
+            "maxItems": 200,
+            "title": "Files",
+            "type": "array"
           }
         },
         "required": [
@@ -14877,6 +14940,64 @@
           }
         ],
         "summary": "Save Conversation Workspace File",
+        "tags": [
+          "ChatData 会话工作区文件"
+        ]
+      }
+    },
+    "/api/chatdata/conversations/{conversation_id}/workspace-files/contents": {
+      "post": {
+        "description": "批量读取 ChatData 会话工作区文本文件（单文件失败只进 missing）。",
+        "operationId": "read_conversation_workspace_files_batch_api_chatdata_conversations__conversation_id__workspace_files_contents_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationWorkspaceFilesReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Read Conversation Workspace Files Batch",
         "tags": [
           "ChatData 会话工作区文件"
         ]

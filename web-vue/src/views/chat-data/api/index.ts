@@ -1167,6 +1167,18 @@ export function getConversationWorkspaceFileContent(conversationId: string, path
   })
 }
 
+/** 批量读取会话工作区文本文件：一次请求取回多个文件正文，缺失的路径进 missing。 */
+export function getConversationWorkspaceFileContents(
+  conversationId: string,
+  paths: string[]
+): Promise<ApiResponse<{ contents: Record<string, string>; missing: string[] }>> {
+  return request({
+    url: `/agents/api/chatdata/conversations/${conversationId}/workspace-files/contents`,
+    method: 'post',
+    data: { paths }
+  })
+}
+
 /** 保存会话工作区中已存在的文本文件。 */
 export function saveConversationWorkspaceFile(
   conversationId: string,

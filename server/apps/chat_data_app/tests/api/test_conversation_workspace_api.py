@@ -270,6 +270,53 @@ def test_conversation_workspace_file_error_mapping(client, auth_headers, monkeyp
     assert crashed_read_response.json()["code"] == ErrorCode.CHATDATA_WORKSPACE_FILE_READ_FAILED
 
 
+def test_conversation_workspace_batch_reads_files_in_one_request(client, auth_headers, monkeypatch):
+    _install_accessible_workspace(monkeypatch)
+    calls: list[list[str]] = []
+
+    async def read_files(conversation_id, *, user_id, paths):
+        assert (conversation_id, user_id) == ("conv_a", "user_a")
+        calls.append(list(paths))
+        return {"contents": {paths[0]: "object_type_name: account\n"}, "missing": [paths[1]]}
+
+    monkeypatch.setattr(workspace_routes, "read_workspace_files_for_conversation", read_files)
+    response = client.post(
+        "/api/chatdata/conversations/conv_a/workspace-files/contents",
+        json={
+            "paths": [
+                "/mnt/user-data/outputs/ontology/objects/account.yaml",
+                "/mnt/user-data/outputs/ontology/objects/missing.yaml",
+                "/mnt/user-data/workspace/data_context.json",
+            ]
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert calls == [
+        [
+            "/mnt/user-data/outputs/ontology/objects/account.yaml",
+            "/mnt/user-data/outputs/ontology/objects/missing.yaml",
+        ]
+    ]
+    data = response.json()["data"]
+    assert data["contents"] == {"/mnt/user-data/outputs/ontology/objects/account.yaml": "object_type_name: account\n"}
+    assert data["missing"] == [
+        "/mnt/user-data/workspace/data_context.json",
+        "/mnt/user-data/outputs/ontology/objects/missing.yaml",
+    ]
+
+
+def test_conversation_workspace_batch_rejects_too_many_paths(client, auth_headers):
+    response = client.post(
+        "/api/chatdata/conversations/conv_a/workspace-files/contents",
+        json={"paths": [f"/outputs/{index}.md" for index in range(51)]},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422
+
+
 def test_conversation_workspace_imports_presented_output_skill(client, auth_headers, monkeypatch, tmp_path):
     _install_accessible_workspace(monkeypatch)
     skill_dir = tmp_path / "outputs" / "generated-skill"

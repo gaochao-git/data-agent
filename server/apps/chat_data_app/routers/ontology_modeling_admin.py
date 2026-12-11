@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -19,6 +21,11 @@ logger = get_logger(__name__)
 router = APIRouter(tags=["ChatData 本体建模导入（Admin）"], responses=JSON_API_RESPONSES)
 
 
+def _bundle_files(payload: OntologyModelingPreviewRequest) -> Mapping[str, str]:
+    """把请求里的对象文件列表转成 path → 正文映射，供解析器按 ref 查找。"""
+    return {item.path.strip(): item.content for item in payload.files}
+
+
 @router.post("/admin/meta/ontology/modeling/preview")
 async def preview_ontology_modeling_file(
     payload: OntologyModelingPreviewRequest,
@@ -27,7 +34,7 @@ async def preview_ontology_modeling_file(
     """解析建模文件并返回文件所声明数据源组内的物理表/占用/类型/关系校验预览。"""
     _get_current_user(request)
     try:
-        data = await modeling_import_service.preview_async(payload.content)
+        data = await modeling_import_service.preview_async(payload.content, _bundle_files(payload))
         return business_response(data=data, msg="建模文件预览完成")
     except HTTPException:
         raise
@@ -59,6 +66,7 @@ async def apply_ontology_modeling_file(
             expected_digest=payload.expected_digest,
             operator=str(current_user.user_id or ""),
             operator_name=str(current_user.username or ""),
+            files=_bundle_files(payload),
         )
         return business_response(data=data, msg="本体建模文件导入成功")
     except HTTPException:

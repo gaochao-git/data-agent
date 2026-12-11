@@ -34,7 +34,41 @@ def test_preview_contract(client, auth_headers, monkeypatch):
     payload = response.json()
     assert payload["status"] == "success"
     assert payload["data"]["can_apply"] is True
-    model.assert_awaited_once_with("format: chatdata.ontology-modeling")
+    model.assert_awaited_once_with("format: chatdata.ontology-modeling", {})
+
+
+def test_preview_rejects_oversized_bundle(client, auth_headers, monkeypatch):
+    import apps.chat_data_app.schema as schema_module
+
+    model = AsyncMock(return_value={"digest": "a" * 64})
+    monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
+    monkeypatch.setattr(schema_module, "MAX_BUNDLE_TOTAL_CHARS", 12)
+
+    response = client.post(
+        _PREVIEW_URL,
+        json={
+            "content": "format: chatdata.ontology-modeling",
+            "files": [{"path": "objects/a.yaml", "content": "x" * 20}],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422
+    model.assert_not_awaited()
+
+
+def test_bundle_total_size_reports_limit(monkeypatch):
+    from pydantic import ValidationError
+
+    import apps.chat_data_app.schema as schema_module
+
+    monkeypatch.setattr(schema_module, "MAX_BUNDLE_TOTAL_CHARS", 12)
+
+    with pytest.raises(ValidationError, match="总大小"):
+        schema_module.OntologyModelingPreviewRequest(
+            content="abc",
+            files=[{"path": "objects/a.yaml", "content": "x" * 20}],
+        )
 
 
 def test_apply_contract(client, auth_headers, monkeypatch):
@@ -87,3 +121,41 @@ def test_modeling_import_requires_auth(url, client):
         },
     )
     assert response.status_code in (401, 403)
+
+
+def test_preview_passes_object_files_as_path_mapping(client, auth_headers, monkeypatch):
+    model = AsyncMock(return_value={"digest": "a" * 64, "can_apply": True})
+    monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
+
+    response = client.post(
+        _PREVIEW_URL,
+        json={
+            "content": "format: chatdata.ontology-modeling",
+            "files": [
+                {"path": "objects/sales_order.yaml", "content": "format: chatdata.ontology-object"},
+            ],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    model.assert_awaited_once_with(
+        "format: chatdata.ontology-modeling",
+        {"objects/sales_order.yaml": "format: chatdata.ontology-object"},
+    )
+
+
+def test_preview_rejects_duplicate_bundle_paths(client, auth_headers):
+    response = client.post(
+        _PREVIEW_URL,
+        json={
+            "content": "format: chatdata.ontology-modeling",
+            "files": [
+                {"path": "objects/sales_order.yaml", "content": "a"},
+                {"path": "objects/sales_order.yaml", "content": "b"},
+            ],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422

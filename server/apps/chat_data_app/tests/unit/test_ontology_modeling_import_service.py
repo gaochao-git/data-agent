@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import pytest
 
+from apps.chat_data_app.services.ontology.modeling_import_schema import parse_modeling_document
 from apps.chat_data_app.services.ontology.modeling_import_service import (
     ModelingImportError,
     OntologyModelingImportService,
@@ -34,7 +35,7 @@ ontology:
   display_name: 电商本体
   description: 订单与客户
 objects:
-  - action: {action}
+  - import_mode: {action}
     object_type_name: sales_order
     display_name: 订单
     description: 销售订单
@@ -258,6 +259,67 @@ def test_preview_blocks_column_and_type_mismatch():
     codes = {item["code"] for item in result["blocking_issues"]}
     assert "PHYSICAL_COLUMN_NOT_FOUND" in codes
     assert "PROPERTY_TYPE_MISMATCH" in codes
+
+
+def _enum_content(enum_ref: str = "order_status") -> str:
+    return _content().replace(
+        """      - property_name: customer_id
+        display_name: 客户ID
+        value_type: String
+        physical_column: user_id""",
+        f"""      - property_name: customer_id
+        display_name: 客户ID
+        value_type: enum
+        enum_ref: {enum_ref}
+        physical_column: user_id""",
+    )
+
+
+class _EnumService:
+    def __init__(self, names: set[str]):
+        self.names = names
+        self.requested: list[tuple[str, str]] = []
+
+    async def get_enum_async(self, name: str, domain: str = ""):
+        self.requested.append((domain, name))
+        return {"enum_name": name} if name in self.names else None
+
+
+def _patch_enum_service(monkeypatch, stub: _EnumService) -> _EnumService:
+    monkeypatch.setattr(
+        "apps.chat_data_app.services.ontology.modeling_import_service.global_enum_service",
+        stub,
+    )
+    return stub
+
+
+def test_preview_resolves_enum_ref_without_type_mismatch(monkeypatch):
+    stub = _patch_enum_service(monkeypatch, _EnumService({"order_status"}))
+    service, _, _ = _service()
+
+    result = _preview(service, _enum_content("trade:order_status"))
+
+    assert result["blocking_issues"] == []
+    assert stub.requested == [("trade", "order_status")]
+
+
+def test_preview_blocks_missing_platform_enum(monkeypatch):
+    _patch_enum_service(monkeypatch, _EnumService(set()))
+    service, _, _ = _service()
+
+    result = _preview(service, _enum_content())
+
+    codes = {item["code"] for item in result["blocking_issues"]}
+    assert "PROPERTY_ENUM_NOT_FOUND" in codes
+
+
+def test_property_payload_carries_enum_ref():
+    item = parse_modeling_document(_enum_content()).objects[0]
+
+    payload = OntologyModelingImportService._property_payload(item, item.properties[1])
+
+    assert payload["value_type"] == "enum"
+    assert payload["enum_ref"] == "order_status"
 
 
 def test_preview_reports_occupancy_and_invalid_derivation():

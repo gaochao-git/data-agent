@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 物理源本体建模文件导入。
- * 文件声明数据源组、物理表、物理列和本体 API 名；后台直接解析表/View。
+ * 主文件声明数据源组与对象清单/关系；每个对象可放在独立对象文件里由主文件 ref 引用。
+ * 后台解析表/View 并校验，前端只负责收集主文件与对象文件正文。
  */
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -9,6 +10,7 @@ import {
   applyAdminOntologyModeling,
   previewAdminOntologyModeling,
   type OntologyModelingApplyResult,
+  type OntologyModelingBundleFile,
   type OntologyModelingPreviewResult,
 } from '../../api'
 
@@ -20,16 +22,23 @@ const emit = defineEmits<{
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 const MAX_CONTENT_CHARS = 2_000_000
+const MAIN_FORMAT_PATTERN = /^\s*format:\s*['"]?chatdata\.ontology-modeling['"]?(?:\s+#.*)?\s*$/m
+const OBJECT_FORMAT_PATTERN = /^\s*format:\s*['"]?chatdata\.ontology-object['"]?(?:\s+#.*)?\s*$/m
 
 const content = ref('')
+const files = ref<OntologyModelingBundleFile[]>([])
 const sourceName = ref('')
 const previewing = ref(false)
 const applying = ref(false)
 const preview = ref<OntologyModelingPreviewResult | null>(null)
 const previewedContent = ref('')
+const previewedFileSignature = ref('')
 
+const fileSignature = computed(() => JSON.stringify(files.value))
 const contentDirty = computed(
-  () => Boolean(preview.value) && content.value !== previewedContent.value,
+  () =>
+    Boolean(preview.value)
+    && (content.value !== previewedContent.value || fileSignature.value !== previewedFileSignature.value),
 )
 const canApply = computed(
   () =>
@@ -49,11 +58,13 @@ const previewState = computed(() => {
 
 const resetState = () => {
   content.value = ''
+  files.value = []
   sourceName.value = ''
   previewing.value = false
   applying.value = false
   preview.value = null
   previewedContent.value = ''
+  previewedFileSignature.value = ''
 }
 
 watch(visible, value => {
@@ -65,6 +76,7 @@ watch(visible, value => {
 const clearPreview = () => {
   preview.value = null
   previewedContent.value = ''
+  previewedFileSignature.value = ''
 }
 
 const readTextFile = (file: File) =>
@@ -75,53 +87,94 @@ const readTextFile = (file: File) =>
     reader.readAsText(file)
   })
 
-const handleFileChange = async (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+/** 多选文件只给文件名，目录选择给相对路径；去掉用户选中的根目录名。 */
+const bundleFilePath = (file: File) => {
+  const relative = (file as File & { webkitRelativePath?: string }).webkitRelativePath || ''
+  const segments = relative.split('/').filter(Boolean)
+  if (segments.length > 1) return segments.slice(1).join('/')
+  return segments[0] || file.name
+}
+
+const readSelectedFile = async (file: File): Promise<string | null> => {
   if (!/\.ya?ml$/i.test(file.name)) {
-    ElMessage.warning('请选择 .yaml 或 .yml 文件')
-    return
+    ElMessage.warning(`请选择 .yaml 或 .yml 文件：${file.name}`)
+    return null
   }
   if (file.size > MAX_FILE_BYTES) {
-    ElMessage.warning('建模文件不能超过 2MB')
-    return
+    ElMessage.warning(`单个建模文件不能超过 2MB：${file.name}`)
+    return null
   }
   try {
     const text = await readTextFile(file)
     if (text.length > MAX_CONTENT_CHARS) {
-      ElMessage.warning('建模文件正文不能超过 2,000,000 字符')
-      return
+      ElMessage.warning(`单个文件正文不能超过 2,000,000 字符：${file.name}`)
+      return null
     }
-    content.value = text
-    sourceName.value = file.name
-    clearPreview()
+    return text
   } catch {
     ElMessage.error(`读取文件失败: ${file.name}`)
+    return null
   }
+}
+
+const handleFileChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const picked = Array.from(input.files || [])
+  input.value = ''
+  if (!picked.length) return
+  const bundleFiles: OntologyModelingBundleFile[] = []
+  let mainFile: { name: string; text: string } | null = null
+  let mainCount = 0
+  for (const file of picked) {
+    const text = await readSelectedFile(file)
+    if (text === null) return
+    if (MAIN_FORMAT_PATTERN.test(text)) {
+      mainCount += 1
+      mainFile = { name: file.name, text }
+      continue
+    }
+    if (!OBJECT_FORMAT_PATTERN.test(text)) {
+      ElMessage.warning(`无法识别建模文件类型：${file.name}`)
+      return
+    }
+    bundleFiles.push({ path: bundleFilePath(file), content: text })
+  }
+  if (mainCount === 0 || !mainFile) {
+    ElMessage.warning('请同时选择主文件（format: chatdata.ontology-modeling）')
+    return
+  }
+  if (mainCount > 1) {
+    ElMessage.warning('一次只能提交一个主文件')
+    return
+  }
+  content.value = mainFile.text
+  sourceName.value = mainFile.name
+  files.value = bundleFiles
+  clearPreview()
 }
 
 const clearContent = () => {
   content.value = ''
+  files.value = []
   sourceName.value = ''
   clearPreview()
 }
 
 const handlePreview = async () => {
   if (!content.value.trim()) {
-    ElMessage.warning('请选择文件或粘贴建模 YAML')
+    ElMessage.warning('请选择文件或粘贴建模 YAML 主文件')
     return
   }
   previewing.value = true
   try {
-    const res = await previewAdminOntologyModeling(content.value)
+    const res = await previewAdminOntologyModeling(content.value, files.value)
     if (res.status !== 'success' || !res.data) {
       ElMessage.error(res.msg || '建模文件预览失败')
       return
     }
     preview.value = res.data
     previewedContent.value = content.value
+    previewedFileSignature.value = fileSignature.value
     if (res.data.can_apply) {
       ElMessage.success(
         res.data.warnings.length ? '预览完成，存在需要确认的警告' : '预览完成，可以导入',
@@ -156,7 +209,7 @@ const handleApply = async () => {
   }
   applying.value = true
   try {
-    const res = await applyAdminOntologyModeling(content.value, current.digest)
+    const res = await applyAdminOntologyModeling(content.value, current.digest, files.value)
     if (res.status !== 'success' || !res.data) {
       ElMessage.error(res.msg || '导入本体建模文件失败')
       return
@@ -192,9 +245,11 @@ const actionText = (action: string) => {
   >
     <div class="max-h-[70vh] overflow-y-auto pr-1">
       <div class="mb-3 rounded-md border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-slate-600">
-        数据源组以 YAML 顶层的
+        数据源组以主文件顶层的
         <code class="mx-1 font-mono text-[11px] text-slate-700">datasource_group_name</code>
-        为准，预览时由平台校验。
+        为准；主文件的
+        <code class="mx-1 font-mono text-[11px] text-slate-700">objects[].ref</code>
+        引用对象文件，可一次多选主文件与全部对象文件。
       </div>
 
       <div class="mb-2 flex flex-wrap items-center gap-2">
@@ -203,18 +258,22 @@ const actionText = (action: string) => {
           :class="{ 'pointer-events-none opacity-50': previewing || applying }"
         >
           <i class="fa-solid fa-file-import text-[10px]"></i>
-          选择 YAML
+          选择 YAML（可多选）
           <input
             type="file"
             accept=".yaml,.yml"
+            multiple
             class="hidden"
             data-testid="ontology-modeling-file"
             @change="handleFileChange"
           />
         </label>
         <span class="min-w-0 flex-1 truncate text-xs text-slate-400">
-          {{ sourceName || '支持 .yaml / .yml，最大 2MB；也可直接粘贴正文' }}
+          {{ sourceName || '支持 .yaml / .yml，单文件最大 2MB；也可直接粘贴主文件正文' }}
         </span>
+        <el-tag v-if="files.length" size="small" effect="plain" type="info">
+          {{ files.length }} 个对象文件
+        </el-tag>
         <el-button
           v-if="content"
           size="small"
@@ -245,7 +304,7 @@ const actionText = (action: string) => {
 
       <div v-if="contentDirty" class="mt-2">
         <el-alert
-          title="文件正文已变化，请重新预览后再导入"
+          title="文件内容已变化，请重新预览后再导入"
           type="warning"
           :closable="false"
           show-icon

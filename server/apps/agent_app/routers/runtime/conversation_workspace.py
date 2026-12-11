@@ -35,6 +35,9 @@ from apps.agent_app.agent_service.workspace.conversation_workspace import (
     read_conversation_workspace_file as read_workspace_file_for_conversation,
 )
 from apps.agent_app.agent_service.workspace.conversation_workspace import (
+    read_conversation_workspace_files as read_workspace_files_for_conversation,
+)
+from apps.agent_app.agent_service.workspace.conversation_workspace import (
     save_conversation_workspace_file as save_workspace_file_for_conversation,
 )
 from auth import get_current_user as _get_current_user
@@ -53,6 +56,12 @@ class ConversationWorkspaceFileSaveRequest(BaseModel):
     path: str = Field(..., min_length=1, max_length=500, description="工作区规范路径")
     content: str = Field(default="", description="完整文件内容")
     expected_mtime: float = Field(..., ge=0, description="读取时的文件修改时间（秒级 Unix 时间戳）")
+
+
+class ConversationWorkspaceFilesReadRequest(BaseModel):
+    """会话工作区批量读取请求。"""
+
+    paths: list[str] = Field(..., min_length=1, max_length=50, description="工作区路径列表，最多 50 个")
 
 
 INTERNAL_WORKSPACE_FILE_PATHS = {"workspace/data_context.json"}
@@ -184,6 +193,45 @@ async def read_conversation_workspace_file(conversation_id: str, path: str, requ
     except Exception as e:
         logger.error(
             "读取会话工作区文件失败: conversation_id=%s path=%s error=%s", conversation_id, path, e, exc_info=True
+        )
+        return business_response(
+            msg="读取工作区文件失败，请稍后重试", code=ErrorCode.CHATDATA_WORKSPACE_FILE_READ_FAILED, status="error"
+        )
+
+
+@router.post("/conversations/{conversation_id}/workspace-files/contents")
+async def read_conversation_workspace_files_batch(
+    conversation_id: str,
+    payload: ConversationWorkspaceFilesReadRequest,
+    request: Request,
+) -> JSONResponse:
+    """批量读取 ChatData 会话工作区文本文件（单文件失败只进 missing）。"""
+    try:
+        current_user = _get_current_user(request)
+        if not await can_access_conversation_workspace(conversation_id, str(current_user.user_id)):
+            return business_response(msg="对话不存在或无权访问", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
+        blocked = [path for path in payload.paths if _is_internal_workspace_file(path)]
+        requested = [path for path in payload.paths if not _is_internal_workspace_file(path)]
+        result = await read_workspace_files_for_conversation(
+            conversation_id,
+            user_id=str(current_user.user_id),
+            paths=requested,
+        )
+        return business_response(
+            data={"contents": result["contents"], "missing": [*blocked, *result["missing"]]},
+            msg="获取成功",
+        )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_BAD_REQUEST, status="error")
+    except Exception as e:
+        logger.error(
+            "批量读取会话工作区文件失败: conversation_id=%s count=%s error=%s",
+            conversation_id,
+            len(payload.paths),
+            e,
+            exc_info=True,
         )
         return business_response(
             msg="读取工作区文件失败，请稍后重试", code=ErrorCode.CHATDATA_WORKSPACE_FILE_READ_FAILED, status="error"

@@ -1,0 +1,27 @@
+format: chatdata.ontology-object
+schema_version: 1
+object:
+  import_mode: auto
+  object_type_name: customer
+  display_name: 客户
+  description: 下单客户
+  write_mode: read_only
+  physical_source:
+    source_type: mysql
+    database: fxcjg_ai
+    table: customers
+  identifier_properties: [customer_id]
+  title_property: customer_name
+  properties:
+    - property_name: customer_id
+      display_name: 客户ID
+      value_type: Integer
+      physical_column: customer_id
+    - property_name: customer_name
+      display_name: 客户名称
+      value_type: String
+      physical_column: name
+    - property_name: level
+      display_name: 客户等级
+      value_type: String
+      physical_column: level

@@ -28,6 +28,7 @@ from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_run
 from apps.chat_data_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
 from bootstrap import initialize_chat_data_app  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware
+from middleware.body_limit import OntologyModelingBodyLimitMiddleware
 from utils.checkpoint import probe_checkpoint_health, setup_checkpointer
 from utils.database import get_engine  # noqa: E402
 from utils.logger import get_logger
@@ -133,6 +134,7 @@ app.add_exception_handler(RequestValidationError, chatdata_validation_exception_
 # add_middleware 后加的在外层：CORS 必须最外层，保证异常/错误响应也带 CORS 头。
 app.add_middleware(_MCPGZipMiddleware, minimum_size=1000)
 app.add_middleware(APIAccessLogMiddleware)
+app.add_middleware(OntologyModelingBodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,

@@ -1,0 +1,89 @@
+# 建模 bundle 契约速查
+
+字段语义以 `SKILL.md` 为准，这里只给可直接复制的骨架与自检清单。
+
+## 目录骨架
+
+```text
+<domain>-ontology/
+├── main.yaml
+└── objects/
+    ├── <object_a>.yaml
+    └── <object_b>.yaml
+```
+
+## 主文件骨架
+
+```yaml
+format: chatdata.ontology-modeling
+schema_version: 1
+datasource_group_name: <数据源组名>
+ontology:
+  ontology_name: <ontology_api_name>
+  display_name: <本体中文名>
+  description: <可选说明>
+objects:
+  - ref: objects/<object_a>.yaml
+  - ref: objects/<object_b>.yaml
+relations:
+  - import_mode: auto
+    relation_type_name: <relation_api_name>
+    from_object_type_name: <object_a>
+    to_object_type_name: <object_b>
+    multiplicity: many_to_one
+    from_columns: [<object_a 的关联列>]
+    to_columns: [<object_b 的关联列>]
+```
+
+## 对象文件骨架
+
+```yaml
+format: chatdata.ontology-object
+schema_version: 1
+object:
+  import_mode: auto
+  object_type_name: <object_api_name>
+  display_name: <对象中文名>
+  description: <可选说明>
+  write_mode: read_only
+  physical_source:
+    source_type: mysql
+    database: <库名>
+    table: <表或 View 名>
+  identifier_properties: [<标识属性>]
+  title_property: <标题属性>
+  properties:
+    - property_name: <属性 API 名>
+      display_name: <属性中文名>
+      value_type: String
+      physical_column: <物理列名>
+    - property_name: <派生属性 API 名>
+      display_name: <派生属性中文名>
+      value_type: Decimal
+      derivation:
+        kind: expression
+        expression: <当前行表达式>
+    - property_name: <枚举属性 API 名>
+      display_name: <枚举属性中文名>
+      value_type: enum
+      enum_ref: <全局枚举名 或 业务域:枚举名>
+      physical_column: <承载编码的物理列名>
+```
+
+枚举属性只引用平台全局枚举（`enum_ref`），不在建模文件里重复维护枚举值；派生属性不能是枚举属性。
+
+## 平台预览与导入
+
+- 后台入口：本体建模页「导入本体建模文件」，可一次多选 `main.yaml` 与全部 `objects/*.yaml`。
+- 预览会校验：数据源组是否存在、物理表/View 是否匹配、物理表是否被其它对象占用、属性列是否存在、关系两端是否可用。
+- 预览返回摘要（digest）用于锁定文件内容；预览后修改任一文件都必须重新预览。
+- 应用是单事务：任一对象、绑定或关系失败则整体回滚。
+
+## 自检清单
+
+1. 每个对象文件只有一个 `object`，且 `format` 为 `chatdata.ontology-object`。
+2. 主文件每个 `ref` 都指向已交付的对象文件，路径是相对路径且无 `..`。
+3. 对象名、关系名不重复；没有两个对象映射同一张物理表。
+4. 每个对象的标识键、标题属性都在 `properties` 里，且不是派生属性。
+5. 关系两端对象都在 bundle 内，`from_columns` 与 `to_columns` 等长。
+6. YAML 无重复键、无 Tab 缩进；单文件不超 2,000,000 字符。

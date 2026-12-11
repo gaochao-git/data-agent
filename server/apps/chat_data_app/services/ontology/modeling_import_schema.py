@@ -10,19 +10,27 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 FORMAT_NAME = "chatdata.ontology-modeling"
+OBJECT_FORMAT_NAME = "chatdata.ontology-object"
 SCHEMA_VERSION = 1
 MAX_DOCUMENT_CHARS = 2_000_000
 MAX_OBJECTS = 200
 MAX_PROPERTIES_PER_OBJECT = 500
 MAX_RELATIONS = 500
+MAX_OBJECT_FILES = MAX_OBJECTS
+MAX_OBJECT_FILE_CHARS = MAX_DOCUMENT_CHARS
+MAX_BUNDLE_TOTAL_CHARS = 10_000_000
+MAX_OBJECT_REF_CHARS = 256
 API_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{1,128}$")
+ENUM_REF_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?::[A-Za-z0-9_]+)?$")
 ONTOLOGY_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+WINDOWS_DRIVE_PATTERN = re.compile(r"^[A-Za-z]:")
 
 
 class ModelingImportError(ValueError):
@@ -66,13 +74,18 @@ class ImportExpressionDerivation(StrictModel):
 
 
 class ImportProperty(StrictModel):
-    """对象属性；存储属性必须给出物理列，派生属性不得给列。"""
+    """对象属性；存储属性必须给出物理列，派生属性不得给列。
+
+    枚举属性的取值不在建模文件里重复维护：只引用平台全局枚举（`enum_ref`），
+    枚举值由全局枚举/物理列数据字典提供，避免出现第二份口径。
+    """
 
     property_name: str
     display_name: str = Field(default="", max_length=128)
     description: str = Field(default="", max_length=1024)
-    value_type: Literal["String", "Integer", "Decimal", "Boolean", "Date", "DateTime"] = "String"
+    value_type: Literal["String", "Integer", "Decimal", "Boolean", "Date", "DateTime", "enum"] = "String"
     physical_column: str | None = Field(default=None, max_length=128)
+    enum_ref: str | None = Field(default=None, max_length=128)
     derivation: ImportExpressionDerivation | None = None
 
     @field_validator("property_name")
@@ -92,21 +105,37 @@ class ImportProperty(StrictModel):
             raise ValueError("physical_column 必须非空且不超过 128 字符")
         return normalized
 
+    @field_validator("enum_ref")
+    @classmethod
+    def validate_enum_ref(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        normalized = value.strip()
+        if not ENUM_REF_PATTERN.fullmatch(normalized):
+            raise ValueError("enum_ref 仅允许字母、数字、下划线，业务域用冒号分隔，长度 1-128")
+        return normalized
+
     @model_validator(mode="after")
     def validate_storage_or_derived(self) -> ImportProperty:
         if self.derivation is not None:
             if self.physical_column is not None:
                 raise ValueError(f"派生属性 {self.property_name} 不能指定 physical_column")
+            if self.value_type == "enum" or self.enum_ref is not None:
+                raise ValueError(f"派生属性 {self.property_name} 不能是枚举属性")
             return self
         if self.physical_column is None:
             raise ValueError(f"存储属性 {self.property_name} 必须指定 physical_column")
+        if self.value_type == "enum" and self.enum_ref is None:
+            raise ValueError(f"枚举属性 {self.property_name} 必须指定 enum_ref")
+        if self.value_type != "enum" and self.enum_ref is not None:
+            raise ValueError(f"属性 {self.property_name} 声明了 enum_ref，value_type 必须是 enum")
         return self
 
 
 class ImportObject(StrictModel):
     """物理表支撑的本体对象类型。"""
 
-    action: Literal["create", "update", "reuse", "auto"]
+    import_mode: Literal["create", "update", "reuse", "auto"]
     object_type_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1024)
@@ -115,6 +144,14 @@ class ImportObject(StrictModel):
     identifier_properties: list[str] = Field(..., min_length=1, max_length=20)
     title_property: str | None = Field(default=None, max_length=128)
     properties: list[ImportProperty] = Field(..., min_length=1, max_length=MAX_PROPERTIES_PER_OBJECT)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_legacy_action_field(cls, data: Any) -> Any:
+        """`action` 在同一领域已指本体动作，导入处置方式统一用 import_mode，旧字段给出明确改名提示。"""
+        if isinstance(data, dict) and "action" in data:
+            raise ValueError("字段 action 已更名为 import_mode，请修改建模文件")
+        return data
 
     @field_validator("object_type_name")
     @classmethod
@@ -164,10 +201,45 @@ class ImportObject(StrictModel):
         return self
 
 
+def _normalize_object_ref(value: str) -> str:
+    """对象文件引用只接受 bundle 内相对路径，拒绝任何可越出 bundle 的写法。"""
+    raw = str(value or "").strip()
+    if not raw:
+        raise ModelingImportError("对象文件引用 ref 不能为空")
+    if len(raw) > MAX_OBJECT_REF_CHARS:
+        raise ModelingImportError(f"对象文件引用 ref 不能超过 {MAX_OBJECT_REF_CHARS} 字符")
+    if "\\" in raw or raw.startswith("/") or raw.startswith("~") or WINDOWS_DRIVE_PATTERN.match(raw):
+        raise ModelingImportError(f"对象文件引用 ref 必须是相对路径: {raw}")
+    if any(segment in {"", ".", ".."} for segment in raw.split("/")):
+        raise ModelingImportError(f"对象文件引用 ref 不能包含空段、. 或 ..: {raw}")
+    if not raw.lower().endswith((".yaml", ".yml")):
+        raise ModelingImportError(f"对象文件引用 ref 必须是 .yaml 或 .yml: {raw}")
+    return raw
+
+
+class ImportObjectRef(StrictModel):
+    """主文件里的对象文件引用；对象完整定义在被引用的对象文件内。"""
+
+    ref: str = Field(..., min_length=1, max_length=MAX_OBJECT_REF_CHARS)
+
+    @field_validator("ref")
+    @classmethod
+    def validate_ref(cls, value: str) -> str:
+        return _normalize_object_ref(value)
+
+
+class OntologyObjectDocument(StrictModel):
+    """单个对象的完整定义文件；一个对象只由一个文件定义。"""
+
+    format: Literal["chatdata.ontology-object"]
+    schema_version: Literal[1]
+    object: ImportObject
+
+
 class ImportRelation(StrictModel):
     """对象类型之间的关系定义。"""
 
-    action: Literal["create", "update", "reuse", "auto"]
+    import_mode: Literal["create", "update", "reuse", "auto"]
     relation_type_name: str
     from_object_type_name: str
     to_object_type_name: str
@@ -179,6 +251,13 @@ class ImportRelation(StrictModel):
     from_verbalize: str = Field(default="", max_length=512)
     to_verbalize: str = Field(default="", max_length=512)
     description: str = Field(default="", max_length=1024)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_legacy_action_field(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "action" in data:
+            raise ValueError("字段 action 已更名为 import_mode，请修改建模文件")
+        return data
 
     @field_validator("relation_type_name", "from_object_type_name", "to_object_type_name")
     @classmethod
@@ -276,42 +355,141 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
-def parse_modeling_document(content: str) -> OntologyModelingDocument:
-    """解析并严格校验 YAML 文件。"""
+def _ensure_document_text(content: str, label: str = "建模文件") -> str:
     text = str(content or "")
     if not text.strip():
-        raise ModelingImportError("建模文件不能为空")
+        raise ModelingImportError(f"{label}不能为空")
     if len(text) > MAX_DOCUMENT_CHARS:
-        raise ModelingImportError(f"建模文件不能超过 {MAX_DOCUMENT_CHARS // (1024 * 1024)}MB")
+        raise ModelingImportError(f"{label}不能超过 {MAX_DOCUMENT_CHARS // (1024 * 1024)}MB")
+    return text
+
+
+def _load_yaml_mapping(text: str, label: str = "建模文件") -> Any:
     try:
-        payload = yaml.load(text, Loader=_UniqueKeySafeLoader)
+        return yaml.load(text, Loader=_UniqueKeySafeLoader)
     except ModelingImportError:
         raise
     except yaml.YAMLError as exc:
-        raise ModelingImportError(f"YAML 解析失败: {exc}") from exc
+        raise ModelingImportError(f"{label} YAML 解析失败: {exc}") from exc
+
+
+def _format_validation_errors(exc: ValidationError) -> str:
+    errors = []
+    for item in exc.errors(include_url=False):
+        location = ".".join(str(part) for part in item.get("loc") or ())
+        errors.append(f"{location}: {item.get('msg')}")
+    return "；".join(errors[:20])
+
+
+def _normalize_bundle_files(files: Mapping[str, str] | None) -> dict[str, str]:
+    """校验 bundle 附带的文件集合；这里不做路径拼接，只按提交的键查找。"""
+    if not files:
+        return {}
+    if len(files) > MAX_OBJECT_FILES:
+        raise ModelingImportError(f"一次最多提交 {MAX_OBJECT_FILES} 个对象文件")
+    normalized: dict[str, str] = {}
+    total_chars = 0
+    for raw_path, raw_content in files.items():
+        path = str(raw_path or "").strip()
+        text = str(raw_content or "")
+        if not path:
+            raise ModelingImportError("对象文件路径不能为空")
+        if len(text) > MAX_OBJECT_FILE_CHARS:
+            raise ModelingImportError(f"对象文件 {path} 不能超过 {MAX_OBJECT_FILE_CHARS} 字符")
+        total_chars += len(text)
+        normalized[path] = text
+    if total_chars > MAX_BUNDLE_TOTAL_CHARS:
+        raise ModelingImportError(f"对象文件总大小不能超过 {MAX_BUNDLE_TOTAL_CHARS} 字符")
+    return normalized
+
+
+def _resolve_object_ref_file(ref: str, files: Mapping[str, str]) -> str:
+    """优先按相对路径匹配；只提交了文件名时按唯一同名文件回退。"""
+    if ref in files:
+        return files[ref]
+    basename = ref.rsplit("/", 1)[-1]
+    candidates = sorted(path for path in files if path.rsplit("/", 1)[-1] == basename)
+    if not candidates:
+        raise ModelingImportError(f"对象文件未提交: {ref}")
+    if len(candidates) > 1:
+        raise ModelingImportError(f"对象文件引用 {ref} 存在多个同名文件: {', '.join(candidates)}")
+    return files[candidates[0]]
+
+
+def parse_object_document(content: str, *, source: str = "") -> ImportObject:
+    """解析单个对象文件；source 仅用于报错定位。"""
+    label = f"对象文件 {source}" if source else "对象文件"
+    payload = _load_yaml_mapping(_ensure_document_text(content, label), label)
+    if not isinstance(payload, dict):
+        raise ModelingImportError(f"{label} 根节点必须是对象")
+    try:
+        document = OntologyObjectDocument.model_validate(payload)
+    except ValidationError as exc:
+        raise ModelingImportError(f"{label} 不符合对象文件契约: {_format_validation_errors(exc)}") from exc
+    return document.object
+
+
+def _merge_object_refs(payload: dict[str, Any], files: Mapping[str, str]) -> dict[str, Any]:
+    """把主文件 objects 中的 ref 展开成对象完整定义；其余条目原样保留。"""
+    if payload.get("format") == OBJECT_FORMAT_NAME:
+        raise ModelingImportError("提交的正文是单个对象文件；主文件必须是 chatdata.ontology-modeling")
+    entries = payload.get("objects")
+    if not isinstance(entries, list) or not entries:
+        return payload
+    merged: list[Any] = []
+    used_refs: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or "ref" not in entry:
+            merged.append(entry)
+            continue
+        try:
+            ref = ImportObjectRef.model_validate(entry).ref
+        except ValidationError as exc:
+            raise ModelingImportError(f"对象引用不符合契约: {_format_validation_errors(exc)}") from exc
+        if ref in used_refs:
+            raise ModelingImportError(f"对象文件被重复引用: {ref}")
+        used_refs.add(ref)
+        resolved = parse_object_document(_resolve_object_ref_file(ref, files), source=ref)
+        merged.append(resolved.model_dump(mode="json", exclude_none=True))
+    return {**payload, "objects": merged}
+
+
+def parse_modeling_document(
+    content: str,
+    files: Mapping[str, str] | None = None,
+) -> OntologyModelingDocument:
+    """解析并严格校验主文件；files 为 bundle 中被主文件引用的对象文件正文。"""
+    payload = _load_yaml_mapping(_ensure_document_text(content))
     if not isinstance(payload, dict):
         raise ModelingImportError("建模文件根节点必须是对象")
+    merged = _merge_object_refs(payload, _normalize_bundle_files(files))
     try:
-        return OntologyModelingDocument.model_validate(payload)
+        return OntologyModelingDocument.model_validate(merged)
     except ValidationError as exc:
-        errors = []
-        for item in exc.errors(include_url=False):
-            location = ".".join(str(part) for part in item.get("loc") or ())
-            errors.append(f"{location}: {item.get('msg')}")
-        raise ModelingImportError("建模文件不符合契约: " + "；".join(errors[:20])) from exc
+        raise ModelingImportError("建模文件不符合契约: " + _format_validation_errors(exc)) from exc
 
 
-def validate_modeling_content(content: str) -> OntologyModelingDocument:
+def validate_modeling_content(
+    content: str,
+    files: Mapping[str, str] | None = None,
+) -> OntologyModelingDocument:
     """公共入口别名，便于调用方表达“校验文件”。"""
-    return parse_modeling_document(content)
+    return parse_modeling_document(content, files)
 
 
 __all__ = [
     "FORMAT_NAME",
+    "MAX_BUNDLE_TOTAL_CHARS",
     "MAX_DOCUMENT_CHARS",
+    "MAX_OBJECT_FILES",
+    "MAX_OBJECT_FILE_CHARS",
+    "OBJECT_FORMAT_NAME",
     "SCHEMA_VERSION",
+    "ImportObjectRef",
     "ModelingImportError",
     "OntologyModelingDocument",
+    "OntologyObjectDocument",
     "parse_modeling_document",
+    "parse_object_document",
     "validate_modeling_content",
 ]

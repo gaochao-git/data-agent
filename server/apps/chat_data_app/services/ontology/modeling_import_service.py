@@ -6,13 +6,16 @@ import copy
 import hashlib
 import hmac
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from utils.logger import get_logger
 
 from ...daos.dao_session import transaction_scope
+from ...daos.meta_global_enum_dao import _split_enum_ref
 from ...daos.ontology_dao import OntologyDao
 from ..datasource.manager import get_datasource_manager
+from ..meta.global_enum_service import MetaGlobalEnumNotFoundError, global_enum_service
 from .derivation_expression import DerivationExpressionError, validate_expression_binding
 from .modeling_import_schema import (
     ImportObject,
@@ -37,7 +40,7 @@ def _text(value: Any) -> str:
 
 def _resolved_action(item: Any, plans: dict[str, dict[str, Any]], name_attr: str) -> str:
     name = _text(getattr(item, name_attr, ""))
-    return _text((plans.get(name) or {}).get("action")) or _text(getattr(item, "action", ""))
+    return _text((plans.get(name) or {}).get("action")) or _text(getattr(item, "import_mode", ""))
 
 
 def _resolved_action_counts(
@@ -111,9 +114,10 @@ class OntologyModelingImportService:
     async def preview_async(
         self,
         content: str,
+        files: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """解析文件并返回完整预览；有阻断项时仍返回预览而不写库。"""
-        document = parse_modeling_document(content)
+        document = parse_modeling_document(content, files)
         plan = await self._build_plan_async(document)
         return self._preview_payload(plan)
 
@@ -124,9 +128,10 @@ class OntologyModelingImportService:
         expected_digest: str,
         operator: str = "",
         operator_name: str = "",
+        files: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """校验预览摘要后，在一个事务内应用。"""
-        document = parse_modeling_document(content)
+        document = parse_modeling_document(content, files)
         plan = await self._build_plan_async(document)
         self._validate_apply_request(plan, expected_digest)
         async with transaction_scope():
@@ -334,6 +339,7 @@ class OntologyModelingImportService:
             )
             await self._validate_object_plan_async(plan, blocking=blocking)
             plans[item.object_type_name] = plan
+        await self._validate_property_enums_async(plans, blocking=blocking)
         return plans
 
     @classmethod
@@ -405,7 +411,7 @@ class OntologyModelingImportService:
         ontology_id: Any,
         group_id: str,
     ) -> dict[str, Any]:
-        action = "reuse" if item.action == "auto" and existing is not None else item.action
+        action = "reuse" if item.import_mode == "auto" and existing is not None else item.import_mode
         if action == "auto":
             action = "create"
         return {
@@ -431,7 +437,7 @@ class OntologyModelingImportService:
     ) -> dict[str, Any]:
         properties = [self._property_payload(item, prop) for prop in item.properties]
         return {
-            "action": item.action,
+            "action": item.import_mode,
             "item": item,
             "existing": existing,
             "ontology_id": int(ontology_id) if ontology_id else None,
@@ -443,8 +449,8 @@ class OntologyModelingImportService:
                 "write_mode": item.write_mode,
                 **({"ontology_id": int(ontology_id)} if ontology_id else {}),
                 "properties": properties,
-                "allow_overwrite": item.action == "update",
-                "confirm_destructive": item.action == "update",
+                "allow_overwrite": item.import_mode == "update",
+                "confirm_destructive": item.import_mode == "update",
             },
             "column_mappings": {},
             "blocked": False,
@@ -457,6 +463,7 @@ class OntologyModelingImportService:
             "display_name": prop.display_name,
             "description": prop.description,
             "value_type": prop.value_type,
+            "enum_ref": prop.enum_ref,
             "is_identifier": prop.property_name in item.identifier_properties,
             "is_title": prop.property_name == item.title_property,
             "derivation": prop.derivation.model_dump(mode="json") if prop.derivation else None,
@@ -488,7 +495,7 @@ class OntologyModelingImportService:
     @staticmethod
     def _resolve_object_plan_action(plan: dict[str, Any]) -> None:
         item: ImportObject = plan["item"]
-        action = item.action
+        action = item.import_mode
         if action == "auto":
             action = "create" if plan["existing"] is None else "reuse"
         plan["action"] = action
@@ -507,12 +514,12 @@ class OntologyModelingImportService:
         action: str | None = None,
     ) -> None:
         name = getattr(item, "object_type_name", "") or getattr(item, "relation_type_name", "")
-        resolved_action = action or item.action
+        resolved_action = action or item.import_mode
         if resolved_action == "create" and existing is not None:
             blocking.append(
                 _issue(
                     "CREATE_CONFLICT",
-                    f"{label}已存在: {name}；如需修改请显式使用 action: update",
+                    f"{label}已存在: {name}；如需修改请显式使用 import_mode: update",
                     subject=name,
                 )
             )
@@ -556,7 +563,8 @@ class OntologyModelingImportService:
             plan["column_mappings"][prop.property_name] = prop.physical_column
             physical_type = _column_type(column)
             expected_type = _physical_value_type(physical_type)
-            if expected_type and expected_type != prop.value_type:
+            # 枚举属性按平台全局枚举取语义，物理列是承载编码的普通列，不做类型对齐
+            if expected_type and prop.value_type != "enum" and expected_type != prop.value_type:
                 blocking.append(
                     _issue(
                         "PROPERTY_TYPE_MISMATCH",
@@ -575,6 +583,41 @@ class OntologyModelingImportService:
                     subject=item.object_type_name,
                 )
             )
+
+    async def _validate_property_enums_async(
+        self,
+        plans: dict[str, dict[str, Any]],
+        *,
+        blocking: list[dict[str, str]],
+    ) -> None:
+        """枚举属性只引用平台全局枚举：预览阶段确认枚举存在，同一枚举只查一次。"""
+        resolved: dict[str, dict[str, Any] | None] = {}
+        for plan in plans.values():
+            if plan.get("table") is None:
+                continue
+            item: ImportObject = plan["item"]
+            for prop in item.properties:
+                if prop.enum_ref is None:
+                    continue
+                if prop.enum_ref not in resolved:
+                    resolved[prop.enum_ref] = await self._fetch_enum_async(prop.enum_ref)
+                if resolved[prop.enum_ref] is None:
+                    blocking.append(
+                        _issue(
+                            "PROPERTY_ENUM_NOT_FOUND",
+                            f"对象 {item.object_type_name} 的属性 {prop.property_name} "
+                            f"引用的全局枚举不存在: {prop.enum_ref}",
+                            subject=item.object_type_name,
+                        )
+                    )
+
+    @staticmethod
+    async def _fetch_enum_async(enum_ref: str) -> dict[str, Any] | None:
+        try:
+            domain, name = _split_enum_ref(enum_ref)
+            return await global_enum_service.get_enum_async(name, domain)
+        except MetaGlobalEnumNotFoundError:
+            return None
 
     async def _validate_table_occupancy_async(
         self,
@@ -723,7 +766,7 @@ class OntologyModelingImportService:
                 existing,
                 "关系类型",
                 blocking,
-                action=_text(plan.get("action")) or item.action,
+                action=_text(plan.get("action")) or item.import_mode,
             )
             self._validate_relation_columns(item, object_plans, blocking)
             if plan["action"] == "reuse" and existing is not None:
@@ -750,7 +793,7 @@ class OntologyModelingImportService:
     @staticmethod
     def _relation_plan(item: ImportRelation, existing: dict[str, Any] | None) -> dict[str, Any]:
         return {
-            "action": item.action,
+            "action": item.import_mode,
             "item": item,
             "existing": existing,
             "payload": {
@@ -764,15 +807,15 @@ class OntologyModelingImportService:
                 "from_verbalize": item.from_verbalize,
                 "to_verbalize": item.to_verbalize,
                 "description": item.description,
-                "allow_overwrite": item.action == "update",
-                "confirm_destructive": item.action == "update",
+                "allow_overwrite": item.import_mode == "update",
+                "confirm_destructive": item.import_mode == "update",
             },
         }
 
     @staticmethod
     def _resolve_relation_plan_action(plan: dict[str, Any]) -> None:
         item: ImportRelation = plan["item"]
-        action = item.action
+        action = item.import_mode
         if action == "auto":
             action = "create" if plan["existing"] is None else "reuse"
         plan["action"] = action
@@ -847,7 +890,7 @@ class OntologyModelingImportService:
             objects.append(
                 {
                     "action": _resolved_action(item, object_plans, "object_type_name"),
-                    "declared_action": item.action,
+                    "declared_action": item.import_mode,
                     "object_type_name": item.object_type_name,
                     "display_name": item.display_name,
                     "physical_source": item.physical_source.model_dump(mode="json"),
@@ -871,7 +914,7 @@ class OntologyModelingImportService:
             relations.append(
                 {
                     "action": _resolved_action(item, relation_plans, "relation_type_name"),
-                    "declared_action": item.action,
+                    "declared_action": item.import_mode,
                     "relation_type_name": item.relation_type_name,
                     "from_object_type_name": item.from_object_type_name,
                     "to_object_type_name": item.to_object_type_name,
@@ -1049,6 +1092,7 @@ def _existing_property_signature(existing: dict[str, Any]) -> dict[str, dict[str
             "display_name": _text(item.get("display_name")),
             "description": _text(item.get("description")),
             "value_type": _text(item.get("value_type")),
+            "enum_ref": _text(item.get("enum_ref")) or None,
             "is_identifier": bool(item.get("is_identifier")),
             "is_title": bool(item.get("is_title")),
             "derivation": item.get("derivation"),
@@ -1063,6 +1107,7 @@ def _import_property_signature(item: ImportObject) -> dict[str, dict[str, Any]]:
             "display_name": prop.display_name,
             "description": prop.description,
             "value_type": prop.value_type,
+            "enum_ref": prop.enum_ref,
             "is_identifier": prop.property_name in item.identifier_properties,
             "is_title": prop.property_name == item.title_property,
             "derivation": prop.derivation.model_dump(mode="json") if prop.derivation else None,
