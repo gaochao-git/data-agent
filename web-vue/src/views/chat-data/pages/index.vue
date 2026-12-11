@@ -57,6 +57,7 @@ const DEFAULT_MODE_LABELS: Record<ViewMode, string> = {
   editor: 'SQL查询',
   dashboard: '数据看板',
   metricConfig: '语义模型配置',
+  admin: '后台管理',
 }
 
 const resolveModeLabels = (): Record<ViewMode, string> => {
@@ -74,6 +75,7 @@ const resolveModeLabels = (): Record<ViewMode, string> => {
     editor: labels.editor.trim(),
     dashboard: labels.dashboard.trim(),
     metricConfig: labels.metricConfig?.trim() || DEFAULT_MODE_LABELS.metricConfig,
+    admin: labels.admin?.trim() || DEFAULT_MODE_LABELS.admin,
   }
 }
 
@@ -120,8 +122,7 @@ const noMatchedDatasourceDesc = computed(() => {
   return '请在数据源管理中添加可用数据源'
 })
 
-// 后台管理弹窗
-const showAdminModal = ref(false)
+// 后台管理页签：与数据看板并列，正文用整页宽度（原侧栏小弹窗空间不足）
 const canManageAdmin = computed(() => {
   const permissions = userStore.permissions || []
   return permissions.includes('*:*:*') || permissions.includes('agents:chatData:admin')
@@ -130,7 +131,7 @@ const canManageDatasource = canManageAdmin
 
 const openDatasourceManager = () => {
   if (!canManageAdmin.value) return
-  showAdminModal.value = true
+  changeMode('admin')
 }
 
 // 后台改了表分组/表业务说明/字段字典后，本地 schema 缓存必须失效并重拉，
@@ -150,11 +151,9 @@ const reloadDatasourceSchemaAfterAdminChange = async () => {
 const handleAdminDatasourcesUpdated = () => {
   void loadDatasources()
   void reloadDatasourceSchemaAfterAdminChange()
+  // 项目/数据源可能被后台改动，回到智能问数时按最新配置刷新项目列表
+  conversationRef.value?.reloadProjects()
 }
-
-watch(showAdminModal, (visible) => {
-  if (!visible) conversationRef.value?.reloadProjects()
-})
 
 const applyDatasourceFilters = (allDatasources: DataSource[]): DataSource[] => {
   const parentName = parentComponentName.value
@@ -177,13 +176,20 @@ const resolveDefaultDatasourceId = (items: DataSource[]) => {
 const { load: loadModelOptions, userSemanticModelEnabled: canCreateUserSemanticModel } = useModelOptions()
 
 // 模式列表
-const allModes = computed(() => ([
-  { key: 'conversation' as ViewMode, label: modeLabels.value.conversation },
-  { key: 'builder' as ViewMode, label: modeLabels.value.builder },
-  { key: 'editor' as ViewMode, label: modeLabels.value.editor },
-  { key: 'dashboard' as ViewMode, label: modeLabels.value.dashboard },
-  { key: 'metricConfig' as ViewMode, label: modeLabels.value.metricConfig },
-]))
+const allModes = computed(() => {
+  const modes = [
+    { key: 'conversation' as ViewMode, label: modeLabels.value.conversation },
+    { key: 'builder' as ViewMode, label: modeLabels.value.builder },
+    { key: 'editor' as ViewMode, label: modeLabels.value.editor },
+    { key: 'dashboard' as ViewMode, label: modeLabels.value.dashboard },
+  ]
+  // 后台管理紧跟数据看板：作为独立页签使用整页宽度，不再挤在侧栏弹窗里。
+  if (canManageAdmin.value) {
+    modes.push({ key: 'admin' as ViewMode, label: modeLabels.value.admin })
+  }
+  modes.push({ key: 'metricConfig' as ViewMode, label: modeLabels.value.metricConfig })
+  return modes
+})
 
 // 过滤隐藏模式：宿主 hideTabs + 语义模型入口开关（关闭时整页签隐藏）
 const visibleModes = computed(() =>
@@ -203,10 +209,12 @@ const editorMounted = ref(viewMode.value === 'editor')
 const dashboardMounted = ref(viewMode.value === 'dashboard')
 const dashboardEditorMounted = ref(viewMode.value === 'dashboard')
 const metricConfigMounted = ref(viewMode.value === 'metricConfig')
+const adminMounted = ref(viewMode.value === 'admin')
 
 // 切换模式
 const changeMode = (mode: ViewMode) => {
   if (!visibleModes.value.some(item => item.key === mode)) return
+  if (mode === 'admin') adminMounted.value = true
   viewMode.value = mode
 }
 
@@ -742,7 +750,7 @@ const showSidebarContextBar = computed(() => (
 
 const showSidebarFooter = computed(() => {
   if (viewMode.value === 'dashboard') return false
-  return showSidebarContextBar.value || canManageDatasource.value
+  return showSidebarContextBar.value
 })
 
 watch(selectedDatasourceId, () => {
@@ -890,7 +898,7 @@ onMounted(async () => {
     <!-- 高度 = 视口 - 主项目头部(导航栏50+标签栏32=82px)，按实际调整 -->
     <el-config-provider :locale="zhCn">
     <!-- 未匹配数据源整页空态（默认关闭，见 SHOW_NO_DATASOURCE_EMPTY_PAGE 注释；页面改为常显+入口守卫） -->
-    <div v-if="isNoDatasourceEmptyPage" class="flex-1 flex items-center justify-center">
+    <div v-if="isNoDatasourceEmptyPage && viewMode !== 'admin'" class="flex-1 flex items-center justify-center">
       <div class="text-center text-gray-400">
         <i class="fa-solid fa-database text-4xl mb-4 block"></i>
         <p class="text-sm">{{ noMatchedDatasourceTitle }}</p>
@@ -906,8 +914,8 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 顶部工具栏 -->
-    <div v-if="!isNoDatasourceEmptyPage" class="h-10 px-5 flex items-end bg-[#EEF1F5] border-b border-[#B8C1CE]">
+    <!-- 顶部工具栏：无匹配数据源时也保留后台管理页签的切换入口 -->
+    <div v-if="!isNoDatasourceEmptyPage || viewMode === 'admin'" class="h-10 px-5 flex items-end bg-[#EEF1F5] border-b border-[#B8C1CE]">
       <div class="flex items-center justify-between w-full min-w-0">
         <div class="mode-trapezoid shrink-0">
           <button
@@ -994,6 +1002,21 @@ onMounted(async () => {
       </div>
     </div>
 
+    <!-- 后台管理：独立页签承载，正文占满整页宽度（原侧栏小弹窗空间不足） -->
+    <div
+      v-if="adminMounted"
+      v-show="viewMode === 'admin'"
+      class="overflow-hidden bg-[#F5F7FA] px-5 pb-4 pt-3"
+      :class="{ 'select-none': isResizingSidebar }"
+      style="height: calc(100vh - 130px)"
+    >
+      <ChatDataAdminManager
+        inline
+        :model-value="true"
+        @datasources-updated="handleAdminDatasourcesUpdated"
+      />
+    </div>
+
     <!-- 智能问数对话工作区（独立组件，保持存活以承载流式 Run） -->
     <ChatDataConversation
       v-if="!isNoDatasourceEmptyPage"
@@ -1012,7 +1035,7 @@ onMounted(async () => {
     />
 
     <!-- 下方内容区（82px 头部 + 48px 工具栏 = 130px） -->
-    <div v-if="!isNoDatasourceEmptyPage" v-show="viewMode !== 'metricConfig' && viewMode !== 'conversation'" class="flex overflow-hidden" :class="{ 'select-none': isResizingSidebar }" style="height: calc(100vh - 130px)">
+    <div v-if="!isNoDatasourceEmptyPage" v-show="viewMode !== 'metricConfig' && viewMode !== 'conversation' && viewMode !== 'admin'" class="flex overflow-hidden" :class="{ 'select-none': isResizingSidebar }" style="height: calc(100vh - 130px)">
       <!-- 左侧：公用侧边栏 -->
       <!-- 折叠态：窄条（32px）。与展开态右缘悬浮轨道同构：按钮悬挂在条外缘顶部（top-1），
            Tab 从 pt-8 起——两种状态下 Tab 的垂直位置完全一致（横向跟随侧栏边界） -->
@@ -1126,35 +1149,16 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- 底部：统一上下文选择 / 数据源组管理
-               两者并存时并成一体控件组（外框统一圆角/描边/阴影，中间 1px 分隔），
-               避免两个各自带边框的独立按钮并排产生割裂感 -->
+          <!-- 底部：统一上下文选择（后台管理入口已改为顶部页签，这里不再放齿轮快捷入口） -->
           <div v-if="showSidebarFooter" class="px-3 py-2.5 border-t border-slate-200 bg-slate-50 shrink-0">
-            <div
-              class="flex items-stretch overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
-              :class="showSidebarContextBar ? 'min-w-0 flex-1' : 'ml-auto shrink-0'"
-            >
+            <div class="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
               <button
-                v-if="showSidebarContextBar"
                 class="flex h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left transition-colors hover:bg-slate-50"
                 :title="currentContextSummary"
                 @click="openContextSelector"
               >
                 <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800">{{ currentContextSummary }}</span>
                 <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 shrink-0"></i>
-              </button>
-              <!-- 显式分隔线（不用 divide-x：此项目 Tailwind 下未生成边框宽度） -->
-              <span
-                v-if="showSidebarContextBar && canManageDatasource"
-                class="w-px shrink-0 bg-slate-200"
-              ></span>
-              <button
-                v-if="canManageDatasource"
-                class="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-                title="后台管理"
-                @click="openDatasourceManager"
-              >
-                <i class="fa-solid fa-cog text-xs"></i>
               </button>
             </div>
           </div>
@@ -1333,11 +1337,6 @@ onMounted(async () => {
       </template>
     </el-dialog>
 
-    <ChatDataAdminManager
-      v-if="canManageAdmin"
-      v-model="showAdminModal"
-      @datasources-updated="handleAdminDatasourcesUpdated"
-    />
     </el-config-provider>
   </div>
 </template>

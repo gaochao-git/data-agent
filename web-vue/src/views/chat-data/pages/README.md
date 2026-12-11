@@ -66,7 +66,7 @@ const floatRef = ref<InstanceType<typeof ChatDataFloat> | null>(null)
 | `parentComponentName` | 你的模块名，用于自动匹配数据源 | `'举报管理'`、`'执法检查'` |
 | `defaultMode` | 打开后默认显示哪个页面 | `'conversation'`（对话）、`'builder'`（查询构建）、`'editor'`（SQL编辑） |
 | `defaultDashboardName` | 默认打开的看板名称（仅 `dashboard` 模式生效，不传默认第一个） | `'某电商人力资源分析'` |
-| `modeLabels` | 自定义四个主模式名称（四个必须全传） | `{ conversation:'数据智能体', builder:'可视化查询', editor:'SQL查询', dashboard:'数据看板' }` |
+| `modeLabels` | 自定义四个主模式名称（四个必须全传）；`metricConfig`、`admin` 可选 | `{ conversation:'数据智能体', builder:'可视化查询', editor:'SQL查询', dashboard:'数据看板' }` |
 | `initialSql` | SQL 查询页初始化 SQL | `'SELECT * FROM table LIMIT 20'` |
 | `initialBuilderConfig` | 可视化查询初始化配置（恢复拖拽编排） | `{ mainTable, dimensions, aggregations, ... }` |
 | `onSqlChange` | SQL 查询/可视化查询点击“保存SQL”后的回调 | `(payload) => console.log(payload.sql)` |
@@ -74,6 +74,8 @@ const floatRef = ref<InstanceType<typeof ChatDataFloat> | null>(null)
 | `hideBuilderChartPanel` | 隐藏可视化中部“图表/分析”面板，默认 `false` | `true` |
 
 都是可选的，不传就用默认值。`parentComponentName` 需要先在数据源管理中配置模块映射才能自动匹配。
+
+「后台管理」是独立主模式页签（排在数据看板之后），仅具备 `agents:chatData:admin`（或 `*:*:*`）权限时出现，正文占满整页宽度；`hideTabs: ['admin']` 可隐藏该页签。
 
 未传 `parentComponentName` 时，组件仍会正常展示，但不会显示任何数据源；该规则对页面模式、弹窗模式、悬浮窗模式都生效。
 

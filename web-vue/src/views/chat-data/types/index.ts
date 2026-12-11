@@ -786,8 +786,9 @@ export interface SqlHistoryItem {
 }
 
 // 视图模式
-export type ViewMode = 'conversation' | 'builder' | 'editor' | 'dashboard' | 'metricConfig'
-export type ChatDataModeLabels = Record<Exclude<ViewMode, 'metricConfig'>, string> & Partial<Record<'metricConfig', string>>
+export type ViewMode = 'conversation' | 'builder' | 'editor' | 'dashboard' | 'metricConfig' | 'admin'
+export type ChatDataModeLabels = Record<Exclude<ViewMode, 'metricConfig' | 'admin'>, string> &
+  Partial<Record<'metricConfig' | 'admin', string>>
 
 export interface ChatDataSqlChangePayload {
   mode: 'editor' | 'builder'
