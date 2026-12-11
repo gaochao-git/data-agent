@@ -45,6 +45,9 @@ import { ONTOLOGY_MULTIPLICITY_META, ONTOLOGY_STATUS_META } from './ontologyMeta
 
 const emit = defineEmits<{ changed: [] }>()
 
+// 对比期临时开关：'g6' | 'echarts'，选定后删除开关并收敛为单一实现。
+const ONTOLOGY_GRAPH_ENGINE: 'g6' | 'echarts' = 'echarts'
+
 
 // ---------- 本体（对象类型容器，纯语义容器不绑数据源组） ----------
 
@@ -1497,6 +1500,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           v-if="schemaGraphOntologyId != null"
           :ontology-id="schemaGraphOntologyId"
           :ontology-label="schemaGraphOntologyLabel"
+          :graph-engine="ONTOLOGY_GRAPH_ENGINE"
           @select="selectObjectFromGraph"
           @close="closeOntologyGraph"
         />

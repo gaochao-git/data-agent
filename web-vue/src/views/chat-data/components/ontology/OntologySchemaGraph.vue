@@ -3,7 +3,7 @@
  * 本体对象类型关系图：节点=对象类型，边=关系类型。
  * G6 只负责布局、视口和交互，数据与对象详情仍走平台管理端接口。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import {
   Graph,
   NodeEvent,
@@ -26,10 +26,12 @@ import {
   type OntologySchemaEdgeMeta,
   type OntologySchemaNodeMeta
 } from './ontologySchemaGraphData'
+import OntologyGraphEchartsCanvas from './OntologyGraphEchartsCanvas.vue'
 
 const props = defineProps({
   ontologyId: { type: Number, default: undefined },
-  ontologyLabel: { type: String, default: '' }
+  ontologyLabel: { type: String, default: '' },
+  graphEngine: { type: String as PropType<GraphEngine>, default: 'g6' }
 })
 
 const emit = defineEmits<{
@@ -50,6 +52,20 @@ const panelCollapsed = ref(false)
 const graphContainerRef = ref<HTMLElement | null>(null)
 const zoomPercent = ref(100)
 const isFullscreen = ref(false)
+
+interface OntologyGraphCanvasExposed {
+  relayout: () => void
+  resetView: () => void
+  zoomIn: () => void
+  zoomOut: () => void
+  focusNode: (name: string) => void
+}
+
+type GraphEngine = 'g6' | 'echarts'
+
+// 对比期开关：由渲染方传入，默认保持 G6。
+const useEchartsGraph = computed(() => props.graphEngine === 'echarts')
+const echartsCanvasRef = ref<OntologyGraphCanvasExposed | null>(null)
 
 let graph: Graph | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -310,6 +326,10 @@ const destroyGraph = () => {
 }
 
 const fitGraph = async (animate = true) => {
+  if (useEchartsGraph.value) {
+    echartsCanvasRef.value?.resetView()
+    return
+  }
   if (!graph) return
   await graph.fitView({ when: 'always', direction: 'both' }, animate ? { duration: 180 } : false)
   updateZoom()
@@ -380,6 +400,10 @@ const handleNodeClick = (event: IElementEvent) => {
 }
 
 const initGraph = async () => {
+  if (useEchartsGraph.value) {
+    destroyGraph()
+    return
+  }
   await nextTick()
   const container = graphContainerRef.value
   const model = graphModel.value
@@ -552,18 +576,36 @@ const load = async () => {
 }
 
 const zoomIn = async () => {
+  if (useEchartsGraph.value) {
+    echartsCanvasRef.value?.zoomIn()
+    return
+  }
   if (!graph) return
   await graph.zoomBy(1.2, { duration: 120 })
   updateZoom()
 }
 
 const zoomOut = async () => {
+  if (useEchartsGraph.value) {
+    echartsCanvasRef.value?.zoomOut()
+    return
+  }
   if (!graph) return
   await graph.zoomBy(1 / 1.2, { duration: 120 })
   updateZoom()
 }
 
 const runAutoLayout = async () => {
+  if (useEchartsGraph.value) {
+    if (layouting.value) return
+    layouting.value = true
+    try {
+      echartsCanvasRef.value?.relayout()
+    } finally {
+      layouting.value = false
+    }
+    return
+  }
   if (!graph || layouting.value) return
   layouting.value = true
   try {
@@ -578,6 +620,11 @@ const selectByKey = (name?: string) => {
   if (!name) return
   const object = objects.value.find(item => item.object_type_name === name)
   if (!object) return
+  if (useEchartsGraph.value) {
+    echartsCanvasRef.value?.focusNode(name)
+    void selectNode(name)
+    return
+  }
   void graph?.focusElement(name, { duration: 180 })
   void selectNode(name)
 }
@@ -593,6 +640,18 @@ const openSelected = () => {
   emit('select', selectedName.value)
   emit('close')
 }
+
+watch(
+  () => props.graphEngine,
+  async engine => {
+    if (engine === 'echarts') {
+      destroyGraph()
+      zoomPercent.value = 100
+      return
+    }
+    await initGraph()
+  }
+)
 
 watch(
   () => props.ontologyId,
@@ -647,7 +706,17 @@ onBeforeUnmount(() => {
         v-loading="loading"
         class="graph-stage relative min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
       >
-        <div ref="graphContainerRef" class="h-full w-full" data-testid="ontology-schema-graph" />
+        <OntologyGraphEchartsCanvas
+          v-if="useEchartsGraph"
+          ref="echartsCanvasRef"
+          :model="graphModel"
+          :selected-name="selectedName"
+          class="h-full w-full"
+          data-testid="ontology-schema-graph"
+          @select="selectNode"
+          @zoom-change="zoomPercent = $event"
+        />
+        <div v-else ref="graphContainerRef" class="h-full w-full" data-testid="ontology-schema-graph" />
         <div
           v-if="!loading && !error && graphModel.nodes.length === 0"
           class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-slate-400"
