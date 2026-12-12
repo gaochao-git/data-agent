@@ -161,7 +161,7 @@ def test_help_lists_operations_with_independent_doc_root():
 def test_object_detail_does_not_depend_on_global_query_mode(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_QUERY_MODE", "semantic")
 
-    async def fake_object_type(_name: str) -> dict[str, Any]:
+    async def fake_object_type(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         return {"object_type_name": "customer"}
 
     async def fake_read(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -176,7 +176,7 @@ def test_object_detail_does_not_depend_on_global_query_mode(monkeypatch):
 
 
 def test_object_detail_reads_one_object(monkeypatch):
-    async def fake_object_type(object_type_name: str) -> dict[str, Any]:
+    async def fake_object_type(object_type_name: str, **_kwargs) -> dict[str, Any]:
         return {"object_type_name": object_type_name}
 
     async def fake_read(object_type, object_key, *, member_datasource_ids, access):
@@ -199,7 +199,7 @@ def test_object_detail_reads_one_object(monkeypatch):
 
 
 def test_object_detail_rejects_missing_object_type(monkeypatch):
-    async def fake_object_type(_object_type_name: str) -> None:
+    async def fake_object_type(_object_type_name: str, **_kwargs) -> None:
         return None
 
     monkeypatch.setattr(query_actions.ontology_service, "get_object_type_async", fake_object_type)
@@ -211,7 +211,7 @@ def test_object_detail_rejects_missing_object_type(monkeypatch):
 def test_object_dsl_detail_uses_find_query_mode(monkeypatch):
     captured: dict[str, Any] = {}
 
-    async def fake_object_type(object_type_name: str) -> dict[str, Any]:
+    async def fake_object_type(object_type_name: str, **_kwargs) -> dict[str, Any]:
         return {"object_type_name": object_type_name}
 
     async def fake_search(object_type, **kwargs):
@@ -234,7 +234,7 @@ def test_object_dsl_detail_uses_find_query_mode(monkeypatch):
 def test_object_dsl_aggregate_uses_aggregate_query_mode(monkeypatch):
     captured: dict[str, Any] = {}
 
-    async def fake_object_type(object_type_name: str) -> dict[str, Any]:
+    async def fake_object_type(object_type_name: str, **_kwargs) -> dict[str, Any]:
         return {"object_type_name": object_type_name}
 
     async def fake_aggregate(object_type, **kwargs):
@@ -261,7 +261,7 @@ def test_object_dsl_aggregate_uses_aggregate_query_mode(monkeypatch):
 
 
 def test_object_dsl_rejects_detail_limit_over_50(monkeypatch):
-    async def fake_object_type(object_type_name: str) -> dict[str, Any]:
+    async def fake_object_type(object_type_name: str, **_kwargs) -> dict[str, Any]:
         return {"object_type_name": object_type_name}
 
     monkeypatch.setattr(query_actions.ontology_service, "get_object_type_async", fake_object_type)

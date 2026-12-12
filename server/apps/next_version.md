@@ -304,9 +304,8 @@ CREATE TABLE `chat_data_ontology_object_type` (
   `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '修改人ID',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '修改人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_object_type_name` (`object_type_name`),
-  KEY `idx_object_type_status` (`lifecycle_status`, `delete_flag`),
-  KEY `idx_object_type_ontology_id` (`ontology_id`, `delete_flag`)
+  UNIQUE KEY `uniq_ontology_object_type` (`ontology_id`, `object_type_name`),
+  KEY `idx_object_type_status` (`lifecycle_status`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体对象类型表';
 
 CREATE TABLE `chat_data_ontology_property` (
@@ -334,7 +333,8 @@ CREATE TABLE `chat_data_ontology_property` (
 
 CREATE TABLE `chat_data_ontology_relation_type` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `relation_type_name` varchar(128) NOT NULL COMMENT '关系类型API名，仅字母数字下划线，全局唯一',
+  `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体',
+  `relation_type_name` varchar(128) NOT NULL COMMENT '关系类型API名，仅字母数字下划线，本体内唯一',
   `from_object_type_id` bigint(20) NOT NULL COMMENT '起始对象类型ID（chat_data_ontology_object_type.id）',
   `to_object_type_id` bigint(20) NOT NULL COMMENT '目标对象类型ID（chat_data_ontology_object_type.id）',
   `from_columns_json` text COMMENT '起始侧关联列JSON文本',
@@ -354,9 +354,10 @@ CREATE TABLE `chat_data_ontology_relation_type` (
   `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '修改人ID',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '修改人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_relation_type_name` (`relation_type_name`),
+  UNIQUE KEY `uniq_ontology_relation_type` (`ontology_id`, `relation_type_name`),
   KEY `idx_relation_from` (`from_object_type_id`, `delete_flag`),
-  KEY `idx_relation_to` (`to_object_type_id`, `delete_flag`)
+  KEY `idx_relation_to` (`to_object_type_id`, `delete_flag`),
+  KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体关系类型表';
 
 CREATE TABLE `chat_data_ontology_action_type` (

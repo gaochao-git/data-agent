@@ -56,7 +56,7 @@ class FakeDao:
         self.calls.append(("list_source_bindings", tuple(ids)))
         return [{"object_type_id": 7, "physical_table": "orders"}]
 
-    async def get_object_type_row_async(self, name, include_deleted=False):
+    async def get_object_type_row_async(self, name, include_deleted=False, **_kwargs):
         return self.object_type
 
     async def list_properties_async(self, object_type_id):
@@ -102,10 +102,10 @@ class FakeDao:
     async def get_objects_by_ids_async(self, ids):
         return dict(self.objects_by_ids)
 
-    async def list_relations_async(self, keyword=""):
+    async def list_relations_async(self, keyword="", **_kwargs):
         return list(self.relations)
 
-    async def get_relation_row_async(self, name, include_deleted=False):
+    async def get_relation_row_async(self, name, include_deleted=False, **_kwargs):
         return self.relation_row
 
     async def upsert_relation_async(self, name, payload, **kwargs):
@@ -209,7 +209,7 @@ def test_list_object_types_attaches_bindings():
 
 def test_get_object_type_without_binding_getter(monkeypatch):
     class MinimalDao:
-        async def get_object_type_row_async(self, name):
+        async def get_object_type_row_async(self, name, **_kwargs):
             return {"id": 1, "object_type_name": "Order"} if name == "Order" else None
 
         async def list_properties_async(self, _id):
@@ -601,18 +601,18 @@ def test_require_certifiable_paths(monkeypatch):
         return value
 
     service = _svc()
-    monkeypatch.setattr(service, "get_object_type_async", lambda _n: detail(None))
+    monkeypatch.setattr(service, "get_object_type_async", lambda _n, **_kwargs: detail(None))
     with pytest.raises(OntologyNotFoundError):
         asyncio.run(service._require_certifiable("Order"))
 
-    monkeypatch.setattr(service, "get_object_type_async", lambda _n: detail({"properties": []}))
+    monkeypatch.setattr(service, "get_object_type_async", lambda _n, **_kwargs: detail({"properties": []}))
     with pytest.raises(OntologyInvalidError, match="标识属性"):
         asyncio.run(service._require_certifiable("Order"))
 
     monkeypatch.setattr(
         service,
         "get_object_type_async",
-        lambda _n: detail(
+        lambda _n, **_kwargs: detail(
             {
                 "properties": [{"property_name": "order_id", "is_identifier": True}],
                 "write_mode": "action_created",
@@ -626,7 +626,7 @@ def test_require_certifiable_paths(monkeypatch):
     monkeypatch.setattr(
         service,
         "get_object_type_async",
-        lambda _n: detail(
+        lambda _n, **_kwargs: detail(
             {
                 "properties": [{"property_name": "order_id", "is_identifier": True}],
                 "write_mode": "action_created",
@@ -638,7 +638,7 @@ def test_require_certifiable_paths(monkeypatch):
     monkeypatch.setattr(
         service,
         "get_object_type_async",
-        lambda _n: detail({"properties": [{"property_name": "order_id", "is_identifier": True}]}),
+        lambda _n, **_kwargs: detail({"properties": [{"property_name": "order_id", "is_identifier": True}]}),
     )
     with pytest.raises(OntologyInvalidError, match="必须配置数据源绑定"):
         asyncio.run(service._require_certifiable("Order"))
@@ -646,7 +646,7 @@ def test_require_certifiable_paths(monkeypatch):
     monkeypatch.setattr(
         service,
         "get_object_type_async",
-        lambda _n: detail(
+        lambda _n, **_kwargs: detail(
             {
                 "properties": [{"property_name": "order_id", "is_identifier": True}],
                 "source_binding": {"column_mappings": {}},
@@ -663,7 +663,7 @@ def test_require_certifiable_paths(monkeypatch):
     monkeypatch.setattr(
         service,
         "get_object_type_async",
-        lambda _n: detail(
+        lambda _n, **_kwargs: detail(
             {
                 "properties": [{"property_name": "order_id", "is_identifier": True, "value_type": "String"}],
                 "source_binding": {
@@ -685,7 +685,7 @@ def test_require_certifiable_paths(monkeypatch):
     monkeypatch.setattr(
         service,
         "get_object_type_async",
-        lambda _n: detail(
+        lambda _n, **_kwargs: detail(
             {
                 "properties": [{"property_name": "order_id", "is_identifier": True, "value_type": "String"}],
                 "source_binding": {
@@ -794,7 +794,7 @@ def test_upsert_relation_guards(monkeypatch):
     good_dao = FakeDao(objects_by_ids={1: {"object_type_name": "A"}})
     good_dao.upsert_relation_async = lambda name, payload, **_kwargs: _async(payload)
 
-    async def get_relation(name, include_deleted=False):
+    async def get_relation(name, include_deleted=False, **_kwargs):
         if include_deleted:
             return None
         return {"id": 1, "from_object_type_id": 1, "to_object_type_id": 1}

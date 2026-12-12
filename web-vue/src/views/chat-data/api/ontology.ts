@@ -44,12 +44,6 @@ export interface OntologyConsistencyReport {
   healthy: boolean
 }
 
-export interface OntologyModelingIssue {
-  code: string
-  subject: string
-  message: string
-}
-
 export interface OntologyModelingPreviewResult {
   digest: string
   format: string
@@ -61,36 +55,16 @@ export interface OntologyModelingPreviewResult {
     action: 'create' | 'update' | string
     exists: boolean
   }
-  scope: {
-    datasource_group_name: string
-    datasource_group_id: string
-    source_type: string
-    database: string
-    /** 主文件是否声明并解析到数据源组；false 表示先建模、后续在对象编辑中绑定 */
-    bound: boolean
-  }
   summary: {
     object_count: number
     relation_count: number
-    physical_source_count: number
     object_actions: Record<string, number>
     relation_actions: Record<string, number>
-    blocking_issue_count: number
-    warning_count: number
   }
   objects: Array<{
     action: 'create' | 'update' | string
     object_type_name: string
     display_name: string
-    physical_source: {
-      source_type: string
-      database: string
-      table: string
-    } | null
-    /** bound 已绑定；unbound 未声明物理来源（导入后绑定）；unresolved 声明了但解析不到表 */
-    binding_status: 'bound' | 'unbound' | 'unresolved' | string
-    physical_table: string
-    source_kind: string
     exists: boolean
     status: string
     property_count: number
@@ -103,9 +77,6 @@ export interface OntologyModelingPreviewResult {
     multiplicity: string
     exists: boolean
   }>
-  blocking_issues: OntologyModelingIssue[]
-  warnings: OntologyModelingIssue[]
-  can_apply: boolean
 }
 
 export interface OntologyModelingApplyResult {
@@ -125,8 +96,6 @@ export interface OntologyModelingApplyResult {
   readback: {
     objects: Array<{
       object_type_name: string
-      physical_table: string
-      source_kind: string
       property_count: number
     }>
     relations: Array<{
@@ -148,7 +117,7 @@ export function checkAdminOntologyConsistency(
   })
 }
 
-/** 后台：上传建模 zip，按主文件声明的数据源组预览物理源本体建模文件。 */
+/** 后台：上传业务本体建模 zip，预览本体/对象/关系与语义校验问题（不校验物理映射）。 */
 export function previewAdminOntologyModelingZip(
   file: File
 ): Promise<ApiResponse<OntologyModelingPreviewResult>> {
@@ -349,11 +318,15 @@ export function readAdminOntologyObject(
   })
 }
 
-/** 后台：本体对象类型详情（含属性集与绑定） */
-export function getAdminOntologyObjectType(objectTypeName: string): Promise<ApiResponse<OntologyObjectTypeItem>> {
+/** 后台：本体对象类型详情（含属性集与绑定）；`ontologyId` 用于区分跨本体的同名对象 */
+export function getAdminOntologyObjectType(
+  objectTypeName: string,
+  ontologyId?: number | null
+): Promise<ApiResponse<OntologyObjectTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}`,
-    method: 'get'
+    method: 'get',
+    params: ontologyId ? { ontology_id: ontologyId } : {}
   })
 }
 
@@ -379,10 +352,14 @@ export function upsertAdminOntologyObjectType(
 }
 
 /** 后台：删除本体对象类型（软删；certified 拒绝，级联软删属性与关系类型） */
-export function deleteAdminOntologyObjectType(objectTypeName: string): Promise<ApiResponse<{ object_type_name: string }>> {
+export function deleteAdminOntologyObjectType(
+  objectTypeName: string,
+  ontologyId?: number | null
+): Promise<ApiResponse<{ object_type_name: string }>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}`,
-    method: 'delete'
+    method: 'delete',
+    params: ontologyId ? { ontology_id: ontologyId } : {}
   })
 }
 
@@ -395,12 +372,14 @@ export function changeAdminOntologyObjectTypeStatus(
     deprecated_until?: string
     successor_object_type_name?: string
     confirm_destructive?: boolean
-  }
+  },
+  ontologyId?: number | null
 ): Promise<ApiResponse<OntologyObjectTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/status`,
     method: 'post',
-    data
+    data,
+    params: ontologyId ? { ontology_id: ontologyId } : {}
   })
 }
 
@@ -455,33 +434,41 @@ export function upsertAdminOntologyRelationType(
 }
 
 /** 后台：删除本体关系（软删） */
-export function deleteAdminOntologyRelationType(relationTypeName: string): Promise<ApiResponse<{ relation_type_name: string }>> {
+export function deleteAdminOntologyRelationType(
+  relationTypeName: string,
+  ontologyId?: number | null
+): Promise<ApiResponse<{ relation_type_name: string }>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/relation-types/${encodeURIComponent(relationTypeName)}`,
-    method: 'delete'
+    method: 'delete',
+    params: ontologyId ? { ontology_id: ontologyId } : {}
   })
 }
 
 /** 后台：本体关系状态手动迁移（上限=两侧对象状态的较低者；deprecated 仅随对象级联不可手动迁移） */
 export function changeAdminOntologyRelationTypeStatus(
   relationTypeName: string,
-  data: { status: Exclude<OntologyObjectTypeStatus, 'deprecated'> }
+  data: { status: Exclude<OntologyObjectTypeStatus, 'deprecated'> },
+  ontologyId?: number | null
 ): Promise<ApiResponse<OntologyRelationTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/relation-types/${encodeURIComponent(relationTypeName)}/status`,
     method: 'post',
-    data
+    data,
+    params: ontologyId ? { ontology_id: ontologyId } : {}
   })
 }
 
 /** 后台：对象类型直接绑定数据源组物理表或 View */
 export function setAdminOntologySourceBinding(
   objectTypeName: string,
-  data: OntologySourceBinding
+  data: OntologySourceBinding,
+  ontologyId?: number | null
 ): Promise<ApiResponse<OntologySourceBinding>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/source-binding`,
     method: 'put',
-    data
+    data,
+    params: ontologyId ? { ontology_id: ontologyId } : {}
   })
 }

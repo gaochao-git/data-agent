@@ -1368,9 +1368,8 @@ class ChatDataOntologyObjectType(Base):
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("object_type_name", name="uniq_object_type_name"),
+        UniqueConstraint("ontology_id", "object_type_name", name="uniq_ontology_object_type"),
         Index("idx_object_type_status", "lifecycle_status", "delete_flag"),
-        Index("idx_object_type_ontology_id", "ontology_id", "delete_flag"),
     )
 
 
@@ -1422,6 +1421,7 @@ class ChatDataOntologyRelationType(Base):
     __tablename__ = "chat_data_ontology_relation_type"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
+    ontology_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
     relation_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
     from_object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     to_object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -1447,9 +1447,10 @@ class ChatDataOntologyRelationType(Base):
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("relation_type_name", name="uniq_relation_type_name"),
+        UniqueConstraint("ontology_id", "relation_type_name", name="uniq_ontology_relation_type"),
         Index("idx_relation_from", "from_object_type_id", "delete_flag"),
         Index("idx_relation_to", "to_object_type_id", "delete_flag"),
+        Index("idx_relation_ontology_id", "ontology_id", "delete_flag"),
     )
 
 

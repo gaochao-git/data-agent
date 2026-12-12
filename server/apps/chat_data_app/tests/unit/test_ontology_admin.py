@@ -148,7 +148,7 @@ def deps_ok(monkeypatch):
 
     monkeypatch.setattr(ontology_service_module, "global_enum_service", _stub_enum_service(fake_get_enum))
 
-    async def allow_certify(_self, object_type_name):
+    async def allow_certify(_self, object_type_name, **_kwargs):
         return None
 
     monkeypatch.setattr(ontology_service_module.OntologyService, "_require_certifiable", allow_certify)

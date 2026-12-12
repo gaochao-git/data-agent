@@ -188,27 +188,27 @@ def test_source_mapping_context_success(monkeypatch):
 def test_ensure_object_type_in_group_variants(monkeypatch):
     asyncio.run(op.ensure_object_type_in_datasource_group("Order", " "))
 
-    async def missing(_name):
+    async def missing(_name, **_kwargs):
         return None
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", missing)
     with pytest.raises(ObjectProjectionError, match="不存在"):
         asyncio.run(op.ensure_object_type_in_datasource_group("Order", "g1"))
 
-    async def action_created(_name):
+    async def action_created(_name, **_kwargs):
         return {"write_mode": "action_created"}
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", action_created)
     asyncio.run(op.ensure_object_type_in_datasource_group("Order", "g1"))
 
-    async def no_binding(_name):
+    async def no_binding(_name, **_kwargs):
         return {"write_mode": "read_only"}
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", no_binding)
     with pytest.raises(ObjectProjectionError, match="未配置数据源绑定"):
         asyncio.run(op.ensure_object_type_in_datasource_group("Order", "g1"))
 
-    async def other_group(_name):
+    async def other_group(_name, **_kwargs):
         return {"source_binding": _binding(datasource_group_id="g2")}
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", other_group)
@@ -792,7 +792,7 @@ def test_annotate_list_objects_paths(monkeypatch):
 
 
 def test_search_objects_multi_projection_missing_type(monkeypatch):
-    async def missing(_name):
+    async def missing(_name, **_kwargs):
         return None
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", missing)
@@ -801,7 +801,7 @@ def test_search_objects_multi_projection_missing_type(monkeypatch):
 
 
 def test_search_objects_multi_projection_delegates(monkeypatch):
-    async def detail(_name):
+    async def detail(_name, **_kwargs):
         return _detail()
 
     async def fake_search(_name, **kwargs):
@@ -829,14 +829,14 @@ def test_search_objects_multi_projection_delegates(monkeypatch):
 
 
 def test_aggregate_objects_multi_projection_paths(monkeypatch):
-    async def missing(_name):
+    async def missing(_name, **_kwargs):
         return None
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", missing)
     with pytest.raises(ObjectProjectionError, match="不存在"):
         asyncio.run(op.aggregate_objects_multi_projection("Order"))
 
-    async def detail(_name):
+    async def detail(_name, **_kwargs):
         return _detail()
 
     async def fake_aggregate(_name, **_kwargs):
@@ -859,7 +859,7 @@ def test_aggregate_objects_multi_projection_paths(monkeypatch):
 
 
 def test_projection_entrypoints_require_detail(monkeypatch):
-    async def missing(_name):
+    async def missing(_name, **_kwargs):
         return None
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", missing)

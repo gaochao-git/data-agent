@@ -28,8 +28,6 @@ vi.mock('element-plus', () => ({
 
 import OntologyModelingImportDialog from '../ontology/OntologyModelingImportDialog.vue'
 
-const groupName = 'mysql-fxcjg_ai'
-
 const previewData = {
   digest: 'a'.repeat(64),
   format: 'chatdata.ontology-modeling',
@@ -40,35 +38,17 @@ const previewData = {
     action: 'create',
     exists: false,
   },
-  scope: {
-    datasource_group_name: groupName,
-    datasource_group_id: 'group-1',
-    source_type: 'mysql',
-    database: 'fxcjg_ai',
-    bound: true,
-  },
   summary: {
     object_count: 1,
     relation_count: 1,
-    physical_source_count: 1,
     object_actions: { create: 1, update: 0 },
     relation_actions: { create: 1, update: 0 },
-    blocking_issue_count: 0,
-    warning_count: 0,
   },
   objects: [
     {
       action: 'create',
       object_type_name: 'sales_order',
       display_name: '订单',
-      physical_source: {
-        source_type: 'mysql',
-        database: 'fxcjg_ai',
-        table: 'orders',
-      },
-      binding_status: 'bound',
-      physical_table: 'orders',
-      source_kind: 'table',
       exists: false,
       status: '',
       property_count: 4,
@@ -82,31 +62,6 @@ const previewData = {
       to_object_type_name: 'customer',
       multiplicity: 'many_to_one',
       exists: false,
-    },
-  ],
-  blocking_issues: [],
-  warnings: [],
-  can_apply: true,
-}
-
-const unboundPreviewData = {
-  ...previewData,
-  scope: { ...previewData.scope, datasource_group_name: '', datasource_group_id: '', bound: false },
-  summary: { ...previewData.summary, physical_source_count: 0, warning_count: 1 },
-  objects: [
-    {
-      ...previewData.objects[0],
-      physical_source: null,
-      binding_status: 'unbound',
-      physical_table: '',
-      source_kind: '',
-    },
-  ],
-  warnings: [
-    {
-      code: 'DATASOURCE_GROUP_UNBOUND',
-      subject: '',
-      message: '建模文件未声明 datasource_group_name，导入后需在对象编辑中绑定数据源组',
     },
   ],
 }
@@ -196,7 +151,7 @@ describe('OntologyModelingImportDialog', () => {
 
     expect(apiMocks.previewAdminOntologyModelingZip).toHaveBeenCalledWith(file)
     expect(wrapper.text()).toContain('校验通过')
-    expect(wrapper.text()).toContain('fxcjg_ai.orders')
+    expect(wrapper.text()).toContain('sales_order')
     expect(wrapper.text()).toContain('order_belongs_to_customer')
 
     await wrapper.get('[data-testid="ontology-modeling-apply"]').trigger('click')
@@ -241,23 +196,21 @@ describe('OntologyModelingImportDialog', () => {
     expect(apiMocks.previewAdminOntologyModelingZip).not.toHaveBeenCalled()
   })
 
-  it('shows bind-later hints when the bundle declares no datasource group', async () => {
+  it('shows business modeling scope notice without physical fields', async () => {
     apiMocks.previewAdminOntologyModelingZip.mockResolvedValue({
       status: 'success',
-      data: unboundPreviewData,
+      data: previewData,
     })
     const wrapper = await mountDialog()
+
+    expect(wrapper.text()).toContain('数据源组、物理表与列映射请在对象编辑中单独配置')
+
     await selectZip(wrapper, makeZip())
     await wrapper.get('[data-testid="ontology-modeling-preview"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('可导入，有警告')
-    expect(wrapper.text()).toContain('未绑定（导入后可在对象编辑中绑定）')
-    expect(wrapper.text()).toContain('未声明 physical_source')
-
-    await wrapper.get('[data-testid="ontology-modeling-apply"]').trigger('click')
-    await flushPromises()
-
-    expect(elMocks.boxConfirm.mock.calls[0]?.[0]).toContain('导入后需在对象编辑中绑定数据源')
+    expect(wrapper.text()).toContain('校验通过')
+    expect(wrapper.text()).not.toContain('数据源组：')
+    expect(wrapper.text()).not.toContain('physical_source')
   })
 })

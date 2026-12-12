@@ -1,7 +1,7 @@
-"""Physical-source-first 本体建模导入文件契约。
+"""本体建模导入文件契约（只描述业务本体）。
 
-文件保存数据源组、物理表、物理列和本体 API 名，不保存成员或连接信息。
-平台按文件中的数据源组解析真实表与 View，并完成物理来源绑定。
+文件保存本体、对象、属性与关系的业务语义，不保存数据源组、物理表、物理列、成员或连接信息；
+物理映射由平台对象编辑入口单独维护，导入链路不解析也不校验任何物理来源。
 解析阶段严格拒绝未知字段、重复 YAML 键和结构冲突。
 """
 
@@ -43,20 +43,26 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-def _reject_removed_mode_fields(data: Any) -> Any:
-    """导入处置方式按本体整体决定，文件不再声明 `import_mode` / `action`，命中时给出明确提示。"""
+_REMOVED_FIELDS = {
+    "import_mode": "字段 import_mode 已移除：导入模式按本体整体决定（本体不存在则整包新建，已存在则整包覆盖更新），"
+    "请从建模文件中删除该字段",
+    "action": "字段 action 已移除：导入模式按本体整体决定（本体不存在则整包新建，已存在则整包覆盖更新），"
+    "请从建模文件中删除该字段",
+    "datasource_group_name": "字段 datasource_group_name 已移除：建模文件只描述业务本体，"
+    "数据源组请在平台对象编辑中单独配置",
+    "physical_source": "字段 physical_source 已移除：建模文件只描述业务本体，物理表绑定请在平台对象编辑中单独配置",
+    "physical_column": "字段 physical_column 已移除：建模文件只描述业务本体，物理列映射请在平台对象编辑中单独配置",
+    "write_mode": "字段 write_mode 已移除：写性由平台动作配置与对象编辑决定，建模文件只描述业务本体",
+}
+
+
+def _reject_removed_fields(data: Any) -> Any:
+    """已下线字段统一给出明确提示，避免模型继续按旧口径生成建模文件。"""
     if not isinstance(data, dict):
         return data
-    if "import_mode" in data:
-        raise ValueError(
-            "字段 import_mode 已移除：导入模式按本体整体决定（本体不存在则整包新建，已存在则整包覆盖更新），"
-            "请从建模文件中删除该字段"
-        )
-    if "action" in data:
-        raise ValueError(
-            "字段 action 已移除：导入模式按本体整体决定（本体不存在则整包新建，已存在则整包覆盖更新），"
-            "请从建模文件中删除该字段"
-        )
+    for field, message in _REMOVED_FIELDS.items():
+        if field in data:
+            raise ValueError(message)
     return data
 
 
@@ -75,14 +81,6 @@ class ImportOntology(StrictModel):
         return value
 
 
-class ImportPhysicalSource(StrictModel):
-    """对象主物理来源；导入时在 YAML 声明的数据源组内解析唯一物理表或 View。"""
-
-    source_type: Literal["mysql", "hive"]
-    database: str = Field(..., min_length=1, max_length=128)
-    table: str = Field(..., min_length=1, max_length=128)
-
-
 class ImportExpressionDerivation(StrictModel):
     """对象当前行内的只读表达式派生，不允许关系聚合或 SQL。"""
 
@@ -91,7 +89,7 @@ class ImportExpressionDerivation(StrictModel):
 
 
 class ImportProperty(StrictModel):
-    """对象属性；存储属性必须给出物理列，派生属性不得给列。
+    """对象属性；存储属性与派生属性二选一，物理列不写在建模文件里。
 
     枚举属性的取值不在建模文件里重复维护：只引用平台全局枚举（`enum_ref`），
     枚举值由全局枚举/物理列数据字典提供，避免出现第二份口径。
@@ -101,9 +99,13 @@ class ImportProperty(StrictModel):
     display_name: str = Field(default="", max_length=128)
     description: str = Field(default="", max_length=1024)
     value_type: Literal["String", "Integer", "Decimal", "Boolean", "Date", "DateTime", "enum"] = "String"
-    physical_column: str | None = Field(default=None, max_length=128)
     enum_ref: str | None = Field(default=None, max_length=128)
     derivation: ImportExpressionDerivation | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_removed_fields(cls, data: Any) -> Any:
+        return _reject_removed_fields(data)
 
     @field_validator("property_name")
     @classmethod
@@ -111,16 +113,6 @@ class ImportProperty(StrictModel):
         if not API_NAME_PATTERN.fullmatch(value):
             raise ValueError("property_name 仅允许字母、数字、下划线，长度 1-128")
         return value
-
-    @field_validator("physical_column")
-    @classmethod
-    def validate_physical_column(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip()
-        if not normalized or len(normalized) > 128:
-            raise ValueError("physical_column 必须非空且不超过 128 字符")
-        return normalized
 
     @field_validator("enum_ref")
     @classmethod
@@ -135,13 +127,9 @@ class ImportProperty(StrictModel):
     @model_validator(mode="after")
     def validate_storage_or_derived(self) -> ImportProperty:
         if self.derivation is not None:
-            if self.physical_column is not None:
-                raise ValueError(f"派生属性 {self.property_name} 不能指定 physical_column")
             if self.value_type == "enum" or self.enum_ref is not None:
                 raise ValueError(f"派生属性 {self.property_name} 不能是枚举属性")
             return self
-        if self.physical_column is None:
-            raise ValueError(f"存储属性 {self.property_name} 必须指定 physical_column")
         if self.value_type == "enum" and self.enum_ref is None:
             raise ValueError(f"枚举属性 {self.property_name} 必须指定 enum_ref")
         if self.value_type != "enum" and self.enum_ref is not None:
@@ -150,21 +138,19 @@ class ImportProperty(StrictModel):
 
 
 class ImportObject(StrictModel):
-    """本体对象类型；`physical_source` 可为空，表示先建模、后续在对象编辑中绑定数据源。"""
+    """本体对象类型；只描述业务语义，物理来源在平台对象编辑中绑定。"""
 
     object_type_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1024)
-    write_mode: Literal["read_only", "action_writable"] = "read_only"
-    physical_source: ImportPhysicalSource | None = None
     identifier_properties: list[str] = Field(..., min_length=1, max_length=20)
     title_property: str | None = Field(default=None, max_length=128)
     properties: list[ImportProperty] = Field(..., min_length=1, max_length=MAX_PROPERTIES_PER_OBJECT)
 
     @model_validator(mode="before")
     @classmethod
-    def reject_removed_mode_fields(cls, data: Any) -> Any:
-        return _reject_removed_mode_fields(data)
+    def reject_removed_fields(cls, data: Any) -> Any:
+        return _reject_removed_fields(data)
 
     @field_validator("object_type_name")
     @classmethod
@@ -266,8 +252,8 @@ class ImportRelation(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_removed_mode_fields(cls, data: Any) -> Any:
-        return _reject_removed_mode_fields(data)
+    def reject_removed_fields(cls, data: Any) -> Any:
+        return _reject_removed_fields(data)
 
     @field_validator("relation_type_name", "from_object_type_name", "to_object_type_name")
     @classmethod
@@ -302,28 +288,25 @@ class ImportRelation(StrictModel):
 class OntologyModelingDocument(StrictModel):
     """完整、严格、可计算稳定摘要的本体建模导入文件。
 
-    `datasource_group_name` 可为空：空表示本次只建立概念模型，物理来源留待后台对象编辑绑定。
+    文件只表达业务本体：数据源组、物理表与列映射由平台映射入口单独维护，这里不接收也不校验。
     """
 
     format: Literal["chatdata.ontology-modeling"]
     schema_version: Literal[1]
-    datasource_group_name: str = Field(default="", max_length=128)
     ontology: ImportOntology
     objects: list[ImportObject] = Field(..., min_length=1, max_length=MAX_OBJECTS)
     relations: list[ImportRelation] = Field(default_factory=list, max_length=MAX_RELATIONS)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_removed_fields(cls, data: Any) -> Any:
+        return _reject_removed_fields(data)
 
     @model_validator(mode="after")
     def validate_document_uniqueness(self) -> OntologyModelingDocument:
         object_names = [item.object_type_name for item in self.objects]
         if len(object_names) != len(set(object_names)):
             raise ValueError("objects 中 object_type_name 不能重复")
-        physical_sources = [
-            (item.physical_source.source_type, item.physical_source.database, item.physical_source.table)
-            for item in self.objects
-            if item.physical_source is not None
-        ]
-        if len(physical_sources) != len(set(physical_sources)):
-            raise ValueError("同一导入文件内一张物理表只能支撑一个对象类型")
         relation_names = [item.relation_type_name for item in self.relations]
         if len(relation_names) != len(set(relation_names)):
             raise ValueError("relations 中 relation_type_name 不能重复")

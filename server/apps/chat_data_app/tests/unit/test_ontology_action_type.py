@@ -85,7 +85,7 @@ def _payload():
 
 @pytest.fixture(autouse=True)
 def _fake_object_type(monkeypatch):
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _object_type()
 
     async def fake_attach(item):

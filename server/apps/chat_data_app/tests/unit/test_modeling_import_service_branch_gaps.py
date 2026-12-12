@@ -1,4 +1,4 @@
-"""建模导入服务分支补齐：应用校验、组/本体解析、复用/更新冲突、关系计划与回读。"""
+"""建模导入服务分支补齐：应用校验、本体解析、关系计划与回读。"""
 
 from __future__ import annotations
 
@@ -8,16 +8,12 @@ from typing import Any, cast
 
 import pytest
 
-from apps.chat_data_app.services.ontology.modeling_import_schema import (
-    ModelingImportError,
-    parse_modeling_document,
-)
+from apps.chat_data_app.services.ontology.modeling_import_schema import ModelingImportError
 from apps.chat_data_app.services.ontology.modeling_import_service import (
     OntologyModelingImportService,
 )
 
 GRAPH = "apps.chat_data_app.services.ontology.modeling_import_service"
-_DEFAULT = object()
 
 
 ONTOLOGY_ROW = {
@@ -28,71 +24,10 @@ ONTOLOGY_ROW = {
 }
 
 
-def _single_content(
-    *,
-    identifier: str = "[order_no]",
-    title: str = "order_no",
-    display_name: str = "订单",
-    source_type: str = "mysql",
-    database: str = "fxcjg_ai",
-    table: str = "orders",
-) -> str:
-    return f"""
+def _single_content() -> str:
+    return """
 format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
-ontology:
-  ontology_name: ecommerce
-  display_name: 电商本体
-  description: 订单与客户
-objects:
-  - object_type_name: sales_order
-    display_name: {display_name}
-    description: 销售订单
-    physical_source:
-      source_type: {source_type}
-      database: {database}
-      table: {table}
-    identifier_properties: {identifier}
-    title_property: {title}
-    properties:
-      - property_name: order_no
-        display_name: 订单编号
-        value_type: String
-        physical_column: order_id
-      - property_name: customer_id
-        display_name: 客户ID
-        value_type: String
-        physical_column: user_id
-relations: []
-"""
-
-
-RELATION_BLOCK = """relations:
-  - relation_type_name: order_belongs_to_customer
-    from_object_type_name: sales_order
-    to_object_type_name: customer
-    multiplicity: {multiplicity}
-    from_columns: [{from_columns}]
-    to_columns: [{to_columns}]
-"""
-
-
-def _two_object_content(
-    *,
-    multiplicity: str = "many_to_one",
-    from_columns: str = "customer_id",
-    to_columns: str = "customer_id",
-) -> str:
-    relation = RELATION_BLOCK.format(
-        multiplicity=multiplicity,
-        from_columns=from_columns,
-        to_columns=to_columns,
-    )
-    return f"""
-format: chatdata.ontology-modeling
-schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
 ontology:
   ontology_name: ecommerce
   display_name: 电商本体
@@ -101,76 +36,57 @@ objects:
   - object_type_name: sales_order
     display_name: 订单
     description: 销售订单
-    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: orders
     identifier_properties: [order_no]
     title_property: order_no
     properties:
       - property_name: order_no
         display_name: 订单编号
         value_type: String
-        physical_column: order_id
       - property_name: customer_id
         display_name: 客户ID
         value_type: String
-        physical_column: user_id
+relations: []
+"""
+
+
+def _two_object_content() -> str:
+    return """
+format: chatdata.ontology-modeling
+schema_version: 1
+ontology:
+  ontology_name: ecommerce
+  display_name: 电商本体
+  description: 订单与客户
+objects:
+  - object_type_name: sales_order
+    display_name: 订单
+    description: 销售订单
+    identifier_properties: [order_no]
+    title_property: order_no
+    properties:
+      - property_name: order_no
+        display_name: 订单编号
+        value_type: String
+      - property_name: customer_id
+        display_name: 客户ID
+        value_type: String
   - object_type_name: customer
     display_name: 客户
     description: 客户主数据
-    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: customers
     identifier_properties: [customer_id]
     title_property: customer_id
     properties:
       - property_name: customer_id
         display_name: 客户ID
         value_type: String
-        physical_column: user_id
-{relation}"""
-
-
-def _group() -> dict[str, Any]:
-    return {
-        "group_id": "group-1",
-        "group_name": "mysql-fxcjg_ai",
-        "source_type": "mysql",
-        "source_config": {"database": "fxcjg_ai"},
-        "ds_tables": [
-            {
-                "table_name": "orders",
-                "table_type": "table",
-                "columns": [
-                    {"name": "order_id", "type": "varchar(64)"},
-                    {"name": "user_id", "type": "varchar(64)"},
-                ],
-            },
-            {
-                "table_name": "customers",
-                "table_type": "table",
-                "columns": [{"name": "user_id", "type": "varchar(64)"}],
-            },
-        ],
-    }
-
-
-class _Manager:
-    def __init__(self, group: dict[str, Any] | None):
-        self.group = group
-
-    async def get_datasource_by_group_name_async(self, name: str):
-        return self.group if name == "mysql-fxcjg_ai" else None
-
-
-class _Dao:
-    def __init__(self, conflicts: list[dict[str, Any]] | None = None):
-        self.conflicts = conflicts or []
-
-    async def list_source_binding_conflicts_async(self, *_args, **_kwargs):
-        return list(self.conflicts)
+relations:
+  - relation_type_name: order_belongs_to_customer
+    from_object_type_name: sales_order
+    to_object_type_name: customer
+    multiplicity: many_to_one
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+"""
 
 
 class _Ontology:
@@ -191,11 +107,11 @@ class _Ontology:
     async def list_ontologies_async(self):
         return [dict(row) for row in self.ontologies]
 
-    async def get_object_type_async(self, name: str):
+    async def get_object_type_async(self, name: str, **_kwargs):
         row = self.objects.get(name)
         return dict(row) if row else None
 
-    async def list_relations_async(self):
+    async def list_relations_async(self, **_kwargs):
         return [dict(row) for row in self.relations]
 
     async def upsert_ontology_async(self, name, payload, **kwargs):
@@ -208,15 +124,9 @@ class _Ontology:
             "object_type_name": name,
             "status": "draft",
             "properties": list(payload.get("properties") or []),
-            "source_binding": {},
         }
         self.objects[name] = row
         return row
-
-    async def set_source_binding_async(self, name, payload, **kwargs):
-        self.calls.append(("binding", name, payload, kwargs))
-        self.objects.setdefault(name, {"object_type_name": name, "properties": []})["source_binding"] = payload
-        return payload
 
     async def upsert_relation_async(self, name, payload, **kwargs):
         self.calls.append(("relation", name, payload, kwargs))
@@ -227,21 +137,12 @@ class _Ontology:
 
 def _service(
     *,
-    group: dict[str, Any] | None | object = _DEFAULT,
     ontologies: list[dict[str, Any]] | None = None,
     objects: dict[str, dict[str, Any]] | None = None,
     relations: list[dict[str, Any]] | None = None,
-    conflicts: list[dict[str, Any]] | None = None,
 ) -> tuple[OntologyModelingImportService, _Ontology]:
     ontology = _Ontology(ontologies=ontologies, objects=objects, relations=relations)
-    group_value = _group() if group is _DEFAULT else group
-    manager = _Manager(cast(dict[str, Any] | None, group_value))
-    service = OntologyModelingImportService(
-        ontology=ontology,
-        datasource_manager=manager,
-        ontology_dao=cast(Any, _Dao(conflicts)),
-    )
-    return service, ontology
+    return OntologyModelingImportService(ontology=cast(Any, ontology)), ontology
 
 
 def _preview(service: OntologyModelingImportService, content: str) -> dict[str, Any]:
@@ -269,12 +170,6 @@ def _existing_object(*, status: str = "draft", **overrides) -> dict[str, Any]:
         "status": status,
         "write_mode": "read_only",
         "ontology_id": 7,
-        "source_binding": {
-            "datasource_group_id": "group-1",
-            "physical_table": "orders",
-            "source_kind": "table",
-            "column_mappings": {"order_no": "order_id", "customer_id": "user_id"},
-        },
         "properties": [
             {
                 "property_name": "order_no",
@@ -308,42 +203,23 @@ def _existing_relation(**overrides) -> dict[str, Any]:
         "multiplicity": "many_to_one",
         "from_columns": ["customer_id"],
         "to_columns": ["customer_id"],
-        "from_display_name": "",
-        "to_display_name": "",
-        "from_verbalize": "",
-        "to_verbalize": "",
-        "description": "",
     }
     row.update(overrides)
     return row
 
 
-def _codes(result: dict[str, Any], *, key: str = "blocking_issues") -> set[str]:
-    return {item["code"] for item in result[key]}
-
-
 # ---------- 应用请求校验 ----------
 
 
-def test_validate_apply_request_requires_digest_and_reports_blockers():
-    plan = {"digest": "abc", "blocking_issues": []}
+def test_validate_apply_request_requires_digest():
     with pytest.raises(ModelingImportError, match="必须提供 preview_digest"):
-        OntologyModelingImportService._validate_apply_request(plan, " ")
-    plan = {
-        "digest": "abc",
-        "blocking_issues": [{"code": "X", "subject": "", "message": "坏表"}],
-    }
-    with pytest.raises(ModelingImportError, match="1 个阻断问题.*坏表"):
-        OntologyModelingImportService._validate_apply_request(plan, "abc")
+        OntologyModelingImportService._validate_apply_request({"digest": "abc"}, " ")
 
 
-def test_resolve_group_without_name_marks_unbound_without_blocking():
-    service, _ = _service()
-    warnings: list[dict[str, str]] = []
-
-    assert asyncio.run(service._resolve_group_async(" ", warnings)) is None
-
-    assert [item["code"] for item in warnings] == ["DATASOURCE_GROUP_UNBOUND"]
+def test_validate_apply_request_rejects_stale_digest():
+    plan = {"digest": "new"}
+    with pytest.raises(ModelingImportError, match="预览后发生变化"):
+        OntologyModelingImportService._validate_apply_request(plan, "old")
 
 
 # ---------- 本体解析 ----------
@@ -360,45 +236,25 @@ def test_preview_creates_ontology_when_absent():
     }
 
 
-def test_preview_blocks_ontology_metadata_conflict():
+def test_preview_updates_existing_ontology_even_if_metadata_differs():
+    """本体元数据差异不再阻断：导入按本体整体覆盖，校验交给写入层。"""
     conflicting = {**ONTOLOGY_ROW, "display_name": "另一个本体"}
     service, _ = _service(ontologies=[conflicting])
+
     result = _preview(service, _single_content())
-    assert "ONTOLOGY_METADATA_CONFLICT" in _codes(result)
 
-
-# ---------- 对象计划 ----------
-
-
-def test_object_without_group_falls_back_to_create():
-    service, _ = _service(group=None)
-    result = _preview(service, _single_content())
+    assert result["ontology"]["action"] == "update"
     assert result["objects"][0]["action"] == "create"
-    assert result["blocking_issues"] == []
-    assert "DATASOURCE_GROUP_NOT_FOUND" in _codes(result, key="warnings")
+
+
+# ---------- 对象与关系动作 ----------
 
 
 def test_existing_object_plans_update_without_conflict():
-    """对象已存在时按整包覆盖更新，不再有 create/update/reuse 声明冲突。"""
     service, _ = _service(objects={"sales_order": _existing_object()})
     result = _preview(service, _single_content())
     assert result["objects"][0]["action"] == "update"
-    assert result["blocking_issues"] == []
-
-
-def test_certified_identifier_and_title_change_are_blocked():
-    existing = _existing_object(status="certified")
-    service, _ = _service(objects={"sales_order": existing})
-    result = _preview(
-        service,
-        _single_content(identifier="[customer_id]", title="customer_id"),
-    )
-    codes = _codes(result)
-    assert "CERTIFIED_IDENTIFIER_CHANGE_BLOCKED" in codes
-    assert "CERTIFIED_TITLE_CHANGE_BLOCKED" in codes
-
-
-# ---------- 关系计划 ----------
+    assert result["summary"]["object_actions"] == {"create": 0, "update": 1}
 
 
 def test_preview_resolves_relation_action_by_existence():
@@ -411,39 +267,16 @@ def test_preview_resolves_relation_action_by_existence():
     result = _preview(service, _two_object_content())
     assert result["relations"][0]["action"] == "update"
     assert result["summary"]["relation_actions"]["update"] == 1
-    assert result["can_apply"] is True
 
 
-@pytest.mark.parametrize(
-    ("multiplicity", "from_columns", "to_columns", "code"),
-    [
-        ("many_to_one", "missing_prop", "customer_id", "RELATION_FROM_COLUMNS_INVALID"),
-        ("many_to_one", "customer_id", "order_no", "RELATION_TO_COLUMNS_INVALID"),
-        ("one_to_one", "customer_id", "customer_id", "RELATION_FROM_COLUMNS_INVALID"),
-    ],
-)
-def test_preview_blocks_invalid_relation_columns(multiplicity, from_columns, to_columns, code):
+def test_preview_does_not_block_relation_columns():
+    """关系列的平台语义由写入层校验，预览不再拦截。"""
+    content = _two_object_content().replace("from_columns: [customer_id]", "from_columns: [missing_prop]")
     service, _ = _service()
-    result = _preview(
-        service,
-        _two_object_content(
-            multiplicity=multiplicity,
-            from_columns=from_columns,
-            to_columns=to_columns,
-        ),
-    )
-    assert code in _codes(result)
 
+    result = _preview(service, content)
 
-def test_validate_relation_columns_without_object_plans_reports_both_sides():
-    service, _ = _service()
-    document = parse_modeling_document(_two_object_content())
-    blocking: list[dict[str, str]] = []
-    service._validate_relation_columns(document.relations[0], {}, blocking)
-    assert {item["code"] for item in blocking} == {
-        "RELATION_FROM_COLUMNS_INVALID",
-        "RELATION_TO_COLUMNS_INVALID",
-    }
+    assert result["relations"][0]["action"] == "create"
 
 
 # ---------- 应用与回读 ----------
@@ -461,20 +294,9 @@ def test_apply_creates_ontology_objects_and_relations(monkeypatch):
     assert result["ontology"] == {"ontology_name": "ecommerce", "action": "create"}
     assert [item["status"] for item in result["objects"]] == ["applied", "applied"]
     assert result["relations"] == [{"relation_type_name": "order_belongs_to_customer", "status": "applied"}]
-    assert [call[0] for call in ontology.calls] == [
-        "ontology",
-        "object",
-        "binding",
-        "object",
-        "binding",
-        "relation",
-    ]
-    assert result["readback"]["objects"][0] == {
-        "object_type_name": "sales_order",
-        "physical_table": "orders",
-        "source_kind": "table",
-        "property_count": 2,
-    }
+    # 只写本体/对象/关系，不再写物理来源绑定
+    assert [call[0] for call in ontology.calls] == ["ontology", "object", "object", "relation"]
+    assert result["readback"]["objects"][0] == {"object_type_name": "sales_order", "property_count": 2}
     assert result["readback"]["relations"] == [
         {
             "relation_type_name": "order_belongs_to_customer",
@@ -485,7 +307,7 @@ def test_apply_creates_ontology_objects_and_relations(monkeypatch):
 
 
 def test_apply_updates_existing_relation(monkeypatch):
-    """关系已存在时整包覆盖更新，不再有 reuse 分支跳过写入。"""
+    """关系已存在时整包覆盖更新。"""
     service, ontology = _service(relations=[_existing_relation()])
     _patch_transaction(monkeypatch)
     content = _two_object_content()
@@ -517,120 +339,10 @@ def test_apply_fails_when_readback_object_missing(monkeypatch):
     content = _single_content()
     preview = _preview(service, content)
 
-    async def _drop_object(_name):
+    async def _drop_object(_name, **_kwargs):
         return None
 
     # 写后回读拿不到对象 → 明确报错
     ontology.get_object_type_async = _drop_object  # type: ignore[method-assign]
     with pytest.raises(ModelingImportError, match="回读对象类型失败"):
         asyncio.run(service.apply_async(content, expected_digest=preview["digest"]))
-
-
-def test_validate_apply_request_rejects_stale_digest():
-    plan = {"digest": "new", "blocking_issues": []}
-    with pytest.raises(ModelingImportError, match="预览后发生变化"):
-        OntologyModelingImportService._validate_apply_request(plan, "old")
-
-
-# ---------- 物理源解析 ----------
-
-
-@pytest.mark.parametrize(
-    ("content", "code"),
-    [
-        (_single_content(table="missing"), "PHYSICAL_TABLE_NOT_FOUND"),
-        (_single_content(source_type="hive"), "PHYSICAL_SOURCE_TYPE_MISMATCH"),
-        (_single_content(database="other_db"), "PHYSICAL_DATABASE_MISMATCH"),
-    ],
-)
-def test_preview_blocks_unresolvable_physical_source(content, code):
-    service, _ = _service()
-    assert code in _codes(_preview(service, content))
-
-
-def test_existing_object_without_group_plans_update():
-    service, _ = _service(group=None, objects={"sales_order": _existing_object()})
-    result = _preview(service, _single_content())
-    assert result["objects"][0]["action"] == "update"
-
-
-def test_existing_object_with_table_plans_update():
-    service, _ = _service(objects={"sales_order": _existing_object()})
-    result = _preview(service, _single_content())
-    assert result["objects"][0]["action"] == "update"
-    assert result["can_apply"] is True
-
-
-def test_preview_blocks_missing_physical_column():
-    content = _single_content().replace("physical_column: order_id", "physical_column: missing_col")
-    service, _ = _service()
-    assert "PHYSICAL_COLUMN_NOT_FOUND" in _codes(_preview(service, content))
-
-
-def test_preview_blocks_physical_type_mismatch():
-    group = _group()
-    group["ds_tables"][0]["columns"][0] = {"name": "order_id", "type": "bigint"}
-    service, _ = _service(group=group)
-    assert "PROPERTY_TYPE_MISMATCH" in _codes(_preview(service, _single_content()))
-
-
-def test_preview_blocks_invalid_expression_derivation():
-    content = _single_content().replace(
-        """      - property_name: customer_id
-        display_name: 客户ID
-        value_type: String
-        physical_column: user_id""",
-        """      - property_name: customer_id
-        display_name: 客户ID
-        value_type: String
-        derivation:
-          kind: expression
-          expression: missing_column + 1""",
-    )
-    service, _ = _service()
-    assert "DERIVATION_EXPRESSION_INVALID" in _codes(_preview(service, content))
-
-
-def test_preview_reports_source_table_occupancy_owners():
-    service, _ = _service(conflicts=[{"object_type_id": 9}, {"object_type_name": "legacy"}])
-    result = _preview(service, _single_content())
-    issue = next(item for item in result["blocking_issues"] if item["code"] == "SOURCE_TABLE_ALREADY_OCCUPIED")
-    assert "legacy" in issue["message"]
-    assert "9" in issue["message"]
-
-
-# ---------- 对象更新红线 ----------
-
-
-def test_update_blocks_property_removal():
-    existing = _existing_object()
-    existing["properties"].append(
-        {
-            "property_name": "legacy",
-            "display_name": "旧字段",
-            "description": "",
-            "value_type": "String",
-            "is_identifier": False,
-            "is_title": False,
-            "derivation": None,
-        }
-    )
-    service, _ = _service(objects={"sales_order": existing})
-    result = _preview(service, _single_content())
-    assert "OBJECT_PROPERTY_REMOVAL_BLOCKED" in _codes(result)
-
-
-@pytest.mark.parametrize("status", ["draft", "certified"])
-def test_update_without_removal_or_certified_change_is_allowed(status):
-    service, _ = _service(objects={"sales_order": _existing_object(status=status)})
-    result = _preview(service, _single_content())
-    assert result["blocking_issues"] == []
-    assert result["can_apply"] is True
-
-
-def test_certified_title_only_change_is_blocked():
-    service, _ = _service(objects={"sales_order": _existing_object(status="certified")})
-    result = _preview(service, _single_content(title="customer_id"))
-    codes = _codes(result)
-    assert "CERTIFIED_TITLE_CHANGE_BLOCKED" in codes
-    assert "CERTIFIED_IDENTIFIER_CHANGE_BLOCKED" not in codes

@@ -88,6 +88,7 @@ def _object_type_row(**overrides):
 def _relation_row(**overrides):
     row = {
         "id": 1,
+        "ontology_id": 7,
         "relation_type_name": "order_customer",
         "from_object_type_id": 1,
         "to_object_type_id": 2,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * 物理源本体建模文件导入（zip bundle）。
+ * 业务本体建模文件导入（zip bundle）。
  * 压缩包内需恰好一个建模主文件（format: chatdata.ontology-modeling）与全部对象文件
  * （format: chatdata.ontology-object）；格式校验全部在服务端完成，前端只做体积与后缀拦截。
+ * 导入只做业务建模：数据源组、物理表与列映射由对象编辑单独维护。
  */
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -19,7 +20,7 @@ const emit = defineEmits<{
   imported: [result: OntologyModelingApplyResult]
 }>()
 
-/** 与后端 MAX_ARCHIVE_BYTES 保持一致：超过 20MB 直接在前端拦下。 */
+/** 上传层体验拦截（格式/体积）：只是省一次无效请求，权威校验在后端 MAX_ARCHIVE_BYTES。 */
 const MAX_ZIP_BYTES = 20 * 1024 * 1024
 
 const zipFile = ref<File | null>(null)
@@ -28,7 +29,7 @@ const applying = ref(false)
 const preview = ref<OntologyModelingPreviewResult | null>(null)
 
 /** 预览只对当前压缩包有效：换包即清空预览，因此这里无需再比对签名。 */
-const canApply = computed(() => Boolean(preview.value?.can_apply && preview.value.digest))
+const canApply = computed(() => Boolean(preview.value?.digest))
 /** 导入模式按本体整体决定：本体不存在整包新建，已存在整包覆盖更新。 */
 const bundleModeLabel = computed(() =>
   preview.value?.ontology.action === 'update' ? '整包覆盖更新' : '整包新建',
@@ -38,18 +39,7 @@ const applyConfirmText = computed(() => {
   if (!current) return ''
   const summary = `将${bundleModeLabel.value}本体「${current.ontology.display_name || current.ontology.ontology_name}」：`
     + `${current.summary.object_count} 个对象类型、${current.summary.relation_count} 条关系。`
-  const unbound = current.scope.bound ? '' : '本次未声明数据源组，导入后需在对象编辑中绑定数据源。'
-  return `${summary}${unbound}确认继续？`
-})
-const previewState = computed(() => {
-  if (!preview.value) return null
-  if (!preview.value.can_apply) {
-    return { label: '存在阻断问题', type: 'error' as const }
-  }
-  if (preview.value.warnings.length) {
-    return { label: '可导入，有警告', type: 'warning' as const }
-  }
-  return { label: '校验通过', type: 'success' as const }
+  return `${summary}本次只导入业务建模，数据源组与物理映射需在对象编辑中单独配置，确认继续？`
 })
 
 const resetState = () => {
@@ -82,6 +72,7 @@ const handleFileChange = (event: Event) => {
     ElMessage.warning('压缩包不能超过 20MB')
     return
   }
+  // 本体语义（对象/属性/关系/映射）一律不在这里校验，统一由后端预览返回
   zipFile.value = picked
   clearPreview()
 }
@@ -105,16 +96,10 @@ const handlePreview = async () => {
       return
     }
     preview.value = res.data
-    if (res.data.can_apply) {
-      ElMessage.success(
-        res.data.warnings.length ? '预览完成，存在需要确认的警告' : '预览完成，可以导入',
-      )
-    } else {
-      ElMessage.warning(`预览完成，存在 ${res.data.blocking_issues.length} 个阻断问题`)
-    }
+    ElMessage.success('预览完成，可以导入')
   } catch (err) {
-    console.error('预览本体建模文件失败:', err)
-    ElMessage.error('预览本体建模文件失败')
+    console.error('预览业务本体建模文件失败:', err)
+    ElMessage.error('预览业务本体建模文件失败')
   } finally {
     previewing.value = false
   }
@@ -127,7 +112,7 @@ const handleApply = async () => {
   try {
     await ElMessageBox.confirm(
       applyConfirmText.value,
-      '确认导入本体建模文件',
+      '确认导入业务本体建模文件',
       {
         type: 'warning',
         confirmButtonText: '确认导入',
@@ -141,7 +126,7 @@ const handleApply = async () => {
   try {
     const res = await applyAdminOntologyModelingZip(file, current.digest)
     if (res.status !== 'success' || !res.data) {
-      ElMessage.error(res.msg || '导入本体建模文件失败')
+      ElMessage.error(res.msg || '导入业务本体建模文件失败')
       return
     }
     ElMessage.success(
@@ -150,8 +135,8 @@ const handleApply = async () => {
     emit('imported', res.data)
     visible.value = false
   } catch (err) {
-    console.error('导入本体建模文件失败:', err)
-    ElMessage.error('导入本体建模文件失败')
+    console.error('导入业务本体建模文件失败:', err)
+    ElMessage.error('导入业务本体建模文件失败')
   } finally {
     applying.value = false
   }
@@ -167,7 +152,7 @@ const actionText = (action: string) => {
 <template>
   <el-dialog
     v-model="visible"
-    title="导入本体建模文件"
+    title="导入业务本体建模文件"
     width="min(1040px, 96vw)"
     :close-on-click-modal="false"
     destroy-on-close
@@ -178,7 +163,8 @@ const actionText = (action: string) => {
         <code class="mx-1 font-mono text-[11px] text-slate-700">format: chatdata.ontology-modeling</code>
         ）与全部对象文件（
         <code class="mx-1 font-mono text-[11px] text-slate-700">format: chatdata.ontology-object</code>
-        ）；无法识别的文件会被拒绝。
+        ）；无法识别的文件会被拒绝。导入只做业务建模（对象、属性、关系），
+        数据源组、物理表与列映射请在对象编辑中单独配置。
       </div>
 
       <div class="mb-2 flex flex-wrap items-center gap-2">
@@ -231,8 +217,8 @@ const actionText = (action: string) => {
             <span class="font-mono text-[11px] text-slate-400">
               {{ preview.ontology.ontology_name }}
             </span>
-            <el-tag v-if="previewState" :type="previewState.type" size="small" effect="plain">
-              {{ previewState.label }}
+            <el-tag type="success" size="small" effect="plain">
+              校验通过
             </el-tag>
             <el-tag
               size="small"
@@ -246,16 +232,7 @@ const actionText = (action: string) => {
             </span>
           </div>
 
-          <div class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-xs text-slate-500 md:grid-cols-4">
-            <div>
-              数据源组
-              <div v-if="preview.scope.datasource_group_name" class="mt-0.5 font-medium text-slate-700">
-                {{ preview.scope.datasource_group_name }}
-              </div>
-              <div v-else class="mt-0.5 font-medium text-amber-600">
-                未绑定（导入后可在对象编辑中绑定）
-              </div>
-            </div>
+          <div class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-xs text-slate-500">
             <div>
               对象类型
               <div class="mt-0.5 font-medium text-slate-700">
@@ -268,12 +245,6 @@ const actionText = (action: string) => {
                 {{ preview.summary.relation_count }} 条
               </div>
             </div>
-            <div>
-              物理来源
-              <div class="mt-0.5 font-medium text-slate-700">
-                {{ preview.summary.physical_source_count }} 个
-              </div>
-            </div>
           </div>
 
           <div class="mt-4 border-t border-slate-100 pt-3">
@@ -284,7 +255,6 @@ const actionText = (action: string) => {
                   <tr>
                     <th class="w-16 px-2 py-1.5 font-medium">动作</th>
                     <th class="px-2 py-1.5 font-medium">对象类型</th>
-                    <th class="px-2 py-1.5 font-medium">物理来源</th>
                     <th class="w-20 px-2 py-1.5 text-right font-medium">属性</th>
                   </tr>
                 </thead>
@@ -303,31 +273,6 @@ const actionText = (action: string) => {
                       </div>
                       <div class="truncate text-[11px] text-slate-400">
                         {{ item.display_name }}
-                      </div>
-                    </td>
-                    <td class="min-w-0 px-2 py-1.5">
-                      <div class="truncate font-mono text-[11px] text-slate-500">
-                        {{ item.physical_source
-                          ? `${item.physical_source.database}.${item.physical_source.table}`
-                          : '未声明 physical_source' }}
-                      </div>
-                      <div
-                        v-if="item.binding_status === 'bound'"
-                        class="truncate font-mono text-[10px] text-slate-400"
-                      >
-                        {{ item.physical_table }}
-                        <span v-if="item.source_kind">
-                          · {{ item.source_kind === 'view' ? 'View' : '物理表' }}
-                        </span>
-                      </div>
-                      <div
-                        v-else-if="item.binding_status === 'unresolved'"
-                        class="truncate font-mono text-[10px] text-red-400"
-                      >
-                        未匹配物理表或 View
-                      </div>
-                      <div v-else class="truncate font-mono text-[10px] text-amber-500">
-                        导入后可在对象编辑中绑定
                       </div>
                     </td>
                     <td class="px-2 py-1.5 text-right text-slate-500">
@@ -353,44 +298,6 @@ const actionText = (action: string) => {
                   {{ item.from_object_type_name }} → {{ item.to_object_type_name }}
                 </span>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="preview.blocking_issues.length" class="mt-3">
-          <el-alert
-            :title="`${preview.blocking_issues.length} 个阻断问题`"
-            type="error"
-            :closable="false"
-            show-icon
-          />
-          <div class="mt-1 overflow-hidden rounded border border-red-100">
-            <div
-              v-for="issue in preview.blocking_issues"
-              :key="`${issue.code}:${issue.subject}:${issue.message}`"
-              class="border-b border-red-50 px-3 py-2 text-xs text-red-700 last:border-b-0"
-            >
-              <span class="mr-2 font-mono text-[10px] text-red-400">{{ issue.code }}</span>
-              {{ issue.message }}
-            </div>
-          </div>
-        </div>
-
-        <div v-if="preview.warnings.length" class="mt-3">
-          <el-alert
-            :title="`${preview.warnings.length} 个警告`"
-            type="warning"
-            :closable="false"
-            show-icon
-          />
-          <div class="mt-1 overflow-hidden rounded border border-amber-100">
-            <div
-              v-for="issue in preview.warnings"
-              :key="`${issue.code}:${issue.subject}:${issue.message}`"
-              class="border-b border-amber-50 px-3 py-2 text-xs text-amber-700 last:border-b-0"
-            >
-              <span class="mr-2 font-mono text-[10px] text-amber-400">{{ issue.code }}</span>
-              {{ issue.message }}
             </div>
           </div>
         </div>

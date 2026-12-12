@@ -131,7 +131,7 @@ const selectNode = async (objectTypeName: string) => {
   }
   selectedLoading.value = true
   try {
-    const res = await getAdminOntologyObjectType(objectTypeName)
+    const res = await getAdminOntologyObjectType(objectTypeName, props.ontologyId)
     if (res.status === 'success') selectedDetail.value = res.data
     else selectedError.value = res.msg || '加载对象类型属性失败'
   } catch (err) {

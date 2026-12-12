@@ -1,4 +1,4 @@
-"""物理源本体建模文件导入 Admin API（只接受 zip bundle）。"""
+"""本体建模文件导入 Admin API（只接受 zip bundle、只做业务建模）。"""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ async def preview_ontology_modeling_archive(
     request: Request,
     file: UploadFile = File(..., description="含主文件与对象文件的建模 zip"),
 ) -> JSONResponse:
-    """解析建模 zip 并返回文件所声明数据源组内的物理表/占用/类型/关系校验预览。"""
+    """解析建模 zip 并返回本体/对象/关系与语义校验预览；不校验数据源组与物理表。"""
     _get_current_user(request)
     try:
         _ensure_zip_upload(file)
@@ -61,7 +61,7 @@ async def apply_ontology_modeling_archive(
     expected_digest: str = Form(..., description="预览返回的摘要"),
     file: UploadFile = File(..., description="含主文件与对象文件的建模 zip"),
 ) -> JSONResponse:
-    """摘要锁定后事务化导入；任一对象、绑定或关系失败则整体回滚。"""
+    """摘要锁定后事务化导入；任一对象或关系失败则整体回滚。"""
     current_user = _get_current_user(request)
     try:
         _ensure_zip_upload(file)

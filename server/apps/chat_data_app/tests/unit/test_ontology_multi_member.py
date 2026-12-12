@@ -60,7 +60,7 @@ def _aggregate_result(member_id: str) -> dict:
 def test_search_multi_projection_fans_out_and_isolates_failure(monkeypatch):
     calls: list[str] = []
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_search(_object_type, **kwargs):
@@ -91,7 +91,7 @@ def test_search_multi_projection_fans_out_and_isolates_failure(monkeypatch):
 
 
 def test_search_multi_projection_without_members_uses_single_member(monkeypatch):
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_search(_object_type, **kwargs):
@@ -109,7 +109,7 @@ def test_search_multi_projection_without_members_uses_single_member(monkeypatch)
 
 
 def test_search_total_count_is_returned_rows_and_keeps_matched_total(monkeypatch):
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_search(_object_type, **_kwargs):
@@ -145,7 +145,7 @@ def test_search_total_count_is_returned_rows_and_keeps_matched_total(monkeypatch
 def test_action_created_type_queries_once(monkeypatch):
     calls: list[object] = []
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail(write_mode="action_created")
 
     async def fake_search(_object_type, **kwargs):
@@ -163,7 +163,7 @@ def test_action_created_type_queries_once(monkeypatch):
 
 
 def test_aggregate_multi_projection_fans_out(monkeypatch):
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_aggregate(_object_type, **kwargs):

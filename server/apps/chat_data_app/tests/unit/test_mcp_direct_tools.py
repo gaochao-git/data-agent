@@ -471,18 +471,6 @@ def test_mcp_lifespan_starts_and_stops(monkeypatch: pytest.MonkeyPatch, tmp_path
 _MODELING_MAIN = """
 format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
-ontology:
-  ontology_name: ecommerce
-  display_name: 电商本体
-objects:
-  - ref: objects/sales_order.yaml
-relations: []
-"""
-
-_MODELING_MAIN_UNBOUND = """
-format: chatdata.ontology-modeling
-schema_version: 1
 ontology:
   ontology_name: ecommerce
   display_name: 电商本体
@@ -497,26 +485,18 @@ schema_version: 1
 object:
   object_type_name: sales_order
   display_name: 订单
-  physical_source:
-    source_type: mysql
-    database: fxcjg_ai
-    table: orders
   identifier_properties: [order_no]
   title_property: order_no
   properties:
     - property_name: order_no
       display_name: 订单编号
       value_type: String
-      physical_column: order_id
 """
 
-_MODELING_OBJECT_UNBOUND = _MODELING_OBJECT.replace(
-    """  physical_source:
-    source_type: mysql
-    database: fxcjg_ai
-    table: orders
-""",
-    "",
+_MODELING_OBJECT_WITH_PHYSICAL_SOURCE = _MODELING_OBJECT.replace(
+    "  identifier_properties: [order_no]",
+    "  physical_source:\n    source_type: mysql\n    database: fxcjg_ai\n    table: orders\n"
+    "  identifier_properties: [order_no]",
 )
 
 
@@ -563,29 +543,23 @@ def test_ontology_modeling_validate_bundle_accepts_valid_bundle(monkeypatch: pyt
     assert payload["warnings"] == []
     assert payload["summary"] == {
         "ontology_name": "ecommerce",
-        "datasource_group_name": "mysql-fxcjg_ai",
         "object_count": 1,
         "relation_count": 0,
-        "bound_object_count": 1,
     }
     assert payload["digest"]
 
 
-def test_ontology_modeling_validate_bundle_flags_unbound_as_warning(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_ontology_modeling_validate_bundle_rejects_physical_source(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """建模包只描述业务本体：文件里写物理来源要被契约明确拒绝。"""
     bundle_dir, _ = _write_modeling_bundle(
         tmp_path,
         monkeypatch,
-        main=_MODELING_MAIN_UNBOUND,
-        objects={"objects/sales_order.yaml": _MODELING_OBJECT_UNBOUND},
+        objects={"objects/sales_order.yaml": _MODELING_OBJECT_WITH_PHYSICAL_SOURCE},
     )
     payload = json.loads(asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir)))
 
-    assert payload["valid"] is True
-    assert payload["summary"]["bound_object_count"] == 0
-    assert [item["code"] for item in payload["warnings"]] == [
-        "DATASOURCE_GROUP_UNBOUND",
-        "OBJECT_SOURCE_UNBOUND",
-    ]
+    assert payload["valid"] is False
+    assert "physical_source 已移除" in payload["errors"][0]
 
 
 def test_ontology_modeling_validate_bundle_reports_missing_object_file(

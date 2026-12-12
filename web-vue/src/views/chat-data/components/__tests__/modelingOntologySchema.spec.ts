@@ -7,7 +7,6 @@ import {
 
 const MAIN_YAML = `format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
 ontology:
   ontology_name: ecommerce
   display_name: 电商本体
@@ -16,17 +15,12 @@ objects:
   - object_type_name: sales_order
     display_name: 订单
     description: 销售订单
-    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: orders
     identifier_properties: [order_id]
     title_property: order_id
     properties:
       - property_name: order_id
         display_name: 订单号
         value_type: Integer
-        physical_column: order_id
 relations:
   - relation_type_name: order_of_customer
     from_object_type_name: sales_order
@@ -40,20 +34,14 @@ schema_version: 1
 object:
   object_type_name: customer
   display_name: 客户
-  physical_source:
-    source_type: mysql
-    database: fxcjg_ai
-    table: customers
   identifier_properties: [customer_id]
   properties:
     - property_name: customer_id
       display_name: 客户编号
       value_type: String
-      physical_column: customer_id
     - property_name: customer_name
       display_name: 客户名称
       value_type: String
-      physical_column: name
 `
 
 describe('modelingOntologySchema', () => {

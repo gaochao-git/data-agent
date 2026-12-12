@@ -202,7 +202,7 @@ def test_build_object_search_query_rejects_long_keyword_and_bad_operator():
 def test_search_object_projection_handles_empty_rows(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_context(_detail, **_kwargs):
@@ -348,7 +348,7 @@ def test_build_object_aggregate_query_rejects_bad_metrics_and_group_by():
 def test_aggregate_object_projection_assembles_groups(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_context(_detail, **_kwargs):
@@ -391,7 +391,7 @@ def test_aggregate_expression_metric_compiles_without_relation_join(monkeypatch)
     )
     calls: list[str] = []
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return detail
 
     async def fake_context(*_args, **_kwargs):
@@ -566,7 +566,7 @@ def test_aggregate_object_projection_merges_relation_metric_joins(monkeypatch):
 
     calls = {}
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return {
             "id": 2,
             "object_type_name": "Customer",
@@ -636,7 +636,7 @@ def test_build_object_search_query_requires_mapping_columns():
 def test_search_object_projection_returns_rows_and_total(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_context(_detail, **_kwargs):
@@ -663,7 +663,7 @@ def test_search_object_projection_returns_rows_and_total(monkeypatch):
 def test_search_object_projection_can_skip_total_count(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_context(_detail, **_kwargs):
@@ -775,7 +775,7 @@ def test_query_rows_raises_when_execution_fails(monkeypatch):
 def test_list_object_projection_returns_page_and_has_more(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_context(_detail, **_kwargs):
@@ -800,7 +800,7 @@ def test_list_object_projection_returns_page_and_has_more(monkeypatch):
 def test_list_object_projection_without_extra_row_has_no_more(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _detail()
 
     async def fake_context(_detail, **_kwargs):
@@ -1010,7 +1010,7 @@ def test_search_projection_skips_legacy_derived_joins_by_default(monkeypatch):
 
     detail = _derived_detail()
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return detail
 
     async def fake_context(*_args, **_kwargs):
@@ -1050,7 +1050,7 @@ def test_search_projection_includes_requested_legacy_derived_values(monkeypatch)
 
     detail = _derived_detail()
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return detail
 
     async def fake_context(*_args, **_kwargs):
@@ -1088,7 +1088,7 @@ def test_search_projection_includes_requested_legacy_derived_values(monkeypatch)
 def test_search_projection_rejects_unknown_requested_derived_property(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return _derived_detail()
 
     async def fake_context(*_args, **_kwargs):
@@ -1119,7 +1119,7 @@ def test_search_projection_returns_expression_derived_without_join(monkeypatch):
         }
     )
 
-    async def fake_get_object_type(_name):
+    async def fake_get_object_type(_name, **_kwargs):
         return detail
 
     async def fake_context(*_args, **_kwargs):
@@ -1177,7 +1177,7 @@ def test_projection_column_and_identifier_guards():
 def test_projection_entrypoints_reject_missing_object_type(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def no_detail(_name):
+    async def no_detail(_name, **_kwargs):
         return None
 
     monkeypatch.setattr(object_projection.ontology_service, "get_object_type_async", no_detail)
@@ -1512,7 +1512,7 @@ def _stub_read_chain(monkeypatch, *, instance_row, edits_by_generation=None):
 
     calls: dict[str, list] = {"generations": []}
 
-    async def fake_detail(_name):
+    async def fake_detail(_name, **_kwargs):
         return {**_detail(), "id": 2, "write_mode": "action_writable"}
 
     async def fake_ctx(*_args, **_kwargs):
@@ -1595,7 +1595,7 @@ def test_read_object_projection_does_not_inherit_old_generation_edits(monkeypatc
 def test_list_object_projection_excludes_deleted_objects(monkeypatch):
     from apps.chat_data_app.services.ontology import object_projection
 
-    async def fake_detail(_name):
+    async def fake_detail(_name, **_kwargs):
         return {**_detail(), "id": 2, "write_mode": "action_writable"}
 
     async def fake_ctx(*_args, **_kwargs):

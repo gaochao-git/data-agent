@@ -114,6 +114,7 @@ def _property_row_to_dict(row: ChatDataOntologyProperty) -> dict[str, Any]:
 def _relation_row_to_dict(row: ChatDataOntologyRelationType) -> dict[str, Any]:
     return {
         "id": int(row.id),
+        "ontology_id": int(row.ontology_id) if row.ontology_id is not None else None,
         "relation_type_name": _text(row.relation_type_name),
         "from_object_type_id": int(row.from_object_type_id),
         "to_object_type_id": int(row.to_object_type_id),
@@ -305,17 +306,61 @@ class OntologyDao:
         return [_object_type_row_to_dict(row) for row in rows]
 
     async def get_object_type_row_async(
-        self, object_type_name: str, *, include_deleted: bool = False
+        self,
+        object_type_name: str,
+        *,
+        ontology_id: int | None = None,
+        include_deleted: bool = False,
     ) -> dict[str, Any] | None:
-        """按 object_type_name 读取对象类型行；include_deleted=True 时含软删行（复活判断用）。"""
+        """按 object_type_name 读取对象类型行；`ontology_id` 给出时限定在本体内解析。
+
+        对象类型名只在本体内唯一，跨本体可以同名；不传 ontology_id 是历史兼容口径
+        （取第一行），需要消歧的调用方必须显式传 ontology_id 或用
+        :meth:`list_object_type_rows_by_name_async` 自行判断。
+        """
         name = _text(object_type_name)
         if not name:
             return None
         async with session_scope() as session:
             stmt = select(ChatDataOntologyObjectType).where(ChatDataOntologyObjectType.object_type_name == name)
+            if ontology_id is not None:
+                stmt = stmt.where(ChatDataOntologyObjectType.ontology_id == int(ontology_id))
             if not include_deleted:
                 stmt = stmt.where(ChatDataOntologyObjectType.delete_flag == 0)
+            stmt = stmt.order_by(ChatDataOntologyObjectType.id.asc())
             row = (await session.execute(stmt)).scalars().first()
+        return _object_type_row_to_dict(row) if row is not None else None
+
+    async def list_object_type_rows_by_name_async(
+        self, object_type_name: str, *, include_deleted: bool = False
+    ) -> list[dict[str, Any]]:
+        """按名字列出全部候选对象类型（跨本体同名时返回多行，用于消歧）。"""
+        name = _text(object_type_name)
+        if not name:
+            return []
+        async with session_scope() as session:
+            stmt = select(ChatDataOntologyObjectType).where(ChatDataOntologyObjectType.object_type_name == name)
+            if not include_deleted:
+                stmt = stmt.where(ChatDataOntologyObjectType.delete_flag == 0)
+            stmt = stmt.order_by(ChatDataOntologyObjectType.id.asc())
+            rows = (await session.execute(stmt)).scalars().all()
+        return [_object_type_row_to_dict(row) for row in rows]
+
+    async def get_object_type_row_by_id_async(self, object_type_id: int) -> dict[str, Any] | None:
+        """按主键读取活跃对象类型行（跨本体同名时已由调用方消歧后的精确入口）。"""
+        async with session_scope() as session:
+            row = (
+                (
+                    await session.execute(
+                        select(ChatDataOntologyObjectType).where(
+                            ChatDataOntologyObjectType.id == int(object_type_id),
+                            ChatDataOntologyObjectType.delete_flag == 0,
+                        )
+                    )
+                )
+                .scalars()
+                .first()
+            )
         return _object_type_row_to_dict(row) if row is not None else None
 
     async def upsert_object_type_async(
@@ -324,12 +369,13 @@ class OntologyDao:
         payload: dict[str, Any],
         *,
         allow_overwrite: bool,
+        ontology_id: int | None = None,
         create_by: str = "",
         create_by_name: str = "",
         update_by: str = "",
         update_by_name: str = "",
     ) -> dict[str, Any] | None:
-        """按 object_type_name 部分量 upsert 对象类型（仅状态机等窄写路径使用）。
+        """按 (本体, object_type_name) 部分量 upsert 对象类型（仅状态机等窄写路径使用）。
 
         - 无行（含从未创建）→ 插入新行；
         - 软删行 → 复活复用原行，不算覆盖；
@@ -338,15 +384,10 @@ class OntologyDao:
         """
         name = _text(object_type_name)
         async with session_scope() as session:
-            row = (
-                (
-                    await session.execute(
-                        select(ChatDataOntologyObjectType).where(ChatDataOntologyObjectType.object_type_name == name)
-                    )
-                )
-                .scalars()
-                .first()
-            )
+            stmt = select(ChatDataOntologyObjectType).where(ChatDataOntologyObjectType.object_type_name == name)
+            if ontology_id is not None:
+                stmt = stmt.where(ChatDataOntologyObjectType.ontology_id == int(ontology_id))
+            row = (await session.execute(stmt.order_by(ChatDataOntologyObjectType.id.asc()))).scalars().first()
             if row is None:
                 session.add(
                     ChatDataOntologyObjectType(
@@ -414,16 +455,16 @@ class OntologyDao:
         update_by: str,
         update_by_name: str,
     ) -> ChatDataOntologyObjectType:
-        """读取对象类型行（含软删）；无行插入、软删行翻回复活、活跃行覆盖内容。"""
-        row = (
-            (
-                await session.execute(
-                    select(ChatDataOntologyObjectType).where(ChatDataOntologyObjectType.object_type_name == name)
-                )
-            )
-            .scalars()
-            .first()
-        )
+        """读取对象类型行（含软删）；无行插入、软删行翻回复活、活跃行覆盖内容。
+
+        对象类型名只在本体内唯一：payload 带 ontology_id 时按 (本体, 名字) 定位，
+        不带时沿用历史兼容口径（只按名字取第一行）。
+        """
+        stmt = select(ChatDataOntologyObjectType).where(ChatDataOntologyObjectType.object_type_name == name)
+        scoped_ontology_id = row_payload.get("ontology_id")
+        if scoped_ontology_id is not None:
+            stmt = stmt.where(ChatDataOntologyObjectType.ontology_id == int(scoped_ontology_id))
+        row = (await session.execute(stmt.order_by(ChatDataOntologyObjectType.id.asc()))).scalars().first()
         if row is None:
             row = ChatDataOntologyObjectType(
                 object_type_name=name,
@@ -459,16 +500,25 @@ class OntologyDao:
         return {_text(item.property_name): item for item in rows}
 
     async def soft_delete_object_type_async(
-        self, object_type_name: str, update_by: str = "", update_by_name: str = ""
+        self,
+        object_type_name: str,
+        update_by: str = "",
+        update_by_name: str = "",
+        *,
+        ontology_id: int | None = None,
     ) -> None:
         name = _text(object_type_name)
         if not name:
             return
+        stmt = update(ChatDataOntologyObjectType).where(
+            ChatDataOntologyObjectType.object_type_name == name,
+            ChatDataOntologyObjectType.delete_flag == 0,
+        )
+        if ontology_id is not None:
+            stmt = stmt.where(ChatDataOntologyObjectType.ontology_id == int(ontology_id))
         async with session_scope() as session:
             await session.execute(
-                update(ChatDataOntologyObjectType)
-                .where(ChatDataOntologyObjectType.object_type_name == name, ChatDataOntologyObjectType.delete_flag == 0)
-                .values(delete_flag=1, update_by=update_by or "", update_by_name=update_by_name or "")
+                stmt.values(delete_flag=1, update_by=update_by or "", update_by_name=update_by_name or "")
             )
 
     async def get_objects_by_ids_async(self, object_type_ids: list[int]) -> dict[int, dict[str, Any]]:
@@ -686,7 +736,11 @@ class OntologyDao:
     # ---------- 关系类型 ----------
 
     async def list_relations_async(
-        self, keyword: str = "", from_object_type_id: int | None = None, to_object_type_id: int | None = None
+        self,
+        keyword: str = "",
+        from_object_type_id: int | None = None,
+        to_object_type_id: int | None = None,
+        ontology_id: int | None = None,
     ) -> list[dict[str, Any]]:
         """列出关系类型（delete_flag=0），keyword 按名称/描述/方向展示名模糊过滤。"""
         async with session_scope() as session:
@@ -704,20 +758,29 @@ class OntologyDao:
                 stmt = stmt.where(ChatDataOntologyRelationType.from_object_type_id == int(from_object_type_id))
             if to_object_type_id is not None:
                 stmt = stmt.where(ChatDataOntologyRelationType.to_object_type_id == int(to_object_type_id))
+            if ontology_id is not None:
+                stmt = stmt.where(ChatDataOntologyRelationType.ontology_id == int(ontology_id))
             stmt = stmt.order_by(ChatDataOntologyRelationType.relation_type_name.asc())
             rows = (await session.execute(stmt)).scalars().all()
         return [_relation_row_to_dict(row) for row in rows]
 
     async def get_relation_row_async(
-        self, relation_type_name: str, *, include_deleted: bool = False
+        self,
+        relation_type_name: str,
+        *,
+        ontology_id: int | None = None,
+        include_deleted: bool = False,
     ) -> dict[str, Any] | None:
         name = _text(relation_type_name)
         if not name:
             return None
         async with session_scope() as session:
             stmt = select(ChatDataOntologyRelationType).where(ChatDataOntologyRelationType.relation_type_name == name)
+            if ontology_id is not None:
+                stmt = stmt.where(ChatDataOntologyRelationType.ontology_id == int(ontology_id))
             if not include_deleted:
                 stmt = stmt.where(ChatDataOntologyRelationType.delete_flag == 0)
+            stmt = stmt.order_by(ChatDataOntologyRelationType.id.asc())
             row = (await session.execute(stmt)).scalars().first()
         return _relation_row_to_dict(row) if row is not None else None
 
@@ -732,20 +795,14 @@ class OntologyDao:
         update_by: str = "",
         update_by_name: str = "",
     ) -> dict[str, Any] | None:
-        """按 relation_type_name upsert 关系类型（软删行复活复用，语义同对象类型 upsert）。"""
+        """按 (本体, relation_type_name) upsert 关系类型（软删行复活复用，语义同对象类型 upsert）。"""
         name = _text(relation_type_name)
         async with session_scope() as session:
-            row = (
-                (
-                    await session.execute(
-                        select(ChatDataOntologyRelationType).where(
-                            ChatDataOntologyRelationType.relation_type_name == name
-                        )
-                    )
-                )
-                .scalars()
-                .first()
-            )
+            stmt = select(ChatDataOntologyRelationType).where(ChatDataOntologyRelationType.relation_type_name == name)
+            scoped_ontology_id = payload.get("ontology_id")
+            if scoped_ontology_id is not None:
+                stmt = stmt.where(ChatDataOntologyRelationType.ontology_id == int(scoped_ontology_id))
+            row = (await session.execute(stmt.order_by(ChatDataOntologyRelationType.id.asc()))).scalars().first()
             if row is None:
                 session.add(
                     ChatDataOntologyRelationType(
@@ -770,19 +827,25 @@ class OntologyDao:
         return self._build_relation_view(name, payload)
 
     async def soft_delete_relation_async(
-        self, relation_type_name: str, update_by: str = "", update_by_name: str = ""
+        self,
+        relation_type_name: str,
+        update_by: str = "",
+        update_by_name: str = "",
+        *,
+        ontology_id: int | None = None,
     ) -> None:
         name = _text(relation_type_name)
         if not name:
             return
+        stmt = update(ChatDataOntologyRelationType).where(
+            ChatDataOntologyRelationType.relation_type_name == name,
+            ChatDataOntologyRelationType.delete_flag == 0,
+        )
+        if ontology_id is not None:
+            stmt = stmt.where(ChatDataOntologyRelationType.ontology_id == int(ontology_id))
         async with session_scope() as session:
             await session.execute(
-                update(ChatDataOntologyRelationType)
-                .where(
-                    ChatDataOntologyRelationType.relation_type_name == name,
-                    ChatDataOntologyRelationType.delete_flag == 0,
-                )
-                .values(delete_flag=1, update_by=update_by or "", update_by_name=update_by_name or "")
+                stmt.values(delete_flag=1, update_by=update_by or "", update_by_name=update_by_name or "")
             )
 
     async def list_relations_for_object_type_async(self, object_type_id: int) -> list[dict[str, Any]]:

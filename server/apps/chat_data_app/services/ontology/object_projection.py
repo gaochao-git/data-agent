@@ -279,7 +279,9 @@ async def ensure_object_type_in_datasource_group(
     required_group_id = _text(required_datasource_group_id)
     if not required_group_id:
         return
-    detail = await ontology_service.get_object_type_async(object_type_name)
+    detail = await ontology_service.get_object_type_async(
+        object_type_name, datasource_group_id=required_datasource_group_id
+    )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
     if (_text(detail.get("write_mode")) or "read_only") == "action_created":
@@ -589,8 +591,12 @@ async def _apply_object_edits(
     return await _merge_object_edits(detail, object_key, row, generation=generation)
 
 
-async def _get_object_type_for_read(object_type_name: str) -> dict[str, Any]:
-    detail = await ontology_service.get_object_type_async(object_type_name)
+async def _get_object_type_for_read(
+    object_type_name: str, access: OntologyAccessContext | None = None
+) -> dict[str, Any]:
+    detail = await ontology_service.get_object_type_async(
+        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+    )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
     return detail
@@ -641,7 +647,7 @@ async def read_object_projection(
     `with_source_values=True` 时额外返回 `source_properties`（**未合并覆盖值**的源行），
     供 Action 基线指纹与撤销快照使用：冲突检测必须比源数据，不能比已覆盖后的值。
     """
-    detail = await _get_object_type_for_read(object_type_name)
+    detail = await _get_object_type_for_read(object_type_name, access)
     if (_text(detail.get("write_mode")) or "read_only") == "action_created":
         return await _read_action_object(detail, object_key)
     key_member, local_key, requested_members = _resolve_read_object_key(
@@ -1428,7 +1434,7 @@ async def search_object_projection(
     access: OntologyAccessContext | None = None,
 ) -> dict[str, Any]:
     """通用对象查询（只读投影）：关键词、where 过滤、排序、分页和可选总数。"""
-    detail = await _get_object_type_for_read(object_type_name)
+    detail = await _get_object_type_for_read(object_type_name, access)
     if (_text(detail.get("write_mode")) or "read_only") == "action_created":
         return await _search_action_objects(
             detail,
@@ -1632,7 +1638,9 @@ async def search_objects_multi_projection(
     - 顶层 total_count 为成功成员本次返回行数合计，与语义查询口径一致；
     - total_matched 为成功成员匹配总数合计，分页/limit/offset 仍按各成员独立下推。
     """
-    detail = await ontology_service.get_object_type_async(object_type_name)
+    detail = await ontology_service.get_object_type_async(
+        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+    )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
     members = [str(member).strip() for member in member_datasource_ids or [] if str(member).strip()]
@@ -1706,7 +1714,9 @@ async def aggregate_objects_multi_projection(
     access: OntologyAccessContext | None = None,
 ) -> dict[str, Any]:
     """多机构对象聚合：按 member 并行下发聚合 SQL，返回 results[]（每机构一组结果）。"""
-    detail = await ontology_service.get_object_type_async(object_type_name)
+    detail = await ontology_service.get_object_type_async(
+        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+    )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
     members = [str(member).strip() for member in member_datasource_ids or [] if str(member).strip()]
@@ -1777,7 +1787,9 @@ async def aggregate_object_projection(
     access: OntologyAccessContext | None = None,
 ) -> dict[str, Any]:
     """对象聚合（只读投影）：按映射属性分组，返回白名单指标结果。"""
-    detail = await ontology_service.get_object_type_async(object_type_name)
+    detail = await ontology_service.get_object_type_async(
+        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+    )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
     query_detail, config, targets, group_id = await _projection_context(
@@ -1871,7 +1883,9 @@ async def list_object_projection(
     access: OntologyAccessContext | None = None,
 ) -> dict[str, Any]:
     """对象实例列表（只读投影；MVP 不批量加载 links/overrides）。"""
-    detail = await ontology_service.get_object_type_async(object_type_name)
+    detail = await ontology_service.get_object_type_async(
+        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+    )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
     query_detail, config, targets, group_id = await _projection_context(

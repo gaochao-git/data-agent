@@ -1,4 +1,4 @@
-"""物理源本体建模文件契约测试。"""
+"""本体建模文件契约测试（只描述业务本体，不含物理映射）。"""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ def _document(*extra: str) -> str:
     lines = [
         "format: chatdata.ontology-modeling",
         "schema_version: 1",
-        "datasource_group_name: mysql-fxcjg_ai",
         "ontology:",
         "  ontology_name: ecommerce",
         "  display_name: 电商本体",
@@ -26,39 +25,29 @@ def _document(*extra: str) -> str:
         "  - object_type_name: sales_order",
         "    display_name: 订单",
         "    description: 销售订单",
-        "    physical_source:",
-        "      source_type: mysql",
-        "      database: fxcjg_ai",
-        "      table: orders",
         "    identifier_properties: [order_no]",
         "    title_property: order_no",
         "    properties:",
         "      - property_name: order_no",
         "        display_name: 订单编号",
         "        value_type: String",
-        "        physical_column: order_id",
         "relations: []",
     ]
     lines.extend(extra)
     return "\n".join(lines) + "\n"
 
 
-def test_parse_valid_physical_source_document_and_stable_digest():
+def test_parse_valid_document_and_stable_digest():
     first = parse_modeling_document(_document())
     reordered = parse_modeling_document(
         """
 objects:
   - properties:
-      - physical_column: order_id
-        value_type: String
+      - value_type: String
         display_name: 订单编号
         property_name: order_no
     title_property: order_no
     identifier_properties: [order_no]
-    physical_source:
-      table: orders
-      database: fxcjg_ai
-      source_type: mysql
     description: 销售订单
     display_name: 订单
     object_type_name: sales_order
@@ -68,39 +57,65 @@ ontology:
   display_name: 电商本体
   ontology_name: ecommerce
 schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
 format: chatdata.ontology-modeling
 """
     )
 
-    assert first.datasource_group_name == "mysql-fxcjg_ai"
     assert first.ontology.ontology_name == "ecommerce"
-    assert first.objects[0].physical_source.table == "orders"
-    assert first.objects[0].properties[0].physical_column == "order_id"
+    assert first.objects[0].properties[0].value_type == "String"
     assert first.content_digest() == reordered.content_digest()
 
 
-def test_reject_removed_import_mode_and_action_fields():
-    """导入模式按本体整体决定，文件里的 import_mode / action 都已移除。"""
-    with pytest.raises(ModelingImportError, match="import_mode 已移除"):
-        parse_modeling_document(
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (_document("import_mode: auto"), "import_mode 已移除"),
+        (_document("action: create"), "action 已移除"),
+        (_document("datasource_group_name: mysql-fxcjg_ai"), "datasource_group_name 已移除"),
+        (
             _document().replace(
-                "  - object_type_name: sales_order",
-                "  - import_mode: auto\n    object_type_name: sales_order",
-            )
-        )
-    with pytest.raises(ModelingImportError, match="action 已移除"):
-        parse_modeling_document(
+                "    identifier_properties: [order_no]",
+                "    physical_source:\n      source_type: mysql\n      database: fxcjg_ai\n      table: orders\n"
+                "    identifier_properties: [order_no]",
+            ),
+            "physical_source 已移除",
+        ),
+        (
             _document().replace(
-                "  - object_type_name: sales_order",
-                "  - action: create\n    object_type_name: sales_order",
-            )
-        )
+                "    identifier_properties: [order_no]",
+                "    write_mode: read_only\n    identifier_properties: [order_no]",
+            ),
+            "write_mode 已移除",
+        ),
+        (
+            _document().replace(
+                "        value_type: String",
+                "        value_type: String\n        physical_column: order_id",
+            ),
+            "physical_column 已移除",
+        ),
+    ],
+)
+def test_reject_removed_fields_with_explicit_hint(content: str, message: str):
+    """建模与映射分开后，物理来源与导入模式字段都要给出「已移除」的明确提示。"""
+    with pytest.raises(ModelingImportError, match=message):
+        parse_modeling_document(content)
+
+
+def test_reject_removed_fields_in_object_file():
     with pytest.raises(ModelingImportError, match="import_mode 已移除"):
         parse_object_document(
-            _object_file("sales_order", "orders").replace(
+            _object_file("sales_order").replace(
                 "  object_type_name: sales_order",
                 "  import_mode: create\n  object_type_name: sales_order",
+            )
+        )
+    with pytest.raises(ModelingImportError, match="physical_source 已移除"):
+        parse_object_document(
+            _object_file("sales_order").replace(
+                "  identifier_properties: [id]",
+                "  physical_source:\n    source_type: mysql\n    database: fxcjg_ai\n    table: orders\n"
+                "  identifier_properties: [id]",
             )
         )
 
@@ -115,11 +130,16 @@ def test_reject_duplicate_yaml_keys():
     [
         (_document("connection_password: secret"), "connection_password"),
         (_document("scope: {}"), "scope"),
-        (_document().replace("    physical_source:", "    table_name: orders\n    physical_source:"), "table_name"),
         (
             _document().replace(
-                "        physical_column: order_id",
-                "        dataset_column: order_id",
+                "    identifier_properties: [order_no]", "    table_name: orders\n    identifier_properties: [order_no]"
+            ),
+            "table_name",
+        ),
+        (
+            _document().replace(
+                "        value_type: String",
+                "        value_type: String\n        dataset_column: order_id",
             ),
             "dataset_column",
         ),
@@ -130,22 +150,11 @@ def test_reject_deployment_or_dataset_fields(content: str, message: str):
         parse_modeling_document(content)
 
 
-def test_reject_derived_property_with_physical_column():
-    content = _document().replace(
-        "        physical_column: order_id",
-        "        physical_column: order_id\n"
-        "        derivation:\n"
-        "          kind: expression\n"
-        "          expression: amount * 2",
-    )
-    with pytest.raises(ModelingImportError, match="不能指定 physical_column"):
-        parse_modeling_document(content)
+def test_storage_property_does_not_require_physical_column():
+    """存储属性只声明语义，物理列映射在平台侧维护，建模文件不再要求列名。"""
+    document = parse_modeling_document(_document())
 
-
-def test_reject_missing_physical_column_for_storage_property():
-    content = _document().replace("        physical_column: order_id\n", "")
-    with pytest.raises(ModelingImportError, match="必须指定 physical_column"):
-        parse_modeling_document(content)
+    assert document.objects[0].properties[0].derivation is None
 
 
 def test_reject_relation_to_undefined_object():
@@ -161,37 +170,11 @@ def test_reject_relation_to_undefined_object():
         parse_modeling_document(content)
 
 
-def test_reject_same_physical_table_for_two_objects():
-    content = _document().replace(
-        "relations: []",
-        """  - object_type_name: shipment
-    display_name: 发货单
-    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: orders
-    identifier_properties: [shipment_no]
-    properties:
-      - property_name: shipment_no
-        value_type: String
-        physical_column: shipment_id
-relations: []""",
-    )
-    with pytest.raises(ModelingImportError, match="一张物理表只能支撑一个对象类型"):
-        parse_modeling_document(content)
-
-
 @pytest.mark.parametrize(
     ("old", "new", "message"),
     [
         ("ontology_name: ecommerce", "ontology_name: ecommerce-x", "ontology_name"),
-        (
-            "      source_type: mysql",
-            "      source_type: postgres",
-            "source_type",
-        ),
         ("property_name: order_no", "property_name: order-no", "property_name"),
-        ("        physical_column: order_id", "        physical_column: ''", "physical_column"),
         ("object_type_name: sales_order", "object_type_name: sales-order", "object_type_name"),
         ("identifier_properties: [order_no]", "identifier_properties: [order-no]", "identifier_properties"),
         ("identifier_properties: [order_no]", "identifier_properties: [order_no, order_no]", "不能重复"),
@@ -203,29 +186,9 @@ def test_reject_invalid_contract_values(old: str, new: str, message: str):
         parse_modeling_document(_document().replace(old, new))
 
 
-def test_datasource_group_name_and_physical_source_are_optional():
-    content = (
-        _document()
-        .replace("datasource_group_name: mysql-fxcjg_ai\n", "")
-        .replace(
-            """    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: orders
-""",
-            "",
-        )
-    )
-
-    document = parse_modeling_document(content)
-
-    assert document.datasource_group_name == ""
-    assert document.objects[0].physical_source is None
-
-
 def test_reject_derived_property_as_identifier_and_decimal_identifier():
     derived_identifier = _document().replace(
-        "        physical_column: order_id",
+        "        value_type: String",
         "        derivation:\n          kind: expression\n          expression: '1'",
     )
     with pytest.raises(ModelingImportError, match="派生属性不能作为标识"):
@@ -249,7 +212,6 @@ def test_reject_missing_and_duplicate_property_references():
         "relations: []",
         """      - property_name: order_no
         value_type: String
-        physical_column: order_id
 relations: []""",
     )
     with pytest.raises(ModelingImportError, match="属性名不能重复"):
@@ -315,14 +277,9 @@ def test_reject_duplicate_objects_and_relations():
         "relations: []",
         """  - object_type_name: sales_order
     display_name: 订单副本
-    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: orders_copy
     identifier_properties: [order_no]
     properties:
       - property_name: order_no
-        physical_column: order_id
 relations: []""",
     )
     with pytest.raises(ModelingImportError, match="object_type_name 不能重复"):
@@ -373,7 +330,6 @@ def _bundle_main(refs: list[str], relation: str = "") -> str:
     lines = [
         "format: chatdata.ontology-modeling",
         "schema_version: 1",
-        "datasource_group_name: mysql-fxcjg_ai",
         "ontology:",
         "  ontology_name: ecommerce",
         "  display_name: 电商本体",
@@ -385,22 +341,17 @@ def _bundle_main(refs: list[str], relation: str = "") -> str:
     return "\n".join(lines) + "\n"
 
 
-def _object_file(name: str, table: str, display_name: str = "订单") -> str:
+def _object_file(name: str, display_name: str = "订单") -> str:
     return (
         "format: chatdata.ontology-object\n"
         "schema_version: 1\n"
         "object:\n"
         f"  object_type_name: {name}\n"
         f"  display_name: {display_name}\n"
-        "  physical_source:\n"
-        "    source_type: mysql\n"
-        "    database: fxcjg_ai\n"
-        f"    table: {table}\n"
         "  identifier_properties: [id]\n"
         "  properties:\n"
         "    - property_name: id\n"
         "      value_type: String\n"
-        "      physical_column: id\n"
     )
 
 
@@ -410,13 +361,13 @@ def test_parse_bundle_merges_referenced_object_files():
     document = parse_modeling_document(
         main,
         {
-            "objects/sales_order.yaml": _object_file("sales_order", "orders", "订单"),
-            "objects/customer.yaml": _object_file("customer", "customers", "客户"),
+            "objects/sales_order.yaml": _object_file("sales_order", "订单"),
+            "objects/customer.yaml": _object_file("customer", "客户"),
         },
     )
 
     assert [item.object_type_name for item in document.objects] == ["sales_order", "customer"]
-    assert document.objects[1].physical_source.table == "customers"
+    assert document.objects[1].display_name == "客户"
 
 
 def test_bundle_relations_resolve_objects_from_object_files():
@@ -430,8 +381,8 @@ def test_bundle_relations_resolve_objects_from_object_files():
     document = parse_modeling_document(
         main,
         {
-            "objects/sales_order.yaml": _object_file("sales_order", "orders"),
-            "objects/customer.yaml": _object_file("customer", "customers", "客户"),
+            "objects/sales_order.yaml": _object_file("sales_order", "订单"),
+            "objects/customer.yaml": _object_file("customer", "客户"),
         },
     )
 
@@ -440,13 +391,13 @@ def test_bundle_relations_resolve_objects_from_object_files():
 
 def test_bundle_digest_tracks_object_file_changes():
     main = _bundle_main(["objects/sales_order.yaml"])
-    files = {"objects/sales_order.yaml": _object_file("sales_order", "orders", "订单")}
+    files = {"objects/sales_order.yaml": _object_file("sales_order", "订单")}
 
     first = parse_modeling_document(main, files)
     same = parse_modeling_document(main, dict(files))
     changed = parse_modeling_document(
         main,
-        {"objects/sales_order.yaml": _object_file("sales_order", "orders", "零售订单")},
+        {"objects/sales_order.yaml": _object_file("sales_order", "零售订单")},
     )
 
     assert first.content_digest() == same.content_digest()
@@ -457,7 +408,7 @@ def test_bundle_resolves_ref_by_unique_basename():
     main = _bundle_main(["objects/sales_order.yaml"])
     document = parse_modeling_document(
         main,
-        {"sales_order.yaml": _object_file("sales_order", "orders")},
+        {"sales_order.yaml": _object_file("sales_order", "订单")},
     )
 
     assert document.objects[0].object_type_name == "sales_order"
@@ -474,14 +425,12 @@ def test_bundle_requires_submitted_object_file():
 )
 def test_bundle_rejects_unsafe_ref_path(ref: str):
     with pytest.raises(ModelingImportError, match="对象文件引用"):
-        parse_modeling_document(
-            _bundle_main([ref]), {"objects/sales_order.yaml": _object_file("sales_order", "orders")}
-        )
+        parse_modeling_document(_bundle_main([ref]), {"objects/sales_order.yaml": _object_file("sales_order")})
 
 
 def test_bundle_rejects_duplicate_ref():
     main = _bundle_main(["objects/sales_order.yaml", "objects/sales_order.yaml"])
-    files = {"objects/sales_order.yaml": _object_file("sales_order", "orders")}
+    files = {"objects/sales_order.yaml": _object_file("sales_order")}
 
     with pytest.raises(ModelingImportError, match="重复引用"):
         parse_modeling_document(main, files)
@@ -490,22 +439,11 @@ def test_bundle_rejects_duplicate_ref():
 def test_bundle_rejects_object_defined_twice():
     main = _bundle_main(["objects/first.yaml", "objects/second.yaml"])
     files = {
-        "objects/first.yaml": _object_file("sales_order", "orders"),
-        "objects/second.yaml": _object_file("sales_order", "orders_v2"),
+        "objects/first.yaml": _object_file("sales_order", "订单"),
+        "objects/second.yaml": _object_file("sales_order", "订单副本"),
     }
 
     with pytest.raises(ModelingImportError, match="object_type_name 不能重复"):
-        parse_modeling_document(main, files)
-
-
-def test_bundle_rejects_duplicate_physical_table_across_files():
-    main = _bundle_main(["objects/first.yaml", "objects/second.yaml"])
-    files = {
-        "objects/first.yaml": _object_file("sales_order", "orders"),
-        "objects/second.yaml": _object_file("customer", "orders", "客户"),
-    }
-
-    with pytest.raises(ModelingImportError, match="只能支撑一个对象"):
         parse_modeling_document(main, files)
 
 
@@ -519,34 +457,28 @@ def test_bundle_rejects_object_file_with_wrong_format():
 
 def test_bundle_rejects_object_file_as_main_content():
     with pytest.raises(ModelingImportError, match="主文件必须是"):
-        parse_modeling_document(_object_file("sales_order", "orders"))
+        parse_modeling_document(_object_file("sales_order"))
 
 
 def test_parse_object_document_returns_single_object():
-    obj = parse_object_document(_object_file("sales_order", "orders"), source="objects/sales_order.yaml")
+    obj = parse_object_document(_object_file("sales_order"), source="objects/sales_order.yaml")
 
     assert obj.object_type_name == "sales_order"
-    assert obj.properties[0].physical_column == "id"
+    assert obj.properties[0].property_name == "id"
 
 
 _ENUM_DOCUMENT = """format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
 ontology:
   ontology_name: ecommerce
   display_name: 电商本体
 objects:
   - object_type_name: sales_order
     display_name: 订单
-    physical_source:
-      source_type: mysql
-      database: fxcjg_ai
-      table: orders
     identifier_properties: [order_id]
     properties:
       - property_name: order_id
         value_type: String
-        physical_column: order_id
       - property_name: status
 {extra}
 relations: []
@@ -559,22 +491,17 @@ def _enum_document(extra: str) -> str:
 
 def test_enum_property_requires_platform_enum_reference():
     document = parse_modeling_document(
-        _enum_document(
-            "        value_type: enum\n        enum_ref: order_status\n        physical_column: status",
-        )
+        _enum_document("        value_type: enum\n        enum_ref: order_status"),
     )
 
     status = document.objects[0].properties[1]
     assert status.value_type == "enum"
     assert status.enum_ref == "order_status"
-    assert status.physical_column == "status"
 
 
 def test_enum_property_accepts_business_domain_prefix():
     document = parse_modeling_document(
-        _enum_document(
-            "        value_type: enum\n        enum_ref: trade:order_status\n        physical_column: status",
-        )
+        _enum_document("        value_type: enum\n        enum_ref: trade:order_status"),
     )
 
     assert document.objects[0].properties[1].enum_ref == "trade:order_status"
@@ -582,15 +509,13 @@ def test_enum_property_accepts_business_domain_prefix():
 
 def test_enum_property_without_enum_ref_is_rejected():
     with pytest.raises(ModelingImportError, match="必须指定 enum_ref"):
-        parse_modeling_document(_enum_document("        value_type: enum\n        physical_column: status"))
+        parse_modeling_document(_enum_document("        value_type: enum"))
 
 
 def test_enum_ref_on_non_enum_property_is_rejected():
     with pytest.raises(ModelingImportError, match="value_type 必须是 enum"):
         parse_modeling_document(
-            _enum_document(
-                "        value_type: String\n        enum_ref: order_status\n        physical_column: status",
-            )
+            _enum_document("        value_type: String\n        enum_ref: order_status"),
         )
 
 
@@ -608,7 +533,5 @@ def test_derived_property_cannot_be_enum():
 def test_enum_ref_format_is_validated(enum_ref: str):
     with pytest.raises(ModelingImportError, match="enum_ref 仅允许"):
         parse_modeling_document(
-            _enum_document(
-                f"        value_type: enum\n        enum_ref: {enum_ref}\n        physical_column: status",
-            )
+            _enum_document(f"        value_type: enum\n        enum_ref: {enum_ref}"),
         )

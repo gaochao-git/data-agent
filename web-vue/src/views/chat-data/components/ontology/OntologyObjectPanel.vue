@@ -441,7 +441,7 @@ const fetchObjectEntry = async (objectNode: ObjectNodeData) => {
   objectLoadState.value = { ...objectLoadState.value, [key]: 'loading' }
   try {
     const [detailRes, fromRes, toRes, actionRes] = await Promise.all([
-      getAdminOntologyObjectType(objectNode.object_type_name),
+      getAdminOntologyObjectType(objectNode.object_type_name, objectNode.ontology_id),
       getAdminOntologyRelationTypes({ from_object_type: objectNode.object_type_name }),
       getAdminOntologyRelationTypes({ to_object_type: objectNode.object_type_name }),
       getAdminOntologyActionTypes(objectNode.object_type_name)
@@ -939,7 +939,12 @@ const onSaved = async () => {
   emit('changed')
 }
 
-const removeObject = async (objectTypeName: string, status: OntologyObjectTypeStatus, displayName: string) => {
+const removeObject = async (
+  objectTypeName: string,
+  status: OntologyObjectTypeStatus,
+  displayName: string,
+  ontologyId?: number | null
+) => {
   // 后端禁止删除 certified 对象；前端先拦一道，给出明确处置路径而不是让请求失败
   if (status === 'certified') {
     ElMessage.warning('已认证（certified）对象禁止删除：请先降级为试验/草稿，或标记为废弃')
@@ -955,7 +960,7 @@ const removeObject = async (objectTypeName: string, status: OntologyObjectTypeSt
     return
   }
   try {
-    const res = await deleteAdminOntologyObjectType(objectTypeName)
+    const res = await deleteAdminOntologyObjectType(objectTypeName, ontologyId)
     if (res.status === 'success') {
       ElMessage.success('删除成功')
       selectedNode.value = null
@@ -1120,7 +1125,7 @@ const openCtxMenu = (event: MouseEvent, node: TreeRow | null) => {
         handler: () => openEdit(node.object_type_name)
       },
       { key: 'status-object', label: '状态迁移', icon: 'fa-arrow-right-arrow-left', handler: () => openStatus(node.object_type_name) },
-      { key: 'delete-object', label: '删除对象类型', icon: 'fa-trash', danger: true, handler: () => removeObject(node.object_type_name, node.status, node.display_name) }
+      { key: 'delete-object', label: '删除对象类型', icon: 'fa-trash', danger: true, handler: () => removeObject(node.object_type_name, node.status, node.display_name, node.ontology_id) }
     )
   } else if (node && node.kind === 'ontology-group' && node.group === 'object_types') {
     // 本体的「对象类型」分组：新建对象类型（预选本本体；未归本体分组预选 null）

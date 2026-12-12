@@ -70,11 +70,14 @@ def _help_payload() -> dict[str, Any]:
     }
 
 
-async def _ensure_object_type(object_type_name: str) -> dict[str, Any]:
-    detail = await ontology_service.get_object_type_async(object_type_name)
-    if not detail:
-        raise ValueError(f"对象类型不存在或不可用: {object_type_name}")
-    return detail
+async def _ensure_object_type(object_type_name: str, context: QueryActionContext) -> dict[str, Any]:
+    """按「对象名 + 数据源组」解析对象类型：跨本体同名时用物理源绑定组消歧。"""
+    try:
+        return await ontology_service.resolve_object_type_for_group_async(
+            object_type_name, context.normalized_datasource_id
+        )
+    except LookupError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _access(context: QueryActionContext) -> OntologyAccessContext:
@@ -86,7 +89,7 @@ def _access(context: QueryActionContext) -> OntologyAccessContext:
 
 
 async def _run_object_detail(params: Any, context: QueryActionContext) -> dict[str, Any]:
-    await _ensure_object_type(params.object_type)
+    await _ensure_object_type(params.object_type, context)
     member_ids = [params.member_datasource_id] if params.member_datasource_id else None
     return await read_object_projection(
         params.object_type,
@@ -101,7 +104,7 @@ def _dsl_where(dsl: ObjectQueryDSL) -> dict[str, Any] | None:
 
 
 async def _run_object_dsl(params: Any, context: QueryActionContext) -> OntologyQueryOutcome:
-    await _ensure_object_type(params.object_type)
+    await _ensure_object_type(params.object_type, context)
     dsl: ObjectQueryDSL = params.dsl
     is_aggregate, error = validate_dsl_mode(dsl)
     if error:

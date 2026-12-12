@@ -40,14 +40,14 @@ def _post(client, url, payload, headers, *, data=None, name="bundle.zip"):
 
 
 def test_preview_reads_bundle_from_zip(client, auth_headers, monkeypatch):
-    model = AsyncMock(return_value={"digest": "a" * 64, "can_apply": True})
+    model = AsyncMock(return_value={"digest": "a" * 64, "objects": [], "relations": []})
     monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
     payload = _zip_bytes({"main.yaml": _MAIN, "objects/account.yaml": _OBJECT}, root="demo-ontology")
 
     response = _post(client, _PREVIEW_URL, payload, auth_headers)
 
     assert response.status_code == 200
-    assert response.json()["data"]["can_apply"] is True
+    assert response.json()["data"]["digest"] == "a" * 64
     content, files = model.await_args.args
     assert content == _MAIN
     assert files == {"objects/account.yaml": _OBJECT}

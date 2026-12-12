@@ -25,29 +25,23 @@
 - **一源一对象类型**：同一数据源组的同一张物理表或 View 只能被一个活跃对象类型绑定；
 - View 是最终查询落点，不展开底层表；复杂 JOIN、UNION、类型转换放到 View 中维护。
 
-## 物理源建模文件导入（2026-11-29）
+## 本体建模文件导入（2026-12-12）
 
 自动建模插件只产出稳定的交换文件，不直接写平台 ID 或凭据。文件使用
-`format: chatdata.ontology-modeling`、`schema_version: 1`，通过顶层
-`datasource_group_name` 声明联动数据源组，并通过物理表、物理列和本体 API 名描述对象、
-属性与关系。文件不保存成员、连接信息或凭据。
+`format: chatdata.ontology-modeling`、`schema_version: 1`，只用本体 API 名、对象、属性与关系
+描述业务语义。文件不保存数据源组、物理表、物理列、成员、连接信息或凭据。
 
-- 允许「先建模、后绑定」：`datasource_group_name` 与对象 `physical_source` 都可省略，
-  此时预览跳过数据源组存在性与物理表/物理列校验，只给 `DATASOURCE_GROUP_UNBOUND` /
-  `OBJECT_SOURCE_UNBOUND` 警告；导入后对象类型不带 source binding，需在后台对象编辑中
-  补绑数据源组、物理表与列映射，未绑定对象不能生成 SQL 或参与问数；
-- 声明的数据源组不存在同样不阻断导入：给 `DATASOURCE_GROUP_NOT_FOUND` 警告，
-  整包按未绑定对象导入（组名写错或目标环境未同步时，建模结果仍可保留并事后补绑）；
-- 未绑定对象仍校验契约内信息：属性与标识键、派生表达式结构（不编译物理列）、
-  与既有对象/关系的一致性（导入不允许静默删除既有属性）；
-- 管理端入口：`POST /admin/meta/ontology/modeling/preview` 与 `.../apply`；
-- preview 严格拒绝未知字段、重复 YAML 键和跨物理源/关系端点错误，并在文件声明的
-  数据源组真实表/View 中解析唯一物理表、物理列、类型兼容、一源一对象占用和既有
-  对象/关系冲突；
-- 摘要锁定完整文件语义，包括 `datasource_group_name`；apply 必须回传该摘要，文件或
+- 建模与映射分开：导入只写本体、对象类型与关系类型，不解析数据源组、不校验物理表/物理列、
+  不写 source binding；数据源组、物理表与列映射统一在后台对象编辑中配置；
+- 契约不接受 `datasource_group_name` / `physical_source` / `physical_column` / `write_mode`：命中时按
+  「字段已移除」报错（同一机制也拒绝 `import_mode` / `action`）；
+- 仍需校验的语义：属性与标识键完整性、全局枚举 `enum_ref` 是否存在、派生表达式结构与属性引用、
+  关系两端列是否可用、更新不允许静默删除既有属性、certified 对象的标识/标题不能通过导入变更；
+- 管理端入口：`POST /admin/meta/ontology/modeling/preview-zip` 与 `.../apply-zip`；
+- preview 严格拒绝未知字段、重复 YAML 键和关系端点错误，不连数据源、不校验任何物理来源；
+- 摘要锁定完整文件语义（文档摘要 + 本体动作 + 对象/关系计划）；apply 必须回传该摘要，文件或
   阻断状态变化会拒绝应用；
-- apply 在一个事务内复用 `OntologyService` 写本体、对象类型、source binding 与关系类型，
-  任一写入或回读失败整体回滚；
+- apply 在一个事务内复用 `OntologyService` 写本体、对象类型与关系类型，任一写入或回读失败整体回滚；
 - 导入模式按本体整体决定：本体不存在则整包新建，本体已存在则整包覆盖更新（对象类型与关系类型按
   库里是否已存在自然转为新建/更新）；建模文件不声明处置方式，更新不允许静默删除既有属性；
 - 多成员组只暴露一个代表物理目标给建模 MCP，member 仅参与运行时执行，不进入建模上下文；
@@ -55,13 +49,13 @@
 
 ### 细粒度 bundle（主文件 + 每对象一个文件）
 
-领域对象多时必须拆分成 bundle：主文件统筹本体元数据、数据源组、对象清单（`objects[].ref`）与全部关系，
+领域对象多时必须拆分成 bundle：主文件统筹本体元数据、对象清单（`objects[].ref`）与全部关系，
 每个对象一个 `format: chatdata.ontology-object` 文件（`schema_version: 1` + `object`），完整定义基本信息、
-属性、标识键与物理来源。
+属性与标识键。
 
 - 一个对象只能由一个文件定义；`ref` 只接受 bundle 内相对路径（禁 `..`、绝对路径、反斜杠、空段），
   被引用文件必须随同一请求提交，否则 preview 直接报「对象文件未提交」；
-- 合并后再整体校验：对象名/关系名唯一、同一 bundle 一张物理表只支撑一个对象、关系两端必须在同一 bundle 内；
+- 合并后再整体校验：对象名/关系名在本体内唯一、关系两端必须在同一 bundle 内；
 - 导入只接受 zip：`preview-zip` / `apply-zip` 接收压缩包，包内恰好一个主文件
   （`format: chatdata.ontology-modeling`），其余 YAML 必须是对象文件（`format: chatdata.ontology-object`），
   无法识别的 YAML 直接拒绝；
@@ -382,3 +376,36 @@ DDL 见 `next_version.md`「本体 Action Type 定义表」「本体 Action L2.1
   **注意 `apply_most_recent_value` 是近似**：官方比的是「对象存储 vs 输入数据源一次 sync 写入」，
   我们没有对象存储、源数据实时读 SQL，只能拿业务表某 timestamp 属性当「源侧最后写入时间」；
   该列若不是行版本时间，策略会退化，配置前必须确认列语义。
+
+## 命名空间：对象/关系按本体唯一（2026-12-12）
+
+对象类型名与关系类型名只在**所属本体内**唯一，两个本体可以各有一个 `customer`，互不覆盖。
+解析优先级：`object_type_id` > `(ontology_id, name)` > `(name, 数据源组绑定)` > 仅名字（历史兼容）。
+
+- 建模导入：只在本体内认领同名既有对象/关系；导入到新本体时全部按新建处理，不会去改其它本体的认证对象。
+- 查询链路（MCP/DSL）：按「对象名 + 调用方数据源组」消歧；同名对象在同一组都有绑定属于数据冲突，直接报错。
+- 后台接口：对象/关系的详情、编辑、删除、状态、绑定均支持可选 `ontology_id` 查询参数。
+
+存量库升级（`next_version.md` 只放新环境建表，迁移语句单独执行）：
+
+```sql
+ALTER TABLE `chat_data_ontology_object_type`
+  DROP INDEX `uniq_object_type_name`,
+  ADD UNIQUE KEY `uniq_ontology_object_type` (`ontology_id`, `object_type_name`),
+  DROP INDEX `idx_object_type_ontology_id`;
+
+ALTER TABLE `chat_data_ontology_relation_type`
+  ADD COLUMN `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体' AFTER `id`;
+
+UPDATE `chat_data_ontology_relation_type` r
+  JOIN `chat_data_ontology_object_type` o ON o.id = r.from_object_type_id
+  SET r.ontology_id = o.ontology_id;
+
+ALTER TABLE `chat_data_ontology_relation_type`
+  DROP INDEX `uniq_relation_type_name`,
+  ADD UNIQUE KEY `uniq_ontology_relation_type` (`ontology_id`, `relation_type_name`),
+  ADD KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`);
+```
+
+回填后若同一本体存在重名关系，先改名再建唯一索引；`ontology_id` 为 NULL 的存量对象/关系仍由业务层
+按名字唯一，建议上线前把历史对象挂到对应本体。

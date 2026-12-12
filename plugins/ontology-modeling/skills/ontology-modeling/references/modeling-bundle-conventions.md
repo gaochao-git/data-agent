@@ -5,22 +5,24 @@
 ## 目录骨架
 
 ```text
-<domain>-ontology/
+<本体目录>_<YYYYMMDD>/          # 交付目录：outputs/ 或 outputs/<场景>/ 下
 ├── main.yaml
 └── objects/
     ├── <object_a>.yaml
     └── <object_b>.yaml
 ```
 
-bundle 根目录必须落在 `/mnt/user-data/outputs/`（或 `/mnt/user-data/workspace/`）下，且含唯一一个 `main.yaml`；
-校验工具只读这个目录，`bundle_dir` 传该目录的虚拟路径即可，不传文件正文。
+草稿先在 `/mnt/user-data/workspace/<本体目录>_<YYYYMMDD>[_<HHmmss>]/` 编辑并校验，通过后再把同一份内容
+（`main.yaml` + `objects/*.yaml`）写一份到交付目录 `/mnt/user-data/outputs/[<场景>/]<本体目录>_<YYYYMMDD>[_<HHmmss>]/`；
+同日多版用 `<YYYYMMDD>_<HHmmss>`（如 `本体建模_20261212_230512`）。两处都以该目录为 bundle 根，且含唯一一个
+`main.yaml`；校验工具只读这个目录，`bundle_dir` 传该目录的虚拟路径即可，不传文件正文。改已有 bundle 时先把
+整个目录复制到 `workspace/` 的新的时间戳目录再改，`outputs/` 与 `.system/` 下的旧版本都不原地改。
 
 ## 主文件骨架
 
 ```yaml
 format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: <数据源组名，可省略：省略表示先建模、后绑定>
 ontology:
   ontology_name: <ontology_api_name>
   display_name: <本体中文名>
@@ -46,18 +48,12 @@ object:
   object_type_name: <object_api_name>
   display_name: <对象中文名>
   description: <可选说明>
-  write_mode: read_only
-  physical_source:  # 可省略：省略表示该对象导入后不绑定数据源，后续在对象编辑中补绑
-    source_type: mysql
-    database: <库名>
-    table: <表或 View 名>
   identifier_properties: [<标识属性>]
   title_property: <标题属性>
   properties:
     - property_name: <属性 API 名>
       display_name: <属性中文名>
       value_type: String
-      physical_column: <物理列名>
     - property_name: <派生属性 API 名>
       display_name: <派生属性中文名>
       value_type: Decimal
@@ -68,30 +64,34 @@ object:
       display_name: <枚举属性中文名>
       value_type: enum
       enum_ref: <全局枚举名 或 业务域:枚举名>
-      physical_column: <承载编码的物理列名>
 ```
 
 枚举属性只引用平台全局枚举（`enum_ref`），不在建模文件里重复维护枚举值；派生属性不能是枚举属性。
 
+建模文件只描述业务本体：`datasource_group_name`、`physical_source`、`physical_column`、`write_mode` 都已移除，
+写了会被契约按「字段已移除」拒绝；物理表、列映射与对象写性（只读/可回写）都在后台对象编辑和动作配置中单独设置。
+
 ## 平台预览与导入
 
 - 交付前自检：调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`，只传 `bundle_dir`
-  （建模包目录的虚拟路径，如 `/mnt/user-data/outputs/order-ontology`），工具自己读取 `main.yaml` 与对象文件；
-  返回 `valid=false` 时按 `errors` 修正后重跑；不要用本地脚本或人工目测代替。
-- 后台入口：本体建模页「导入本体建模文件」，把 bundle 目录打包成 zip 后上传（包内需含一个 `main.yaml` 与全部 `objects/*.yaml`）。
-- 预览会校验：物理表/View 是否匹配、物理表是否被其它对象占用、属性列是否存在、关系两端是否可用。
-  数据源组不存在不阻断导入（按未绑定对象导入并给 `DATASOURCE_GROUP_NOT_FOUND` 警告）。
-  未声明 `datasource_group_name` 或对象 `physical_source` 时跳过对应物理校验，只给警告，导入后对象需在对象编辑中绑定数据源。
+  （草稿目录的虚拟路径，如 `/mnt/user-data/workspace/order-ontology_202612122305`），工具自己读取
+  `main.yaml` 与对象文件；返回 `valid=false` 时按 `errors` 修正后重跑；不要用本地脚本或人工目测代替。
+- 后台入口：本体建模页「导入业务本体建模文件」，把 bundle 目录打包成 zip 后上传（包内需含一个 `main.yaml` 与全部 `objects/*.yaml`）。
+- 预览只校验业务语义：枚举是否存在于平台全局枚举、派生表达式结构与属性引用、关系两端列是否可用、
+  更新是否会删除既有属性或改动已认证对象的标识/标题；不校验数据源组与物理表。
 - 预览返回摘要（digest）用于锁定文件内容；预览后修改任一文件都必须重新预览。
 - 文件不声明导入模式（`import_mode` / `action` 都已移除，写了会被契约拒绝）：导入按本体整体决定，
   本体不存在则整包新建，已存在则整包覆盖更新；更新不允许静默删除既有属性，对象文件必须写全属性。
-- 应用是单事务：任一对象、绑定或关系失败则整体回滚。
+- 应用是单事务：任一对象或关系失败则整体回滚。
 
 ## 自检清单
 
 1. 每个对象文件只有一个 `object`，且 `format` 为 `chatdata.ontology-object`。
 2. 主文件每个 `ref` 都指向已交付的对象文件，路径是相对路径且无 `..`。
-3. 对象名、关系名不重复；没有两个对象映射同一张物理表。
+3. 对象名、关系名不重复。
 4. 每个对象的标识键、标题属性都在 `properties` 里，且不是派生属性。
 5. 关系两端对象都在 bundle 内，`from_columns` 与 `to_columns` 等长。
 6. YAML 无重复键、无 Tab 缩进；单文件不超 2,000,000 字符。
+7. 文件里没有任何物理映射或写性字段（`datasource_group_name` / `physical_source` / `physical_column` / `write_mode`）。
+8. 交付目录是 `outputs/[<场景>/]<本体目录>_<YYYYMMDD>[_<HHmmss>]/`，内含 `main.yaml` + `objects/*.yaml`；
+   草稿与旧版本不留在 `outputs/`。

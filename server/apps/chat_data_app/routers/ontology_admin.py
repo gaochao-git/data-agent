@@ -140,12 +140,16 @@ async def list_ontology_object_types(
 @router.put("/admin/meta/ontology/object-types/{object_type_name}/source-binding")
 @_ontology_route("保存对象数据源绑定失败", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def set_ontology_object_source_binding(
-    object_type_name: str, payload: OntologySourceBindingRequest, request: Request
+    object_type_name: str,
+    payload: OntologySourceBindingRequest,
+    request: Request,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_source_binding_async(
         object_type_name,
         payload.model_dump(),
+        ontology_id=ontology_id,
         operator=str(current_user.user_id or ""),
         operator_name=str(current_user.username or ""),
     )
@@ -154,9 +158,13 @@ async def set_ontology_object_source_binding(
 
 @router.get("/admin/meta/ontology/object-types/{object_type_name}")
 @_ontology_route("获取本体对象类型详情失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def get_ontology_object_type(object_type_name: str, request: Request) -> JSONResponse:
+async def get_ontology_object_type(
+    object_type_name: str, request: Request, ontology_id: int | None = None
+) -> JSONResponse:
     _get_current_user(request)
-    data = await ontology_service.get_object_type_async(object_type_name, include_property_dictionaries=True)
+    data = await ontology_service.get_object_type_async(
+        object_type_name, ontology_id=ontology_id, include_property_dictionaries=True
+    )
     if data is None:
         return business_response(
             msg=f"本体对象类型不存在: {object_type_name}", code=ErrorCode.CHATDATA_ONTOLOGY_NOT_FOUND, status="error"
@@ -297,12 +305,18 @@ async def read_ontology_object(
 @router.put("/admin/meta/ontology/object-types/{object_type_name}")
 @_ontology_route("保存本体对象类型失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def upsert_ontology_object_type(
-    object_type_name: str, payload: OntologyObjectTypeUpsertRequest, request: Request
+    object_type_name: str,
+    payload: OntologyObjectTypeUpsertRequest,
+    request: Request,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
+    body = payload.model_dump(exclude_unset=True)
+    if ontology_id is not None and body.get("ontology_id") is None:
+        body["ontology_id"] = ontology_id
     data = await ontology_service.upsert_object_type_async(
         object_type_name,
-        payload.model_dump(exclude_unset=True),
+        body,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
         allow_overwrite=payload.allow_overwrite,
@@ -312,10 +326,15 @@ async def upsert_ontology_object_type(
 
 @router.delete("/admin/meta/ontology/object-types/{object_type_name}")
 @_ontology_route("删除本体对象类型失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def delete_ontology_object_type(object_type_name: str, request: Request) -> JSONResponse:
+async def delete_ontology_object_type(
+    object_type_name: str, request: Request, ontology_id: int | None = None
+) -> JSONResponse:
     current_user = _get_current_user(request)
     await ontology_service.delete_object_type_async(
-        object_type_name, operator=str(current_user.user_id), operator_name=str(current_user.username or "")
+        object_type_name,
+        operator=str(current_user.user_id),
+        operator_name=str(current_user.username or ""),
+        ontology_id=ontology_id,
     )
     return business_response(data={"object_type_name": object_type_name}, msg="删除成功")
 
@@ -323,13 +342,17 @@ async def delete_ontology_object_type(object_type_name: str, request: Request) -
 @router.post("/admin/meta/ontology/object-types/{object_type_name}/status")
 @_ontology_route("本体对象类型状态变更失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def change_ontology_object_type_status(
-    object_type_name: str, payload: OntologyObjectTypeStatusRequest, request: Request
+    object_type_name: str,
+    payload: OntologyObjectTypeStatusRequest,
+    request: Request,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_object_type_status_async(
         object_type_name,
         payload.status,
         payload.model_dump(),
+        ontology_id=ontology_id,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
     )
@@ -354,10 +377,16 @@ async def change_ontology_object_type_ontology(
 @router.get("/admin/meta/ontology/relation-types")
 @_ontology_route("获取本体关系类型列表失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def list_ontology_relations(
-    request: Request, keyword: str | None = None, from_object_type: str | None = None, to_object_type: str | None = None
+    request: Request,
+    keyword: str | None = None,
+    from_object_type: str | None = None,
+    to_object_type: str | None = None,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     _get_current_user(request)
-    data = await ontology_service.list_relations_async(keyword or "", from_object_type or "", to_object_type or "")
+    data = await ontology_service.list_relations_async(
+        keyword or "", from_object_type or "", to_object_type or "", ontology_id=ontology_id
+    )
     return business_response(data={"relation_types": data}, msg="获取成功")
 
 
@@ -379,10 +408,15 @@ async def upsert_ontology_relation(
 
 @router.delete("/admin/meta/ontology/relation-types/{relation_type_name}")
 @_ontology_route("删除本体关系类型失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def delete_ontology_relation(relation_type_name: str, request: Request) -> JSONResponse:
+async def delete_ontology_relation(
+    relation_type_name: str, request: Request, ontology_id: int | None = None
+) -> JSONResponse:
     current_user = _get_current_user(request)
     await ontology_service.delete_relation_async(
-        relation_type_name, operator=str(current_user.user_id), operator_name=str(current_user.username or "")
+        relation_type_name,
+        operator=str(current_user.user_id),
+        operator_name=str(current_user.username or ""),
+        ontology_id=ontology_id,
     )
     return business_response(data={"relation_type_name": relation_type_name}, msg="删除成功")
 
@@ -390,7 +424,10 @@ async def delete_ontology_relation(relation_type_name: str, request: Request) ->
 @router.post("/admin/meta/ontology/relation-types/{relation_type_name}/status")
 @_ontology_route("本体关系类型状态变更失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def change_ontology_relation_status(
-    relation_type_name: str, payload: OntologyRelationTypeStatusRequest, request: Request
+    relation_type_name: str,
+    payload: OntologyRelationTypeStatusRequest,
+    request: Request,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_relation_status_async(
@@ -398,6 +435,7 @@ async def change_ontology_relation_status(
         payload.status,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
+        ontology_id=ontology_id,
     )
     return business_response(data=data, msg="状态更新成功")
 

@@ -156,36 +156,12 @@ async def ontology_help(ctx: Context, datasource_id: str) -> str:
 # ---------------- 本体建模包校验 ----------------
 
 
-def _modeling_bundle_warnings(document: OntologyModelingDocument) -> list[dict[str, str]]:
-    """未声明数据源组或对象物理来源属于「先建模、后绑定」，只提示不判错。"""
-    warnings: list[dict[str, str]] = []
-    if not document.datasource_group_name:
-        warnings.append(
-            {
-                "code": "DATASOURCE_GROUP_UNBOUND",
-                "subject": "",
-                "message": "未声明 datasource_group_name：本次只建模不绑定，导入后需在对象编辑中绑定数据源组",
-            }
-        )
-    warnings.extend(
-        {
-            "code": "OBJECT_SOURCE_UNBOUND",
-            "subject": item.object_type_name,
-            "message": f"对象 {item.object_type_name} 未声明 physical_source，导入后为未绑定数据源的概念对象",
-        }
-        for item in document.objects
-        if item.physical_source is None
-    )
-    return warnings
-
-
 def _modeling_bundle_summary(document: OntologyModelingDocument) -> dict[str, Any]:
+    """建模包只描述业务本体：数据源组、物理表与列映射由平台映射入口单独维护。"""
     return {
         "ontology_name": document.ontology.ontology_name,
-        "datasource_group_name": document.datasource_group_name,
         "object_count": len(document.objects),
         "relation_count": len(document.relations),
-        "bound_object_count": sum(1 for item in document.objects if item.physical_source is not None),
     }
 
 
@@ -294,6 +270,8 @@ async def ontology_modeling_validate_bundle(ctx: Context, bundle_dir: str) -> st
     `bundle_dir` is the session virtual directory that holds `main.yaml` plus the object
     YAML files referenced by `objects[].ref` (e.g. `/mnt/user-data/outputs/order-ontology`).
     The server reads those files itself, so file contents never travel through tool arguments.
+    Only the business ontology is validated: datasource groups, physical tables and column
+    mappings are configured separately in the platform.
     """
     bundle_root = _resolve_modeling_bundle_root(ctx, bundle_dir)
     main_yaml, object_files = _read_modeling_bundle(bundle_root)
@@ -306,7 +284,7 @@ async def ontology_modeling_validate_bundle(ctx: Context, bundle_dir: str) -> st
             "status": "success",
             "valid": True,
             "errors": [],
-            "warnings": _modeling_bundle_warnings(document),
+            "warnings": [],
             "summary": _modeling_bundle_summary(document),
             "digest": document.content_digest(),
         }

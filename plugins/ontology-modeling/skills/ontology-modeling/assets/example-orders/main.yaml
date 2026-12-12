@@ -1,6 +1,5 @@
 format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: mysql-fxcjg_ai
 ontology:
   ontology_name: ecommerce
   display_name: 电商本体
