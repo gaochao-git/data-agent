@@ -44,7 +44,7 @@ def _text(value: Any) -> str:
 
 def _resolved_action(item: Any, plans: dict[str, dict[str, Any]], name_attr: str) -> str:
     name = _text(getattr(item, name_attr, ""))
-    return _text((plans.get(name) or {}).get("action")) or _text(getattr(item, "import_mode", ""))
+    return _text((plans.get(name) or {}).get("action"))
 
 
 def _resolved_action_counts(
@@ -52,10 +52,15 @@ def _resolved_action_counts(
     plans: dict[str, dict[str, Any]],
     name_attr: str,
 ) -> dict[str, int]:
-    counts = {"create": 0, "update": 0, "reuse": 0}
+    counts = {"create": 0, "update": 0}
     for item in items:
         counts[_resolved_action(item, plans, name_attr)] += 1
     return counts
+
+
+def _import_action(existing: dict[str, Any] | None) -> str:
+    """导入按本体整体覆盖：库里没有则新建，已有则更新，文件不再逐对象声明模式。"""
+    return "create" if existing is None else "update"
 
 
 def _column_type(column: dict[str, Any]) -> str:
@@ -186,7 +191,7 @@ class OntologyModelingImportService:
     ) -> dict[str, Any]:
         blocking: list[dict[str, str]] = []
         warnings: list[dict[str, str]] = []
-        group = await self._resolve_group_async(document.datasource_group_name, blocking, warnings)
+        group = await self._resolve_group_async(document.datasource_group_name, warnings)
         ontology_plan = await self._resolve_ontology_async(document, blocking)
         object_plans = await self._build_object_plans_async(
             document,
@@ -199,7 +204,6 @@ class OntologyModelingImportService:
             document,
             object_plans=object_plans,
             blocking=blocking,
-            warnings=warnings,
         )
         return {
             "document": document,
@@ -223,10 +227,13 @@ class OntologyModelingImportService:
     async def _resolve_group_async(
         self,
         datasource_group_name: str,
-        blocking: list[dict[str, str]],
         warnings: list[dict[str, str]],
     ) -> dict[str, Any] | None:
-        """解析数据源组；未声明组名不阻断，按「先建模、后绑定」导入纯概念对象。"""
+        """解析数据源组：未声明或不存在都不阻断，按「先建模、后绑定」导入纯概念对象。
+
+        导入的成功标准是「建模成功」，绑定只是后续动作：组名写错、目标环境还没同步该组时，
+        也不该把整包建模卡住，因此组级问题只给警告，由对象计划统一转成未绑定对象。
+        """
         manager = self._datasource_manager or get_datasource_manager()
         group_name = _text(datasource_group_name)
         if not group_name:
@@ -239,10 +246,11 @@ class OntologyModelingImportService:
             return None
         group = await manager.get_datasource_by_group_name_async(group_name)
         if group is None:
-            blocking.append(
+            warnings.append(
                 _issue(
                     "DATASOURCE_GROUP_NOT_FOUND",
-                    f"数据源组不存在: {group_name}",
+                    f"数据源组不存在: {group_name}，本次按未绑定数据源组导入"
+                    "（对象不绑定物理表、不生成 SQL），确认组名后可在对象编辑中补绑",
                     subject=group_name,
                 )
             )
@@ -319,7 +327,7 @@ class OntologyModelingImportService:
                     subject=document.ontology.ontology_name,
                 )
             )
-        return {"action": "reuse", "existing": existing}
+        return {"action": "update", "existing": existing}
 
     async def _build_object_plans_async(
         self,
@@ -402,7 +410,7 @@ class OntologyModelingImportService:
             _issue(
                 "PHYSICAL_SOURCE_SKIPPED",
                 f"对象 {item.object_type_name} 声明了 physical_source，"
-                "但建模文件未声明 datasource_group_name，已跳过物理校验",
+                "但数据源组未绑定（未声明或不存在），已跳过物理校验",
                 subject=item.object_type_name,
             )
         )
@@ -478,11 +486,8 @@ class OntologyModelingImportService:
         ontology_id: Any,
         group_id: str,
     ) -> dict[str, Any]:
-        action = "reuse" if item.import_mode == "auto" and existing is not None else item.import_mode
-        if action == "auto":
-            action = "create"
         return {
-            "action": action,
+            "action": _import_action(existing),
             "item": item,
             "existing": existing,
             "ontology_id": int(ontology_id) if ontology_id else None,
@@ -527,8 +532,9 @@ class OntologyModelingImportService:
     ) -> dict[str, Any]:
         """对象计划；`table` 为空表示未绑定物理来源，只创建概念对象不写 binding。"""
         properties = [self._property_payload(item, prop) for prop in item.properties]
+        action = _import_action(existing)
         return {
-            "action": item.import_mode,
+            "action": action,
             "item": item,
             "existing": existing,
             "ontology_id": int(ontology_id) if ontology_id else None,
@@ -540,8 +546,8 @@ class OntologyModelingImportService:
                 "write_mode": item.write_mode,
                 **({"ontology_id": int(ontology_id)} if ontology_id else {}),
                 "properties": properties,
-                "allow_overwrite": item.import_mode == "update",
-                "confirm_destructive": item.import_mode == "update",
+                "allow_overwrite": action == "update",
+                "confirm_destructive": action == "update",
             },
             "column_mappings": {},
             "blocked": False,
@@ -571,62 +577,10 @@ class OntologyModelingImportService:
             self._validate_logical_derivations(plan, blocking=blocking)
         else:
             self._validate_property_columns(plan, blocking=blocking)
-        self._resolve_object_plan_action(plan)
-        self._validate_action_existence(
-            plan["item"],
-            plan["existing"],
-            "对象类型",
-            blocking,
-            action=plan["action"],
-        )
         if plan["table"] is not None:
             await self._validate_table_occupancy_async(plan, blocking)
-        if plan["existing"] is None:
-            return
-        if plan["action"] == "reuse":
-            self._validate_object_reuse(plan, blocking)
-        elif plan["action"] == "update":
+        if plan["existing"] is not None:
             self._validate_object_update(plan, blocking)
-
-    @staticmethod
-    def _resolve_object_plan_action(plan: dict[str, Any]) -> None:
-        item: ImportObject = plan["item"]
-        action = item.import_mode
-        if action == "auto":
-            action = "create" if plan["existing"] is None else "reuse"
-        plan["action"] = action
-        payload = plan.get("payload")
-        if payload is not None:
-            payload["allow_overwrite"] = action == "update"
-            payload["confirm_destructive"] = action == "update"
-
-    @staticmethod
-    def _validate_action_existence(
-        item: ImportObject | ImportRelation,
-        existing: dict[str, Any] | None,
-        label: str,
-        blocking: list[dict[str, str]],
-        *,
-        action: str | None = None,
-    ) -> None:
-        name = getattr(item, "object_type_name", "") or getattr(item, "relation_type_name", "")
-        resolved_action = action or item.import_mode
-        if resolved_action == "create" and existing is not None:
-            blocking.append(
-                _issue(
-                    "CREATE_CONFLICT",
-                    f"{label}已存在: {name}；如需修改请显式使用 import_mode: update",
-                    subject=name,
-                )
-            )
-        if resolved_action in ("update", "reuse") and existing is None:
-            blocking.append(
-                _issue(
-                    "EXISTING_ENTITY_NOT_FOUND",
-                    f"{label}不存在，不能使用 action: {resolved_action}: {name}",
-                    subject=name,
-                )
-            )
 
     def _validate_property_columns(
         self,
@@ -744,63 +698,6 @@ class OntologyModelingImportService:
             )
         )
 
-    def _validate_object_reuse(
-        self,
-        plan: dict[str, Any],
-        blocking: list[dict[str, str]],
-    ) -> None:
-        mismatches = self._object_reuse_mismatches(
-            plan["item"],
-            plan["existing"],
-            plan["table"],
-            plan["column_mappings"],
-            plan.get("ontology_id"),
-            group_id=_text(plan.get("group_id")),
-        )
-        if mismatches:
-            blocking.append(
-                _issue(
-                    "REUSE_OBJECT_MISMATCH",
-                    f"对象 {plan['item'].object_type_name} 标记为 reuse，但现有定义不一致: {', '.join(mismatches)}",
-                    subject=plan["item"].object_type_name,
-                )
-            )
-
-    @staticmethod
-    def _object_reuse_mismatches(
-        item: ImportObject,
-        existing: dict[str, Any],
-        table: dict[str, Any] | None,
-        column_mappings: dict[str, str],
-        expected_ontology_id: Any,
-        *,
-        group_id: str,
-    ) -> list[str]:
-        mismatches = []
-        if not expected_ontology_id or int(existing.get("ontology_id") or 0) != int(expected_ontology_id):
-            mismatches.append("ontology_id")
-        for field, expected in (
-            ("display_name", item.display_name),
-            ("description", item.description),
-            ("write_mode", item.write_mode),
-        ):
-            if _text(existing.get(field)) != _text(expected):
-                mismatches.append(field)
-        if _existing_property_signature(existing) != _import_property_signature(item):
-            mismatches.append("properties")
-        if table is None:  # 未绑定对象不对物理来源做强一致校验，绑定关系归对象编辑维护
-            return mismatches
-        binding = existing.get("source_binding") or {}
-        if _text(binding.get("datasource_group_id")) != group_id:
-            mismatches.append("datasource_group_id")
-        if _text(binding.get("physical_table")) != _text(table.get("table_name")):
-            mismatches.append("physical_table")
-        if _text(binding.get("source_kind")) != _source_kind(table):
-            mismatches.append("source_kind")
-        if dict(binding.get("column_mappings") or {}) != column_mappings:
-            mismatches.append("column_mappings")
-        return mismatches
-
     @staticmethod
     def _validate_object_update(
         plan: dict[str, Any],
@@ -815,7 +712,7 @@ class OntologyModelingImportService:
             blocking.append(
                 _issue(
                     "OBJECT_PROPERTY_REMOVAL_BLOCKED",
-                    f"对象 {item.object_type_name} 的 update 文件缺少既有属性 {', '.join(removed)}；"
+                    f"对象 {item.object_type_name} 的导入文件缺少既有属性 {', '.join(removed)}；"
                     "建模文件导入不允许静默删除属性",
                     subject=item.object_type_name,
                 )
@@ -851,49 +748,22 @@ class OntologyModelingImportService:
         *,
         object_plans: dict[str, dict[str, Any]],
         blocking: list[dict[str, str]],
-        warnings: list[dict[str, str]],
     ) -> dict[str, dict[str, Any]]:
         existing_relations = {
             _text(item.get("relation_type_name")): item for item in await self._ontology.list_relations_async()
         }
         plans: dict[str, dict[str, Any]] = {}
         for item in document.relations:
-            existing = existing_relations.get(item.relation_type_name)
-            plan = self._relation_plan(item, existing)
-            self._resolve_relation_plan_action(plan)
-            self._validate_action_existence(
-                item,
-                existing,
-                "关系类型",
-                blocking,
-                action=_text(plan.get("action")) or item.import_mode,
-            )
+            plan = self._relation_plan(item, existing_relations.get(item.relation_type_name))
             self._validate_relation_columns(item, object_plans, blocking)
-            if plan["action"] == "reuse" and existing is not None:
-                mismatches = self._relation_reuse_mismatches(item, existing)
-                if mismatches:
-                    blocking.append(
-                        _issue(
-                            "REUSE_RELATION_MISMATCH",
-                            f"关系 {item.relation_type_name} 标记为 reuse，但现有定义不一致: {', '.join(mismatches)}",
-                            subject=item.relation_type_name,
-                        )
-                    )
-            if plan["action"] == "update" and existing is not None:
-                warnings.append(
-                    _issue(
-                        "RELATION_UPDATE_EXPLICIT",
-                        f"关系 {item.relation_type_name} 将按文件显式更新",
-                        subject=item.relation_type_name,
-                    )
-                )
             plans[item.relation_type_name] = plan
         return plans
 
     @staticmethod
     def _relation_plan(item: ImportRelation, existing: dict[str, Any] | None) -> dict[str, Any]:
+        action = _import_action(existing)
         return {
-            "action": item.import_mode,
+            "action": action,
             "item": item,
             "existing": existing,
             "payload": {
@@ -907,20 +777,10 @@ class OntologyModelingImportService:
                 "from_verbalize": item.from_verbalize,
                 "to_verbalize": item.to_verbalize,
                 "description": item.description,
-                "allow_overwrite": item.import_mode == "update",
-                "confirm_destructive": item.import_mode == "update",
+                "allow_overwrite": action == "update",
+                "confirm_destructive": action == "update",
             },
         }
-
-    @staticmethod
-    def _resolve_relation_plan_action(plan: dict[str, Any]) -> None:
-        item: ImportRelation = plan["item"]
-        action = item.import_mode
-        if action == "auto":
-            action = "create" if plan["existing"] is None else "reuse"
-        plan["action"] = action
-        plan["payload"]["allow_overwrite"] = action == "update"
-        plan["payload"]["confirm_destructive"] = action == "update"
 
     @staticmethod
     def _validate_relation_columns(
@@ -963,22 +823,6 @@ class OntologyModelingImportService:
             )
 
     @staticmethod
-    def _relation_reuse_mismatches(item: ImportRelation, existing: dict[str, Any]) -> list[str]:
-        expected = {
-            "from_object_type_name": item.from_object_type_name,
-            "to_object_type_name": item.to_object_type_name,
-            "multiplicity": item.multiplicity,
-            "from_columns": item.from_columns,
-            "to_columns": item.to_columns,
-            "from_display_name": item.from_display_name,
-            "to_display_name": item.to_display_name,
-            "from_verbalize": item.from_verbalize,
-            "to_verbalize": item.to_verbalize,
-            "description": item.description,
-        }
-        return [field for field, expected_value in expected.items() if existing.get(field) != expected_value]
-
-    @staticmethod
     def _binding_status(plan: dict[str, Any]) -> str:
         """对象物理来源状态：已绑定 / 未绑定（先建模后绑定）/ 声明了但解析不到表。"""
         if plan.get("table") is not None:
@@ -999,7 +843,6 @@ class OntologyModelingImportService:
             objects.append(
                 {
                     "action": _resolved_action(item, object_plans, "object_type_name"),
-                    "declared_action": item.import_mode,
                     "object_type_name": item.object_type_name,
                     "display_name": item.display_name,
                     "physical_source": (
@@ -1026,7 +869,6 @@ class OntologyModelingImportService:
             relations.append(
                 {
                     "action": _resolved_action(item, relation_plans, "relation_type_name"),
-                    "declared_action": item.import_mode,
                     "relation_type_name": item.relation_type_name,
                     "from_object_type_name": item.from_object_type_name,
                     "to_object_type_name": item.to_object_type_name,
@@ -1120,9 +962,6 @@ class OntologyModelingImportService:
         for item in plan["document"].objects:
             object_plan = plan["objects"][item.object_type_name]
             action = object_plan["action"]
-            if action == "reuse":
-                results.append({"object_type_name": item.object_type_name, "status": "reused"})
-                continue
             payload = copy.deepcopy(object_plan["payload"])
             payload["ontology_id"] = ontology_id
             await self._ontology.upsert_object_type_async(
@@ -1159,9 +998,6 @@ class OntologyModelingImportService:
         for item in plan["document"].relations:
             relation_plan = plan["relations"][item.relation_type_name]
             action = relation_plan["action"]
-            if action == "reuse":
-                results.append({"relation_type_name": item.relation_type_name, "status": "reused"})
-                continue
             await self._ontology.upsert_relation_async(
                 item.relation_type_name,
                 copy.deepcopy(relation_plan["payload"]),
@@ -1198,36 +1034,6 @@ class OntologyModelingImportService:
             if _text(item.get("relation_type_name")) in relation_names
         ]
         return {"objects": objects, "relations": relations}
-
-
-def _existing_property_signature(existing: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        _text(item.get("property_name")): {
-            "display_name": _text(item.get("display_name")),
-            "description": _text(item.get("description")),
-            "value_type": _text(item.get("value_type")),
-            "enum_ref": _text(item.get("enum_ref")) or None,
-            "is_identifier": bool(item.get("is_identifier")),
-            "is_title": bool(item.get("is_title")),
-            "derivation": item.get("derivation"),
-        }
-        for item in existing.get("properties") or []
-    }
-
-
-def _import_property_signature(item: ImportObject) -> dict[str, dict[str, Any]]:
-    return {
-        prop.property_name: {
-            "display_name": prop.display_name,
-            "description": prop.description,
-            "value_type": prop.value_type,
-            "enum_ref": prop.enum_ref,
-            "is_identifier": prop.property_name in item.identifier_properties,
-            "is_title": prop.property_name == item.title_property,
-            "derivation": prop.derivation.model_dump(mode="json") if prop.derivation else None,
-        }
-        for prop in item.properties
-    }
 
 
 def _effective_properties(object_plan: dict[str, Any]) -> dict[str, dict[str, Any]]:

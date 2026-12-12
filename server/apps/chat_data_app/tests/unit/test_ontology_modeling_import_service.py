@@ -20,7 +20,6 @@ _DEFAULT = object()
 
 def _content(
     *,
-    action: str = "create",
     table: str = "orders",
     database: str = "fxcjg_ai",
     source_type: str = "mysql",
@@ -35,8 +34,7 @@ ontology:
   display_name: 电商本体
   description: 订单与客户
 objects:
-  - import_mode: {action}
-    object_type_name: sales_order
+  - object_type_name: sales_order
     display_name: 订单
     description: 销售订单
     physical_source:
@@ -244,13 +242,27 @@ def test_preview_supports_view_metadata():
         (_content(table="missing"), _group(), "PHYSICAL_TABLE_NOT_FOUND"),
         (_content(source_type="hive"), _group(), "PHYSICAL_SOURCE_TYPE_MISMATCH"),
         (_content(database="other"), _group(), "PHYSICAL_DATABASE_MISMATCH"),
-        (_content(), None, "DATASOURCE_GROUP_NOT_FOUND"),
     ],
 )
 def test_preview_blocks_unresolvable_physical_source(content, group, code):
     service, _, _ = _service(group=group)
     result = _preview(service, content)
     assert any(item["code"] == code for item in result["blocking_issues"])
+
+
+def test_preview_with_missing_datasource_group_imports_unbound_objects():
+    """数据源组不存在不阻断建模：整包按未绑定导入，只给警告。"""
+    service, _, _ = _service(group=None)
+
+    result = _preview(service)
+
+    assert result["blocking_issues"] == []
+    assert result["can_apply"] is True
+    assert [item["code"] for item in result["warnings"]] == [
+        "DATASOURCE_GROUP_NOT_FOUND",
+        "PHYSICAL_SOURCE_SKIPPED",
+    ]
+    assert result["objects"][0]["binding_status"] == "unbound"
 
 
 def test_preview_blocks_column_and_type_mismatch():
@@ -384,7 +396,8 @@ def test_apply_writes_object_and_physical_binding(monkeypatch):
     assert state["entered"] is True
 
 
-def test_auto_reuse_and_explicit_update(monkeypatch):
+def test_existing_object_is_overwritten_by_whole_bundle(monkeypatch):
+    """导入模式按本体整体决定：对象已存在就按整包覆盖更新，不再需要文件声明模式。"""
     service, ontology, _ = _service(existing=_existing())
     state = _patch_transaction(monkeypatch)
 
@@ -392,28 +405,17 @@ def test_auto_reuse_and_explicit_update(monkeypatch):
         return {"objects": [], "relations": []}
 
     monkeypatch.setattr(service, "_readback_async", _readback)
-    preview = _preview(service, _content(action="auto"))
+    preview = _preview(service)
     asyncio.run(
         service.apply_async(
-            _content(action="auto"),
+            _content(),
             expected_digest=preview["digest"],
         )
     )
-    assert preview["objects"][0]["action"] == "reuse"
-    assert ontology.calls == []
-    assert state["entered"] is True
-
-    service, ontology, _ = _service(existing=_existing())
-    monkeypatch.setattr(service, "_readback_async", _readback)
-    preview = _preview(service, _content(action="update"))
-    asyncio.run(
-        service.apply_async(
-            _content(action="update"),
-            expected_digest=preview["digest"],
-        )
-    )
+    assert preview["objects"][0]["action"] == "update"
     object_call = next(call for call in ontology.calls if call[0] == "object")
     assert object_call[3]["allow_overwrite"] is True
+    assert state["entered"] is True
 
 
 def test_update_blocks_property_removal(monkeypatch):
@@ -431,7 +433,7 @@ def test_update_blocks_property_removal(monkeypatch):
     )
     service, _, _ = _service(existing=existing)
 
-    preview = _preview(service, _content(action="update"))
+    preview = _preview(service)
 
     assert preview["can_apply"] is False
     assert any(item["code"] == "OBJECT_PROPERTY_REMOVAL_BLOCKED" for item in preview["blocking_issues"])
@@ -449,8 +451,7 @@ def _unbound_content(*, datasource_group_name: str = "", with_source: bool = Fal
             "  display_name: 电商本体",
             "  description: 订单与客户",
             "objects:",
-            "  - import_mode: create",
-            "    object_type_name: sales_order",
+            "  - object_type_name: sales_order",
             "    display_name: 订单",
             "    description: 销售订单",
         ]

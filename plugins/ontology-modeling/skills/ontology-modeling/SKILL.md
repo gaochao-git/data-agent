@@ -51,8 +51,7 @@ objects:
   - ref: objects/sales_order.yaml
   - ref: objects/customer.yaml
 relations:
-  - import_mode: auto
-    relation_type_name: order_of_customer
+  - relation_type_name: order_of_customer
     from_object_type_name: sales_order
     to_object_type_name: customer
     multiplicity: many_to_one
@@ -70,7 +69,7 @@ relations:
 |---|---|---|
 | `format` | 是 | 固定 `chatdata.ontology-modeling` |
 | `schema_version` | 是 | 固定 `1` |
-| `datasource_group_name` | 否 | 目标数据源组名，预览时校验是否存在；省略表示先建模、后绑定，本次不校验物理表 |
+| `datasource_group_name` | 否 | 目标数据源组名；省略或该组不存在时按未绑定导入（对象不绑物理表、不生成 SQL，导入后在对象编辑中补绑） |
 | `ontology.ontology_name` | 是 | 本体 API 名，字母数字下划线，1-64 |
 | `ontology.display_name` | 是 | 本体中文名，≤128 |
 | `ontology.description` | 否 | ≤512 |
@@ -83,7 +82,6 @@ relations:
 format: chatdata.ontology-object
 schema_version: 1
 object:
-  import_mode: auto
   object_type_name: sales_order
   display_name: 订单
   description: 一笔成交的订单
@@ -110,7 +108,6 @@ object:
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `format` / `schema_version` | 是 | 固定 `chatdata.ontology-object` / `1` |
-| `object.import_mode` | 是 | `create` / `update` / `reuse` / `auto`；不确定用 `auto`（已存在时按 reuse 严格校验，不会覆盖） |
 | `object.object_type_name` | 是 | 字母数字下划线，1-128，bundle 内唯一 |
 | `object.display_name` | 是 | ≤128 |
 | `object.description` | 否 | ≤1024 |
@@ -126,6 +123,12 @@ object:
 
 枚举属性：`value_type: enum` 必须同时给 `enum_ref`（平台全局枚举名，`枚举名` 或 `业务域:枚举名`），
 枚举值不在建模文件里重复写，由全局枚举/物理列数据字典提供；物理列仍写承载编码的普通列。
+
+## 导入模式
+
+建模文件不声明导入模式（不要写 `import_mode` / `action`，写了会被契约拒绝）：导入按本体整体决定。
+本体不存在时整包新建；本体已存在时整包覆盖更新，库里已有的对象/关系按更新处理、库里没有的按新建处理。
+更新不允许静默删除既有属性，因此对象文件必须写全该对象的全部属性。
 
 ## 先建模、后绑定（可选）
 

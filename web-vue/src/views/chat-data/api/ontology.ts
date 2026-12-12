@@ -57,7 +57,8 @@ export interface OntologyModelingPreviewResult {
   ontology: {
     ontology_name: string
     display_name: string
-    action: 'create' | 'reuse' | string
+    /** 整包导入模式：本体不存在为 create（整包新建），已存在为 update（整包覆盖更新） */
+    action: 'create' | 'update' | string
     exists: boolean
   }
   scope: {
@@ -78,7 +79,7 @@ export interface OntologyModelingPreviewResult {
     warning_count: number
   }
   objects: Array<{
-    action: 'create' | 'update' | 'reuse' | string
+    action: 'create' | 'update' | string
     object_type_name: string
     display_name: string
     physical_source: {
@@ -95,7 +96,7 @@ export interface OntologyModelingPreviewResult {
     property_count: number
   }>
   relations: Array<{
-    action: 'create' | 'update' | 'reuse' | string
+    action: 'create' | 'update' | string
     relation_type_name: string
     from_object_type_name: string
     to_object_type_name: string
@@ -111,15 +112,15 @@ export interface OntologyModelingApplyResult {
   digest: string
   ontology: {
     ontology_name: string
-    action: 'create' | 'reuse' | string
+    action: 'create' | 'update' | string
   }
   objects: Array<{
     object_type_name: string
-    status: 'applied' | 'reused' | string
+    status: 'applied' | string
   }>
   relations: Array<{
     relation_type_name: string
-    status: 'applied' | 'reused' | string
+    status: 'applied' | string
   }>
   readback: {
     objects: Array<{

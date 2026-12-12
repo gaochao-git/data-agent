@@ -1,7 +1,6 @@
 format: chatdata.ontology-object
 schema_version: 1
 object:
-  import_mode: auto
   object_type_name: customer
   display_name: 客户
   description: 下单客户

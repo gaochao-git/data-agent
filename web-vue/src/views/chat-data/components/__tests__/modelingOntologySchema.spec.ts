@@ -13,8 +13,7 @@ ontology:
   display_name: 电商本体
 objects:
   - ref: objects/customer.yaml
-  - import_mode: create
-    object_type_name: sales_order
+  - object_type_name: sales_order
     display_name: 订单
     description: 销售订单
     physical_source:
@@ -29,8 +28,7 @@ objects:
         value_type: Integer
         physical_column: order_id
 relations:
-  - import_mode: create
-    relation_type_name: order_of_customer
+  - relation_type_name: order_of_customer
     from_object_type_name: sales_order
     to_object_type_name: customer
     from_columns: [customer_id]
@@ -40,7 +38,6 @@ relations:
 const CUSTOMER_YAML = `format: chatdata.ontology-object
 schema_version: 1
 object:
-  import_mode: create
   object_type_name: customer
   display_name: 客户
   physical_source:

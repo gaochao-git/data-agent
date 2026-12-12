@@ -30,7 +30,6 @@ ONTOLOGY_ROW = {
 
 def _single_content(
     *,
-    action: str = "create",
     identifier: str = "[order_no]",
     title: str = "order_no",
     display_name: str = "订单",
@@ -47,8 +46,7 @@ ontology:
   display_name: 电商本体
   description: 订单与客户
 objects:
-  - import_mode: {action}
-    object_type_name: sales_order
+  - object_type_name: sales_order
     display_name: {display_name}
     description: 销售订单
     physical_source:
@@ -71,8 +69,7 @@ relations: []
 
 
 RELATION_BLOCK = """relations:
-  - import_mode: {action}
-    relation_type_name: order_belongs_to_customer
+  - relation_type_name: order_belongs_to_customer
     from_object_type_name: sales_order
     to_object_type_name: customer
     multiplicity: {multiplicity}
@@ -83,13 +80,11 @@ RELATION_BLOCK = """relations:
 
 def _two_object_content(
     *,
-    relation_action: str = "create",
     multiplicity: str = "many_to_one",
     from_columns: str = "customer_id",
     to_columns: str = "customer_id",
 ) -> str:
     relation = RELATION_BLOCK.format(
-        action=relation_action,
         multiplicity=multiplicity,
         from_columns=from_columns,
         to_columns=to_columns,
@@ -103,8 +98,7 @@ ontology:
   display_name: 电商本体
   description: 订单与客户
 objects:
-  - import_mode: create
-    object_type_name: sales_order
+  - object_type_name: sales_order
     display_name: 订单
     description: 销售订单
     physical_source:
@@ -122,8 +116,7 @@ objects:
         display_name: 客户ID
         value_type: String
         physical_column: user_id
-  - import_mode: create
-    object_type_name: customer
+  - object_type_name: customer
     display_name: 客户
     description: 客户主数据
     physical_source:
@@ -325,8 +318,8 @@ def _existing_relation(**overrides) -> dict[str, Any]:
     return row
 
 
-def _codes(result: dict[str, Any]) -> set[str]:
-    return {item["code"] for item in result["blocking_issues"]}
+def _codes(result: dict[str, Any], *, key: str = "blocking_issues") -> set[str]:
+    return {item["code"] for item in result[key]}
 
 
 # ---------- 应用请求校验 ----------
@@ -346,12 +339,10 @@ def test_validate_apply_request_requires_digest_and_reports_blockers():
 
 def test_resolve_group_without_name_marks_unbound_without_blocking():
     service, _ = _service()
-    blocking: list[dict[str, str]] = []
     warnings: list[dict[str, str]] = []
 
-    assert asyncio.run(service._resolve_group_async(" ", blocking, warnings)) is None
+    assert asyncio.run(service._resolve_group_async(" ", warnings)) is None
 
-    assert blocking == []
     assert [item["code"] for item in warnings] == ["DATASOURCE_GROUP_UNBOUND"]
 
 
@@ -379,63 +370,20 @@ def test_preview_blocks_ontology_metadata_conflict():
 # ---------- 对象计划 ----------
 
 
-def test_auto_object_without_group_falls_back_to_create():
+def test_object_without_group_falls_back_to_create():
     service, _ = _service(group=None)
-    result = _preview(service, _single_content(action="auto"))
+    result = _preview(service, _single_content())
     assert result["objects"][0]["action"] == "create"
-    assert result["blocking_issues"][0]["code"] == "DATASOURCE_GROUP_NOT_FOUND"
+    assert result["blocking_issues"] == []
+    assert "DATASOURCE_GROUP_NOT_FOUND" in _codes(result, key="warnings")
 
 
-def test_create_conflict_and_missing_existing_are_blocked():
+def test_existing_object_plans_update_without_conflict():
+    """对象已存在时按整包覆盖更新，不再有 create/update/reuse 声明冲突。"""
     service, _ = _service(objects={"sales_order": _existing_object()})
-    result = _preview(service, _single_content(action="create"))
-    assert "CREATE_CONFLICT" in _codes(result)
-
-    service, _ = _service()
-    result = _preview(service, _single_content(action="update"))
-    assert "EXISTING_ENTITY_NOT_FOUND" in _codes(result)
-
-
-def test_reuse_mismatch_reports_every_field():
-    existing = _existing_object(
-        display_name="旧名称",
-        description="旧描述",
-        write_mode="action_writable",
-        ontology_id=999,
-        source_binding={
-            "datasource_group_id": "other-group",
-            "physical_table": "other_table",
-            "source_kind": "view",
-            "column_mappings": {"order_no": "legacy"},
-        },
-        properties=[
-            {
-                "property_name": "order_no",
-                "display_name": "旧编号",
-                "description": "",
-                "value_type": "String",
-                "is_identifier": True,
-                "is_title": True,
-                "derivation": None,
-            }
-        ],
-    )
-    service, _ = _service(objects={"sales_order": existing})
-    result = _preview(service, _single_content(action="reuse"))
-    issues = [item for item in result["blocking_issues"] if item["code"] == "REUSE_OBJECT_MISMATCH"]
-    assert len(issues) == 1
-    for field in (
-        "ontology_id",
-        "display_name",
-        "description",
-        "write_mode",
-        "datasource_group_id",
-        "physical_table",
-        "source_kind",
-        "column_mappings",
-        "properties",
-    ):
-        assert field in issues[0]["message"]
+    result = _preview(service, _single_content())
+    assert result["objects"][0]["action"] == "update"
+    assert result["blocking_issues"] == []
 
 
 def test_certified_identifier_and_title_change_are_blocked():
@@ -443,7 +391,7 @@ def test_certified_identifier_and_title_change_are_blocked():
     service, _ = _service(objects={"sales_order": existing})
     result = _preview(
         service,
-        _single_content(action="update", identifier="[customer_id]", title="customer_id"),
+        _single_content(identifier="[customer_id]", title="customer_id"),
     )
     codes = _codes(result)
     assert "CERTIFIED_IDENTIFIER_CHANGE_BLOCKED" in codes
@@ -453,28 +401,17 @@ def test_certified_identifier_and_title_change_are_blocked():
 # ---------- 关系计划 ----------
 
 
-def test_preview_resolves_relation_auto_action():
+def test_preview_resolves_relation_action_by_existence():
     service, _ = _service()
-    result = _preview(service, _two_object_content(relation_action="auto"))
+    result = _preview(service, _two_object_content())
     assert result["relations"][0]["action"] == "create"
     assert result["summary"]["relation_actions"]["create"] == 1
 
     service, _ = _service(ontologies=[ONTOLOGY_ROW], relations=[_existing_relation()])
-    result = _preview(service, _two_object_content(relation_action="auto"))
-    assert result["relations"][0]["action"] == "reuse"
+    result = _preview(service, _two_object_content())
+    assert result["relations"][0]["action"] == "update"
+    assert result["summary"]["relation_actions"]["update"] == 1
     assert result["can_apply"] is True
-
-
-def test_preview_blocks_reuse_relation_mismatch():
-    service, _ = _service(ontologies=[ONTOLOGY_ROW], relations=[_existing_relation(multiplicity="one_to_one")])
-    result = _preview(service, _two_object_content(relation_action="reuse"))
-    assert "REUSE_RELATION_MISMATCH" in _codes(result)
-
-
-def test_preview_warns_on_explicit_relation_update():
-    service, _ = _service(ontologies=[ONTOLOGY_ROW], relations=[_existing_relation()])
-    result = _preview(service, _two_object_content(relation_action="update"))
-    assert [item["code"] for item in result["warnings"]] == ["RELATION_UPDATE_EXPLICIT"]
 
 
 @pytest.mark.parametrize(
@@ -547,28 +484,31 @@ def test_apply_creates_ontology_objects_and_relations(monkeypatch):
     ]
 
 
-def test_apply_reuses_existing_relation(monkeypatch):
+def test_apply_updates_existing_relation(monkeypatch):
+    """关系已存在时整包覆盖更新，不再有 reuse 分支跳过写入。"""
     service, ontology = _service(relations=[_existing_relation()])
     _patch_transaction(monkeypatch)
-    content = _two_object_content(relation_action="reuse")
+    content = _two_object_content()
     preview = _preview(service, content)
 
     result = asyncio.run(service.apply_async(content, expected_digest=preview["digest"]))
 
-    assert result["relations"] == [{"relation_type_name": "order_belongs_to_customer", "status": "reused"}]
-    assert "relation" not in [call[0] for call in ontology.calls]
+    assert result["relations"] == [{"relation_type_name": "order_belongs_to_customer", "status": "applied"}]
+    relation_call = next(call for call in ontology.calls if call[0] == "relation")
+    assert relation_call[3]["allow_overwrite"] is True
 
 
-def test_apply_reuses_existing_object_without_writing(monkeypatch):
+def test_apply_updates_existing_object(monkeypatch):
     service, ontology = _service(objects={"sales_order": _existing_object()})
     _patch_transaction(monkeypatch)
-    content = _single_content(action="reuse")
+    content = _single_content()
     preview = _preview(service, content)
 
     result = asyncio.run(service.apply_async(content, expected_digest=preview["digest"]))
 
-    assert result["objects"] == [{"object_type_name": "sales_order", "status": "reused"}]
-    assert ontology.calls == []
+    assert result["objects"] == [{"object_type_name": "sales_order", "status": "applied"}]
+    object_call = next(call for call in ontology.calls if call[0] == "object")
+    assert object_call[3]["allow_overwrite"] is True
 
 
 def test_apply_fails_when_readback_object_missing(monkeypatch):
@@ -608,24 +548,17 @@ def test_preview_blocks_unresolvable_physical_source(content, code):
     assert code in _codes(_preview(service, content))
 
 
-def test_auto_object_with_existing_and_group_missing_plan_is_reuse():
+def test_existing_object_without_group_plans_update():
     service, _ = _service(group=None, objects={"sales_order": _existing_object()})
-    result = _preview(service, _single_content(action="auto"))
-    assert result["objects"][0]["action"] == "reuse"
+    result = _preview(service, _single_content())
+    assert result["objects"][0]["action"] == "update"
 
 
-def test_auto_object_with_existing_and_table_is_reuse():
+def test_existing_object_with_table_plans_update():
     service, _ = _service(objects={"sales_order": _existing_object()})
-    result = _preview(service, _single_content(action="auto"))
-    assert result["objects"][0]["action"] == "reuse"
+    result = _preview(service, _single_content())
+    assert result["objects"][0]["action"] == "update"
     assert result["can_apply"] is True
-
-
-def test_resolve_object_plan_action_without_payload_defaults_to_create():
-    document = parse_modeling_document(_single_content(action="auto"))
-    plan = {"item": document.objects[0], "action": "auto", "existing": None, "payload": None}
-    OntologyModelingImportService._resolve_object_plan_action(plan)
-    assert plan["action"] == "create"
 
 
 def test_preview_blocks_missing_physical_column():
@@ -683,21 +616,21 @@ def test_update_blocks_property_removal():
         }
     )
     service, _ = _service(objects={"sales_order": existing})
-    result = _preview(service, _single_content(action="update"))
+    result = _preview(service, _single_content())
     assert "OBJECT_PROPERTY_REMOVAL_BLOCKED" in _codes(result)
 
 
 @pytest.mark.parametrize("status", ["draft", "certified"])
 def test_update_without_removal_or_certified_change_is_allowed(status):
     service, _ = _service(objects={"sales_order": _existing_object(status=status)})
-    result = _preview(service, _single_content(action="update"))
+    result = _preview(service, _single_content())
     assert result["blocking_issues"] == []
     assert result["can_apply"] is True
 
 
 def test_certified_title_only_change_is_blocked():
     service, _ = _service(objects={"sales_order": _existing_object(status="certified")})
-    result = _preview(service, _single_content(action="update", title="customer_id"))
+    result = _preview(service, _single_content(title="customer_id"))
     codes = _codes(result)
     assert "CERTIFIED_TITLE_CHANGE_BLOCKED" in codes
     assert "CERTIFIED_IDENTIFIER_CHANGE_BLOCKED" not in codes

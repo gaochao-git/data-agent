@@ -1,6 +1,6 @@
 {
   "name": "ontology-modeling",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "display_name": "本体建模",
   "description": "通过对话把业务域描述整理成 chatdata.ontology-modeling 细粒度建模包：main.yaml 统筹本体/数据源组/关系，每个对象一个 objects/*.yaml；写入会话产物区供右侧控制台预览图谱与下载，后续由后台导入生效。",
   "skills": [

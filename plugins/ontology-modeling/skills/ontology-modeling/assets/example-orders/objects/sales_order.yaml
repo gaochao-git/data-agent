@@ -1,7 +1,6 @@
 format: chatdata.ontology-object
 schema_version: 1
 object:
-  import_mode: auto
   object_type_name: sales_order
   display_name: 订单
   description: 一笔成交的订单

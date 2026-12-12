@@ -29,8 +29,7 @@ objects:
   - ref: objects/<object_a>.yaml
   - ref: objects/<object_b>.yaml
 relations:
-  - import_mode: auto
-    relation_type_name: <relation_api_name>
+  - relation_type_name: <relation_api_name>
     from_object_type_name: <object_a>
     to_object_type_name: <object_b>
     multiplicity: many_to_one
@@ -44,7 +43,6 @@ relations:
 format: chatdata.ontology-object
 schema_version: 1
 object:
-  import_mode: auto
   object_type_name: <object_api_name>
   display_name: <对象中文名>
   description: <可选说明>
@@ -81,9 +79,12 @@ object:
   （建模包目录的虚拟路径，如 `/mnt/user-data/outputs/order-ontology`），工具自己读取 `main.yaml` 与对象文件；
   返回 `valid=false` 时按 `errors` 修正后重跑；不要用本地脚本或人工目测代替。
 - 后台入口：本体建模页「导入本体建模文件」，把 bundle 目录打包成 zip 后上传（包内需含一个 `main.yaml` 与全部 `objects/*.yaml`）。
-- 预览会校验：数据源组是否存在、物理表/View 是否匹配、物理表是否被其它对象占用、属性列是否存在、关系两端是否可用。
+- 预览会校验：物理表/View 是否匹配、物理表是否被其它对象占用、属性列是否存在、关系两端是否可用。
+  数据源组不存在不阻断导入（按未绑定对象导入并给 `DATASOURCE_GROUP_NOT_FOUND` 警告）。
   未声明 `datasource_group_name` 或对象 `physical_source` 时跳过对应物理校验，只给警告，导入后对象需在对象编辑中绑定数据源。
 - 预览返回摘要（digest）用于锁定文件内容；预览后修改任一文件都必须重新预览。
+- 文件不声明导入模式（`import_mode` / `action` 都已移除，写了会被契约拒绝）：导入按本体整体决定，
+  本体不存在则整包新建，已存在则整包覆盖更新；更新不允许静默删除既有属性，对象文件必须写全属性。
 - 应用是单事务：任一对象、绑定或关系失败则整体回滚。
 
 ## 自检清单

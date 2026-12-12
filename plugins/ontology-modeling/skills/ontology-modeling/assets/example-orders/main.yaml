@@ -9,8 +9,7 @@ objects:
   - ref: objects/sales_order.yaml
   - ref: objects/customer.yaml
 relations:
-  - import_mode: auto
-    relation_type_name: order_of_customer
+  - relation_type_name: order_of_customer
     from_object_type_name: sales_order
     to_object_type_name: customer
     multiplicity: many_to_one

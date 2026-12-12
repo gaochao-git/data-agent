@@ -495,7 +495,6 @@ _MODELING_OBJECT = """
 format: chatdata.ontology-object
 schema_version: 1
 object:
-  import_mode: create
   object_type_name: sales_order
   display_name: 订单
   physical_source:

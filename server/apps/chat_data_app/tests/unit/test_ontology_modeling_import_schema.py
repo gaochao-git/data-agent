@@ -23,8 +23,7 @@ def _document(*extra: str) -> str:
         "  display_name: 电商本体",
         "  description: 订单与商品",
         "objects:",
-        "  - import_mode: create",
-        "    object_type_name: sales_order",
+        "  - object_type_name: sales_order",
         "    display_name: 订单",
         "    description: 销售订单",
         "    physical_source:",
@@ -63,7 +62,6 @@ objects:
     description: 销售订单
     display_name: 订单
     object_type_name: sales_order
-    import_mode: create
 relations: []
 ontology:
   description: 订单与商品
@@ -82,10 +80,29 @@ format: chatdata.ontology-modeling
     assert first.content_digest() == reordered.content_digest()
 
 
-def test_parse_auto_import_mode_for_idempotent_import():
-    document = parse_modeling_document(_document().replace("import_mode: create", "import_mode: auto"))
-
-    assert document.objects[0].import_mode == "auto"
+def test_reject_removed_import_mode_and_action_fields():
+    """导入模式按本体整体决定，文件里的 import_mode / action 都已移除。"""
+    with pytest.raises(ModelingImportError, match="import_mode 已移除"):
+        parse_modeling_document(
+            _document().replace(
+                "  - object_type_name: sales_order",
+                "  - import_mode: auto\n    object_type_name: sales_order",
+            )
+        )
+    with pytest.raises(ModelingImportError, match="action 已移除"):
+        parse_modeling_document(
+            _document().replace(
+                "  - object_type_name: sales_order",
+                "  - action: create\n    object_type_name: sales_order",
+            )
+        )
+    with pytest.raises(ModelingImportError, match="import_mode 已移除"):
+        parse_object_document(
+            _object_file("sales_order", "orders").replace(
+                "  object_type_name: sales_order",
+                "  import_mode: create\n  object_type_name: sales_order",
+            )
+        )
 
 
 def test_reject_duplicate_yaml_keys():
@@ -134,8 +151,7 @@ def test_reject_missing_physical_column_for_storage_property():
 def test_reject_relation_to_undefined_object():
     content = _document(
         "relations:",
-        "  - import_mode: create",
-        "    relation_type_name: order_belongs_to_customer",
+        "  - relation_type_name: order_belongs_to_customer",
         "    from_object_type_name: sales_order",
         "    to_object_type_name: customer",
         "    from_columns: [order_no]",
@@ -148,8 +164,7 @@ def test_reject_relation_to_undefined_object():
 def test_reject_same_physical_table_for_two_objects():
     content = _document().replace(
         "relations: []",
-        """  - import_mode: create
-    object_type_name: shipment
+        """  - object_type_name: shipment
     display_name: 发货单
     physical_source:
       source_type: mysql
@@ -289,7 +304,7 @@ relations: []""",
 def test_reject_invalid_relation_contract(relation_lines: list[str], message: str):
     content = _document().replace(
         "relations: []",
-        "relations:\n  - import_mode: create\n" + "\n".join(relation_lines),
+        "relations:\n  - multiplicity: many_to_one\n" + "\n".join(relation_lines),
     )
     with pytest.raises(ModelingImportError, match=message):
         parse_modeling_document(content)
@@ -298,8 +313,7 @@ def test_reject_invalid_relation_contract(relation_lines: list[str], message: st
 def test_reject_duplicate_objects_and_relations():
     duplicate_object = _document().replace(
         "relations: []",
-        """  - import_mode: create
-    object_type_name: sales_order
+        """  - object_type_name: sales_order
     display_name: 订单副本
     physical_source:
       source_type: mysql
@@ -315,8 +329,7 @@ relations: []""",
         parse_modeling_document(duplicate_object)
 
     relation = [
-        "  - import_mode: create",
-        "    relation_type_name: self_relation",
+        "  - relation_type_name: self_relation",
         "    from_object_type_name: sales_order",
         "    to_object_type_name: sales_order",
         "    from_columns: [order_no]",
@@ -377,7 +390,6 @@ def _object_file(name: str, table: str, display_name: str = "订单") -> str:
         "format: chatdata.ontology-object\n"
         "schema_version: 1\n"
         "object:\n"
-        "  import_mode: create\n"
         f"  object_type_name: {name}\n"
         f"  display_name: {display_name}\n"
         "  physical_source:\n"
@@ -408,8 +420,7 @@ def test_parse_bundle_merges_referenced_object_files():
 
 
 def test_bundle_relations_resolve_objects_from_object_files():
-    relation = """- import_mode: create
-    relation_type_name: order_of_customer
+    relation = """- relation_type_name: order_of_customer
     from_object_type_name: sales_order
     to_object_type_name: customer
     from_columns: [customer_id]
@@ -525,8 +536,7 @@ ontology:
   ontology_name: ecommerce
   display_name: 电商本体
 objects:
-  - import_mode: create
-    object_type_name: sales_order
+  - object_type_name: sales_order
     display_name: 订单
     physical_source:
       source_type: mysql

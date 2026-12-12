@@ -43,6 +43,23 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+def _reject_removed_mode_fields(data: Any) -> Any:
+    """导入处置方式按本体整体决定，文件不再声明 `import_mode` / `action`，命中时给出明确提示。"""
+    if not isinstance(data, dict):
+        return data
+    if "import_mode" in data:
+        raise ValueError(
+            "字段 import_mode 已移除：导入模式按本体整体决定（本体不存在则整包新建，已存在则整包覆盖更新），"
+            "请从建模文件中删除该字段"
+        )
+    if "action" in data:
+        raise ValueError(
+            "字段 action 已移除：导入模式按本体整体决定（本体不存在则整包新建，已存在则整包覆盖更新），"
+            "请从建模文件中删除该字段"
+        )
+    return data
+
+
 class ImportOntology(StrictModel):
     """本体容器元数据。"""
 
@@ -135,7 +152,6 @@ class ImportProperty(StrictModel):
 class ImportObject(StrictModel):
     """本体对象类型；`physical_source` 可为空，表示先建模、后续在对象编辑中绑定数据源。"""
 
-    import_mode: Literal["create", "update", "reuse", "auto"]
     object_type_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1024)
@@ -147,11 +163,8 @@ class ImportObject(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_legacy_action_field(cls, data: Any) -> Any:
-        """`action` 在同一领域已指本体动作，导入处置方式统一用 import_mode，旧字段给出明确改名提示。"""
-        if isinstance(data, dict) and "action" in data:
-            raise ValueError("字段 action 已更名为 import_mode，请修改建模文件")
-        return data
+    def reject_removed_mode_fields(cls, data: Any) -> Any:
+        return _reject_removed_mode_fields(data)
 
     @field_validator("object_type_name")
     @classmethod
@@ -239,7 +252,6 @@ class OntologyObjectDocument(StrictModel):
 class ImportRelation(StrictModel):
     """对象类型之间的关系定义。"""
 
-    import_mode: Literal["create", "update", "reuse", "auto"]
     relation_type_name: str
     from_object_type_name: str
     to_object_type_name: str
@@ -254,10 +266,8 @@ class ImportRelation(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_legacy_action_field(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "action" in data:
-            raise ValueError("字段 action 已更名为 import_mode，请修改建模文件")
-        return data
+    def reject_removed_mode_fields(cls, data: Any) -> Any:
+        return _reject_removed_mode_fields(data)
 
     @field_validator("relation_type_name", "from_object_type_name", "to_object_type_name")
     @classmethod

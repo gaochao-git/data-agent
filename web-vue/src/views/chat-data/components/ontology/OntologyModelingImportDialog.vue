@@ -29,10 +29,14 @@ const preview = ref<OntologyModelingPreviewResult | null>(null)
 
 /** 预览只对当前压缩包有效：换包即清空预览，因此这里无需再比对签名。 */
 const canApply = computed(() => Boolean(preview.value?.can_apply && preview.value.digest))
+/** 导入模式按本体整体决定：本体不存在整包新建，已存在整包覆盖更新。 */
+const bundleModeLabel = computed(() =>
+  preview.value?.ontology.action === 'update' ? '整包覆盖更新' : '整包新建',
+)
 const applyConfirmText = computed(() => {
   const current = preview.value
   if (!current) return ''
-  const summary = `将导入本体「${current.ontology.display_name || current.ontology.ontology_name}」：`
+  const summary = `将${bundleModeLabel.value}本体「${current.ontology.display_name || current.ontology.ontology_name}」：`
     + `${current.summary.object_count} 个对象类型、${current.summary.relation_count} 条关系。`
   const unbound = current.scope.bound ? '' : '本次未声明数据源组，导入后需在对象编辑中绑定数据源。'
   return `${summary}${unbound}确认继续？`
@@ -156,7 +160,6 @@ const handleApply = async () => {
 const actionText = (action: string) => {
   if (action === 'create') return '新建'
   if (action === 'update') return '更新'
-  if (action === 'reuse') return '复用'
   return action
 }
 </script>
@@ -230,6 +233,13 @@ const actionText = (action: string) => {
             </span>
             <el-tag v-if="previewState" :type="previewState.type" size="small" effect="plain">
               {{ previewState.label }}
+            </el-tag>
+            <el-tag
+              size="small"
+              effect="plain"
+              :type="preview.ontology.action === 'update' ? 'warning' : 'success'"
+            >
+              {{ bundleModeLabel }}
             </el-tag>
             <span class="ml-auto font-mono text-[10px] text-slate-300">
               {{ preview.digest.slice(0, 12) }}
