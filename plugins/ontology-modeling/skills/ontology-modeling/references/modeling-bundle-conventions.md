@@ -12,6 +12,9 @@
     └── <object_b>.yaml
 ```
 
+bundle 根目录必须落在 `/mnt/user-data/outputs/`（或 `/mnt/user-data/workspace/`）下，且含唯一一个 `main.yaml`；
+校验工具只读这个目录，`bundle_dir` 传该目录的虚拟路径即可，不传文件正文。
+
 ## 主文件骨架
 
 ```yaml
@@ -74,7 +77,8 @@ object:
 
 ## 平台预览与导入
 
-- 交付前自检：调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`（`main_yaml` + `object_files`），
+- 交付前自检：调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`，只传 `bundle_dir`
+  （建模包目录的虚拟路径，如 `/mnt/user-data/outputs/order-ontology`），工具自己读取 `main.yaml` 与对象文件；
   返回 `valid=false` 时按 `errors` 修正后重跑；不要用本地脚本或人工目测代替。
 - 后台入口：本体建模页「导入本体建模文件」，把 bundle 目录打包成 zip 后上传（包内需含一个 `main.yaml` 与全部 `objects/*.yaml`）。
 - 预览会校验：数据源组是否存在、物理表/View 是否匹配、物理表是否被其它对象占用、属性列是否存在、关系两端是否可用。

@@ -100,6 +100,32 @@ def conversation_thread_dir(user_id: str, conversation_id: str, *, created_date:
     )
 
 
+def find_conversation_thread_dir(user_id: str, conversation_id: str) -> Path | None:
+    """按 uid + cid 反查已存在的会话磁盘目录（日期分层未知时按日期目录扫描）。
+
+    会话磁盘目录由 :func:`conversation_thread_dir` 唯一拼装，日期取自会话创建日期。
+    调用方拿不到创建日期时（例如 MCP 边界层只有已验签的 uid/cid）用本函数反查，
+    仍然是同一套路径拼装规则，不另建一套目录结构。
+    """
+    if not str(conversation_id or "").strip():
+        return None
+    try:
+        conversation_segment = normalize_conversation_id(conversation_id)
+    except ValueError:
+        return None
+    user_dir = THREADS_DIR / normalize_user_id(user_id or "system")
+    try:
+        date_dirs = sorted(
+            (entry for entry in user_dir.iterdir() if entry.is_dir() and _CREATED_DATE_PATTERN.fullmatch(entry.name)),
+            reverse=True,
+        )
+    except OSError:
+        return None
+    return next(
+        (date_dir / conversation_segment for date_dir in date_dirs if (date_dir / conversation_segment).is_dir()), None
+    )
+
+
 def user_runtime_dir(user_id: str) -> Path:
     """用户级运行依赖目录：``THREADS_DIR/<uid>/runtime``。"""
     return THREADS_DIR / normalize_user_id(user_id or "system") / "runtime"
@@ -188,6 +214,7 @@ __all__ = [
     "user_runtime_dir",
     "workspace_user_id",
     "conversation_thread_dir",
+    "find_conversation_thread_dir",
     "normalize_conversation_id",
     "runtime_skills_cache_dir",
     "normalize_created_date",

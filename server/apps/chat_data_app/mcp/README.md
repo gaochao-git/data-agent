@@ -4,17 +4,34 @@
 
 ## 端点
 
-四个 server 共用主 API 端口（默认 `5001`）：
+两个 server 共用主 API 端口（默认 `5001`），且都必须由插件 `plugin.json` 声明才会被装配：
 
-| server | 路径 | JWT audience |
-|---|---|---|
-| 语义查询 | `/mcp/semantic` | `semantic` |
-| 本体查询 | `/mcp/ontology` | `ontology` |
-| 看板校验 | `/mcp/dashboard` | `dashboard` |
-| 本体建模校验 | `/mcp/ontology-modeling` | `ontology-modeling` |
+| server | 路径 | JWT audience | 声明方 |
+|---|---|---|---|
+| 本体查询 | `/mcp/ontology` | `ontology` | `ontology-query` 插件 |
+| 本体建模校验 | `/mcp/ontology-modeling` | `ontology-modeling` | `ontology-modeling` 插件 |
+
+`CHAT_DATA_MCP_SERVERS` 环境变量已不支持，MCP server 只能由插件 manifest 声明。
+语义查询与看板已改为项目绑定型内置工具 `semantic_query_tool`（不经过 MCP），历史上承载它们的
+`semantic-query` / `dashboard-builder` 插件、`/mcp/semantic`、`/mcp/dashboard` 端点与对应
+`mcp_semantic_*` / `mcp_dashboard_*` 工具均已删除。
 
 插件 `plugin.json` 的 `mcp_servers[].id` 全局唯一且等于 JWT audience；因此共用 `/mcp/ontology`
 的两个插件会冲突，需要独立工具时单独挂 server（如本体建模的 bundle 契约校验）。
+
+### 专家工具：建模包校验按目录读文件
+
+`mcp_ontology_modeling_validate_bundle` 只收 `bundle_dir`（会话虚拟路径，如
+`/mnt/user-data/outputs/order-ontology`），由服务端读 `main.yaml` 与 `objects[].ref` 指向的对象文件，
+模型不再把整包正文塞进工具参数（19 个文件的内联参数会让参数生成耗时与 token 翻倍）。
+
+- 归属：会话目录只由已验签 JWT 的 `sub`（用户）与 `ctx.conversation_id`（会话）经
+  `utils/storage_paths.py` 推导，`bundle_dir` 只是会话内相对位置，无法指向其它用户或其它会话；
+- 边界：只允许 `/mnt/user-data/outputs` 与 `/mnt/user-data/workspace`，拒 `..`、裸别名、绝对路径、反斜杠；
+  软链解析后仍须在包目录内；
+- 限额：对象文件 ≤200 个（同 `MAX_OBJECT_FILES`）、单文件 ≤8MB、合计 ≤40MB（与 HTTP 导入请求体上限同口径），
+  字符级契约限额仍由 `parse_modeling_document` 统一校验；
+- 语义不变：仍是纯结构校验，不连数据源。后台导入弹窗仍按内容上传（浏览器没有会话工作区）。
 
 ## 配置
 
@@ -45,7 +62,7 @@ cd server
 python main.py
 ```
 
-`main.py` 的 lifespan 会启动四个 MCP 会话管理器；`/mcp/*` 路径跳过 GZip，
+`main.py` 的 lifespan 会启动两个 MCP 会话管理器；`/mcp/*` 路径跳过 GZip，
 避免流式响应被缓冲。
 
 ## 历史独立 MCP

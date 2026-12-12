@@ -17,6 +17,8 @@ ontology-modeling/
 插件只声明平台内置的本体建模 MCP（`/mcp/ontology-modeling`）里的建模包校验工具
 `mcp_ontology_modeling_validate_bundle`：技能不执行本地脚本、不连数据库、不写本体库，
 校验逻辑与后台导入共用同一份契约解析，避免两套规则漂移。
+工具入参只有 `bundle_dir`（建模包目录的 `/mnt/user-data/outputs/...` 虚拟路径），
+由 MCP 服务端按调用者会话读取 `main.yaml` 与对象文件，文件正文不进参数。
 该 server 独立于 `/mcp/ontology`（`ontology-query` 已占用该 id，MCP server id 全局唯一）。
 
 ## 交付形态

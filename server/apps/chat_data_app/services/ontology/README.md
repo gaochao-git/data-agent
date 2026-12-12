@@ -67,7 +67,8 @@
 - 摘要锁定口径不变：预览后更换压缩包必须重新预览；
 - 前端导入弹窗只接收 `.zip`，前端仅做后缀与体积拦截，格式校验全部在服务端；
 - 建模包契约自检走独立 MCP `/mcp/ontology-modeling`（工具 `mcp_ontology_modeling_validate_bundle`，
-  入参主文件正文 + 对象文件内容），与导入共用 `parse_modeling_document`；技能不执行本地脚本。
+  入参只有 `bundle_dir`：建模包目录的 `/mnt/user-data/outputs|workspace/...` 虚拟路径，工具在会话工作区内
+  自行读文件，不把文件正文放进参数），与导入共用 `parse_modeling_document`；技能不执行本地脚本。
 
 ## 查询能力路由（语义 / 本体二选一，2026-10-23）
 

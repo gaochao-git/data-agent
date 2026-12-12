@@ -125,8 +125,8 @@ index.vue
   -> apps/agent_app/routers/runtime/conversations.py: completion()
   -> agent_app/agent_service/conversation/agent_stream.py: sql_completion_handler()
   -> agent_app/agent_core/data_agent.py
-  -> 语义查询 MCP（mcp_semantic_query_dsl / mcp_semantic_query_sql，主进程 /mcp/semantic）
-  -> apps/chat_data_app/mcp/tools.py
+  -> 内置工具 semantic_query_tool（action=execute_query，项目绑定数据源组时装配）
+  -> services/project_capabilities/semantic_query_tool.py
   -> services/query/actions.py
   -> services/semantic/run/semantic_query_service.py
   -> services/sql_run/runtime.py: execute_agent_sql()
@@ -148,8 +148,9 @@ MCP server 只做协议适配和可信上下文转发，编译与执行仍统一
 `validate_dashboard` 批量校验。看板文件落到 `outputs/*.dashboard.json` 后由
 `present_artifacts` 展示，用户在前端点击“写入看板”才写库。
 
-历史上承载这两类能力的插件 `semantic-query` / `dashboard-builder` 已下线；主进程里的
-`/mcp/semantic`、`/mcp/dashboard` 端点与对应 `mcp_*` 工具不再被任何插件声明，属待清理的遗留入口。
+历史上承载这两类能力的插件 `semantic-query` / `dashboard-builder` 已下线，其遗留的
+`/mcp/semantic`、`/mcp/dashboard` 端点和 `mcp_semantic_*` / `mcp_dashboard_*` 工具已一并删除；
+主进程只保留 `/mcp/ontology`（`ontology-query` 插件）与 `/mcp/ontology-modeling`（本体建模插件）。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。
@@ -186,7 +187,7 @@ DSL 模式为默认主链路：`NL -> DSL -> semantic_query_tool(action="execute
 ```
 
 前端按 SSE `tool` 事件结果中的 `render_format` 选择渲染器；查询执行入口为
-`mcp_semantic_query_dsl` / `mcp_semantic_query_sql`（历史会话兼容旧名
+`semantic_query_tool`（历史会话兼容旧名 `mcp_semantic_query_dsl` / `mcp_semantic_query_sql` /
 `mcp_chatdata_query_execute`），第一个标准格式为 `result_set`，按 `render_data.result_id`
 加载完整查询结果。识别格式之外的未知格式不得隐藏结果，必须回退为原始 JSON/文本展示。
 历史会话仍可读取迁移前的 `type=query_result` 信封，但新工具不得再产生该旧结构。
@@ -544,8 +545,9 @@ model → tools → model，直到模型不再发起工具调用后结束。
 | 工具 | 说明 |
 |-----|------|
 | `file_read` | 读取受控会话文件，或读取运行时技能快照中的 `SKILL.md` 与其声明资源 |
-| Query MCP `mcp_chatdata_*` | 查询工具组：执行对象清单、DSL 编译、DSL/SQL 执行 |
-| Dashboard MCP `mcp_dashboard_*` | 独立 SQL 看板校验；由 `dashboard-builder` 插件声明，不依赖 Query MCP |
+| `semantic_query_tool` | 项目绑定型内置查询能力：执行对象清单、DSL 校验/执行、看板批量校验 |
+| Ontology MCP `mcp_ontology_*` | 本体查询工具组，由 `ontology-query` 插件声明 |
+| Ontology Modeling MCP `mcp_ontology_modeling_validate_bundle` | 建模包契约校验，由 `ontology-modeling` 插件声明 |
 
 ### 智能问数上下文边界
 

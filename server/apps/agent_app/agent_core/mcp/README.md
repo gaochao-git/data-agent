@@ -113,7 +113,7 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
 {
   "id": "chatdata",
   "transport": "streamable_http",
-  "url": "http://127.0.0.1:5001/mcp/semantic"
+  "url": "http://127.0.0.1:5001/mcp/ontology"
 }
 ```
 

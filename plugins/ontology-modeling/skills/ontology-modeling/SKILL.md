@@ -161,14 +161,17 @@ object:
 - 更新已有对象时属性必须全量给出，只写改动项会被判为阻断。
 - 限额：对象 ≤200、关系 ≤500、每对象属性 ≤500；主文件 ≤2,000,000 字符，单个对象文件 ≤2,000,000 字符，合计 ≤10,000,000 字符。
 - 所有文件必须是合法 YAML，不允许重复键；缩进用 2 空格，不用 Tab。
+- 校验工具按 `bundle_dir` 读文件：只接受 `/mnt/user-data/outputs/` 或 `/mnt/user-data/workspace/` 下的目录，
+  不允许 `..`、绝对路径、反斜杠；文件必须先落盘再校验，参数里不放文件正文。
 
 ## 工作流程
 
 1. 读取输入：用户业务描述、既有 bundle（`file_read`）或项目资料；需要表结构时先查数据源组的表与列，不猜。
 2. 先给出对象清单与关系清单确认一版；用户已要求直接产出时跳过确认。
 3. 先写 `main.yaml`（定对象清单与关系），再逐个写 `objects/*.yaml`。
-4. 自检：调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`，`main_yaml` 传主文件正文，
-   `object_files` 传对象文件内容（bundle 内相对路径 → YAML 文本，如 `objects/sales_order.yaml`）；
+4. 自检：文件全部落盘后，调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`，
+   只传一个参数 `bundle_dir`——建模包目录的虚拟路径（如 `/mnt/user-data/outputs/order-ontology`）；
+   工具自己读取目录内的 `main.yaml` 与各 `objects/*.yaml`，**不要把文件正文放进参数**。
    `valid` 为 `false` 时按 `errors` 修正文件后重新校验，不要跳过或用人工目测替代。
    该工具只校验结构与契约，不连数据源，因此 `physical_source` 的表/列是否存在仍需另行确认
    （省略 `physical_source` 的未绑定 bundle 不涉及该确认）。
@@ -187,6 +190,7 @@ object:
 ## 参考
 
 - bundle 完整字段契约与模板：`references/modeling-bundle-conventions.md`
-- 契约校验工具：MCP `mcp_ontology_modeling_validate_bundle`（`/mcp/ontology-modeling`，入参 `main_yaml` + `object_files`，返回
+- 契约校验工具：MCP `mcp_ontology_modeling_validate_bundle`（`/mcp/ontology-modeling`，入参只有 `bundle_dir`：
+  建模包目录的 `/mnt/user-data/outputs/...` 虚拟路径，工具自己读文件；返回
   `valid` / `errors` / `warnings` / `summary` / `digest`；`warnings` 对应「先建模、后绑定」的未绑定对象）
 - 示例 bundle：`assets/example-orders/main.yaml`、`assets/example-orders/objects/*.yaml`

@@ -165,12 +165,12 @@
 
 步骤：
 
-1. 确认智能体调用 `mcp_dashboard_validate`，不是旧语义看板工具。
+1. 确认智能体调用内置工具 `semantic_query_tool` 的 `validate_dashboard` 动作。
 2. 检查预览卡是否显示卡片数、可写入数、校验警告和卡片布局。
 3. 点击“写入看板”，确认自动切换到数据看板。
 4. 打开生成的看板，检查卡片数量、SQL、图表和刷新。
 5. 在浏览器 Network 中检查 `POST /dashboards/from-spec`：
-   `datasource_id` 必须是 Dashboard MCP 实际绑定的
+   `datasource_id` 必须是看板校验实际绑定的
    `ds_20260116115851_95505`，不能回退成页面随手选择的其他数据源。
 
 预期：

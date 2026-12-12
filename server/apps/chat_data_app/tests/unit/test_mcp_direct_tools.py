@@ -28,6 +28,7 @@ from apps.chat_data_app.mcp.result import query_result
 from apps.chat_data_app.services.query import access as access_module
 from apps.chat_data_app.services.query import member_scope as member_scope_module
 from apps.chat_data_app.services.query.actions import QueryActionContext, QueryActionResult
+from utils import storage_paths as storage_paths_module
 
 
 def _action_context() -> QueryActionContext:
@@ -38,11 +39,12 @@ def _targets(*member_ids: str) -> list[dict[str, str]]:
     return [{"member_datasource_id": member_id, "member_name": member_id} for member_id in member_ids]
 
 
-def test_build_server_supports_three_audiences() -> None:
-    for name in ("semantic", "ontology", "dashboard"):
+def test_build_server_supports_active_audiences() -> None:
+    for name in ("ontology", "ontology-modeling"):
         assert isinstance(tools_module.build_server(name), MCPServer)
-    with pytest.raises(RuntimeError):
-        tools_module.build_server("unknown")
+    for name in ("semantic", "dashboard", "unknown"):
+        with pytest.raises(RuntimeError):
+            tools_module.build_server(name)
 
 
 def test_mount_paths_use_one_main_app() -> None:
@@ -50,7 +52,7 @@ def test_mount_paths_use_one_main_app() -> None:
     mount_mcp_servers(app)
     mounted = {route.path for route in app.routes if isinstance(route, Mount)}
     assert set(MCP_MOUNTS.values()) <= mounted
-    assert mounted == {"/mcp/semantic", "/mcp/ontology", "/mcp/dashboard", "/mcp/ontology-modeling"}
+    assert mounted == {"/mcp/ontology", "/mcp/ontology-modeling"}
 
 
 def test_require_datasource_access_validates_user_permission(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,19 +192,19 @@ def test_verifier_accepts_valid_token_and_rejects_wrong_audience() -> None:
     claims = {
         "iss": "chatdata",
         "sub": "u1",
-        "aud": "semantic",
+        "aud": "ontology",
         "iat": now,
         "exp": now + 60,
         "jti": "jti-1",
     }
     token = jwt.encode(claims, private_pem, algorithm="RS256", headers={"kid": "k1"})
     keys = {"k1": public_pem.decode("utf-8")}
-    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=lambda: keys)
+    verifier = JwtAccessTokenVerifier(audience="ontology", keys_provider=lambda: keys)
     access_token = asyncio.run(verifier.verify_token(token))
     assert access_token is not None
     assert access_token.subject == "u1"
 
-    wrong_audience = JwtAccessTokenVerifier(audience="ontology", keys_provider=lambda: keys)
+    wrong_audience = JwtAccessTokenVerifier(audience="ontology-modeling", keys_provider=lambda: keys)
     assert asyncio.run(wrong_audience.verify_token(token)) is None
 
 
@@ -210,7 +212,7 @@ def test_verifier_without_public_key_rejects() -> None:
     def _missing_keys() -> dict[str, str]:
         raise RuntimeError("missing key")
 
-    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=_missing_keys)
+    verifier = JwtAccessTokenVerifier(audience="ontology", keys_provider=_missing_keys)
     assert asyncio.run(verifier.verify_token("signed-token")) is None
     assert asyncio.run(verifier.verify_token("")) is None
 
@@ -246,7 +248,7 @@ def _signed_token(private_pem: bytes, *, kid: str | None) -> str:
     now = int(time.time())
     headers = {"kid": kid} if kid else None
     return jwt.encode(
-        {"iss": "chatdata", "sub": "u1", "aud": "semantic", "iat": now, "exp": now + 60, "jti": f"jti-{kid or 'none'}"},
+        {"iss": "chatdata", "sub": "u1", "aud": "ontology", "iat": now, "exp": now + 60, "jti": f"jti-{kid or 'none'}"},
         private_pem,
         algorithm="RS256",
         headers=headers,
@@ -262,7 +264,7 @@ def test_verifier_multi_key_dir_selects_by_kid_and_hot_reloads(monkeypatch: pyte
     monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
 
     # refresh_seconds=0 让每次验签都重读目录，便于验证"投放即生效"
-    verifier = JwtAccessTokenVerifier(audience="semantic", refresh_seconds=0)
+    verifier = JwtAccessTokenVerifier(audience="ontology", refresh_seconds=0)
 
     assert asyncio.run(verifier.verify_token(_signed_token(private_a, kid="k1"))) is not None
     # k2 尚未投放：kid 未匹配，拒绝
@@ -282,7 +284,7 @@ def test_verifier_dir_mode_accepts_no_kid_token_when_single_key(monkeypatch: pyt
     (key_dir / "k1.pem").write_bytes(public_a)
     monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
 
-    verifier = JwtAccessTokenVerifier(audience="semantic", refresh_seconds=0)
+    verifier = JwtAccessTokenVerifier(audience="ontology", refresh_seconds=0)
 
     # 迁移期旧 token 不带 kid，目录只有一把公钥时按唯一公钥验
     assert asyncio.run(verifier.verify_token(_signed_token(private_a, kid=None))) is not None
@@ -358,7 +360,7 @@ def test_verifier_caches_keys_within_refresh_window() -> None:
         calls["count"] += 1
         return {"k1": public_a.decode("utf-8")}
 
-    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=_provider, refresh_seconds=3600)
+    verifier = JwtAccessTokenVerifier(audience="ontology", keys_provider=_provider, refresh_seconds=3600)
     token = _signed_token(private_a, kid="k1")
 
     assert asyncio.run(verifier.verify_token(token)) is not None
@@ -375,7 +377,7 @@ def test_verifier_keeps_previous_keys_when_refresh_fails() -> None:
             raise RuntimeError("reload boom")
         return {"k1": public_a.decode("utf-8")}
 
-    verifier = JwtAccessTokenVerifier(audience="semantic", keys_provider=_provider, refresh_seconds=0)
+    verifier = JwtAccessTokenVerifier(audience="ontology", keys_provider=_provider, refresh_seconds=0)
     token = _signed_token(private_a, kid="k1")
 
     assert asyncio.run(verifier.verify_token(token)) is not None
@@ -387,7 +389,7 @@ def test_verifier_keeps_previous_keys_when_refresh_fails() -> None:
 def test_verifier_rejects_malformed_header_and_empty_subject() -> None:
     private_a, public_a = _rsa_pem_pair()
     verifier = JwtAccessTokenVerifier(
-        audience="semantic",
+        audience="ontology",
         keys_provider=lambda: {"k1": public_a.decode("utf-8")},
         refresh_seconds=0,
     )
@@ -396,7 +398,7 @@ def test_verifier_rejects_malformed_header_and_empty_subject() -> None:
 
     now = int(time.time())
     token = jwt.encode(
-        {"iss": "chatdata", "sub": "", "aud": "semantic", "iat": now, "exp": now + 60, "jti": "empty-sub"},
+        {"iss": "chatdata", "sub": "", "aud": "ontology", "iat": now, "exp": now + 60, "jti": "empty-sub"},
         private_a,
         algorithm="RS256",
         headers={"kid": "k1"},
@@ -408,7 +410,7 @@ def test_verifier_rejects_no_kid_when_multiple_keys() -> None:
     private_a, public_a = _rsa_pem_pair()
     _private_b, public_b = _rsa_pem_pair()
     verifier = JwtAccessTokenVerifier(
-        audience="semantic",
+        audience="ontology",
         keys_provider=lambda: {
             "k1": public_a.decode("utf-8"),
             "k2": public_b.decode("utf-8"),
@@ -420,12 +422,12 @@ def test_verifier_rejects_no_kid_when_multiple_keys() -> None:
     assert asyncio.run(verifier.verify_token(_signed_token(private_a, kid=None))) is None
 
 
-def test_semantic_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ontology_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict] = []
 
     async def _fake_dispatch(*, action, action_payload, context):
         calls.append({"action": action, "payload": action_payload, "context": context})
-        return QueryActionResult(action=action, payload={"status": "succeeded"}, query_mode="dsl")
+        return QueryActionResult(action=action, payload={"status": "succeeded"}, query_mode="ontology")
 
     monkeypatch.setattr(tools_module, "dispatch_query_action", _fake_dispatch)
 
@@ -439,10 +441,11 @@ def test_semantic_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPat
         lambda ctx: CallerContext(user_id="u1", user_name="测试用户", datasource_id="ds_1"),
     )
     ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}))
-    result = asyncio.run(tools_module.semantic_query_dsl(ctx, "ds_1", {"metrics": []}, "cfg_1"))
+    result = asyncio.run(tools_module.ontology_query_dsl(ctx, "ds_1", "sales_order", {"filters": []}))
     assert len(calls) == 1
-    assert calls[0]["action"] == "execute_query"
-    assert calls[0]["payload"]["semantic_config_id"] == "cfg_1"
+    assert calls[0]["action"] == "ontology_query"
+    assert calls[0]["payload"]["operation"] == "object_dsl"
+    assert calls[0]["payload"]["params"]["object_type"] == "sales_order"
     assert calls[0]["context"].datasource_id == "ds_1"
     assert '"status": "succeeded"' in result
 
@@ -522,17 +525,39 @@ def _modeling_ctx() -> Any:
     return SimpleNamespace(request_context=SimpleNamespace(meta={}))
 
 
-def test_ontology_modeling_validate_bundle_accepts_valid_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
-    payload = json.loads(
-        asyncio.run(
-            tools_module.ontology_modeling_validate_bundle(
-                _modeling_ctx(),
-                _MODELING_MAIN,
-                {"objects/sales_order.yaml": _MODELING_OBJECT},
-            )
-        )
+def _write_modeling_bundle(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    user_id: str = "u1",
+    conversation_id: str = "conv-1",
+    main: str = _MODELING_MAIN,
+    objects: dict[str, str] | None = None,
+) -> tuple[str, Any]:
+    """在临时 CHAT_DATA_HOME 下造一个真实会话工作区，返回（虚拟目录, 物理目录）。"""
+    monkeypatch.setattr(storage_paths_module, "CHAT_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(storage_paths_module, "THREADS_DIR", tmp_path / "threads")
+    monkeypatch.setattr(
+        tools_module,
+        "read_caller_context",
+        lambda ctx: CallerContext(user_id=user_id, conversation_id=conversation_id),
     )
+    bundle_dir = (
+        tmp_path / "threads" / user_id / "2026-12-12" / conversation_id / "user-data" / "outputs" / "ecommerce-ontology"
+    )
+    (bundle_dir / "objects").mkdir(parents=True)
+    (bundle_dir / "main.yaml").write_text(main, encoding="utf-8")
+    files = {"objects/sales_order.yaml": _MODELING_OBJECT} if objects is None else objects
+    for relative, text in files.items():
+        path = bundle_dir / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return "/mnt/user-data/outputs/ecommerce-ontology", bundle_dir
+
+
+def test_ontology_modeling_validate_bundle_accepts_valid_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    bundle_dir, _ = _write_modeling_bundle(tmp_path, monkeypatch)
+    payload = json.loads(asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir)))
 
     assert payload["valid"] is True
     assert payload["errors"] == []
@@ -547,17 +572,14 @@ def test_ontology_modeling_validate_bundle_accepts_valid_bundle(monkeypatch: pyt
     assert payload["digest"]
 
 
-def test_ontology_modeling_validate_bundle_flags_unbound_as_warning(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
-    payload = json.loads(
-        asyncio.run(
-            tools_module.ontology_modeling_validate_bundle(
-                _modeling_ctx(),
-                _MODELING_MAIN_UNBOUND,
-                {"objects/sales_order.yaml": _MODELING_OBJECT_UNBOUND},
-            )
-        )
+def test_ontology_modeling_validate_bundle_flags_unbound_as_warning(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    bundle_dir, _ = _write_modeling_bundle(
+        tmp_path,
+        monkeypatch,
+        main=_MODELING_MAIN_UNBOUND,
+        objects={"objects/sales_order.yaml": _MODELING_OBJECT_UNBOUND},
     )
+    payload = json.loads(asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir)))
 
     assert payload["valid"] is True
     assert payload["summary"]["bound_object_count"] == 0
@@ -567,12 +589,115 @@ def test_ontology_modeling_validate_bundle_flags_unbound_as_warning(monkeypatch:
     ]
 
 
-def test_ontology_modeling_validate_bundle_reports_contract_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
-    payload = json.loads(
-        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), _MODELING_MAIN, None))
-    )
+def test_ontology_modeling_validate_bundle_reports_missing_object_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    bundle_dir, _ = _write_modeling_bundle(tmp_path, monkeypatch, objects={})
+    payload = json.loads(asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir)))
 
     assert payload["valid"] is False
     assert payload["status"] == "error"
     assert "对象文件未提交" in payload["errors"][0]
+
+
+@pytest.mark.parametrize(
+    "bundle_dir",
+    [
+        "",
+        "outputs/ecommerce-ontology",
+        "/tmp/ecommerce-ontology",
+        "/mnt/user-data/outputs/../ecommerce-ontology",
+        "/mnt/user-data/outputs/ecommerce-ontology/",
+        "/mnt/user-data/outputs//ecommerce-ontology",
+        "/mnt/user-data\\outputs\\ecommerce-ontology",
+        "/mnt/user-data/outputs",
+        "/mnt/user-data/uploads/ecommerce-ontology",
+        "/mnt/skills/ontology-modeling",
+    ],
+)
+def test_ontology_modeling_validate_bundle_rejects_invalid_bundle_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, bundle_dir: str
+) -> None:
+    _write_modeling_bundle(tmp_path, monkeypatch)
+
+    with pytest.raises(ToolError):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir))
+
+
+def test_ontology_modeling_validate_bundle_rejects_unknown_bundle_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    _write_modeling_bundle(tmp_path, monkeypatch)
+
+    with pytest.raises(ToolError, match="建模包目录不存在"):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), "/mnt/user-data/outputs/not-exist"))
+
+
+def test_ontology_modeling_validate_bundle_requires_conversation(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    bundle_dir, _ = _write_modeling_bundle(tmp_path, monkeypatch)
+    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
+
+    with pytest.raises(ToolError, match="缺少会话身份"):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir))
+
+
+def test_ontology_modeling_validate_bundle_isolates_conversations(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """建模包写在别的会话工作区时不可见：目录按调用方自己的会话推导。"""
+    bundle_dir, _ = _write_modeling_bundle(tmp_path, monkeypatch, conversation_id="conv-1")
+    monkeypatch.setattr(
+        tools_module,
+        "read_caller_context",
+        lambda ctx: CallerContext(user_id="u1", conversation_id="conv-2"),
+    )
+
+    with pytest.raises(ToolError, match="当前会话工作区不存在"):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir))
+
+
+def test_ontology_modeling_validate_bundle_rejects_symlink_escape(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    _, bundle_dir = _write_modeling_bundle(tmp_path, monkeypatch)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(_MODELING_OBJECT, encoding="utf-8")
+    (bundle_dir / "objects" / "linked.yaml").symlink_to(outside)
+
+    with pytest.raises(ToolError, match="不能指向包目录之外"):
+        asyncio.run(
+            tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), "/mnt/user-data/outputs/ecommerce-ontology")
+        )
+
+
+def test_ontology_modeling_validate_bundle_requires_main_file(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    _, bundle_dir = _write_modeling_bundle(tmp_path, monkeypatch)
+    (bundle_dir / "main.yaml").unlink()
+
+    with pytest.raises(ToolError, match="缺少主文件"):
+        asyncio.run(
+            tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), "/mnt/user-data/outputs/ecommerce-ontology")
+        )
+
+
+def test_ontology_modeling_validate_bundle_enforces_file_limits(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    bundle_dir, _ = _write_modeling_bundle(tmp_path, monkeypatch)
+    monkeypatch.setattr(tools_module, "_MODELING_BUNDLE_MAX_FILE_BYTES", 1)
+    with pytest.raises(ToolError, match="MB 上限"):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir))
+
+    monkeypatch.setattr(tools_module, "_MODELING_BUNDLE_MAX_FILE_BYTES", 8 * 1024 * 1024)
+    monkeypatch.setattr(tools_module, "_MODELING_BUNDLE_MAX_TOTAL_BYTES", 1)
+    with pytest.raises(ToolError, match="合计超过"):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir))
+
+    monkeypatch.setattr(tools_module, "_MODELING_BUNDLE_MAX_TOTAL_BYTES", 40 * 1024 * 1024)
+    monkeypatch.setattr(tools_module, "MAX_OBJECT_FILES", 0)
+    with pytest.raises(ToolError, match="对象文件不能超过"):
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), bundle_dir))
+
+
+def test_ontology_modeling_validate_bundle_rejects_non_utf8_file(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    _, bundle_dir = _write_modeling_bundle(tmp_path, monkeypatch)
+    (bundle_dir / "objects" / "broken.yaml").write_bytes(b"\xff\xfe\x00")
+
+    with pytest.raises(ToolError, match="不是 UTF-8 文本"):
+        asyncio.run(
+            tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), "/mnt/user-data/outputs/ecommerce-ontology")
+        )

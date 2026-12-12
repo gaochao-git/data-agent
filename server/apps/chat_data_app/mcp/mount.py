@@ -1,10 +1,8 @@
-"""把四个 MCP server 挂到主 FastAPI 进程。
+"""把 MCP server 挂到主 FastAPI 进程。
 
-四个 server 共用主 API 端口，通过路径区分：
+两个 server 共用主 API 端口，通过路径区分：
 
-- ``/mcp/semantic``
 - ``/mcp/ontology``
-- ``/mcp/dashboard``
 - ``/mcp/ontology-modeling``
 
 MCP 2026-07-28 协议本身是无状态的；``MCP_STATELESS_HTTP`` 只影响 SDK 对旧协议
@@ -25,9 +23,7 @@ from .auth import validate_auth_configuration
 from .tools import build_server
 
 MCP_MOUNTS = {
-    "semantic": "/mcp/semantic",
     "ontology": "/mcp/ontology",
-    "dashboard": "/mcp/dashboard",
     "ontology-modeling": "/mcp/ontology-modeling",
 }
 
@@ -57,7 +53,7 @@ MCP_APPS = _build_apps(MCP_SERVERS)
 
 @asynccontextmanager
 async def mcp_lifespan() -> AsyncIterator[None]:
-    """启动三个 MCP server 的会话管理器，并校验验签配置。"""
+    """启动两个 MCP server 的会话管理器，并校验验签配置。"""
     validate_auth_configuration()
     async with AsyncExitStack() as stack:
         for server in MCP_SERVERS.values():
