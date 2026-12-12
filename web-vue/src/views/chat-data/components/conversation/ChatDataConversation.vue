@@ -51,8 +51,6 @@ const props = defineProps({
   datasourceId: { type: String, default: undefined },
   /** 是否可进入后台管理/导入语义模型；不传时按用户权限判断 */
   canManageDatasource: { type: Boolean, default: undefined },
-  /** 是否展示后台管理入口（需要宿主监听 open-admin 时才打开） */
-  showAdminEntry: { type: Boolean, default: false },
   /** 当前模块无可用数据源 */
   noMatchedDatasource: { type: Boolean, default: false },
 })
@@ -60,7 +58,6 @@ const props = defineProps({
 const emit = defineEmits<{
   'update:datasourceId': [value: string]
   'dashboard-created': [dashboard: Dashboard]
-  'open-admin': []
 }>()
 
 const route = useRoute()
@@ -845,15 +842,6 @@ defineExpose({
               </div>
             </div>
           </el-popover>
-          <span v-if="canManage && showAdminEntry" class="w-px shrink-0 bg-slate-200"></span>
-          <button
-            v-if="canManage && showAdminEntry"
-            class="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-            title="后台管理"
-            @click="emit('open-admin')"
-          >
-            <i class="fa-solid fa-cog text-xs"></i>
-          </button>
         </div>
       </template>
     </ChatDataSidebarShell>

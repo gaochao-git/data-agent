@@ -189,7 +189,7 @@ defineExpose({
   <div
     :class="[
       'flex h-full min-h-0 overflow-hidden',
-      isPage ? 'rounded-lg border border-slate-200 bg-white' : ''
+      isPage ? 'bg-white' : ''
     ]"
   >
     <!-- 整页形态：折叠后与主站侧栏同构的窄条 -->

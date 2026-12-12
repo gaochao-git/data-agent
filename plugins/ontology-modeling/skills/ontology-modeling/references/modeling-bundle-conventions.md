@@ -68,10 +68,11 @@ object:
 
 枚举属性只引用平台全局枚举（`enum_ref`），不在建模文件里重复维护枚举值；派生属性不能是枚举属性。
 
-建模文件只描述业务本体：`datasource_group_name`、`physical_source`、`physical_column`、`write_mode` 都已移除，
-写了会被契约按「字段已移除」拒绝；物理表、列映射与对象写性（只读/可回写）都在后台对象编辑和动作配置中单独设置。
+建模文件只描述业务本体：`datasource_group_name`、`physical_source`、`physical_column` 都已移除，
+写了会被契约按「字段已移除」拒绝；物理表与列映射在后台对象编辑中单独设置。对象写性与动作类型已下线，
+建模文件不承载 `write_mode` 等旧字段。
 Palantir Ontology 概念与平台字段的对应、以及对象边界/标识键/关系/派生/演进的建模方法，见 `SKILL.md` 的
-「本体范式对齐」与「建模方法」两节。
+「先业务，后物理」「本体范式对齐」与「建模方法」三节。
 
 ## 平台预览与导入
 
@@ -91,9 +92,9 @@ Palantir Ontology 概念与平台字段的对应、以及对象边界/标识键/
 1. 每个对象文件只有一个 `object` 键；`format` / `schema_version` 可省略。
 2. 主文件每个 `ref` 都指向已交付的对象文件，路径是相对路径且无 `..`。
 3. 对象名、关系名不重复。
-4. 每个对象的标识键、标题属性都在 `properties` 里，且不是派生属性。
-5. 关系两端对象都在 bundle 内，`from_columns` 与 `to_columns` 等长。
+4. 每个对象恰好一个标识属性、标题属性可选，都在 `properties` 里，且不是派生属性；主键唯一，不支持联合主键。
+5. 关系两端对象都在 bundle 内，`to_columns` 恰好 1 列（对方唯一标识属性），`from_columns` 与之等长。
 6. YAML 无重复键、无 Tab 缩进；单文件不超 2,000,000 字符。
-7. 文件里没有任何物理映射或写性字段（`datasource_group_name` / `physical_source` / `physical_column` / `write_mode`）。
+7. 文件里没有任何物理映射字段（`datasource_group_name` / `physical_source` / `physical_column`），也不写已下线的 `write_mode`。
 8. 交付目录是 `outputs/[<场景>/]<本体目录>_<YYYYMMDD>[_<HHmmss>]/`，内含 `main.yaml` + `objects/*.yaml`；
    草稿与旧版本不留在 `outputs/`。

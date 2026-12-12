@@ -1002,11 +1002,12 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 后台管理：独立页签承载，正文占满整页宽度（原侧栏小弹窗空间不足） -->
+    <!-- 后台管理：独立页签承载，正文占满整页宽度（原侧栏小弹窗空间不足）。
+         与其它页签同口径：通栏贴边，不加页边距、不做卡片，四边留白保持一致 -->
     <div
       v-if="adminMounted"
       v-show="viewMode === 'admin'"
-      class="overflow-hidden bg-[#F5F7FA] px-5 pb-4 pt-3"
+      class="flex overflow-hidden bg-white"
       :class="{ 'select-none': isResizingSidebar }"
       style="height: calc(100vh - 130px)"
     >
@@ -1028,10 +1029,8 @@ onMounted(async () => {
       :current-datasource="currentDatasource"
       v-model:datasource-id="selectedDatasourceId"
       :can-manage-datasource="canManageDatasource"
-      :show-admin-entry="true"
       :no-matched-datasource="noMatchedDatasource"
       @dashboard-created="handleDashboardCreatedFromConversation"
-      @open-admin="openDatasourceManager"
     />
 
     <!-- 下方内容区（82px 头部 + 48px 工具栏 = 130px） -->
