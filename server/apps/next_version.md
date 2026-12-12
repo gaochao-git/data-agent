@@ -295,9 +295,6 @@ CREATE TABLE `chat_data_ontology_object_type` (
   `display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
   `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '对象类型描述',
   `lifecycle_status` varchar(16) NOT NULL DEFAULT 'draft' COMMENT '生命周期: draft/experimental/certified/deprecated',
-  `write_mode` varchar(16) NOT NULL DEFAULT 'read_only' COMMENT '写性: read_only/action_writable/action_created',
-  `conflict_resolution` varchar(32) NOT NULL DEFAULT 'apply_user_edits' COMMENT '读时冲突策略: apply_user_edits/apply_most_recent_value',
-  `conflict_timestamp_property` varchar(128) NOT NULL DEFAULT '' COMMENT '源行 timestamp 属性API名',
   `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体',
   `deprecation_reason` varchar(512) NOT NULL DEFAULT '' COMMENT '废弃原因，status=deprecated 时有效',
   `deprecated_until` datetime DEFAULT NULL COMMENT '废弃删除期限，status=deprecated 时有效',
@@ -366,118 +363,10 @@ CREATE TABLE `chat_data_ontology_relation_type` (
   KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体关系类型表';
 
-CREATE TABLE `chat_data_ontology_action_type` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `action_type_name` varchar(128) NOT NULL COMMENT '动作类型API名，全局唯一',
-  `display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
-  `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '描述',
-  `object_type_id` bigint(20) NOT NULL COMMENT '目标对象类型ID（chat_data_ontology_object_type.id）',
-  `parameter_schema_json` text COMMENT '参数定义JSON文本',
-  `edit_schema_json` text COMMENT '编辑定义JSON文本',
-  `submission_criteria_json` text COMMENT '提交条件JSON文本',
-  `config_version` int(11) NOT NULL DEFAULT '1' COMMENT '定义版本，每次更新自增',
-  `lifecycle_status` varchar(16) NOT NULL DEFAULT 'draft' COMMENT '生命周期: draft/experimental/certified',
-  `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人ID',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '修改人ID',
-  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '修改人名称',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_action_type_name` (`action_type_name`),
-  KEY `idx_action_type_object` (`object_type_id`, `delete_flag`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体 Action Type 定义表';
-
-CREATE TABLE `chat_data_ontology_object_edit` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID',
-  `object_key` varchar(512) NOT NULL COMMENT '对象主键值',
-  `object_generation` int(11) NOT NULL DEFAULT '1' COMMENT '对象实例代际，重建后旧代际失效',
-  `property_name` varchar(128) NOT NULL COMMENT '被覆盖属性API名',
-  `property_value_json` text COMMENT '覆盖值JSON文本',
-  `action_execution_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '关联 Action 执行ID',
-  `action_type_name` varchar(128) NOT NULL DEFAULT '' COMMENT '动作类型API名',
-  `applied_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '覆盖生效时间',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '操作人ID',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '操作人名称',
-  PRIMARY KEY (`id`),
-  KEY `idx_object_edit_lookup` (`object_type_id`, `object_key`, `object_generation`, `property_name`),
-  KEY `idx_object_edit_execution` (`action_execution_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体对象属性写覆盖层';
-
-CREATE TABLE `chat_data_ontology_object_instance` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID',
-  `object_key` varchar(512) NOT NULL COMMENT '对象身份',
-  `generation` int(11) NOT NULL DEFAULT '1' COMMENT '实例代际，重建时 +1',
-  `lifecycle_status` varchar(16) NOT NULL DEFAULT 'active' COMMENT '对象生命周期: active/deleted',
-  `last_execution_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '最近一次影响生命周期的执行ID',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '操作人ID',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '操作人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人ID',
-  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_object_instance_key` (`object_type_id`, `object_key`),
-  KEY `idx_object_instance_status` (`object_type_id`, `lifecycle_status`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体对象实例可见性与代际';
-
-CREATE TABLE `chat_data_ontology_action_object` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID（chat_data_ontology_object_type.id）',
-  `object_key` varchar(512) NOT NULL COMMENT '对象标识值（标识属性值）',
-  `title_value` varchar(512) NOT NULL DEFAULT '' COMMENT '标题属性值',
-  `properties_json` text NOT NULL COMMENT '属性集JSON文本',
-  `action_execution_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '创建执行ID',
-  `action_type_name` varchar(128) NOT NULL DEFAULT '' COMMENT '创建Action名',
-  `delete_flag` bigint(20) NOT NULL DEFAULT '0' COMMENT '删除标识',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
-  `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
-  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_action_object_key` (`object_type_id`, `object_key`, `delete_flag`),
-  KEY `idx_action_object_type` (`object_type_id`, `delete_flag`),
-  KEY `idx_action_object_execution` (`action_execution_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体动作对象存储（action_created 类型）';
-
-CREATE TABLE `chat_data_ontology_action_execution` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `action_type_name` varchar(128) NOT NULL COMMENT '动作类型API名',
-  `action_type_version` int(11) NOT NULL DEFAULT '0' COMMENT '执行时的定义版本',
-  `object_type_id` bigint(20) NOT NULL COMMENT '目标对象类型ID',
-  `object_key` varchar(512) NOT NULL COMMENT '对象主键值',
-  `edited_object_keys` varchar(2048) NOT NULL DEFAULT '' COMMENT '被编辑对象主键JSON数组',
-  `parameters_json` text COMMENT '执行参数JSON文本',
-  `edits_json` text COMMENT '解析后的编辑JSON文本',
-  `compiled_edits_json` text COMMENT '编译后的每对象一条编辑JSON',
-  `baseline_json` text COMMENT '执行前基线快照',
-  `conflict_check_level` varchar(16) NOT NULL DEFAULT 'object' COMMENT '冲突检测口径: object/property/off',
-  `isolation_level` varchar(32) NOT NULL DEFAULT 'legacy_equivalent' COMMENT '隔离级别',
-  `idempotency_key` varchar(64) NOT NULL DEFAULT '' COMMENT '幂等键',
-  `execution_status` varchar(16) NOT NULL DEFAULT 'succeeded' COMMENT '执行状态',
-  `error_message` varchar(1000) NOT NULL DEFAULT '' COMMENT '错误信息',
-  `revert_of_execution_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '本执行撤销的是哪条执行，0=非撤销',
-  `reverted_by` varchar(100) NOT NULL DEFAULT '' COMMENT '撤销人ID',
-  `reverted_at` datetime DEFAULT NULL COMMENT '撤销时间',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '操作人ID',
-  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '操作人名称',
-  PRIMARY KEY (`id`),
-  KEY `idx_action_execution_type` (`action_type_name`, `create_time`),
-  KEY `idx_action_execution_object` (`object_type_id`, `object_key`),
-  UNIQUE KEY `uniq_action_execution_idem` (`action_type_name`, `idempotency_key`),
-  KEY `idx_action_execution_revert` (`revert_of_execution_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体 Action 执行审计表';
-
 CREATE TABLE `chat_data_ontology_source_binding` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID',
+  `ontology_id` bigint(20) DEFAULT NULL COMMENT '归属本体ID（一源一对象的唯一性只在本体内生效）',
   `datasource_group_id` varchar(128) NOT NULL COMMENT '数据源组ID',
   `physical_table` varchar(256) NOT NULL COMMENT '物理表或View名',
   `source_kind` varchar(16) NOT NULL DEFAULT 'table' COMMENT '来源类型: table/view',
@@ -491,7 +380,7 @@ CREATE TABLE `chat_data_ontology_source_binding` (
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_source_binding_object` (`object_type_id`, `delete_flag`),
-  UNIQUE KEY `uniq_source_binding_table` (`datasource_group_id`, `physical_table`, `delete_flag`)
+  UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData对象类型物理表/View绑定';
 ```
 

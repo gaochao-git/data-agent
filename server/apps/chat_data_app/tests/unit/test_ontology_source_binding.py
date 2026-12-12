@@ -13,13 +13,12 @@ from apps.chat_data_app.services.ontology.ontology_service import OntologyInvali
 service_module = importlib.import_module("apps.chat_data_app.services.ontology.ontology_service")
 
 
-def _detail(*, status: str = "draft", write_mode: str = "read_only") -> dict[str, Any]:
+def _detail(*, status: str = "draft") -> dict[str, Any]:
     return {
         "id": 7,
         "object_type_name": "Order",
+        "ontology_id": 3,
         "status": status,
-        "write_mode": write_mode,
-        "conflict_resolution": "apply_user_edits",
         "properties": [
             {
                 "property_name": "order_id",
@@ -75,10 +74,13 @@ class _Dao:
         datasource_group_id: str,
         physical_table: str,
         *,
+        ontology_id: int | None = None,
         exclude_object_type_id: int = 0,
     ):
         assert datasource_group_id == "group-1"
         assert physical_table == "orders"
+        # 占用校验必须收敛到对象类型所在本体：跨本体可复用同一张表
+        assert ontology_id == 3
         assert exclude_object_type_id == 7
         return list(self.conflicts)
 
@@ -113,6 +115,7 @@ def test_set_source_binding_success(monkeypatch):
 
     assert result["physical_table"] == "orders"
     assert dao.saved == {
+        "ontology_id": 3,
         "datasource_group_id": "group-1",
         "physical_table": "orders",
         "source_kind": "table",
@@ -215,7 +218,7 @@ def test_set_source_binding_rejects_missing_table_and_occupied_source(monkeypatc
         )
 
     _install_table(monkeypatch, _table())
-    with pytest.raises(OntologyInvalidError, match="已被对象类型 Customer"):
+    with pytest.raises(OntologyInvalidError, match="已被本体内对象类型 Customer"):
         asyncio.run(
             OntologyService(
                 dao=_Dao(conflicts=[{"object_type_id": 8, "object_type_name": "Customer"}])
@@ -243,23 +246,6 @@ def test_set_source_binding_rejects_type_mismatch(monkeypatch):
                     "physical_table": "orders",
                     "source_kind": "table",
                     "column_mappings": {"amount": "amount"},
-                },
-            )
-        )
-
-
-def test_set_source_binding_rejects_action_created_object(monkeypatch):
-    _install_table(monkeypatch, _table())
-
-    with pytest.raises(OntologyInvalidError, match="不允许绑定物理表"):
-        asyncio.run(
-            OntologyService(dao=_Dao(detail=_detail(write_mode="action_created"))).set_source_binding_async(
-                "Order",
-                {
-                    "datasource_group_id": "group-1",
-                    "physical_table": "orders",
-                    "source_kind": "table",
-                    "column_mappings": {},
                 },
             )
         )

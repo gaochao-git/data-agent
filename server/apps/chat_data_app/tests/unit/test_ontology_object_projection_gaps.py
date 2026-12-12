@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime
 
 import pytest
 
@@ -32,7 +31,6 @@ def _detail(**overrides):
     detail = {
         "id": 1,
         "object_type_name": "Order",
-        "write_mode": "read_only",
         "properties": [
             {"property_name": "order_id", "is_identifier": True, "value_type": "String"},
             {"property_name": "amount", "value_type": "Decimal"},
@@ -195,14 +193,8 @@ def test_ensure_object_type_in_group_variants(monkeypatch):
     with pytest.raises(ObjectProjectionError, match="不存在"):
         asyncio.run(op.ensure_object_type_in_datasource_group("Order", "g1"))
 
-    async def action_created(_name, **_kwargs):
-        return {"write_mode": "action_created"}
-
-    monkeypatch.setattr(op.ontology_service, "get_object_type_async", action_created)
-    asyncio.run(op.ensure_object_type_in_datasource_group("Order", "g1"))
-
     async def no_binding(_name, **_kwargs):
-        return {"write_mode": "read_only"}
+        return {}
 
     monkeypatch.setattr(op.ontology_service, "get_object_type_async", no_binding)
     with pytest.raises(ObjectProjectionError, match="未配置数据源绑定"):
@@ -249,165 +241,11 @@ def test_relation_side_variants():
     assert to_side["related_object_type"] == "Order"
 
 
-def test_coerce_timestamp_variants():
-    assert op._coerce_timestamp(None) is None
-    assert op._coerce_timestamp("") is None
-    aware = datetime(2024, 1, 3, tzinfo=UTC)
-    assert op._coerce_timestamp(aware) == datetime(2024, 1, 3)
-    assert op._coerce_timestamp(date(2024, 1, 2)) == datetime(2024, 1, 2)
-    assert op._coerce_timestamp("2024-01-03T04:05:06Z") == datetime(2024, 1, 3, 4, 5, 6)
-    assert op._coerce_timestamp("2024-01-03 04:05") == datetime(2024, 1, 3, 4, 5)
-    assert op._coerce_timestamp("2024-01-03") == datetime(2024, 1, 3)
-    assert op._coerce_timestamp("2024-01-03 04:05:06.123456") == datetime(2024, 1, 3, 4, 5, 6, 123456)
-    assert op._coerce_timestamp("not-a-time") is None
-
-
-def test_merge_conflict_values_default_and_recent():
-    assert op._merge_conflict_values({}, {"amount": "1"}, {"amount": {"value": "2"}}) == {"amount": "2"}
-    detail = {"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "updated_at"}
-    source = {"amount": "1", "updated_at": "2024-02-01 00:00:00"}
-    edits = {
-        "amount": {"value": "2", "applied_at": "2024-03-01 00:00:00"},
-        "note": {"value": "n"},
-        "edit_only": {"value": "e", "applied_at": "2000-01-01"},
-    }
-    merged = op._merge_conflict_values(detail, source, edits)
-    assert merged["amount"] == "2"
-    assert merged["note"] == "n"
-    assert merged["edit_only"] == "e"
-
-    older = {"amount": {"value": "2", "applied_at": "2024-01-01 00:00:00"}}
-    assert op._merge_conflict_values(detail, source, older)["amount"] == "1"
-    no_source_ts = op._merge_conflict_values(detail, {"amount": "1"}, older)
-    assert no_source_ts["amount"] == "2"
-    no_applied = op._merge_conflict_values(detail, source, {"amount": {"value": "9"}})
-    assert no_applied["amount"] == "9"
-
-
-def test_merge_object_edits_short_circuits(monkeypatch):
-    monkeypatch.delenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", raising=False)
-    assert asyncio.run(op._merge_object_edits(_detail(), "k", {"a": 1})) == {"a": 1}
-
-    monkeypatch.setenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", "1")
-    assert asyncio.run(op._merge_object_edits(_detail(id=0), "k", {"a": 1})) == {"a": 1}
-
-    class EmptyDao:
-        async def latest_object_edits_async(self, *_args, **_kwargs):
-            return {}
-
-    monkeypatch.setattr(op, "OntologyActionExecutionDao", EmptyDao)
-    assert asyncio.run(op._merge_object_edits(_detail(), "k", {"a": 1})) == {"a": 1}
-
-    class EditsDao:
-        async def latest_object_edits_async(self, *_args, **_kwargs):
-            return {"a": {"value": 2}}
-
-    monkeypatch.setattr(op, "OntologyActionExecutionDao", EditsDao)
-    action_detail = _detail(write_mode="action_created")
-    assert asyncio.run(op._merge_object_edits(action_detail, "k", {"a": 1})) == {"a": 2}
-    assert asyncio.run(op._merge_object_edits(_detail(), "k", {"a": 1})) == {"a": 2}
-
-
 def test_resolve_read_object_key_variants():
     assert op._resolve_read_object_key("Order", "m1:Order:K", ["m1"]) == ("m1", "K", ["m1"])
     assert op._resolve_read_object_key("Order", "Order:K", None) == ("", "K", None)
     with pytest.raises(ObjectProjectionError, match="不一致"):
         op._resolve_read_object_key("Order", "m1:Order:K", ["m2"])
-
-
-def test_identifier_property_name_of():
-    detail = {"properties": ["bad", {"property_name": "order_id", "is_identifier": True}]}
-    assert op._identifier_property_name_of(detail) == "order_id"
-    assert op._identifier_property_name_of({"properties": None}) == ""
-
-
-def test_visible_object_generation_paths(monkeypatch):
-    monkeypatch.delenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", raising=False)
-    assert asyncio.run(op._visible_object_generation(_detail(), "Order", "K", "Order:K")) == 1
-
-    monkeypatch.setenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", "1")
-    assert asyncio.run(op._visible_object_generation(_detail(id=0), "Order", "K", "Order:K")) == 1
-
-    async def active(_type_id, _key):
-        return {"generation": 3, "lifecycle_status": op.ACTIVE}
-
-    monkeypatch.setattr(op, "_object_instance_state_async", active)
-    assert asyncio.run(op._visible_object_generation(_detail(), "Order", "K", "Order:K")) == 3
-
-    async def deleted(_type_id, _key):
-        return {"generation": 1, "lifecycle_status": "deleted"}
-
-    monkeypatch.setattr(op, "_object_instance_state_async", deleted)
-    with pytest.raises(ObjectProjectionError, match="对象不存在"):
-        asyncio.run(op._visible_object_generation(_detail(), "Order", "K", "Order:K"))
-
-
-def test_object_instance_state_defaults(monkeypatch):
-    class Dao:
-        async def get_instance_async(self, *_args):
-            return None
-
-    monkeypatch.setattr(op, "OntologyObjectInstanceDao", Dao)
-    assert asyncio.run(op._object_instance_state_async(1, "k")) == {
-        "generation": 1,
-        "lifecycle_status": op.ACTIVE,
-        "last_execution_id": 0,
-    }
-
-
-def test_read_action_object_paths(monkeypatch):
-    class MissingDao:
-        async def get_object_async(self, *_args):
-            return None
-
-    monkeypatch.delenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", raising=False)
-    monkeypatch.setattr(op, "OntologyActionObjectDao", MissingDao)
-    with pytest.raises(ObjectProjectionError, match="对象不存在"):
-        asyncio.run(op._read_action_object(_detail(write_mode="action_created"), "m1:Case:K"))
-
-    class FoundDao:
-        async def get_object_async(self, object_type_id, key):
-            assert (object_type_id, key) == (1, "K")
-            return {"properties": {"status": "open"}, "create_by": "u1", "create_time": "2024-01-01"}
-
-    monkeypatch.setattr(op, "OntologyActionObjectDao", FoundDao)
-    payload = asyncio.run(op._read_action_object(_detail(write_mode="action_created"), "Order:K"))
-    assert payload["object_key"] == "Order:K"
-    assert payload["properties"] == {"status": "open"}
-    assert payload["title_property"] == "order_id"
-    assert payload["created_by"] == "u1"
-
-
-def test_read_action_object_checks_instance_when_action_enabled(monkeypatch):
-    class FoundDao:
-        async def get_object_async(self, *_args):
-            return {"properties": {}}
-
-    async def deleted(_type_id, _key):
-        return {"lifecycle_status": "deleted"}
-
-    monkeypatch.setenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", "1")
-    monkeypatch.setattr(op, "OntologyActionObjectDao", FoundDao)
-    monkeypatch.setattr(op, "_object_instance_state_async", deleted)
-    with pytest.raises(ObjectProjectionError, match="对象不存在"):
-        asyncio.run(op._read_action_object(_detail(write_mode="action_created"), "Order:K"))
-
-
-def test_search_action_objects_variants(monkeypatch):
-    class Dao:
-        async def list_objects_async(self, type_id, *, keyword, limit, offset):
-            assert (type_id, keyword, limit, offset) == (1, "kw", 5, 1)
-            return [{"object_key": "k1", "properties": {"a": 1}}, {"object_key": "k2"}], 10
-
-    monkeypatch.setattr(op, "OntologyActionObjectDao", Dao)
-    detail = _detail(write_mode="action_created")
-    payload = asyncio.run(op._search_action_objects(detail, keyword="kw", limit=5, offset=1))
-    assert payload["has_more"] is True
-    assert payload["total"] == 10
-    assert payload["objects"][0]["object_type"] == "Order"
-    assert payload["limit"] == 5
-    with pytest.raises(ObjectProjectionError, match="暂不支持属性过滤"):
-        asyncio.run(op._search_action_objects(detail, where={"operator": "eq"}))
 
 
 def test_derived_value_sql_variants():
@@ -773,22 +611,6 @@ def test_relation_link_entries_variants(monkeypatch):
         is None
     )
     assert warnings == ["r1 关系读取失败，已跳过"]
-
-
-def test_annotate_list_objects_paths(monkeypatch):
-    assert asyncio.run(op._annotate_list_objects_async({}, [])) == []
-    monkeypatch.delenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", raising=False)
-    objects = [{"object_key": "k1"}]
-    assert asyncio.run(op._annotate_list_objects_async({"id": 1}, objects)) is objects
-    monkeypatch.setenv("CHAT_DATA_ONTOLOGY_ACTION_ENABLED", "1")
-    assert asyncio.run(op._annotate_list_objects_async({"id": 0}, objects)) is objects
-
-    class Dao:
-        async def instances_async(self, *_args):
-            return {"k1": {"lifecycle_status": "deleted"}}
-
-    monkeypatch.setattr(op, "OntologyObjectInstanceDao", Dao)
-    assert asyncio.run(op._annotate_list_objects_async({"id": 1}, [{"object_key": "k1"}])) == []
 
 
 def test_search_objects_multi_projection_missing_type(monkeypatch):

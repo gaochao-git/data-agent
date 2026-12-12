@@ -11,8 +11,8 @@ from apps.chat_data_app.services.ontology import ontology_consistency as oc
 def _bundle() -> dict[str, Any]:
     return {
         "object_types": [
-            {"id": 1, "object_type_name": "order", "write_mode": "read_only"},
-            {"id": 2, "object_type_name": "customer", "write_mode": "read_only"},
+            {"id": 1, "object_type_name": "order"},
+            {"id": 2, "object_type_name": "customer"},
         ],
         "properties": [
             {"object_type_id": 1, "property_name": "order_id", "value_type": "String", "is_identifier": True},

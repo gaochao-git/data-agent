@@ -274,8 +274,6 @@ class OntologyModelingImportService:
             "payload": {
                 "display_name": item.display_name,
                 "description": item.description,
-                # 写性由平台动作配置决定，建模文件不声明：导入统一建为只读对象
-                "write_mode": "read_only",
                 **({"ontology_id": int(ontology_id)} if ontology_id else {}),
                 "properties": properties,
                 "allow_overwrite": action == "update",

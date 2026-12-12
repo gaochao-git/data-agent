@@ -8,12 +8,11 @@ from apps.chat_data_app.services.ontology import object_projection as projection
 from apps.chat_data_app.services.ontology.object_projection import ObjectProjectionError
 
 
-def _detail(write_mode: str = "read_only") -> dict:
+def _detail() -> dict:
     return {
         "id": 9,
         "object_type_name": "Order",
         "status": "certified",
-        "write_mode": write_mode,
         "properties": [
             {"property_name": "order_id", "is_identifier": True},
             {"property_name": "amount", "is_identifier": False, "value_type": "Decimal"},
@@ -140,26 +139,6 @@ def test_search_total_count_is_returned_rows_and_keeps_matched_total(monkeypatch
     assert payload["results"][0]["total_count"] == 5
     assert payload["results"][0]["total_matched"] == 12
     assert payload["has_more"] is True
-
-
-def test_action_created_type_queries_once(monkeypatch):
-    calls: list[object] = []
-
-    async def fake_get_object_type(_name, **_kwargs):
-        return _detail(write_mode="action_created")
-
-    async def fake_search(_object_type, **kwargs):
-        calls.append(kwargs.get("member_datasource_ids"))
-        return _search_result("ORG_CODE1")
-
-    monkeypatch.setattr(projection.ontology_service, "get_object_type_async", fake_get_object_type)
-    monkeypatch.setattr(projection, "search_object_projection", fake_search)
-
-    payload = asyncio.run(
-        projection.search_objects_multi_projection("Order", member_datasource_ids=["ORG_CODE1", "ORG_CODE2"])
-    )
-    assert calls == [["ORG_CODE1", "ORG_CODE2"]]
-    assert len(payload["results"]) == 1
 
 
 def test_aggregate_multi_projection_fans_out(monkeypatch):

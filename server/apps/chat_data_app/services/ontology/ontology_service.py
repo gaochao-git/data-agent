@@ -122,29 +122,6 @@ def _preserve_ontology_id(
     return payload
 
 
-def _preserve_write_mode(
-    payload: dict[str, Any], existing: dict[str, Any] | None, existing_active: bool
-) -> dict[str, Any]:
-    """整体编辑未显式传 write_mode 时保留原写性，避免旧客户端保存静默重置为只读。"""
-    if existing_active and "write_mode" not in payload:
-        return {**payload, "write_mode": (existing or {}).get("write_mode") or "read_only"}
-    return payload
-
-
-def _preserve_conflict_resolution(
-    payload: dict[str, Any], existing: dict[str, Any] | None, existing_active: bool
-) -> dict[str, Any]:
-    """整体编辑未显式传冲突解决配置时保留原值（默认 apply_user_edits，不改变既有行为）。"""
-    if not existing_active:
-        return payload
-    preserved = dict(payload)
-    if "conflict_resolution" not in payload:
-        preserved["conflict_resolution"] = (existing or {}).get("conflict_resolution") or "apply_user_edits"
-    if "conflict_timestamp_property" not in payload:
-        preserved["conflict_timestamp_property"] = (existing or {}).get("conflict_timestamp_property") or ""
-    return preserved
-
-
 _PHYSICAL_VALUE_TYPE_MAP: dict[str, str] = {
     "string": "String",
     "varchar": "String",
@@ -451,19 +428,21 @@ class OntologyService:
         datasource_group_id: str,
         physical_table: str,
         object_type_id: int,
+        ontology_id: int | None,
     ) -> None:
-        """一源一对象类型校验：同一数据源组物理表只能支撑一个对象类型。"""
+        """一源一对象类型校验：同一本体内一张物理表只能支撑一个对象类型（跨本体可各自绑定）。"""
         conflicts = await self._dao.list_source_binding_conflicts_async(
             datasource_group_id,
             physical_table,
+            ontology_id=ontology_id,
             exclude_object_type_id=object_type_id,
         )
         if not conflicts:
             return
         owners = "、".join(item["object_type_name"] for item in conflicts if item.get("object_type_name"))
         raise OntologyInvalidError(
-            f"物理来源 {datasource_group_id}/{physical_table} 已被对象类型 {owners} 绑定；"
-            "同一数据源组的同一张物理表或 View 只能支撑一个对象类型"
+            f"物理来源 {datasource_group_id}/{physical_table} 已被本体内对象类型 {owners} 绑定；"
+            "同一本体内的同一张物理表或 View 只能支撑一个对象类型（不同本体互不影响）"
         )
 
     @staticmethod
@@ -501,57 +480,6 @@ class OntologyService:
             )
         return {str(key): str(value) for key, value in column_mappings.items()}
 
-    async def _validate_write_mode_binding(self, existing: dict[str, Any] | None, meta_payload: dict[str, Any]) -> None:
-        """动作对象形态与物理源绑定互斥。"""
-        write_mode = _text(meta_payload.get("write_mode")) or "read_only"
-        if write_mode != "action_created" or existing is None:
-            return
-        binding = await self._dao.get_source_binding_async(int(existing.get("id") or 0))
-        if binding:
-            raise OntologyInvalidError(
-                "已绑定物理表或 View 的对象类型不能改为动作对象（action_created 要求无源，请先移除数据源绑定）"
-            )
-
-    @staticmethod
-    def _validate_conflict_resolution(meta_payload: dict[str, Any], properties: list[dict[str, Any]]) -> None:
-        """读时冲突解决配置校验（对齐 how-edits-applied.md:121-139 的前置条件）。
-
-        `apply_most_recent_value` 需要「输入数据源的 timestamp 属性」做比较：
-        - 属性必须存在、是存储属性、value_type 为 DateTime；
-        - 动作对象（action_created）没有输入数据源，不能用该策略。
-        """
-        resolution = _text(meta_payload.get("conflict_resolution")) or "apply_user_edits"
-        timestamp_property = _text(meta_payload.get("conflict_timestamp_property"))
-        write_mode = _text(meta_payload.get("write_mode")) or "read_only"
-        if resolution != "apply_most_recent_value":
-            return
-        if write_mode == "action_created":
-            raise OntologyInvalidError(
-                "动作对象（action_created）没有输入数据源，不能用 apply_most_recent_value 冲突策略"
-            )
-        if not timestamp_property:
-            raise OntologyInvalidError(
-                "apply_most_recent_value 必须配置 conflict_timestamp_property（输入数据源的 timestamp 属性）"
-            )
-        prop = next((item for item in properties if _text(item.get("property_name")) == timestamp_property), None)
-        if prop is None:
-            raise OntologyInvalidError(f"冲突时间戳属性不存在: {timestamp_property}")
-        if prop.get("derivation"):
-            raise OntologyInvalidError(f"冲突时间戳属性必须是存储属性: {timestamp_property}")
-        if _text(prop.get("value_type")) != "DateTime":
-            raise OntologyInvalidError(
-                f"冲突时间戳属性必须为 DateTime 类型: {timestamp_property}（当前 {_text(prop.get('value_type')) or '?'}）"
-            )
-
-    @staticmethod
-    def _validate_conflict_timestamp_binding(detail: dict[str, Any], column_mappings: dict[str, str]) -> None:
-        """apply_most_recent_value 的比较基准必须来自输入数据源（官方 `:129`）。"""
-        if _text(detail.get("conflict_resolution")) != "apply_most_recent_value":
-            return
-        timestamp_property = _text(detail.get("conflict_timestamp_property"))
-        if timestamp_property and timestamp_property not in column_mappings:
-            raise OntologyInvalidError(f"冲突时间戳属性必须绑定到数据源列: {timestamp_property}")
-
     async def set_source_binding_async(
         self,
         object_type_name: str,
@@ -566,8 +494,6 @@ class OntologyService:
         detail = await self.get_object_type_async(name, ontology_id=ontology_id)
         if detail is None:
             raise OntologyNotFoundError(f"对象类型不存在: {name}")
-        if (_text(detail.get("write_mode")) or "read_only") == "action_created":
-            raise OntologyInvalidError("动作对象（action_created）不允许绑定物理表，对象行存动作对象表")
         group_id = _text(payload.get("datasource_group_id"))
         physical_table = _text(payload.get("physical_table"))
         source_kind = _text(payload.get("source_kind"))
@@ -583,9 +509,10 @@ class OntologyService:
             raise OntologyInvalidError(
                 f"source_kind 与数据源元数据不一致: 请求 {source_kind or '空'}，实际 {metadata_kind}"
             )
-        await self._ensure_source_table_not_reused_async(group_id, physical_table, int(detail["id"]))
+        await self._ensure_source_table_not_reused_async(
+            group_id, physical_table, int(detail["id"]), detail.get("ontology_id")
+        )
         column_mappings = self._validate_source_binding_columns(detail, table, payload.get("column_mappings") or {})
-        self._validate_conflict_timestamp_binding(detail, column_mappings)
         self._validate_expression_binding_mapping(detail.get("properties") or [], column_mappings)
         if _text(detail.get("status")) == "certified":
             identifier_names = {
@@ -599,6 +526,7 @@ class OntologyService:
         try:
             return await self._dao.upsert_source_binding_async(
                 int(detail["id"]),
+                ontology_id=detail.get("ontology_id"),
                 datasource_group_id=group_id,
                 physical_table=physical_table,
                 source_kind=metadata_kind,
@@ -637,19 +565,15 @@ class OntologyService:
         )
         existing_active = existing is not None and int(existing.get("delete_flag") or 0) == 0
         payload = _preserve_ontology_id(payload, existing, existing_active)
-        payload = _preserve_write_mode(payload, existing, existing_active)
-        payload = _preserve_conflict_resolution(payload, existing, existing_active)
         meta_payload = validator.validate_object_type_payload(payload)
         # 本体存在性校验（本体不绑组，挂靠只做归属导航，无组锚点校验）
         await self._resolve_object_type_ontology(meta_payload.get("ontology_id"))
         properties = validator.validate_property_items(payload.get("properties"))
-        self._validate_conflict_resolution(meta_payload, properties)
         if existing is not None and not existing_active:
             meta_payload.update(_REVIVED_OBJECT_RESET)
         allow_property_delete = await self._prepare_existing_object_type_edit(
             name, existing, existing_active, properties, payload, allow_overwrite
         )
-        await self._validate_write_mode_binding(existing if existing_active else None, meta_payload)
         await self._validate_enum_refs(properties)
         await self._validate_derivation_items(existing if existing_active else None, properties)
         await self._ensure_derived_not_physically_mapped(existing, existing_active, properties)
@@ -880,7 +804,7 @@ class OntologyService:
         ontology_id: int | None = None,
     ) -> None:
         """删除对象类型（软删）：certified 拒绝；同时软删其映射、属性与参与的关系类型。"""
-        existing = await self._dao.get_object_type_row_async(object_type_name, ontology_id=ontology_id)
+        existing = await self._resolve_object_type_for_write_async(object_type_name, ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"对象类型不存在: {object_type_name}")
         if _text(existing.get("status")) == "certified":
@@ -890,15 +814,11 @@ class OntologyService:
             await self._ensure_relation_not_referenced_by_derivation(
                 _text(relation.get("relation_type_name")), "随对象类型删除"
             )
-            await self._dao.soft_delete_relation_async(
-                _text(relation.get("relation_type_name")),
-                operator,
-                operator_name,
-                ontology_id=existing.get("ontology_id"),
-            )
+            # 按主键删除：级联不能按名字操作，否则会误删其他本体的同名关系（含未挂本体的历史行）
+            await self._dao.soft_delete_relation_by_id_async(int(relation["id"]), operator, operator_name)
         await self._dao.replace_properties_async(int(existing["id"]), [], allow_delete=True)
         await self._dao.soft_delete_object_type_async(
-            object_type_name, operator, operator_name, ontology_id=ontology_id
+            object_type_name, operator, operator_name, ontology_id=existing.get("ontology_id")
         )
 
     # ---------- 对象类型状态机 ----------
@@ -921,7 +841,7 @@ class OntologyService:
         废弃原因兜底，不在确认范围。
         """
         target = _text(target_status)
-        existing = await self._dao.get_object_type_row_async(object_type_name, ontology_id=ontology_id)
+        existing = await self._resolve_object_type_for_write_async(object_type_name, ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"对象类型不存在: {object_type_name}")
         current = _text(existing.get("status"))
@@ -936,17 +856,17 @@ class OntologyService:
         if current == "certified" and target in ("draft", "experimental"):
             self._require_destructive_confirm(payload, "certified 对象类型降级（解除主键/标题键/属性冻结保护）")
         if target == "certified":
-            await self._require_certifiable(object_type_name, ontology_id=ontology_id)
+            await self._require_certifiable(object_type_name, ontology_id=existing.get("ontology_id"))
         await self._dao.upsert_object_type_async(
             object_type_name,
             {"status": target},
             allow_overwrite=True,
-            ontology_id=ontology_id,
+            ontology_id=existing.get("ontology_id"),
             update_by=operator,
             update_by_name=operator_name,
         )
-        await self._cascade_relation_statuses(object_type_name, operator, operator_name)
-        refreshed = await self._dao.get_object_type_row_async(object_type_name, ontology_id=ontology_id)
+        await self._cascade_relation_statuses(int(existing["id"]), operator, operator_name)
+        refreshed = await self._dao.get_object_type_row_scoped_async(object_type_name, existing.get("ontology_id"))
         return refreshed or existing
 
     @_transactional
@@ -955,15 +875,19 @@ class OntologyService:
         object_type_name: str,
         ontology_id: int | None,
         *,
+        source_ontology_id: int | None = None,
         operator: str = "",
         operator_name: str = "",
     ) -> dict[str, Any]:
         """对象类型本体归属变更（拖拽换本体窄写路径；ontology_id=None 表示移出本体）。
 
         归属变更不动对象类型名/属性/映射，无破坏性；deprecated 对象类型也允许挪归属。
-        本体不绑数据源组，归属迁移不涉及映射组校验（映射可跨组）。
+        对象类型名只在本体内唯一：``source_ontology_id`` 用于定位当前归属本体
+        （前端从拖拽节点带下来）；缺省且同名多行时直接报错，不静默取第一行。
+        参与活跃关系类型的对象类型禁止换本体：关系归属取自起始端本体，
+        单边迁移会造出「关系在 A、端点对象在 B」的破向上，需先处理关系。
         """
-        existing = await self._dao.get_object_type_row_async(object_type_name)
+        existing = await self._resolve_object_type_for_write_async(object_type_name, source_ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"对象类型不存在: {object_type_name}")
         normalized_ontology_id: int | None = None
@@ -974,15 +898,40 @@ class OntologyService:
             normalized_ontology_id = int(ontology["id"])
         if existing.get("ontology_id") == normalized_ontology_id:
             return existing
+        relations = await self._dao.list_relations_for_object_type_async(int(existing["id"]))
+        if relations:
+            raise OntologyStateInvalidError(
+                f"对象类型 {object_type_name} 参与 {len(relations)} 个活跃关系类型，"
+                f"请先删除关系类型再更换本体（关系类型归属取自起始对象类型所在本体）"
+            )
+        conflict = await self._dao.get_object_type_row_scoped_async(object_type_name, normalized_ontology_id)
+        if conflict is not None:
+            raise OntologyAlreadyExistsError(
+                f"目标本体下已存在同名对象类型: {object_type_name}，请先重命名或删除目标本体下的同名对象"
+            )
         await self._dao.upsert_object_type_async(
             object_type_name,
             {"ontology_id": normalized_ontology_id},
             allow_overwrite=True,
+            ontology_id=existing.get("ontology_id"),
             update_by=operator,
             update_by_name=operator_name,
         )
-        refreshed = await self._dao.get_object_type_row_async(object_type_name)
+        refreshed = await self._dao.get_object_type_row_scoped_async(object_type_name, normalized_ontology_id)
         return refreshed or existing
+
+    async def _resolve_object_type_for_write_async(
+        self, object_type_name: str, ontology_id: int | None
+    ) -> dict[str, Any] | None:
+        """窄写路径（删除/状态/换本体）的行定位：给了本体就精确读，未给且同名多行时报错。"""
+        if ontology_id is not None:
+            return await self._dao.get_object_type_row_async(object_type_name, ontology_id=ontology_id)
+        candidates = await self._dao.list_object_type_rows_by_name_async(object_type_name)
+        if len(candidates) > 1:
+            raise OntologyInvalidError(
+                f"对象类型 {object_type_name} 在多个本体下同名，请从对应本体节点发起操作（ontology_id）"
+            )
+        return candidates[0] if candidates else None
 
     async def _deprecate_object_type(
         self, existing: dict[str, Any], payload: dict[str, Any], *, operator: str, operator_name: str
@@ -1008,11 +957,16 @@ class OntologyService:
                 **({"deprecated_until": deprecated_until} if deprecated_until else {}),
             },
             allow_overwrite=True,
+            ontology_id=existing.get("ontology_id"),
             update_by=operator,
             update_by_name=operator_name,
         )
-        await self._cascade_relation_statuses(_text(existing.get("object_type_name")), operator, operator_name)
-        return (await self._dao.get_object_type_row_async(_text(existing.get("object_type_name")))) or existing
+        await self._cascade_relation_statuses(int(existing["id"]), operator, operator_name)
+        return (
+            await self._dao.get_object_type_row_scoped_async(
+                _text(existing.get("object_type_name")), existing.get("ontology_id")
+            )
+        ) or existing
 
     async def _require_certifiable(self, object_type_name: str, *, ontology_id: int | None = None) -> None:
         """升 certified 前置：有标识属性 + 每一条映射都真实覆盖全部标识属性。
@@ -1028,11 +982,6 @@ class OntologyService:
         identifier_names = {item["property_name"] for item in properties if item.get("is_identifier")}
         if not identifier_names:
             raise OntologyInvalidError("认证前对象类型必须至少定义一个标识属性（is_identifier）作为主键")
-        write_mode = _text(detail.get("write_mode")) or "read_only"
-        if write_mode == "action_created":
-            if isinstance(detail.get("source_binding"), dict):
-                raise OntologyInvalidError("动作对象必须无源，不能同时绑定数据源表")
-            return
         source_binding = detail.get("source_binding")
         if not isinstance(source_binding, dict):
             raise OntologyInvalidError("认证前对象类型必须配置数据源绑定")
@@ -1049,13 +998,12 @@ class OntologyService:
             raise OntologyInvalidError("认证前物理来源类型与数据源元数据不一致")
         self._validate_source_binding_columns(detail, table, column_mappings)
 
-    async def _cascade_relation_statuses(self, object_type_name: str, operator: str, operator_name: str) -> None:
-        """对象类型状态变化后级联关系类型状态：仅自动降级，升级需手动确认。"""
-        detail = await self._dao.get_object_type_row_async(object_type_name)
-        if detail is None:
-            return
-        object_type_id = int(detail["id"])
-        relation_types = await self._dao.list_relations_for_object_type_async(object_type_id)
+    async def _cascade_relation_statuses(self, object_type_id: int, operator: str, operator_name: str) -> None:
+        """对象类型状态变化后级联关系类型状态：仅自动降级，升级需手动确认。
+
+        按对象类型主键级联，不按名字回查：跨本体同名对象互不影响。
+        """
+        relation_types = await self._dao.list_relations_for_object_type_async(int(object_type_id))
         object_type_status_map = await self._dao.get_objects_by_ids_async(
             [int(r["from_object_type_id"]) for r in relation_types]
             + [int(r["to_object_type_id"]) for r in relation_types]
@@ -1109,18 +1057,23 @@ class OntologyService:
         """
         name = validator.validate_api_name(relation_type_name, "关系类型API名")
         fields = validator.validate_relation_payload(payload)
+        requested_ontology_id = payload.get("ontology_id")
         from_object_type = await self._resolve_active_object_type(
-            payload.get("from_object_type_name"), ontology_id=payload.get("ontology_id")
+            payload.get("from_object_type_name"), ontology_id=requested_ontology_id
         )
+        # 目标端跟随起始端本体定位：名字只在本体内唯一，未指定本体的写路径不允许落到别的本体
         to_object_type = await self._resolve_active_object_type(
-            payload.get("to_object_type_name"), ontology_id=payload.get("ontology_id")
+            payload.get("to_object_type_name"),
+            ontology_id=(
+                requested_ontology_id if requested_ontology_id is not None else from_object_type.get("ontology_id")
+            ),
         )
         self._ensure_relation_same_ontology(from_object_type, to_object_type)
         self._reject_relations_on_deprecated(from_object_type, to_object_type)
         await self._validate_relation_from_columns(from_object_type, fields["from_columns"], fields["multiplicity"])
         await self._validate_relation_columns(to_object_type, fields["to_columns"])
-        existing = await self._dao.get_relation_row_async(
-            name, ontology_id=from_object_type.get("ontology_id"), include_deleted=True
+        existing = await self._dao.get_relation_row_scoped_async(
+            name, from_object_type.get("ontology_id"), include_deleted=True
         )
         existing_active = existing is not None and int(existing.get("delete_flag") or 0) == 0
         if existing is not None and existing_active:
@@ -1149,7 +1102,7 @@ class OntologyService:
         )
         if saved is None:  # 理论不可达（并发建同名关系类型由唯一键兜底）
             raise OntologyAlreadyExistsError(f"关系类型已存在: {name}")
-        row = await self._dao.get_relation_row_async(name, ontology_id=from_object_type.get("ontology_id"))
+        row = await self._dao.get_relation_row_scoped_async(name, from_object_type.get("ontology_id"))
         if row is None:  # 理论不可达（upsert 刚成功）
             raise OntologyStateInvalidError(f"关系类型保存后读取失败: {name}")
         return (await self._attach_object_type_names([row]))[0]
@@ -1193,11 +1146,11 @@ class OntologyService:
         *,
         ontology_id: int | None = None,
     ) -> None:
-        existing = await self._dao.get_relation_row_async(relation_type_name, ontology_id=ontology_id)
+        existing = await self._resolve_relation_row_async(relation_type_name, ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"关系类型不存在: {relation_type_name}")
         await self._ensure_relation_not_referenced_by_derivation(relation_type_name, "删除")
-        await self._dao.soft_delete_relation_async(relation_type_name, operator, operator_name, ontology_id=ontology_id)
+        await self._dao.soft_delete_relation_by_id_async(int(existing["id"]), operator, operator_name)
 
     @_transactional
     async def set_relation_status_async(
@@ -1217,7 +1170,7 @@ class OntologyService:
         - 任一端对象类型已废弃时拒绝手动迁移（关系类型状态随对象类型级联，语义只可能是废弃）。
         """
         target = _text(target_status)
-        existing = await self._dao.get_relation_row_async(relation_type_name, ontology_id=ontology_id)
+        existing = await self._resolve_relation_row_async(relation_type_name, ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"关系类型不存在: {relation_type_name}")
         current = _text(existing.get("status"))
@@ -1246,7 +1199,9 @@ class OntologyService:
                 f"关系类型状态不得高于两侧对象类型的较低者（当前上限: {bound}），请先升级对象类型状态"
             )
         await self._dao.set_relations_status_async([int(existing["id"])], target, operator, operator_name)
-        return await self._dao.get_relation_row_async(relation_type_name, ontology_id=ontology_id) or existing
+        return (
+            await self._dao.get_relation_row_scoped_async(relation_type_name, existing.get("ontology_id")) or existing
+        )
 
     # ---------- 内部校验 ----------
 
@@ -1254,21 +1209,44 @@ class OntologyService:
         if not payload.get("confirm_destructive"):
             raise OntologyStateInvalidError(f"{action}属于破坏性变更，需显式确认（confirm_destructive=true）")
 
+    async def _resolve_relation_row_async(
+        self, relation_type_name: str, ontology_id: int | None
+    ) -> dict[str, Any] | None:
+        """按 (本体, 关系类型名) 定位活跃关系行；未给本体且同名多行时报错，不静默取第一行。"""
+        if ontology_id is not None:
+            return await self._dao.get_relation_row_scoped_async(relation_type_name, ontology_id)
+        candidates = await self._dao.list_relation_rows_by_name_async(relation_type_name)
+        if len(candidates) > 1:
+            raise OntologyInvalidError(
+                f"关系类型 {relation_type_name} 在多个本体下同名，请指定本体（ontology_id）后再操作"
+            )
+        return candidates[0] if candidates else None
+
     async def _resolve_active_object_type(
         self, object_type_name: Any, *, ontology_id: int | None = None
     ) -> dict[str, Any]:
+        """按 (本体, 对象类型名) 取活跃对象类型；未给本体且同名多行时报错，不静默取第一行。"""
         name = validator.validate_api_name(object_type_name, "关系类型连接对象类型API名")
-        detail = await self._dao.get_object_type_row_async(name, ontology_id=ontology_id)
+        if ontology_id is not None:
+            detail = await self._dao.get_object_type_row_async(name, ontology_id=ontology_id)
+        else:
+            candidates = await self._dao.list_object_type_rows_by_name_async(name)
+            if len(candidates) > 1:
+                raise OntologyInvalidError(f"对象类型 {name} 在多个本体下同名，请指定本体（ontology_id）后再建立关系")
+            detail = candidates[0] if candidates else None
         if detail is None:
             raise OntologyNotFoundError(f"关系类型连接对象类型不存在: {name}")
         return detail
 
     @staticmethod
-    def _ensure_relation_same_ontology(
-        from_object_type: dict[str, Any], to_object_type: dict[str, Any]
-    ) -> None:
+    def _ensure_relation_same_ontology(from_object_type: dict[str, Any], to_object_type: dict[str, Any]) -> None:
         """对象类型名只在本体内唯一：关系两端必须落在同一本体，禁止跨本体连线。"""
-        if int(from_object_type.get("ontology_id") or 0) != int(to_object_type.get("ontology_id") or 0):
+        from_ontology = from_object_type.get("ontology_id")
+        to_ontology = to_object_type.get("ontology_id")
+        same = (from_ontology is None and to_ontology is None) or (
+            from_ontology is not None and to_ontology is not None and int(from_ontology) == int(to_ontology)
+        )
+        if not same:
             raise OntologyInvalidError(
                 f"关系类型两端对象类型必须属于同一本体: "
                 f"{from_object_type.get('object_type_name')} / {to_object_type.get('object_type_name')}"
@@ -1610,6 +1588,10 @@ class OntologyService:
             to_obj = object_type_map.get(int(relation["to_object_type_id"])) or {}
             relation["from_object_type_name"] = _text(from_obj.get("object_type_name"))
             relation["to_object_type_name"] = _text(to_obj.get("object_type_name"))
+            # 对象类型名只在本体内唯一：两端所属本体按 id 回填，消费侧据此归组/判跨本体，
+            # 不能用名字反查（跨本体同名会误判）
+            relation["from_object_type_ontology_id"] = from_obj.get("ontology_id")
+            relation["to_object_type_ontology_id"] = to_obj.get("ontology_id")
         return relation_types
 
 

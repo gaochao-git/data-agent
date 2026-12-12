@@ -66,9 +66,6 @@ def _object_type_row(**overrides):
         "display_name": "订单",
         "description_text": "订单对象",
         "lifecycle_status": "certified",
-        "write_mode": "read_only",
-        "conflict_resolution": "apply_user_edits",
-        "conflict_timestamp_property": "",
         "ontology_id": 9,
         "deprecation_reason": "",
         "deprecated_until": None,
@@ -220,13 +217,17 @@ def test_list_object_types_without_filters(monkeypatch):
 def test_get_object_type_row_blank_name_and_include_deleted(monkeypatch):
     dao = OntologyDao()
     assert asyncio.run(dao.get_object_type_row_async(" ")) is None
+    assert asyncio.run(dao.get_object_type_row_scoped_async(" ", 1)) is None
 
-    session = _FakeSession([_object_type_row(delete_flag=1)])
+    session = _FakeSession([_object_type_row(delete_flag=1)], [_object_type_row()], [_object_type_row()])
     _install(monkeypatch, session)
 
     result = asyncio.run(dao.get_object_type_row_async("order", include_deleted=True))
     assert result is not None
     assert result["delete_flag"] == 1
+    # 精确作用域读取：ontology_id=None 走 IS NULL，指定本体走等值；两者都不跨本体取第一行
+    assert asyncio.run(dao.get_object_type_row_scoped_async("order", None))["ontology_id"] == 9
+    assert asyncio.run(dao.get_object_type_row_scoped_async("order", 9))["id"] == 1
 
 
 def test_upsert_object_type_creates_new_row(monkeypatch):
@@ -292,11 +293,13 @@ def test_soft_delete_object_type_short_circuits_on_blank_name(monkeypatch):
     _install(monkeypatch, session)
     dao = OntologyDao()
 
-    asyncio.run(dao.soft_delete_object_type_async(" "))
+    asyncio.run(dao.soft_delete_object_type_async(" ", ontology_id=None))
     assert session.execute_count == 0
 
-    asyncio.run(dao.soft_delete_object_type_async("order", update_by="u2", update_by_name="李四"))
+    asyncio.run(dao.soft_delete_object_type_async("order", update_by="u2", update_by_name="李四", ontology_id=None))
     assert session.execute_count == 1
+    asyncio.run(dao.soft_delete_object_type_async("order", ontology_id=7))
+    assert session.execute_count == 2
 
 
 def test_load_injection_bundle_returns_empty_without_certified_types(monkeypatch):
@@ -367,14 +370,20 @@ def test_upsert_relation_active_overwrite_and_insert(monkeypatch):
     assert session.added[0].relation_type_name == "new_rel"
 
 
-def test_soft_delete_relation_short_circuits_and_executes(monkeypatch):
-    session = _FakeSession()
+def test_relation_scoped_reads_and_soft_delete_by_id(monkeypatch):
+    """关系写路径按 (本体, 名字) 精确读取；删除按主键，避免跨本体同名误删。"""
+    active = _relation_row()
+    session = _FakeSession([active], [active], [active])
     _install(monkeypatch, session)
     dao = OntologyDao()
 
-    asyncio.run(dao.soft_delete_relation_async(" "))
-    assert session.execute_count == 0
-    asyncio.run(dao.soft_delete_relation_async("order_customer"))
+    assert asyncio.run(dao.get_relation_row_scoped_async("order_customer", 7))["ontology_id"] == 7
+    assert asyncio.run(dao.get_relation_row_scoped_async("order_customer", None))["id"] == 1
+    assert len(asyncio.run(dao.list_relation_rows_by_name_async("order_customer"))) == 1
+
+    session = _FakeSession()
+    _install(monkeypatch, session)
+    asyncio.run(dao.soft_delete_relation_by_id_async(1, "u1", "张三"))
     assert session.execute_count == 1
 
 
@@ -432,6 +441,7 @@ def test_upsert_source_binding_updates_existing_row(monkeypatch):
     result = asyncio.run(
         OntologyDao().upsert_source_binding_async(
             1,
+            ontology_id=7,
             datasource_group_id="group_a",
             physical_table="orders",
             source_kind="view",
@@ -441,6 +451,7 @@ def test_upsert_source_binding_updates_existing_row(monkeypatch):
         )
     )
 
+    assert existing.ontology_id == 7
     assert existing.datasource_group_id == "group_a"
     assert existing.physical_table == "orders"
     assert existing.source_kind == "view"

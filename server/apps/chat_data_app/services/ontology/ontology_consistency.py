@@ -108,7 +108,7 @@ def _check_source_bindings(
         obj = obj or {}
         object_type_id = int(obj.get("id") or 0)
         object_type_name = object_type_names.get(object_type_id, "")
-        if not object_type_name or _text(obj.get("write_mode")) == "action_created":
+        if not object_type_name:
             continue
         binding = bindings_by_object_type.get(object_type_id)
         if not binding:

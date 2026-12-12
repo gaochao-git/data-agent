@@ -32,27 +32,35 @@ const emit = defineEmits<{ saved: [objectTypeNames: string[]] }>()
 
 // ---------- 对象属性加载（关联列候选） ----------
 
+// 关系类型归属本体：两端对象必须同属一个本体，属性/详情读取都要带上本体
+// （对象名只在本体内唯一，跨本体同名会定位到别的对象）
+const formOntologyId = ref<number | null>(null)
+
 const propertyCache = ref<Map<string, OntologyPropertyItem[]>>(new Map())
+const propertyCacheKey = (objectTypeName: string) => `${formOntologyId.value ?? 'none'}:${objectTypeName}`
 
 const loadObjectProperties = async (objectTypeName: string) => {
-  if (!objectTypeName || propertyCache.value.has(objectTypeName)) return
+  if (!objectTypeName) return
+  const key = propertyCacheKey(objectTypeName)
+  if (propertyCache.value.has(key)) return
   try {
-    const res = await getAdminOntologyObjectType(objectTypeName)
+    const res = await getAdminOntologyObjectType(objectTypeName, formOntologyId.value)
     if (res.status === 'success' && res.data) {
-      propertyCache.value.set(objectTypeName, res.data.properties || [])
+      propertyCache.value.set(key, res.data.properties || [])
     }
   } catch (err) {
     console.error('获取对象属性失败:', err)
   }
 }
 
-const propertiesOf = (objectTypeName: string): OntologyPropertyItem[] => propertyCache.value.get(objectTypeName) || []
+const propertiesOf = (objectTypeName: string): OntologyPropertyItem[] =>
+  propertyCache.value.get(propertyCacheKey(objectTypeName)) || []
 
 // 保存后作废并重拉端点属性缓存：属性集可能刚被对象编辑弹窗改动过，
 // 缓存只增不减会让关联列候选长期陈旧（甚至引用已删除属性被后端拒绝）。
 const refreshObjectProperties = async (objectTypeName: string) => {
   if (!objectTypeName) return
-  propertyCache.value.delete(objectTypeName)
+  propertyCache.value.delete(propertyCacheKey(objectTypeName))
   await loadObjectProperties(objectTypeName)
 }
 
@@ -101,25 +109,35 @@ watch(formMultiplicity, value => {
 })
 
 // 活跃对象才可作为关系端点（后端同样拒绝 deprecated 端点）
-const activeObjectOptions = computed(() => props.object_types.filter(item => item.status !== 'deprecated'))
+// 端点候选只列当前本体下的对象；历史跨本体关系的已选端点保留，避免编辑时选择被清空
+const endpointOptions = computed(() => {
+  const scoped = props.object_types.filter(item => (item.ontology_id ?? null) === formOntologyId.value)
+  const names = new Set(scoped.map(item => item.object_type_name))
+  const selected = [formFromObject.value, formToObject.value]
+    .filter(name => Boolean(name) && !names.has(name))
+    .map(name => props.object_types.find(item => item.object_type_name === name))
+    .filter((item): item is OntologyObjectTypeItem => Boolean(item))
+  return [...scoped, ...selected]
+})
+
+const activeObjectOptions = computed(() => endpointOptions.value.filter(item => item.status !== 'deprecated'))
+
+const objectOf = (objectTypeName: string | undefined) =>
+  objectTypeName ? endpointOptions.value.find(item => item.object_type_name === objectTypeName) : undefined
 
 // 跨本体提示：两端对象挂在不同本体（或一侧未挂本体）时提醒确认
 const crossOntologyHint = computed(() => {
   if (!formFromObject.value || !formToObject.value) return ''
-  const fromObj = props.object_types.find(item => item.object_type_name === formFromObject.value)
-  const toObj = props.object_types.find(item => item.object_type_name === formToObject.value)
+  const fromObj = objectOf(formFromObject.value)
+  const toObj = objectOf(formToObject.value)
   if (!fromObj || !toObj) return ''
   if (fromObj.ontology_id != null && fromObj.ontology_id === toObj.ontology_id) return ''
   return '两端对象类型属于不同本体（或未挂本体）：这会是跨本体导航路径，请确认是有意为之。'
 })
 
-const fromObjectDisplayName = computed(
-  () => props.object_types.find(item => item.object_type_name === formFromObject.value)?.display_name || ''
-)
+const fromObjectDisplayName = computed(() => objectOf(formFromObject.value)?.display_name || '')
 
-const toObjectDisplayName = computed(
-  () => props.object_types.find(item => item.object_type_name === formToObject.value)?.display_name || ''
-)
+const toObjectDisplayName = computed(() => objectOf(formToObject.value)?.display_name || '')
 
 const relationSideNameHint = computed(() => {
   if (!formFromObject.value || !formToObject.value) return ''
@@ -141,9 +159,10 @@ const resetForm = () => {
   formDescription.value = ''
 }
 
-const openCreate = (prefillFromObject = '') => {
+const openCreate = (prefillFromObject = '', ontologyId: number | null = null) => {
   creating.value = true
   editingName.value = ''
+  formOntologyId.value = ontologyId
   resetForm()
   if (prefillFromObject) {
     formFromObject.value = prefillFromObject
@@ -157,6 +176,8 @@ const openEdit = (row: OntologyRelationTypeItem) => {
   editingName.value = row.relation_type_name
   editingRow = row
   resetForm()
+  // 关系归属取自起始对象类型所在本体；按该本体限定端点候选与详情读取
+  formOntologyId.value = row.ontology_id ?? null
   formName.value = row.relation_type_name
   formFromObject.value = row.from_object_type_name || ''
   formToObject.value = row.to_object_type_name || ''
@@ -243,6 +264,7 @@ const saveRelation = async () => {
   saving.value = true
   try {
     const res = await upsertAdminOntologyRelationType(name, {
+      ontology_id: formOntologyId.value,
       from_object_type_name: formFromObject.value,
       to_object_type_name: formToObject.value,
       multiplicity: formMultiplicity.value,
@@ -287,7 +309,7 @@ const remove = async (row: OntologyRelationTypeItem) => {
     return
   }
   try {
-    const res = await deleteAdminOntologyRelationType(row.relation_type_name)
+    const res = await deleteAdminOntologyRelationType(row.relation_type_name, row.ontology_id)
     if (res.status === 'success') {
       ElMessage.success('删除成功')
       emit('saved', [row.from_object_type_name || '', row.to_object_type_name || ''])
@@ -308,6 +330,7 @@ const statusRow = ref<OntologyRelationTypeItem | null>(null)
 const statusTarget = ref<ManualOntologyStatus>('experimental')
 
 const objectStatusOf = (objectTypeName: string | undefined): OntologyObjectTypeStatus | undefined =>
+  objectOf(objectTypeName)?.status ||
   props.object_types.find(item => item.object_type_name === objectTypeName)?.status
 
 // 上限 = 两侧对象状态的较低者；任一端废弃时关系只随对象级联，不可手动迁移。
@@ -349,7 +372,11 @@ const confirmStatus = async () => {
   }
   statusSaving.value = true
   try {
-    const res = await changeAdminOntologyRelationTypeStatus(statusRow.value.relation_type_name, { status: statusTarget.value })
+    const res = await changeAdminOntologyRelationTypeStatus(
+      statusRow.value.relation_type_name,
+      { status: statusTarget.value },
+      statusRow.value.ontology_id
+    )
     if (res.status === 'success') {
       ElMessage.success(`状态已更新为 ${ONTOLOGY_STATUS_META[statusTarget.value].label}`)
       statusDialogVisible.value = false

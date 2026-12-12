@@ -2,7 +2,7 @@
 
 本体服务层：智能问数的语义资产导航层，对齐 Palantir Foundry 本体（Object / Property / Link Type 三等实体）。
 
-从数据源接入、元数据同步、物理表/View 到本体查询、Action 和退出的完整生命周期统一维护在
+从数据源接入、元数据同步、物理表/View 到本体查询和退出的完整生命周期统一维护在
 [《系统内核链路手册》§7](../../../../../系统内核链路手册.md#7-数据资产与本体生命周期)。本 README 只描述本体服务层职责和实现边界。
 
 ## 职责与边界
@@ -11,7 +11,6 @@
 - **对象类型**（`chat_data_ontology_object_type`）：业务实体类型，API 名在本体内唯一、创建后不可改（跨本体允许同名，2026-12-12 起）；状态机 `draft → experimental → certified`，`deprecated` 为终态（附原因/期限/替代对象类型，不可逆）。软删同名重建视为新建：复活时状态重置为 `draft` 并清空废弃三元数据。
 - **属性**（`chat_data_ontology_property`）：一等实体。主键 = `is_identifier` 属性组合（业务主键，禁自增行号），标题键 = `is_title` 属性；值类型为内建 6 种或 `enum`。枚举值、单位、存储格式不在本体维护第二份，物化时从映射物理列的数据字典继承；历史 `enum_ref` 仅兼容读取。
 - **关系类型**（`chat_data_ontology_relation_type`）：基数仅 `many_to_one`/`one_to_one`（多对多走 junction 对象类型）；目标侧关联列必须引用对方标识属性（FK→PK 红线）；状态随对象类型级联（降级自动、升级手动）。
-- **Action Type**（`chat_data_ontology_action_type`）：参数 + `set_property` 编辑契约，experimental/certified 可执行（写属性覆盖层 + 审计，不改源库）。
 
 ## 数据源绑定（物理表/View，2026-11-30）
 
@@ -33,7 +32,7 @@
 
 - 建模与映射分开：导入只写本体、对象类型与关系类型，不解析数据源组、不校验物理表/物理列、
   不写 source binding；数据源组、物理表与列映射统一在后台对象编辑中配置；
-- 契约不接受 `datasource_group_name` / `physical_source` / `physical_column` / `write_mode`：命中时按
+- 契约不接受 `datasource_group_name` / `physical_source` / `physical_column`：命中时按
   「字段已移除」报错（同一机制也拒绝 `import_mode` / `action`）；
 - 仍需校验的语义：属性与标识键完整性、全局枚举 `enum_ref` 是否存在、派生表达式结构与属性引用、
   关系两端列是否可用、更新不允许静默删除既有属性、certified 对象的标识/标题不能通过导入变更；
@@ -88,7 +87,7 @@
 | 模块 | 有本体 | 无本体 |
 |---|---|---|
 | 目录物化 | 只写 `_catalog.yaml` + `objects/*.yaml` + `tables/*.yaml`，清空语义模型快照 | 只写 `_semantic_catalog.yaml` + 模型 YAML，清空本体文件 |
-| 工具注册 | 只暴露 `ontology_query`（读）与 `ontology_write`（改） | 只暴露 `semantic_query_tool`（语义查询） |
+| 工具注册 | 只暴露 `ontology_query`（读） | 只暴露 `semantic_query_tool`（语义查询） |
 | 系统提示词 | `ONTOLOGY_WORKFLOW_BLOCK` + 本体环境/技能/错误处理段 | 原语义提示词与 `semantic-query` 技能链路 |
 | 回退 | **禁止**回退语义查询/语义 DSL；`ontology_query(operation=object_sql)` 的只读 SQL 是本体内的显式逃生通道 | 不出现本体目录与本体工具 |
 
@@ -172,7 +171,7 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
 
 ## 指标关联已下线（2026-10-24）
 
-对象运行时不再消费语义指标：对象详情、本体目录、`ontology_query` / `ontology_write`
+对象运行时不再消费语义指标：对象详情、本体目录、`ontology_query`
 均已移除对象指标入口，`chat_data_dataset_semantic_link` 表与对象指标管理 API 已删除。
 普通关系统计走 `object_dsl.aggregate.metrics.relation_type_name`；命名指标留在语义层，
 只服务语义模式。
@@ -189,70 +188,6 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
 - `deprecated_until` 服务层解析为 datetime（接受 `YYYY-MM-DD HH:MM:SS` / `YYYY-MM-DD`），非法值 40072；本体 API 名限 64 字符（落库列宽）。
 - 关系类型 `from_columns` 必须引用 from 对象类型已定义属性；`to_columns` 必须引用 to 对象类型标识属性；`one_to_one` 两侧都要求引用标识属性（from 侧以标识属性保证唯一性），多对多走 junction 对象类型。
 - 一致性巡检覆盖物理来源存在性、table/view 类型、属性列映射、属性与物理列类型、关系列和跨数据源关系，详见 `ontology_consistency.py`。
-
-## Action Type 定义与执行（2026-10-22，2026-11-04 补 L2.1/L2.2）
-
-对齐 Palantir Action Type 的「参数 + 编辑 + 提交条件」三段结构：
-
-- `chat_data_ontology_action_type`：动作名、目标对象类型、参数定义 JSON、编辑定义 JSON、
-  提交条件 JSON、`config_version`（每次更新自增）、生命周期；
-- 参数：`{name, type, required, description}`，类型限内建值类型；
-- 编辑：三种**互斥**操作，各对应官方一条 Ontology rule（`action-types/rules.md:19-21`）——
-  `set_property`（Modify object：值可引用参数/静态值，标识属性与派生属性禁改，要求
-  `write_mode=action_writable/action_created`）、`create_object`（Create object：标识属性
-  必填，要求 `write_mode=action_created`）、`delete_object`（Delete object：无参数，要求
-  非 `read_only`）；不可混合，因为官方禁止修改/删除本次新建的对象（`rules.md:19,54`）；
-- 提交条件 `submission_criteria`：`{logic: all|any, conditions[{subject, operator, value,
-  failure_message}]}`，主体支持参数与目标对象属性，算子 is/is_not/gt/gte/lt/lte/in/
-  includes_any/is_null/is_not_null；不满足即拒绝提交并返回失败文案（对齐
-  `action-types/submission-criteria.md:10,18,103`）。不含 user/execution-context 模板
-  （无 multipass 身份体系，属已知差异）；
-- 接口：`GET/PUT/DELETE /admin/meta/ontology/action-types...`、`POST .../test-run`、
-  `POST .../execute`、`GET .../executions`；
-- **test run 只算不写**：可选 `object_key`；传了会读对象并返回
-  `proposed_changes`（current vs proposed）/ `execution_log`（metadata → dependency →
-  submission criteria → parameter → edits calculation）/ `errors{admin_facing,
-  end_user_facing}`（对齐 `action-types/test-run.md:12,38,44,50-53`）。不传则只解析编辑；
-- 编辑在 plan 阶段**编译为「每对象一条编辑」**（`action-types/rules.md:52`），
-  `compiled_edits` 既进 test run 结果也进执行审计；
-- 执行写覆盖层 `chat_data_ontology_object_edit` + 审计
-  `chat_data_ontology_action_execution`；审计记 `action_type_version`、
-  `edited_object_keys`、`compiled_edits_json`（对齐 `action-types/action-log.md:63-68`）；
-- `idempotency_key` 为**本平台扩展**（官方靠内部重试重算，`consistency-guarantees.md:170`）：
-  同键重复提交返回既有执行，`idempotent_replay=true`，不再重复写入；
-- 对象读取在 `CHAT_DATA_QUERY_MODE=ontology` 且 `CHAT_DATA_ONTOLOGY_ACTION_ENABLED=true`
-  时合并**当前实例代际**的覆盖值；
-- **删除不是编辑**：`delete_object` 只把对象实例标记为 `deleted`，不删覆盖值；删除后对象
-  不可见（与数据源是否仍有该行无关；详情/列表/搜索都过滤，聚合暂不排除），对已删对象再
-  执行 Action 会因「对象不存在」失败；
-- **重建不继承**：同主键 `create_object` 命中已删除对象时按新实例处理——代际 +1、复用原行，
-  旧代际覆盖值保留可追溯但**不参与合并**（对齐 `object-edits/how-edits-applied.md:86`）；
-  实例可见性与代际存 `chat_data_ontology_object_instance`，无实例行视为 `active/generation=1`；
-- agent 侧只读查询不提供 Action 定义工具（Action 能力延后），
-  `ontology_write(operation="execute_action")`（受同一开关门控）与
-  `ontology_write(operation="revert_action")`（撤销最近一次，仅执行者本人）；
-- **读时冲突两策略**（`conflict_resolution`，对齐 `object-edits/how-edits-applied.md:167-187`）：
-  `apply_user_edits`（默认）覆盖值恒胜；`apply_most_recent_value` 比较覆盖 `applied_at` 与源行
-  `conflict_timestamp_property` 属性值，仅覆盖更晚才生效；未绑物理列的 edit-only 属性恒生效；
-- **提交时写写检测**：test run 返回基线 `baseline.row_hash`，提交时作为 `expected_baseline`
-  回传，服务端重算源行指纹比对，不一致拒绝（`conflict_check_level` = `object`/`property`/`off`）。
-  基线同时记下被编辑属性的当时有效值，供撤销回填；指纹比**源数据**，不比合并后的值；
-  `set_property` / `delete_object` 提交前都校验基线，`create_object` 的基线只作预览凭证；
-- **agent 两步提交（闭环）**：提示词要求「`dry_run=true` 看 proposed_changes → 带 baseline 提交」；
-  模型漏传 `expected_baseline` 时 `ontology_write(operation="execute_action")` 会**自动补一次只读试运行**再提交
-  （`baseline_source=auto_preview`），不让冲突检测静默失效；传了则用调用方的，保留确认窗口。
-  管理 API 的该字段仍可选，兼容旧客户端；
-- **撤销是追加反向编辑**（对齐 `action-types/action-reverts.md`）：仅执行者本人、仅对象级最近
-  一次、仅 `succeeded` 且非撤销记录；追加反向执行 + 反向 edit 并标记原执行 `reverted`。
-  `delete_object` 撤销把实例状态改回 `active`（代际不变，不算重建）；`create_object` 撤销把
-  对象标为 `deleted`；
-- **不直接改源库/语义模型数据**；关系编辑、审批、副作用/Webhook、Action UI 仍未实现，
-  设计见 `docs/ontology-action-l2-design.md`。
-
-DDL 见 `next_version.md`「本体 Action Type 定义表」「本体 Action L2.1」「本体 Action L2.2」
-「本体 Action L2.2-b」。**CREATE TABLE 已是最终形态，新库只执行 CREATE；所有 ALTER 仅供存量库升级。**
-真实 SQL 与端到端闭环见 `tests/unit/test_ontology_action_l2_sql.py`（含「文档 DDL 列 = ORM 列」
-全量断言），设计复盘见 `docs/ontology-action-l2-design.md` §20，启动期 schema 自检已移除（§21）。
 
 ## 关系查询（2026-11-27 收口：无图引擎）
 
@@ -288,7 +223,7 @@ DDL 见 `next_version.md`「本体 Action Type 定义表」「本体 Action L2.1
 与语义资产目录严格二选一（选择逻辑见 `query_mode.py`）：
 
 - **多文件结构**：`_catalog.yaml` 是全量轻量根索引（对象名/展示名/状态/绑定物理来源 +
-  `file` 详情引用 + `tables` 全部物理表/View 摘要/用途/详情引用 + `relation_types` + `action_types`）；
+  `file` 详情引用 + `tables` 全部物理表/View 摘要/用途/详情引用 + `relation_types`）；
   索引使用分层 block YAML，`comment` 使用字面量块，便于源码阅读与 `file_read` 分页定位。
   `objects/<对象名>.yaml` 按 `properties` → `source_tables` 存对象详情；
   `source_tables[]` 只保存物理表/View 名、来源类型和 `tables/<table>.yaml` 文件引用，不复制物理字段。
@@ -317,15 +252,14 @@ DDL 见 `next_version.md`「本体 Action Type 定义表」「本体 Action L2.1
 - **统一物理表目录**：全部物理表/View 都落 `tables/`，对象只引用 table 文件。join 必须从两端 table
   文件核对字段与类型；union 必须逐列保证各分支字段数量、顺序与类型兼容，禁止按位置盲合。
   对象详情中的短属性尽量使用 YAML flow style 单行表达，超长记录回退多行，避免 `file_read` 单行截断。
-- **状态过滤**：只注入 `certified`/`experimental` 对象类型、关系类型与 Action；`draft`/`deprecated`
+- **状态过滤**：只注入 `certified`/`experimental` 对象类型与关系类型；`draft`/`deprecated`
   不进目录；软删对象类型/关系类型不注入；域过滤按 source binding 的数据源组。
 - **刷新与失效**：每次 run 启动预物化时重渲染目录；领域 bundle 短 TTL 缓存；模式切换时清理
   另一模式的目录与快照，避免读到上一轮陈旧文件。
 - **模式与降级**：`CHAT_DATA_QUERY_MODE=semantic|ontology` 控制本体链路；目录物化失败
   只告警，不阻塞会话启动；本体模式下语义模型目录不注入。
-- **工具入口**：`agent/tools/ontology_query_tool.py` 的 `ontology_query`（对象查询/关系导航/Action 定义），
-  在 `ontology` 模式下自动开放导航和对象读取；`ontology_write` 另受
-  `CHAT_DATA_ONTOLOGY_ACTION_ENABLED` 门控。读写工具的参数契约均通过各自的
+- **工具入口**：`agent/tools/ontology_query_tool.py` 的 `ontology_query`（对象查询/关系导航），
+  在 `ontology` 模式下自动开放导航和对象读取；工具的参数契约通过
   `operation="help"` 从 operation 模型现算，不维护手写参数表。
 - **入口授权**：建会话与每轮 completion 绑定数据源组前，复用数据源机构授权口径校验（403 拒绝），
   避免无权用户把该组本体目录物化进自己的工作区。
@@ -369,13 +303,6 @@ DDL 见 `next_version.md`「本体 Action Type 定义表」「本体 Action L2.1
 - **派生属性类型映射**：官方 count/count_distinct → Long、avg → Double；我们收窄为 Integer/Decimal（六类型集内合理，但超大整数有 JS Number 精度风险）。
 - **派生属性排序护栏**：官方 Workshop 对派生排序限制 200 行；我们的对象查询 limit 上限 100，天然低于该值，但聚合派生排序仍建议加显式上限。
 - **状态生命周期**：官方 active/experimental/deprecated/example + 对象类型 promoted；我们是 draft/experimental/certified/deprecated。官方 deprecated 需废弃原因/删除期限/替代资源，我们目前强制原因，期限与替代可选。
-- **Action 冲突解决**：已实现官方两种读时策略（`apply_user_edits` / `apply_most_recent_value`），
-  并在提交时做对象级/属性级写写检测（`expected_baseline` + `conflict_check_level`）；撤销按官方
-  「追加反向编辑」语义实现（仅执行者本人、对象级最近一次）。仍缺：create/delete/link 之外的
-  关系编辑写场景、源行物理消失后的孤儿处理、以及官方按用户/组配置的冲突策略粒度。
-  **注意 `apply_most_recent_value` 是近似**：官方比的是「对象存储 vs 输入数据源一次 sync 写入」，
-  我们没有对象存储、源数据实时读 SQL，只能拿业务表某 timestamp 属性当「源侧最后写入时间」；
-  该列若不是行版本时间，策略会退化，配置前必须确认列语义。
 
 ## 命名空间：对象/关系按本体唯一（2026-12-12）
 
@@ -446,3 +373,31 @@ ALTER TABLE `chat_data_ontology_relation_type`
 迁移完成后校验：对象/关系表的唯一键都应为 `(ontology_id, name)`，旧索引 `uniq_object_type_name` /
 `uniq_relation_type_name` 已不存在；`ontology_id` 为 NULL 的存量对象/关系仍由业务层按名字唯一，
 建议上线前把历史对象挂到对应本体。
+
+绑定表升级（一源一对象类型改为「本体内唯一、跨本体可复用同一张表」）：
+
+```sql
+-- 预检：回填后是否出现同本体同表的多条活跃绑定（有结果先解绑再继续）
+SELECT o.ontology_id, b.datasource_group_id, b.physical_table, b.delete_flag, COUNT(*) AS cnt
+FROM `chat_data_ontology_source_binding` b
+JOIN `chat_data_ontology_object_type` o ON o.id = b.object_type_id
+GROUP BY o.ontology_id, b.datasource_group_id, b.physical_table, b.delete_flag
+HAVING cnt > 1;
+
+-- 1) 绑定表补本体归属列
+ALTER TABLE `chat_data_ontology_source_binding`
+  ADD COLUMN `ontology_id` bigint(20) DEFAULT NULL COMMENT '归属本体ID（一源一对象的唯一性只在本体内生效）' AFTER `object_type_id`;
+
+-- 2) 回填历史绑定的本体归属（可重复执行）
+UPDATE `chat_data_ontology_source_binding` b
+JOIN `chat_data_ontology_object_type` o ON o.id = b.object_type_id
+SET b.ontology_id = o.ontology_id
+WHERE b.ontology_id IS NULL;
+
+-- 3) 唯一键加本体维度：DROP 与 ADD 必须在同一条 ALTER，避免中间态没有唯一键
+ALTER TABLE `chat_data_ontology_source_binding`
+  DROP INDEX `uniq_source_binding_table`,
+  ADD UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`);
+```
+
+注意：MySQL 唯一键不约束 `NULL`，未挂本体（`ontology_id IS NULL`）的绑定互斥仍由业务层按 `ontology_id IS NULL` 校验。

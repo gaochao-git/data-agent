@@ -52,7 +52,6 @@ _REMOVED_FIELDS = {
     "数据源组请在平台对象编辑中单独配置",
     "physical_source": "字段 physical_source 已移除：建模文件只描述业务本体，物理表绑定请在平台对象编辑中单独配置",
     "physical_column": "字段 physical_column 已移除：建模文件只描述业务本体，物理列映射请在平台对象编辑中单独配置",
-    "write_mode": "字段 write_mode 已移除：写性由平台动作配置与对象编辑决定，建模文件只描述业务本体",
 }
 
 
@@ -432,9 +431,7 @@ def parse_object_document(content: str, *, source: str = "") -> ImportObject:
 
 def _merge_object_refs(payload: dict[str, Any], files: Mapping[str, str]) -> dict[str, Any]:
     """把主文件 objects 中的 ref 展开成对象完整定义；其余条目原样保留。"""
-    if payload.get("format") == OBJECT_FORMAT_NAME or (
-        "object" in payload and "objects" not in payload
-    ):
+    if payload.get("format") == OBJECT_FORMAT_NAME or ("object" in payload and "objects" not in payload):
         raise ModelingImportError("提交的正文是单个对象文件；主文件必须是 chatdata.ontology-modeling")
     entries = payload.get("objects")
     if not isinstance(entries, list) or not entries:

@@ -14,8 +14,8 @@ from apps.chat_data_app.services.ontology.ontology_consistency import (
 def _bundle() -> dict[str, Any]:
     return {
         "object_types": [
-            {"id": 1, "object_type_name": "order", "write_mode": "read_only"},
-            {"id": 2, "object_type_name": "customer", "write_mode": "read_only"},
+            {"id": 1, "object_type_name": "order"},
+            {"id": 2, "object_type_name": "customer"},
         ],
         "properties": [
             {"object_type_id": 1, "property_name": "order_id", "value_type": "String", "is_identifier": True},
@@ -72,13 +72,10 @@ def test_empty_bundle_returns_empty():
     assert check_ontology_model_consistency({}) == []
 
 
-def test_missing_binding_reported_but_action_created_is_exempt():
+def test_missing_binding_is_reported():
     bundle = _bundle()
     bundle["mappings"] = bundle["mappings"][1:]
     assert "ONT_SOURCE_BINDING_MISSING" in _codes(bundle)
-
-    bundle["object_types"][0]["write_mode"] = "action_created"
-    assert "ONT_SOURCE_BINDING_MISSING" not in _codes(bundle)
 
 
 def test_missing_source_and_kind_mismatch_are_reported():

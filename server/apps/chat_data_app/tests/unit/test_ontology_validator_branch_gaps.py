@@ -76,9 +76,6 @@ def test_validate_api_name_rejects_empty_and_overlong():
         ({"display_name": "x" * 129}, "展示名必填"),
         ({"display_name": "订单", "description": "x" * 1025}, "描述不超过"),
         ({"display_name": "订单", "ontology_id": "1"}, "本体ID必须为整数或空"),
-        ({"display_name": "订单", "write_mode": "editable"}, "写性仅支持"),
-        ({"display_name": "订单", "conflict_resolution": "last_write"}, "冲突解决策略仅支持"),
-        ({"display_name": "订单", "conflict_timestamp_property": "bad-name"}, "冲突时间戳属性名"),
     ],
 )
 def test_validate_object_type_payload_rejects_invalid_fields(payload, match):
@@ -92,16 +89,12 @@ def test_validate_object_type_payload_defaults_and_normalizes():
             "display_name": " 订单 ",
             "description": " 描述 ",
             "ontology_id": 3,
-            "conflict_timestamp_property": "updated_at",
         }
     )
     assert result == {
         "display_name": "订单",
         "description": "描述",
         "ontology_id": 3,
-        "write_mode": "read_only",
-        "conflict_resolution": "apply_user_edits",
-        "conflict_timestamp_property": "updated_at",
     }
 
 

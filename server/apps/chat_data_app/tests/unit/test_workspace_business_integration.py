@@ -26,9 +26,7 @@ from apps.agent_app.agent_service.workspace.conversation_workspace import (
 from apps.chat_data_app.services.query import actions as query_actions
 from apps.chat_data_app.services.semantic.run import semantic_query_service
 
-uploaded_file_service_module = importlib.import_module(
-    "apps.agent_app.agent_service.uploaded_file_service"
-)
+uploaded_file_service_module = importlib.import_module("apps.agent_app.agent_service.uploaded_file_service")
 
 
 def _isolated_workspace(

@@ -61,7 +61,6 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
         "mcp_ontology_help",
     }
     assert all(tool["required_skills"] == ["ontology-query"] for tool in server["tools"].values())
-    assert "list_action_types" not in server["tools"]
 
 
 def test_ontology_skill_reads_project_ontology_files():
@@ -77,7 +76,6 @@ def test_ontology_skill_reads_project_ontology_files():
     assert "mcp_ontology_query_sql" in combined
     assert "mcp_ontology_object_detail" in combined
     assert "mcp_chatdata_ontology" not in combined
-    assert "list_action_types" not in combined
 
 
 def test_fault_analysis_plugin_declares_authenticated_servers():

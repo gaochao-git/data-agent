@@ -20,6 +20,8 @@ vi.mock('element-plus', () => ({
 }))
 
 import OntologyObjectForm from '../ontology/OntologyObjectForm.vue'
+import type { OntologyItem } from '../../types'
+import { ElMessage } from 'element-plus'
 
 const group = (id: string, table: string, members: string[]) => ({
   id,
@@ -36,13 +38,23 @@ const group = (id: string, table: string, members: string[]) => ({
   member_datasource_ids: members,
 })
 
-const mountForm = async (objectTypeName = '') => {
+const mountForm = async (
+  objectTypeName = '',
+  options: {
+    objectTypeOntologyId?: number | null
+    defaultOntologyId?: number | null
+    ontologies?: OntologyItem[]
+    occupiedSourceTables?: Record<string, string>
+  } = {},
+) => {
   const wrapper = mount(OntologyObjectForm, {
     props: {
       visible: false,
       objectTypeName,
-      ontologies: [],
-      occupiedSourceTables: {},
+      objectTypeOntologyId: options.objectTypeOntologyId ?? null,
+      defaultOntologyId: options.defaultOntologyId ?? null,
+      ontologies: options.ontologies ?? [],
+      occupiedSourceTables: options.occupiedSourceTables ?? {},
     },
     global: {
       directives: { loading: {} },
@@ -136,7 +148,6 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
         display_name: '订单',
         description: '',
         status: 'draft',
-        write_mode: 'read_only',
         ontology_id: null,
         deprecation_reason: '',
         deprecated_until: '',
@@ -173,5 +184,120 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
     ).toBe('orders_group_2')
     expect(wrapper.get('[data-testid="ontology-source-table"]').text()).toContain('orders_group_2')
     expect(apiMocks.getAdminDatasourceTables).toHaveBeenCalledWith('group_2')
+  })
+
+  it('编辑态按（对象名, 本体）取详情，标题带本体名区分跨本体同名对象', async () => {
+    apiMocks.getAdminOntologyObjectType.mockResolvedValue({
+      status: 'success',
+      data: {
+        object_type_name: 'customer',
+        display_name: '客户',
+        description: '',
+        status: 'draft',
+        ontology_id: 19,
+        deprecation_reason: '',
+        deprecated_until: '',
+        successor_object_type_name: '',
+        properties: [
+          {
+            property_name: 'customer_id',
+            display_name: '客户ID',
+            description: '',
+            value_type: 'String',
+            enum_ref: '',
+            render_hints: {},
+            is_identifier: true,
+            is_title: true,
+          },
+        ],
+        source_binding: null,
+      },
+    })
+
+    const wrapper = await mountForm('customer', {
+      objectTypeOntologyId: 19,
+      ontologies: [
+        { id: 19, ontology_name: 'reserve_fund', display_name: '备付金本体', description: '' },
+      ],
+    })
+
+    expect(apiMocks.getAdminOntologyObjectType).toHaveBeenCalledWith('customer', 19)
+    expect(wrapper.text()).toContain('编辑对象类型：customer · 备付金本体')
+    // 新导入对象没有绑定，不应凭空回填其他同名对象的数据源组
+    expect(
+      (wrapper.get('[data-testid="ontology-datasource-group"]').element as HTMLSelectElement).value,
+    ).toBe('')
+  })
+
+  it('选择物理表后不自动填列映射，必须逐个显式选择后才能保存', async () => {
+    apiMocks.getAdminOntologyObjectType.mockResolvedValue({
+      status: 'success',
+      data: {
+        object_type_name: 'Order',
+        display_name: '订单',
+        description: '',
+        status: 'draft',
+        ontology_id: 19,
+        deprecation_reason: '',
+        deprecated_until: '',
+        successor_object_type_name: '',
+        properties: [
+          {
+            property_name: 'id',
+            display_name: 'ID',
+            description: '',
+            value_type: 'String',
+            enum_ref: '',
+            render_hints: {},
+            is_identifier: true,
+            is_title: true,
+          },
+        ],
+        source_binding: null,
+      },
+    })
+
+    const wrapper = await mountForm('Order', { objectTypeOntologyId: 19 })
+    await wrapper.get('[data-testid="ontology-datasource-group"]').setValue('group_1')
+    await flushPromises()
+    await wrapper.get('[data-testid="ontology-source-table"]').setValue('orders_group_1')
+    await flushPromises()
+
+    const saveButton = wrapper.findAll('button').find((button) => button.text().includes('保存'))
+    await saveButton!.trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('映射列'))
+    expect(apiMocks.upsertAdminOntologyObjectType).not.toHaveBeenCalled()
+    expect(apiMocks.setAdminOntologySourceBinding).not.toHaveBeenCalled()
+  })
+
+  it('物理表占用按本体隔离：其他本体绑过的表在本体内仍可选', async () => {
+    const wrapper = await mountForm('', {
+      defaultOntologyId: 19,
+      occupiedSourceTables: {
+        '20::group_1::orders_group_1': 'Order',
+      },
+    })
+    await wrapper.get('[data-testid="ontology-datasource-group"]').setValue('group_1')
+    await flushPromises()
+
+    const otherOntologyTable = wrapper
+      .findAll('[data-testid="ontology-source-table"] option')
+      .find((option) => option.text().includes('orders_group_1'))
+    expect(otherOntologyTable?.attributes('disabled')).toBeUndefined()
+
+    const sameOntologyWrapper = await mountForm('', {
+      defaultOntologyId: 19,
+      occupiedSourceTables: {
+        '19::group_1::orders_group_1': 'Order',
+      },
+    })
+    await sameOntologyWrapper.get('[data-testid="ontology-datasource-group"]').setValue('group_1')
+    await flushPromises()
+    const sameOntologyTable = sameOntologyWrapper
+      .findAll('[data-testid="ontology-source-table"] option')
+      .find((option) => option.text().includes('orders_group_1'))
+    expect(sameOntologyTable?.attributes('disabled')).toBeDefined()
   })
 })

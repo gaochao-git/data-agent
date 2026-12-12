@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from apps.chat_data_app.services.ontology import ontology_validator as validator
-from apps.chat_data_app.services.ontology.action_type_service import _normalize_edit_item
 from apps.chat_data_app.services.ontology.errors import OntologyInvalidError
 from apps.chat_data_app.services.ontology.object_projection import (
     ObjectProjectionError,
@@ -115,17 +114,6 @@ def test_validator_rejects_invalid_derivation_structures():
 
 
 # ---------- 只读入口 ----------
-
-
-def test_action_edit_rejects_derived_property():
-    properties = {"order_count": {"property_name": "order_count", "derivation": {"kind": "aggregate"}}}
-    with pytest.raises(Exception, match="派生属性只读"):
-        _normalize_edit_item(
-            {"operation": "set_property", "property": "order_count", "value": {"kind": "static", "value": 1}},
-            properties=properties,
-            parameter_names=set(),
-            edited_properties=set(),
-        )
 
 
 def test_projection_rejects_derived_filters_sorts_and_group_by():

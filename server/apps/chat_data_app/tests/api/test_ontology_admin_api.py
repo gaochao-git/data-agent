@@ -42,7 +42,7 @@ def _async_return(value):
 
 def test_consistency_check_contract(client, auth_headers, monkeypatch):
     bundle = {
-        "object_types": [{"id": 1, "object_type_name": "customer", "write_mode": "read_only"}],
+        "object_types": [{"id": 1, "object_type_name": "customer"}],
         "properties": [{"object_type_id": 1, "property_name": "customer_id"}],
         "relation_types": [],
         "mappings": [],
@@ -277,98 +277,6 @@ def test_read_ontology_object_contract(client, auth_headers, monkeypatch):
     assert payload["data"]["properties"]["amount"] == 100
 
 
-_ACTION_BASE = "/api/chatdata/admin/meta/ontology/action-types"
-
-
-def _action_payload():
-    return {
-        "object_type_name": "sales_order",
-        "display_name": "更新订单状态",
-        "parameters": [{"name": "status", "type": "String", "required": True}],
-        "edits": [
-            {
-                "operation": "set_property",
-                "property": "pay_status",
-                "value": {"kind": "parameter", "parameter": "status"},
-            }
-        ],
-        "status": "draft",
-    }
-
-
-def test_action_type_crud_and_test_run_contract(client, auth_headers, monkeypatch):
-    class FakeService:
-        def __init__(self):
-            self.saved = None
-
-        async def upsert_action_type_async(self, name, payload, **kwargs):
-            self.saved = {"action_type_name": name, "object_type_name": payload["object_type_name"], **payload}
-            return self.saved
-
-        async def list_action_types_async(self, object_type_name=""):
-            return [self.saved] if self.saved else []
-
-        async def get_action_type_async(self, name):
-            return self.saved if self.saved and self.saved["action_type_name"] == name else None
-
-        async def delete_action_type_async(self, name, **kwargs):
-            return None
-
-        async def test_run_action_type_async(self, name, parameters, **_kwargs):
-            return {"action_type_name": name, "parameters": parameters, "edits": [], "executed": False}
-
-        async def list_executions_async(self, name, *, object_key="", limit=50):
-            return [{"id": 7, "action_type_name": name, "object_key": object_key or "ORD2024000001"}]
-
-        async def execute_action_type_async(self, name, *, object_key, parameters, **kwargs):
-            return {
-                "execution": {"id": 99, "action_type_name": name, "object_key": object_key},
-                "object_type_name": "sales_order",
-                "object_key": object_key,
-                "edits": [],
-            }
-
-    fake = FakeService()
-    monkeypatch.setattr(ontology_admin_routes, "_action_type_service", fake)
-
-    saved = client.put(f"{_ACTION_BASE}/update_order_status", json=_action_payload(), headers=auth_headers)
-    assert saved.status_code == 200
-    assert saved.json()["data"]["action_type_name"] == "update_order_status"
-
-    listed = client.get(_ACTION_BASE, headers=auth_headers)
-    assert listed.json()["data"]["action_types"][0]["object_type_name"] == "sales_order"
-
-    detail = client.get(f"{_ACTION_BASE}/update_order_status", headers=auth_headers)
-    assert detail.json()["data"]["display_name"] == "更新订单状态"
-
-    execution_list = client.get(
-        f"{_ACTION_BASE}/update_order_status/executions",
-        headers=auth_headers,
-    )
-    assert execution_list.json()["data"]["executions"][0]["id"] == 7
-
-    test_run = client.post(
-        f"{_ACTION_BASE}/update_order_status/test-run",
-        json={"parameters": {"status": "paid"}},
-        headers=auth_headers,
-    )
-    assert test_run.json()["data"]["executed"] is False
-
-    executed = client.post(
-        f"{_ACTION_BASE}/update_order_status/execute",
-        json={"object_key": "ORD2024000001", "parameters": {"status": "paid"}},
-        headers=auth_headers,
-    )
-    assert executed.json()["data"]["execution"]["id"] == 99
-    assert executed.json()["data"]["object_key"] == "ORD2024000001"
-
-    missing = client.get(f"{_ACTION_BASE}/missing_action", headers=auth_headers)
-    assert missing.json()["status"] == "error"
-
-    deleted = client.delete(f"{_ACTION_BASE}/update_order_status", headers=auth_headers)
-    assert deleted.json()["status"] == "success"
-
-
 def test_upsert_object_type_omits_unset_derivation_in_service_payload(client, auth_headers, monkeypatch):
     """HTTP 请求未传 derivation 时，service 收到的属性 payload 不能带 derivation: null（否则会清空定义）。"""
     captured: dict = {}
@@ -436,63 +344,3 @@ def test_object_search_multi_member_returns_results_contract(client, auth_header
     assert payload["data"]["total_count"] == 2
 
 
-# ---------- Action 执行 / 撤销 接口契约（L2.2-b 新增参数透传） ----------
-
-
-def test_execute_action_passes_baseline_and_conflict_level(client, auth_headers, monkeypatch):
-    captured = {}
-
-    class _StubService:
-        async def execute_action_type_async(self, name, **kwargs):
-            captured["name"] = name
-            captured["kwargs"] = kwargs
-            return {"execution": {"id": 7}, "idempotent_replay": False}
-
-    monkeypatch.setattr(ontology_admin_routes, "_action_type_service", _StubService())
-    response = client.post(
-        "/api/chatdata/admin/meta/ontology/action-types/update_order/execute",
-        json={
-            "object_key": "ORD1",
-            "parameters": {"status": "paid"},
-            "expected_baseline": "sha256:abc",
-            "conflict_check_level": "property",
-        },
-        headers=auth_headers,
-    )
-    assert response.status_code == 200
-    assert response.json()["status"] == "success"
-    assert captured["name"] == "update_order"
-    assert captured["kwargs"]["expected_baseline"] == "sha256:abc"
-    assert captured["kwargs"]["conflict_check_level"] == "property"
-    assert captured["kwargs"]["object_key"] == "ORD1"
-
-
-def test_execute_action_rejects_unknown_conflict_level(client, auth_headers):
-    response = client.post(
-        "/api/chatdata/admin/meta/ontology/action-types/update_order/execute",
-        json={"object_key": "ORD1", "parameters": {}, "conflict_check_level": "row"},
-        headers=auth_headers,
-    )
-    assert response.status_code == 422
-
-
-def test_revert_execution_passes_execution_id_and_operator(client, auth_headers, monkeypatch):
-    captured = {}
-
-    class _StubService:
-        async def revert_execution_async(self, name, execution_id, **kwargs):
-            captured["call"] = (name, execution_id)
-            captured["kwargs"] = kwargs
-            return {"reverted_execution_id": execution_id, "execution": {"id": 8}}
-
-    monkeypatch.setattr(ontology_admin_routes, "_action_type_service", _StubService())
-    response = client.post(
-        "/api/chatdata/admin/meta/ontology/action-types/update_order/executions/42/revert",
-        headers=auth_headers,
-    )
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "success"
-    assert payload["data"]["reverted_execution_id"] == 42
-    assert captured["call"] == ("update_order", 42)
-    assert "operator" in captured["kwargs"]

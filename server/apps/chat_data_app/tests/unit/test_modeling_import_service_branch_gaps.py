@@ -168,7 +168,6 @@ def _existing_object(*, status: str = "draft", **overrides) -> dict[str, Any]:
         "display_name": "订单",
         "description": "销售订单",
         "status": status,
-        "write_mode": "read_only",
         "ontology_id": 7,
         "properties": [
             {

@@ -21,14 +21,15 @@ import type {
   OntologyPropertyItem,
   TableInfo,
 } from '../../types'
-import OntologyTableColumnImporter from './OntologyTableColumnImporter.vue'
+import OntologyPropertyColumnMapper from './OntologyPropertyColumnMapper.vue'
 import OntologyPropertyEditor from './OntologyPropertyEditor.vue'
-import { mergeTableColumnImports, type TableColumnImportItem } from './ontologyTableImport'
 import { ONTOLOGY_NAME_PATTERN } from './ontologyMeta'
 
 const props = defineProps({
   // 编辑的对象名；空串表示新建
   objectTypeName: { type: String, default: '' },
+  // 编辑对象的所属本体（对象类型名只在本体内唯一，跨本体同名必须按本体取详情/存绑定）
+  objectTypeOntologyId: { type: Number as PropType<number | null>, default: null },
   // 本体清单（父组件加载；对象类型挂本体=纯导航归属，不约束映射组）
   ontologies: { type: Array as PropType<OntologyItem[]>, default: () => [] },
   // 新建时的预选本体（树右键「新增对象」从本体节点发起）
@@ -51,7 +52,6 @@ const loadedDetail = ref<OntologyObjectTypeItem | null>(null)
 const formName = ref('')
 const formDisplayName = ref('')
 const formDescription = ref('')
-const formWriteMode = ref<'read_only' | 'action_writable' | 'action_created'>('read_only')
 const formOntologyId = ref<number | null>(null)
 const propertyRows = ref<OntologyPropertyItem[]>([])
 const propertyEditorRef = ref<InstanceType<typeof OntologyPropertyEditor> | null>(null)
@@ -62,6 +62,18 @@ const sourceTableLoading = ref(false)
 const sourcePhysicalTable = ref('')
 const sourceMappings = ref<Record<string, string>>({})
 let sourceTableRequestId = 0
+
+// 标题带本体名：对象类型名只在本体内唯一，跨本体同名时靠它区分当前编辑的是哪一个
+const editingOntologyLabel = computed(() => {
+  const ontologyId = formOntologyId.value ?? props.objectTypeOntologyId
+  const ontology = props.ontologies.find((item) => item.id === ontologyId)
+  return ontology ? ontology.display_name || ontology.ontology_name : ''
+})
+const formTitle = computed(() => {
+  if (!editing.value) return '新建对象类型'
+  const label = editingOntologyLabel.value
+  return label ? `编辑对象类型：${props.objectTypeName} · ${label}` : `编辑对象类型：${props.objectTypeName}`
+})
 
 const selectedDatasourceGroup = computed(
   () => datasourceGroups.value.find((item) => item.id === selectedDatasourceGroupId.value) || null,
@@ -106,13 +118,23 @@ const sourceTableUnavailable = computed(
     Boolean(sourcePhysicalTable.value) &&
     (!selectedDatasourceGroupId.value || !selectedTable.value),
 )
-const sourceTableKey = (table: TableInfo) => `${selectedDatasourceGroupId.value}::${table.table_name}`
+// 占用表按「本体 + 组 + 表」定位：一源一对象类型只在本体内生效，跨本体可各自绑定同一张表
+const sourceTableKey = (table: TableInfo) =>
+  `${formOntologyId.value ?? 'none'}::${selectedDatasourceGroupId.value}::${table.table_name}`
 const isTableOccupied = (table: TableInfo) => {
   const owner = props.occupiedSourceTables[sourceTableKey(table)]
   return !!owner && owner !== props.objectTypeName
 }
 const tableLabel = (table: TableInfo) =>
   table.table_type === 'view' ? `${table.table_name} · View` : table.table_name
+
+// 空态提示要区分「组内确实没有表」和「表都已被本体内其他对象占用」，否则会误导成无可用数据源
+const sourceTableHint = computed(() => {
+  if (sourceTableLoading.value) return '正在加载该数据源组的物理表或 View'
+  if (!selectedDatasourceGroupId.value) return '先选择数据源组，再选择物理表或 View'
+  if (sourceTableOptions.value.length === 0) return '该数据源组暂无可用物理表或 View'
+  return '请选择该数据源组下的物理表或 View（灰显项已被本体内其他对象类型占用）'
+})
 
 const datasourceGroupLabel = (group: DataSource) => {
   const memberCount = group.member_datasource_ids?.length ?? group.member_sources?.length ?? 0
@@ -158,19 +180,9 @@ const handleDatasourceGroupChange = () => {
   void loadDatasourceTables(selectedDatasourceGroupId.value)
 }
 
-const syncSourceMappings = () => {
-  const table = selectedTable.value
-  if (!table) return
-  const columns = new Set((table.columns || []).map((item) => item.name))
-  const next: Record<string, string> = {}
-  for (const property of propertyRows.value) {
-    const name = property.property_name.trim()
-    if (!name || property.derivation) continue
-    const current = sourceMappings.value[name]
-    if (current && columns.has(current)) next[name] = current
-    else if (columns.has(name)) next[name] = name
-  }
-  sourceMappings.value = next
+// 切换物理表：列映射必须重新显式选择，避免沿用上一张表的同名映射造成错配
+const handleTableChange = () => {
+  sourceMappings.value = {}
 }
 
 // 行增删由持有数组的父组件完成（子编辑器通过事件回传，避免直接改 props）
@@ -202,17 +214,10 @@ const removePropertyMapping = (propertyName: string) => {
   delete sourceMappings.value[propertyName]
 }
 
-const applyTableColumnImport = (items: TableColumnImportItem[]) => {
-  const result = mergeTableColumnImports(
-    propertyRows.value,
-    sourceMappings.value,
-    items,
-    frozenNames.value,
-  )
-  propertyRows.value = result.properties
-  sourceMappings.value = result.mappings
-  const changed = result.addedCount + result.updatedCount
-  ElMessage.success(`已应用 ${changed} 个物理列，请检查后保存对象`)
+// 映射器只回传「属性名 → 物理列」，属性定义由属性编辑器维护
+const applyColumnMappings = (mappings: Record<string, string>) => {
+  sourceMappings.value = { ...mappings }
+  ElMessage.success(`已应用 ${Object.keys(mappings).length} 个属性映射，请检查后保存对象`)
 }
 
 // 派生属性行：由编辑器校验与组装，父组件只负责持有数组（与普通属性行同管道提交）
@@ -240,7 +245,6 @@ const resetForm = () => {
   formName.value = ''
   formDisplayName.value = ''
   formDescription.value = ''
-  formWriteMode.value = 'read_only'
   formOntologyId.value = props.defaultOntologyId
   propertyRows.value = [
     {
@@ -274,7 +278,7 @@ const openLoad = async () => {
     }
     const [_, res] = await Promise.all([
       loadDatasourceGroups(),
-      getAdminOntologyObjectType(props.objectTypeName),
+      getAdminOntologyObjectType(props.objectTypeName, props.objectTypeOntologyId),
     ])
     if (res.status !== 'success' || !res.data) {
       ElMessage.error(res.msg || '获取对象类型详情失败')
@@ -286,7 +290,6 @@ const openLoad = async () => {
     formName.value = detail.object_type_name
     formDisplayName.value = detail.display_name
     formDescription.value = detail.description
-    formWriteMode.value = detail.write_mode || 'read_only'
     formOntologyId.value = detail.ontology_id ?? null
     propertyRows.value = (detail.properties || []).map((item) => ({
       ...item,
@@ -378,6 +381,14 @@ const validateForm = (): string => {
   }
   if (identifierCount < 1) return '对象类型至少需要一个标识属性（主键），禁止用自增行号当主键'
   if (titleCount > 1) return '对象类型至多一个标题属性'
+  // 映射不自动带出：选了物理表就必须逐个属性显式选择映射列，避免"看起来已配好"直接落库
+  if (sourcePhysicalTable.value) {
+    const missing = propertyRows.value
+      .filter((row) => !row.derivation)
+      .map((row) => row.property_name.trim())
+      .filter((name) => name && !sourceMappings.value[name])
+    if (missing.length > 0) return `已选择物理表，请为以下属性显式选择映射列：${missing.join('、')}`
+  }
 
   return ''
 }
@@ -407,7 +418,6 @@ const saveObject = async () => {
     const res = await upsertAdminOntologyObjectType(formName.value.trim(), {
       display_name: formDisplayName.value.trim(),
       description: formDescription.value.trim(),
-      write_mode: formWriteMode.value,
       ontology_id: formOntologyId.value,
       properties: propertyRows.value.map((row) => ({
         property_name: row.property_name.trim(),
@@ -427,7 +437,7 @@ const saveObject = async () => {
       confirm_destructive: confirmDestructive,
     })
     if (res.status === 'success') {
-      if (sourcePhysicalTable.value && formWriteMode.value !== 'action_created') {
+      if (sourcePhysicalTable.value) {
         const binding = await setAdminOntologySourceBinding(formName.value.trim(), {
           datasource_group_id: selectedDatasourceGroupId.value,
           physical_table: sourcePhysicalTable.value,
@@ -437,7 +447,7 @@ const saveObject = async () => {
               ? 'view'
               : 'table',
           column_mappings: sourceMappings.value,
-        })
+        }, formOntologyId.value)
         if (binding.status !== 'success') {
           ElMessage.error(binding.msg || '对象已保存，但数据源绑定失败')
           return
@@ -467,7 +477,7 @@ const saveObject = async () => {
   >
     <template #header>
       <span class="text-base font-medium text-slate-800">
-        {{ editing ? `编辑对象类型：${objectTypeName}` : '新建对象类型' }}
+        {{ formTitle }}
       </span>
       <span
         v-if="loadedDetail?.status === 'certified'"
@@ -526,26 +536,6 @@ const saveObject = async () => {
             maxlength="1024"
             placeholder="对象类型业务含义（进入 agent 上下文）"
           />
-        </div>
-        <div>
-          <div class="mb-1 text-xs text-slate-500">
-            写性
-            <span
-              v-if="
-                editing && loadedDetail?.write_mode && loadedDetail.write_mode !== formWriteMode
-              "
-              class="ml-1 text-amber-600"
-              >（变更：{{ loadedDetail.write_mode }} → {{ formWriteMode }}）</span
-            >
-          </div>
-          <el-select v-model="formWriteMode" size="small" class="!w-full">
-            <el-option label="只读（默认）" value="read_only" />
-            <el-option label="可 Action 编辑（覆盖层，不改源库）" value="action_writable" />
-            <el-option label="动作对象（无源，仅 Action 创建）" value="action_created" />
-          </el-select>
-          <div v-if="formWriteMode === 'action_created'" class="mt-1 text-[11px] text-amber-600">
-            动作对象不绑定物理表或 View，行存业务库动作表，仅由 Action 创建
-          </div>
         </div>
       </div>
 
@@ -627,7 +617,7 @@ const saveObject = async () => {
                     : '请先选择数据源组'
               "
               class="w-full"
-              @change="syncSourceMappings"
+              @change="handleTableChange"
             >
               <el-option
                 v-for="table in tableOptions"
@@ -656,24 +646,19 @@ const saveObject = async () => {
           当前物理表或 View 已不在数据源组元数据中，请重新选择数据源组和来源
         </div>
 
-        <OntologyTableColumnImporter
+        <OntologyPropertyColumnMapper
           v-if="selectedTable"
           :table="selectedTable"
           :properties="propertyRows"
           :mappings="sourceMappings"
-          :frozen-names="frozenNames"
-          @apply="applyTableColumnImport"
+          @apply="applyColumnMappings"
         />
         <div
           v-else
           class="mt-3 rounded-md border border-dashed border-slate-200 px-3 py-4 text-center text-[11px] text-slate-400"
         >
           {{
-            sourceTableLoading
-              ? '正在加载该数据源组的物理表或 View'
-              : selectedDatasourceGroupId
-              ? '该数据源组暂无可用物理表或 View'
-              : '先选择数据源组，再选择物理表或 View'
+            sourceTableHint
           }}
         </div>
         <div

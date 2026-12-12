@@ -566,6 +566,7 @@ MYSQL_CHAT_DATA_ONTOLOGY_SOURCE_BINDING_TABLE = """
 CREATE TABLE `chat_data_ontology_source_binding` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID',
+  `ontology_id` bigint(20) DEFAULT NULL COMMENT '归属本体ID（一源一对象的唯一性只在本体内生效）',
   `datasource_group_id` varchar(128) NOT NULL COMMENT '数据源组ID',
   `physical_table` varchar(256) NOT NULL COMMENT '物理表或View名',
   `source_kind` varchar(16) NOT NULL DEFAULT 'table' COMMENT '来源类型:table/view',
@@ -579,7 +580,7 @@ CREATE TABLE `chat_data_ontology_source_binding` (
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_source_binding_object` (`object_type_id`, `delete_flag`),
-  UNIQUE KEY `uniq_source_binding_table` (`datasource_group_id`, `physical_table`, `delete_flag`)
+  UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData对象类型数据源绑定';
 """
 

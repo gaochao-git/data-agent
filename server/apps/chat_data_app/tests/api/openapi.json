@@ -1862,465 +1862,6 @@
         "title": "MetaGlobalEnumUpsertRequest",
         "type": "object"
       },
-      "OntologyActionSubmissionCondition": {
-        "description": "单条提交条件：主体 + 算子 + 比较值 + 失败文案",
-        "properties": {
-          "failure_message": {
-            "description": "不满足时展示给用户的文案",
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Failure Message",
-            "type": "string"
-          },
-          "operator": {
-            "description": "比较算子",
-            "enum": [
-              "is",
-              "is_not",
-              "gt",
-              "gte",
-              "lt",
-              "lte",
-              "in",
-              "includes_any",
-              "is_null",
-              "is_not_null"
-            ],
-            "title": "Operator",
-            "type": "string"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/OntologyActionSubmissionSubject",
-            "description": "判定主体"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OntologyActionTypeEditValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "比较值（is_null/is_not_null 时省略）"
-          }
-        },
-        "required": [
-          "subject",
-          "operator",
-          "failure_message"
-        ],
-        "title": "OntologyActionSubmissionCondition",
-        "type": "object"
-      },
-      "OntologyActionSubmissionCriteria": {
-        "description": "提交条件：决定这次提交允不允许（对齐官方 submission criteria）",
-        "properties": {
-          "conditions": {
-            "description": "条件项",
-            "items": {
-              "$ref": "#/components/schemas/OntologyActionSubmissionCondition"
-            },
-            "maxItems": 10,
-            "minItems": 1,
-            "title": "Conditions",
-            "type": "array"
-          },
-          "logic": {
-            "default": "all",
-            "description": "条件组合逻辑",
-            "enum": [
-              "all",
-              "any"
-            ],
-            "title": "Logic",
-            "type": "string"
-          }
-        },
-        "required": [
-          "conditions"
-        ],
-        "title": "OntologyActionSubmissionCriteria",
-        "type": "object"
-      },
-      "OntologyActionSubmissionSubject": {
-        "description": "提交条件的判定主体：参数或目标对象属性（对齐官方 Current user/Parameter 模板子集）",
-        "properties": {
-          "kind": {
-            "description": "主体类型",
-            "enum": [
-              "parameter",
-              "object_property"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "kind=parameter 时的参数名",
-            "title": "Name"
-          },
-          "property": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "kind=object_property 时的属性API名",
-            "title": "Property"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "title": "OntologyActionSubmissionSubject",
-        "type": "object"
-      },
-      "OntologyActionTypeCreateObjectEdit": {
-        "description": "create_object 编辑项：创建动作对象（要求 write_mode=action_created，单独一条）",
-        "properties": {
-          "operation": {
-            "const": "create_object",
-            "description": "编辑操作",
-            "title": "Operation",
-            "type": "string"
-          },
-          "properties": {
-            "description": "动作对象属性值集",
-            "items": {
-              "$ref": "#/components/schemas/OntologyActionTypeCreateObjectPropertyItem"
-            },
-            "minItems": 1,
-            "title": "Properties",
-            "type": "array"
-          }
-        },
-        "required": [
-          "operation",
-          "properties"
-        ],
-        "title": "OntologyActionTypeCreateObjectEdit",
-        "type": "object"
-      },
-      "OntologyActionTypeCreateObjectPropertyItem": {
-        "description": "create_object 属性值项：标识属性必填（服务端校验）",
-        "properties": {
-          "property": {
-            "description": "动作对象属性API名",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Property",
-            "type": "string"
-          },
-          "value": {
-            "$ref": "#/components/schemas/OntologyActionTypeEditValue",
-            "description": "值来源"
-          }
-        },
-        "required": [
-          "property",
-          "value"
-        ],
-        "title": "OntologyActionTypeCreateObjectPropertyItem",
-        "type": "object"
-      },
-      "OntologyActionTypeDeleteObjectEdit": {
-        "description": "delete_object 编辑项：删除目标对象（官方 Delete object(s) 规则，单独一条）\n\n删除不是编辑：对象不可见、编辑值保留；同主键重建属新实例，不继承旧编辑。",
-        "properties": {
-          "operation": {
-            "const": "delete_object",
-            "description": "编辑操作",
-            "title": "Operation",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "title": "OntologyActionTypeDeleteObjectEdit",
-        "type": "object"
-      },
-      "OntologyActionTypeEditValue": {
-        "description": "Action Type 编辑值来源：参数引用或静态值",
-        "properties": {
-          "kind": {
-            "description": "值来源",
-            "enum": [
-              "parameter",
-              "static"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "parameter": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "kind=parameter 时的参数名",
-            "title": "Parameter"
-          },
-          "value": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "description": "kind=static 时的静态值",
-            "title": "Value"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "title": "OntologyActionTypeEditValue",
-        "type": "object"
-      },
-      "OntologyActionTypeExecuteRequest": {
-        "description": "Action Type 执行请求（写对象属性覆盖层/动作对象表 + 执行审计；不直接改源库）",
-        "properties": {
-          "conflict_check_level": {
-            "default": "object",
-            "description": "冲突检测级别：object=任一被绑定属性变化即冲突（官方口径）；property=仅被编辑属性；off=不检测",
-            "enum": [
-              "object",
-              "property",
-              "off"
-            ],
-            "title": "Conflict Check Level",
-            "type": "string"
-          },
-          "expected_baseline": {
-            "default": "",
-            "description": "可选：试运行返回的 baseline.row_hash。传了就在写事务前重算并比对，不一致即整单取消（对齐官方对象级写写冲突）",
-            "maxLength": 80,
-            "title": "Expected Baseline",
-            "type": "string"
-          },
-          "idempotency_key": {
-            "default": "",
-            "description": "幂等键（可选）：相同键重复提交返回既有执行，不再重复写入",
-            "maxLength": 64,
-            "title": "Idempotency Key",
-            "type": "string"
-          },
-          "object_key": {
-            "default": "",
-            "description": "对象主键值（set_property 必填；create_object 留空，标识值来自参数）",
-            "maxLength": 512,
-            "title": "Object Key",
-            "type": "string"
-          },
-          "parameters": {
-            "additionalProperties": true,
-            "description": "Action 参数值",
-            "title": "Parameters",
-            "type": "object"
-          }
-        },
-        "title": "OntologyActionTypeExecuteRequest",
-        "type": "object"
-      },
-      "OntologyActionTypeParameterItem": {
-        "description": "Action Type 参数定义（当前支持内建值类型）",
-        "properties": {
-          "description": {
-            "default": "",
-            "description": "参数说明",
-            "maxLength": 512,
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "description": "参数API名",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "required": {
-            "default": true,
-            "description": "是否必填",
-            "title": "Required",
-            "type": "boolean"
-          },
-          "type": {
-            "description": "参数值类型",
-            "enum": [
-              "String",
-              "Integer",
-              "Decimal",
-              "Boolean",
-              "Date",
-              "DateTime"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "type"
-        ],
-        "title": "OntologyActionTypeParameterItem",
-        "type": "object"
-      },
-      "OntologyActionTypeSetPropertyEdit": {
-        "description": "set_property 编辑项：改目标对象属性（write_mode=action_writable/action_created）",
-        "properties": {
-          "operation": {
-            "const": "set_property",
-            "default": "set_property",
-            "description": "编辑操作",
-            "title": "Operation",
-            "type": "string"
-          },
-          "property": {
-            "description": "目标对象属性API名",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Property",
-            "type": "string"
-          },
-          "value": {
-            "$ref": "#/components/schemas/OntologyActionTypeEditValue",
-            "description": "新值来源"
-          }
-        },
-        "required": [
-          "property",
-          "value"
-        ],
-        "title": "OntologyActionTypeSetPropertyEdit",
-        "type": "object"
-      },
-      "OntologyActionTypeTestRunRequest": {
-        "description": "Action Type 试运行请求（只算不写：不落覆盖层、不产生执行记录）",
-        "properties": {
-          "object_key": {
-            "default": "",
-            "description": "目标对象主键；传了才计算 current/proposed 差异与提交条件结果",
-            "maxLength": 512,
-            "title": "Object Key",
-            "type": "string"
-          },
-          "parameters": {
-            "additionalProperties": true,
-            "description": "参数值",
-            "title": "Parameters",
-            "type": "object"
-          }
-        },
-        "title": "OntologyActionTypeTestRunRequest",
-        "type": "object"
-      },
-      "OntologyActionTypeUpsertRequest": {
-        "description": "Action Type 创建/编辑请求（action_type_name 由路径参数携带）",
-        "properties": {
-          "allow_overwrite": {
-            "default": false,
-            "description": "编辑既有活跃 Action Type 时为 True",
-            "title": "Allow Overwrite",
-            "type": "boolean"
-          },
-          "description": {
-            "default": "",
-            "description": "描述",
-            "maxLength": 1024,
-            "title": "Description",
-            "type": "string"
-          },
-          "display_name": {
-            "default": "",
-            "description": "展示名",
-            "maxLength": 128,
-            "title": "Display Name",
-            "type": "string"
-          },
-          "edits": {
-            "description": "编辑定义",
-            "items": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/OntologyActionTypeSetPropertyEdit"
-                },
-                {
-                  "$ref": "#/components/schemas/OntologyActionTypeCreateObjectEdit"
-                },
-                {
-                  "$ref": "#/components/schemas/OntologyActionTypeDeleteObjectEdit"
-                }
-              ]
-            },
-            "minItems": 1,
-            "title": "Edits",
-            "type": "array"
-          },
-          "object_type_name": {
-            "description": "目标对象类型API名",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Object Type Name",
-            "type": "string"
-          },
-          "parameters": {
-            "description": "参数定义",
-            "items": {
-              "$ref": "#/components/schemas/OntologyActionTypeParameterItem"
-            },
-            "minItems": 1,
-            "title": "Parameters",
-            "type": "array"
-          },
-          "status": {
-            "default": "draft",
-            "description": "生命周期状态",
-            "enum": [
-              "draft",
-              "experimental",
-              "certified"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "submission_criteria": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OntologyActionSubmissionCriteria"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "提交条件（为空表示无前置条件）"
-          }
-        },
-        "required": [
-          "object_type_name",
-          "parameters",
-          "edits"
-        ],
-        "title": "OntologyActionTypeUpsertRequest",
-        "type": "object"
-      },
       "OntologyDerivationFilter": {
         "description": "派生属性对端过滤条件（聚合前过滤链接对象）。",
         "properties": {
@@ -2640,23 +2181,6 @@
             "title": "Confirm Destructive",
             "type": "boolean"
           },
-          "conflict_resolution": {
-            "default": "apply_user_edits",
-            "description": "读时冲突解决（对齐 Palantir 两档命名，默认用户编辑胜出）：apply_user_edits=覆盖值恒胜；apply_most_recent_value=比较覆盖生效时间与数据源 timestamp 属性",
-            "enum": [
-              "apply_user_edits",
-              "apply_most_recent_value"
-            ],
-            "title": "Conflict Resolution",
-            "type": "string"
-          },
-          "conflict_timestamp_property": {
-            "default": "",
-            "description": "apply_most_recent_value 时用于比较的 DateTime 属性（必须是绑定到数据源的存储属性）",
-            "maxLength": 128,
-            "title": "Conflict Timestamp Property",
-            "type": "string"
-          },
           "description": {
             "default": "",
             "description": "对象类型描述",
@@ -2691,17 +2215,6 @@
             "minItems": 1,
             "title": "Properties",
             "type": "array"
-          },
-          "write_mode": {
-            "default": "read_only",
-            "description": "写性（对齐 Palantir Edits toggle，默认只读）：read_only=只读；action_writable=允许 Action 覆盖层编辑；action_created=动作对象（无源，仅由 Action 创建）",
-            "enum": [
-              "read_only",
-              "action_writable",
-              "action_created"
-            ],
-            "title": "Write Mode",
-            "type": "string"
           }
         },
         "required": [
@@ -2957,6 +2470,18 @@
             ],
             "title": "Multiplicity",
             "type": "string"
+          },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关系类型归属本体主键；缺省=按起始对象类型推断（名字跨本体多义时必填）",
+            "title": "Ontology Id"
           },
           "to_columns": {
             "description": "目标侧关联列（必须引用对方标识属性）",
@@ -8328,444 +7853,6 @@
         ]
       }
     },
-    "/api/chatdata/admin/meta/ontology/action-types": {
-      "get": {
-        "operationId": "list_ontology_action_types_api_chatdata_admin_meta_ontology_action_types_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "object_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Object Type"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "List Ontology Action Types",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      }
-    },
-    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}": {
-      "delete": {
-        "operationId": "delete_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Delete Ontology Action Type",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      },
-      "get": {
-        "operationId": "get_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Get Ontology Action Type",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      },
-      "put": {
-        "operationId": "upsert_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OntologyActionTypeUpsertRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Upsert Ontology Action Type",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      }
-    },
-    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/execute": {
-      "post": {
-        "operationId": "execute_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__execute_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OntologyActionTypeExecuteRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Execute Ontology Action Type",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      }
-    },
-    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/executions": {
-      "get": {
-        "operationId": "list_ontology_action_type_executions_api_chatdata_admin_meta_ontology_action_types__action_type_name__executions_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "object_key",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Object Key",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "List Ontology Action Type Executions",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      }
-    },
-    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/executions/{execution_id}/revert": {
-      "post": {
-        "operationId": "revert_ontology_action_execution_api_chatdata_admin_meta_ontology_action_types__action_type_name__executions__execution_id__revert_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "execution_id",
-            "required": true,
-            "schema": {
-              "title": "Execution Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Revert Ontology Action Execution",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      }
-    },
-    "/api/chatdata/admin/meta/ontology/action-types/{action_type_name}/test-run": {
-      "post": {
-        "operationId": "test_run_ontology_action_type_api_chatdata_admin_meta_ontology_action_types__action_type_name__test_run_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "action_type_name",
-            "required": true,
-            "schema": {
-              "title": "Action Type Name",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OntologyActionTypeTestRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Test Run Ontology Action Type",
-        "tags": [
-          "ChatData 本体管理（Admin）"
-        ]
-      }
-    },
     "/api/chatdata/admin/meta/ontology/consistency-check": {
       "get": {
         "description": "本体物理来源一致性健康巡检（管理端手动触发）。",
@@ -8823,7 +7910,7 @@
     },
     "/api/chatdata/admin/meta/ontology/modeling/apply-zip": {
       "post": {
-        "description": "摘要锁定后事务化导入；任一对象、绑定或关系失败则整体回滚。",
+        "description": "摘要锁定后事务化导入；任一对象或关系失败则整体回滚。",
         "operationId": "apply_ontology_modeling_archive_api_chatdata_admin_meta_ontology_modeling_apply_zip_post",
         "requestBody": {
           "content": {
@@ -8870,7 +7957,7 @@
     },
     "/api/chatdata/admin/meta/ontology/modeling/preview-zip": {
       "post": {
-        "description": "解析建模 zip 并返回文件所声明数据源组内的物理表/占用/类型/关系校验预览。",
+        "description": "解析建模 zip 并返回本体/对象/关系与语义校验预览；不校验数据源组与物理表。",
         "operationId": "preview_ontology_modeling_archive_api_chatdata_admin_meta_ontology_modeling_preview_zip_post",
         "requestBody": {
           "content": {
@@ -9013,6 +8100,22 @@
               "title": "Object Type Name",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
           }
         ],
         "responses": {
@@ -9058,6 +8161,22 @@
               "title": "Object Type Name",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
           }
         ],
         "responses": {
@@ -9102,6 +8221,22 @@
             "schema": {
               "title": "Object Type Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
             }
           }
         ],
@@ -9439,6 +8574,22 @@
               "title": "Object Type Name",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
           }
         ],
         "requestBody": {
@@ -9496,6 +8647,22 @@
               "title": "Object Type Name",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
           }
         ],
         "requestBody": {
@@ -9552,6 +8719,22 @@
             "schema": {
               "title": "Object Type Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
             }
           }
         ],
@@ -9777,6 +8960,22 @@
               ],
               "title": "To Object Type"
             }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
           }
         ],
         "responses": {
@@ -9824,6 +9023,22 @@
               "title": "Relation Type Name",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
           }
         ],
         "responses": {
@@ -9868,6 +9083,22 @@
             "schema": {
               "title": "Relation Type Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
             }
           }
         ],
@@ -9925,6 +9156,22 @@
             "schema": {
               "title": "Relation Type Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
             }
           }
         ],

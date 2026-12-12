@@ -6,7 +6,6 @@ const apiMocks = vi.hoisted(() => ({
   getAdminOntologies: vi.fn(),
   getAdminOntologyObjectTypes: vi.fn(),
   getAdminOntologyRelationTypes: vi.fn(),
-  getAdminOntologyActionTypes: vi.fn(),
 }))
 
 vi.mock('../../api', async (importOriginal) => ({
@@ -97,10 +96,6 @@ describe('OntologyObjectPanel 左树宽度', () => {
       status: 'success',
       data: { relation_types: [] },
     })
-    apiMocks.getAdminOntologyActionTypes.mockResolvedValue({
-      status: 'success',
-      data: { action_types: [] },
-    })
   })
 
   it('拖动分隔条调整左栏宽度，并支持边界约束与双击复位', async () => {
@@ -140,7 +135,6 @@ describe('OntologyObjectPanel 左树宽度', () => {
 
     expect(apiMocks.getAdminOntologyObjectTypes).toHaveBeenCalledTimes(1)
     expect(apiMocks.getAdminOntologyRelationTypes).toHaveBeenCalledTimes(1)
-    expect(apiMocks.getAdminOntologyActionTypes).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -206,6 +200,74 @@ describe('OntologyObjectPanel 左树宽度', () => {
     await flushPromises()
     await nextTick()
     expect(tree.props('defaultExpandedKeys')).not.toContain(group.row_key)
+    wrapper.unmount()
+  })
+
+  it('跨本体同名对象不误判跨域：关系按端点本体 id 归组', async () => {
+    apiMocks.getAdminOntologies.mockResolvedValue({
+      status: 'success',
+      data: {
+        ontologies: [
+          { id: 2, ontology_name: 'e_commerce1', display_name: '电商本体', description: '' },
+          { id: 19, ontology_name: 'reserve_fund', display_name: '备付金本体', description: '' },
+        ],
+      },
+    })
+    const objectType = (name: string, displayName: string, ontologyId: number) => ({
+      object_type_name: name,
+      display_name: displayName,
+      description: '',
+      status: 'draft',
+      ontology_id: ontologyId,
+      update_time: '',
+      update_by_name: '',
+    })
+    // 两个本体都有 customer：旧本体（2）与新导入本体（19）
+    apiMocks.getAdminOntologyObjectTypes.mockResolvedValue({
+      status: 'success',
+      data: {
+        object_types: [
+          objectType('customer', '客户', 2),
+          objectType('customer', '客户', 19),
+          objectType('order', '订单', 19),
+        ],
+      },
+    })
+    apiMocks.getAdminOntologyRelationTypes.mockResolvedValue({
+      status: 'success',
+      data: {
+        relation_types: [
+          {
+            relation_type_name: 'order_customer',
+            from_object_type_name: 'order',
+            to_object_type_name: 'customer',
+            from_object_type_ontology_id: 19,
+            to_object_type_ontology_id: 19,
+            from_columns: ['customer_id'],
+            to_columns: ['id'],
+            multiplicity: 'many_to_one',
+            from_display_name: '',
+            to_display_name: '',
+            from_verbalize: '',
+            to_verbalize: '',
+            description: '',
+            status: 'draft',
+          },
+        ],
+      },
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const nodes = (
+      wrapper.vm as unknown as {
+        relationTypeNodesByOntology: Map<number | null, { is_cross_ontology: boolean }[]>
+      }
+    ).relationTypeNodesByOntology
+    expect(nodes.get(19)).toHaveLength(1)
+    expect(nodes.get(19)?.[0]?.is_cross_ontology).toBe(false)
+    expect(nodes.get(2)).toBeUndefined()
     wrapper.unmount()
   })
 

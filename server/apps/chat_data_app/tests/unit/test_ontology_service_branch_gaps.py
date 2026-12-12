@@ -59,6 +59,12 @@ class FakeDao:
     async def get_object_type_row_async(self, name, include_deleted=False, **_kwargs):
         return self.object_type
 
+    async def get_object_type_row_scoped_async(self, name, ontology_id):
+        return None
+
+    async def list_object_type_rows_by_name_async(self, name, include_deleted=False):
+        return [self.object_type] if self.object_type else []
+
     async def list_properties_async(self, object_type_id):
         return list(self.properties)
 
@@ -93,7 +99,7 @@ class FakeDao:
     async def list_derivation_properties_async(self):
         return list(self.derivation_refs)
 
-    async def soft_delete_relation_async(self, *_args, **_kwargs):
+    async def soft_delete_relation_by_id_async(self, *_args, **_kwargs):
         return None
 
     async def list_object_type_names_async(self):
@@ -107,6 +113,12 @@ class FakeDao:
 
     async def get_relation_row_async(self, name, include_deleted=False, **_kwargs):
         return self.relation_row
+
+    async def get_relation_row_scoped_async(self, name, ontology_id, include_deleted=False):
+        return self.relation_row
+
+    async def list_relation_rows_by_name_async(self, name, include_deleted=False):
+        return [self.relation_row] if self.relation_row else []
 
     async def upsert_relation_async(self, name, payload, **kwargs):
         return payload
@@ -290,10 +302,10 @@ def test_attach_property_dictionaries_branches(monkeypatch):
 
 def test_ensure_source_table_not_reused():
     service = _svc(conflicts=[])
-    asyncio.run(service._ensure_source_table_not_reused_async("g1", "orders", 7))
+    asyncio.run(service._ensure_source_table_not_reused_async("g1", "orders", 7, None))
     service = _svc(conflicts=[{"object_type_name": "Customer"}])
-    with pytest.raises(OntologyInvalidError, match="已被对象类型 Customer 绑定"):
-        asyncio.run(service._ensure_source_table_not_reused_async("g1", "orders", 7))
+    with pytest.raises(OntologyInvalidError, match="已被本体内对象类型 Customer 绑定"):
+        asyncio.run(service._ensure_source_table_not_reused_async("g1", "orders", 7, None))
 
 
 def test_validate_source_binding_columns_branches():
@@ -306,80 +318,9 @@ def test_validate_source_binding_columns_branches():
     assert normalized == {"order_id": "order_id", "amount": "amount"}
 
 
-def test_validate_write_mode_binding():
-    async def run(existing, payload, binding=None):
-        await _svc(binding=binding)._validate_write_mode_binding(existing, payload)
-
-    asyncio.run(run(None, {"write_mode": "action_created"}))
-    asyncio.run(run({"id": 1}, {"write_mode": "read_only"}))
-    asyncio.run(run({"id": 1}, {"write_mode": "action_created"}))
-    with pytest.raises(OntologyInvalidError, match="不能改为动作对象"):
-        asyncio.run(run({"id": 1}, {"write_mode": "action_created"}, binding={"physical_table": "x"}))
-
-
-def test_validate_conflict_resolution_branches():
-    asyncio.run(_run_conflict({"conflict_resolution": "apply_user_edits"}, []))
-    with pytest.raises(OntologyInvalidError, match="动作对象"):
-        asyncio.run(
-            _run_conflict({"conflict_resolution": "apply_most_recent_value", "write_mode": "action_created"}, [])
-        )
-    with pytest.raises(OntologyInvalidError, match="必须配置 conflict_timestamp_property"):
-        asyncio.run(_run_conflict({"conflict_resolution": "apply_most_recent_value"}, []))
-    with pytest.raises(OntologyInvalidError, match="时间戳属性不存在"):
-        asyncio.run(
-            _run_conflict({"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "ts"}, [])
-        )
-    with pytest.raises(OntologyInvalidError, match="必须是存储属性"):
-        asyncio.run(
-            _run_conflict(
-                {"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "computed"},
-                _props(),
-            )
-        )
-    with pytest.raises(OntologyInvalidError, match="必须为 DateTime"):
-        asyncio.run(
-            _run_conflict(
-                {"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "amount"},
-                _props(),
-            )
-        )
-    asyncio.run(
-        _run_conflict({"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "ts"}, _props())
-    )
-
-
-async def _run_conflict(payload, properties):
-    return S._validate_conflict_resolution(payload, properties)
-
-
-def test_validate_conflict_timestamp_binding():
-    asyncio.run(_run_ts_binding({"conflict_resolution": "apply_user_edits"}, {}))
-    with pytest.raises(OntologyInvalidError, match="必须绑定到数据源列"):
-        asyncio.run(
-            _run_ts_binding(
-                {"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "ts"},
-                {"order_id": "order_id"},
-            )
-        )
-    asyncio.run(
-        _run_ts_binding(
-            {"conflict_resolution": "apply_most_recent_value", "conflict_timestamp_property": "ts"},
-            {"ts": "ts"},
-        )
-    )
-
-
-async def _run_ts_binding(detail, mappings):
-    return S._validate_conflict_timestamp_binding(detail, mappings)
-
-
-def test_set_source_binding_missing_detail_and_action_object(monkeypatch):
+def test_set_source_binding_missing_detail(monkeypatch):
     service = _svc(object_type=None)
     with pytest.raises(OntologyNotFoundError, match="对象类型不存在"):
-        asyncio.run(service.set_source_binding_async("Order", {}))
-
-    service = _svc(object_type={"id": 7, "write_mode": "action_created"})
-    with pytest.raises(OntologyInvalidError, match="动作对象"):
         asyncio.run(service.set_source_binding_async("Order", {}))
 
 
@@ -389,7 +330,7 @@ def test_set_source_binding_integrity_error(monkeypatch):
 
     monkeypatch.setattr(service_module, "get_group_table_async", fake_table)
     dao = FakeDao(
-        object_type={"id": 7, "write_mode": "read_only"},
+        object_type={"id": 7},
         properties=[
             {"property_name": "order_id", "value_type": "String"},
             {"property_name": "amount", "value_type": "Decimal"},
@@ -508,7 +449,7 @@ def test_delete_object_type_paths(monkeypatch):
 
     service = _svc(
         object_type={"id": 7, "status": "experimental"},
-        relations_for_type=[{"relation_type_name": "r"}],
+        relations_for_type=[{"id": 10, "relation_type_name": "r"}],
     )
     monkeypatch.setattr(service, "_ensure_relation_not_referenced_by_derivation", no_ref)
     asyncio.run(service.delete_object_type_async("Order"))
@@ -583,7 +524,7 @@ def test_deprecate_object_type_paths(monkeypatch):
     monkeypatch.setattr(service, "_cascade_relation_statuses", noop)
     result = asyncio.run(
         service._deprecate_object_type(
-            {"object_type_name": "Order"},
+            {"id": 1, "object_type_name": "Order"},
             {
                 "deprecation_reason": "x",
                 "successor_object_type_name": "New",
@@ -608,32 +549,6 @@ def test_require_certifiable_paths(monkeypatch):
     monkeypatch.setattr(service, "get_object_type_async", lambda _n, **_kwargs: detail({"properties": []}))
     with pytest.raises(OntologyInvalidError, match="标识属性"):
         asyncio.run(service._require_certifiable("Order"))
-
-    monkeypatch.setattr(
-        service,
-        "get_object_type_async",
-        lambda _n, **_kwargs: detail(
-            {
-                "properties": [{"property_name": "order_id", "is_identifier": True}],
-                "write_mode": "action_created",
-                "source_binding": {"physical_table": "x"},
-            }
-        ),
-    )
-    with pytest.raises(OntologyInvalidError, match="动作对象必须无源"):
-        asyncio.run(service._require_certifiable("Order"))
-
-    monkeypatch.setattr(
-        service,
-        "get_object_type_async",
-        lambda _n, **_kwargs: detail(
-            {
-                "properties": [{"property_name": "order_id", "is_identifier": True}],
-                "write_mode": "action_created",
-            }
-        ),
-    )
-    asyncio.run(service._require_certifiable("Order"))
 
     monkeypatch.setattr(
         service,
@@ -708,8 +623,9 @@ def test_require_certifiable_paths(monkeypatch):
 
 
 def test_cascade_relation_statuses(monkeypatch):
+    # 级联按对象类型主键执行，不再按名字回查（跨本体同名互不影响）
     service = _svc(object_type=None)
-    asyncio.run(service._cascade_relation_statuses("Order", "", ""))
+    asyncio.run(service._cascade_relation_statuses(1, "", ""))
 
     service = _svc(
         object_type={"id": 1},
@@ -723,7 +639,7 @@ def test_cascade_relation_statuses(monkeypatch):
             3: {},
         },
     )
-    asyncio.run(service._cascade_relation_statuses("Order", "", ""))
+    asyncio.run(service._cascade_relation_statuses(1, "", ""))
     assert ("set_relations_status", (11,), "certified") not in service._dao.calls
     assert ("set_relations_status", (10,), "draft") in service._dao.calls
 
@@ -756,9 +672,7 @@ def test_upsert_relation_rejects_cross_ontology(monkeypatch):
         "validate_relation_payload",
         lambda p: {"from_columns": ["a"], "to_columns": ["b"], "multiplicity": "many_to_one"},
     )
-    monkeypatch.setattr(
-        service, "_resolve_active_object_type", lambda name, **_kw: _async(rows[name])
-    )
+    monkeypatch.setattr(service, "_resolve_active_object_type", lambda name, **_kw: _async(rows[name]))
 
     with pytest.raises(service_module.OntologyInvalidError, match="同一本体"):
         asyncio.run(
@@ -787,9 +701,7 @@ def test_upsert_relation_guards(monkeypatch):
         relation_row={"id": 1, "status": "draft", "from_object_type_id": 1, "to_object_type_id": 2},
     )
     service = S(dao=dao)
-    monkeypatch.setattr(
-        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
-    )
+    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"}))
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
     with pytest.raises(service_module.OntologyAlreadyExistsError, match="关系类型已存在"):
@@ -800,9 +712,7 @@ def test_upsert_relation_guards(monkeypatch):
         asyncio.run(service.upsert_relation_async("r", {}, allow_overwrite=True))
 
     service = S(dao=FakeDao(relation_row=None))
-    monkeypatch.setattr(
-        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
-    )
+    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"}))
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
 
@@ -814,9 +724,7 @@ def test_upsert_relation_guards(monkeypatch):
         asyncio.run(service.upsert_relation_async("r", {}, allow_overwrite=True))
 
     service = S(dao=FakeDao(relation_row=None, objects_by_ids={1: {"object_type_name": "A"}}))
-    monkeypatch.setattr(
-        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
-    )
+    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"}))
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
     with pytest.raises(OntologyStateInvalidError, match="保存后读取失败"):
@@ -825,16 +733,14 @@ def test_upsert_relation_guards(monkeypatch):
     good_dao = FakeDao(objects_by_ids={1: {"object_type_name": "A"}})
     good_dao.upsert_relation_async = lambda name, payload, **_kwargs: _async(payload)
 
-    async def get_relation(name, include_deleted=False, **_kwargs):
+    async def get_relation(name, ontology_id, include_deleted=False):
         if include_deleted:
             return None
         return {"id": 1, "from_object_type_id": 1, "to_object_type_id": 1}
 
-    good_dao.get_relation_row_async = get_relation
+    good_dao.get_relation_row_scoped_async = get_relation
     service = S(dao=good_dao)
-    monkeypatch.setattr(
-        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
-    )
+    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"}))
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
     result = asyncio.run(service.upsert_relation_async("r", {}, allow_overwrite=True))
@@ -919,6 +825,17 @@ def test_resolve_active_object_type_and_deprecated_rejection():
     with pytest.raises(OntologyStateInvalidError, match="废弃对象类型禁止"):
         _svc()._reject_relations_on_deprecated({"status": "deprecated", "object_type_name": "A"}, {"status": "draft"})
     _svc()._reject_relations_on_deprecated({"status": "draft"}, {"status": "experimental"})
+
+
+def test_ensure_relation_same_ontology_strict_compare():
+    """未挂本体与挂了本体不能算同一本体；两端都未挂本体才放行。"""
+    service = _svc()
+    with pytest.raises(OntologyInvalidError, match="同一本体"):
+        service._ensure_relation_same_ontology({"object_type_name": "a"}, {"object_type_name": "b", "ontology_id": 1})
+    service._ensure_relation_same_ontology({"object_type_name": "a"}, {"object_type_name": "b"})
+    service._ensure_relation_same_ontology(
+        {"object_type_name": "a", "ontology_id": 2}, {"object_type_name": "b", "ontology_id": 2}
+    )
 
 
 def test_ensure_relation_not_referenced_by_derivation():
@@ -1191,8 +1108,11 @@ def test_apply_derivation_value_type():
 
 
 def test_attach_object_type_names():
-    dao = FakeDao(objects_by_ids={1: {"object_type_name": "A"}})
+    dao = FakeDao(objects_by_ids={1: {"object_type_name": "A", "ontology_id": 7}})
     relations = [{"from_object_type_id": 1, "to_object_type_id": 2}]
     result = asyncio.run(S(dao=dao)._attach_object_type_names(relations))
     assert result[0]["from_object_type_name"] == "A"
     assert result[0]["to_object_type_name"] == ""
+    # 端点本体按 id 回填：跨本体同名对象不能靠名字反查
+    assert result[0]["from_object_type_ontology_id"] == 7
+    assert result[0]["to_object_type_ontology_id"] is None

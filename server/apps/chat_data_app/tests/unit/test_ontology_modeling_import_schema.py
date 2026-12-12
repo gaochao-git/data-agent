@@ -118,13 +118,6 @@ format: chatdata.ontology-modeling
         ),
         (
             _document().replace(
-                "    identifier_properties: [order_no]",
-                "    write_mode: read_only\n    identifier_properties: [order_no]",
-            ),
-            "write_mode 已移除",
-        ),
-        (
-            _document().replace(
                 "        value_type: String",
                 "        value_type: String\n        physical_column: order_id",
             ),

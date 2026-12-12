@@ -19,9 +19,6 @@ from utils.response import business_response
 
 from ..daos.ontology_dao import OntologyDao
 from ..schema import (
-    OntologyActionTypeExecuteRequest,
-    OntologyActionTypeTestRunRequest,
-    OntologyActionTypeUpsertRequest,
     OntologyObjectSearchRequest,
     OntologyObjectTypeOntologyRequest,
     OntologyObjectTypeStatusRequest,
@@ -41,7 +38,6 @@ from ..services.ontology import (
     ontology_service,
 )
 from ..services.ontology.access_context import OntologyAccessContext
-from ..services.ontology.action_type_service import OntologyActionTypeService
 from ..services.ontology.object_projection import (
     ObjectProjectionError,
     list_object_projection,
@@ -56,7 +52,6 @@ from .dependencies import _get_current_user
 logger = get_logger(__name__)
 
 router = APIRouter(tags=["ChatData 本体管理（Admin）"], responses=JSON_API_RESPONSES)
-_action_type_service = OntologyActionTypeService()
 
 
 def _error_response(e: Exception, fallback_msg: str, fallback_code: ErrorCode) -> JSONResponse:
@@ -362,12 +357,16 @@ async def change_ontology_object_type_status(
 @router.post("/admin/meta/ontology/object-types/{object_type_name}/ontology")
 @_ontology_route("对象类型本体归属变更失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def change_ontology_object_type_ontology(
-    object_type_name: str, payload: OntologyObjectTypeOntologyRequest, request: Request
+    object_type_name: str,
+    payload: OntologyObjectTypeOntologyRequest,
+    request: Request,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_object_type_ontology_async(
         object_type_name,
         payload.ontology_id,
+        source_ontology_id=ontology_id,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
     )
@@ -393,12 +392,18 @@ async def list_ontology_relations(
 @router.put("/admin/meta/ontology/relation-types/{relation_type_name}")
 @_ontology_route("保存本体关系类型失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
 async def upsert_ontology_relation(
-    relation_type_name: str, payload: OntologyRelationTypeUpsertRequest, request: Request
+    relation_type_name: str,
+    payload: OntologyRelationTypeUpsertRequest,
+    request: Request,
+    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
+    body = payload.model_dump(exclude_unset=True)
+    if ontology_id is not None and body.get("ontology_id") is None:
+        body["ontology_id"] = ontology_id
     data = await ontology_service.upsert_relation_async(
         relation_type_name,
-        payload.model_dump(),
+        body,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
         allow_overwrite=payload.allow_overwrite,
@@ -438,110 +443,6 @@ async def change_ontology_relation_status(
         ontology_id=ontology_id,
     )
     return business_response(data=data, msg="状态更新成功")
-
-
-@router.get("/admin/meta/ontology/action-types")
-@_ontology_route("获取 Action Type 列表失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def list_ontology_action_types(request: Request, object_type: str | None = None) -> JSONResponse:
-    _get_current_user(request)
-    data = await _action_type_service.list_action_types_async(object_type or "")
-    return business_response(data={"action_types": data}, msg="获取成功")
-
-
-@router.get("/admin/meta/ontology/action-types/{action_type_name}")
-@_ontology_route("获取 Action Type 详情失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def get_ontology_action_type(action_type_name: str, request: Request) -> JSONResponse:
-    _get_current_user(request)
-    data = await _action_type_service.get_action_type_async(action_type_name)
-    if data is None:
-        return business_response(
-            msg=f"Action Type 不存在: {action_type_name}", code=ErrorCode.CHATDATA_ONTOLOGY_NOT_FOUND, status="error"
-        )
-    return business_response(data=data, msg="获取成功")
-
-
-@router.put("/admin/meta/ontology/action-types/{action_type_name}")
-@_ontology_route("保存 Action Type 失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def upsert_ontology_action_type(
-    action_type_name: str, payload: OntologyActionTypeUpsertRequest, request: Request
-) -> JSONResponse:
-    current_user = _get_current_user(request)
-    data = await _action_type_service.upsert_action_type_async(
-        action_type_name,
-        payload.model_dump(),
-        allow_overwrite=payload.allow_overwrite,
-        operator=str(current_user.user_id or ""),
-        operator_name=str(current_user.username or ""),
-    )
-    return business_response(data=data, msg="保存成功")
-
-
-@router.delete("/admin/meta/ontology/action-types/{action_type_name}")
-@_ontology_route("删除 Action Type 失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def delete_ontology_action_type(action_type_name: str, request: Request) -> JSONResponse:
-    current_user = _get_current_user(request)
-    await _action_type_service.delete_action_type_async(
-        action_type_name, operator=str(current_user.user_id or ""), operator_name=str(current_user.username or "")
-    )
-    return business_response(data={"action_type_name": action_type_name}, msg="删除成功")
-
-
-@router.post("/admin/meta/ontology/action-types/{action_type_name}/test-run")
-@_ontology_route("Action Type 试运行失败，请检查参数", ErrorCode.CHATDATA_ONTOLOGY_INVALID)
-async def test_run_ontology_action_type(
-    action_type_name: str, payload: OntologyActionTypeTestRunRequest, request: Request
-) -> JSONResponse:
-    current_user = _get_current_user(request)
-    data = await _action_type_service.test_run_action_type_async(
-        action_type_name,
-        payload.parameters,
-        object_key=payload.object_key,
-        operator=str(current_user.user_id or ""),
-        operator_name=str(current_user.username or ""),
-    )
-    return business_response(data=data, msg="试运行通过")
-
-
-@router.get("/admin/meta/ontology/action-types/{action_type_name}/executions")
-@_ontology_route("获取 Action 执行记录失败，请稍后重试", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def list_ontology_action_type_executions(
-    action_type_name: str, request: Request, object_key: str = "", limit: int = 50
-) -> JSONResponse:
-    _get_current_user(request)
-    data = await _action_type_service.list_executions_async(action_type_name, object_key=object_key, limit=limit)
-    return business_response(data={"executions": data}, msg="获取成功")
-
-
-@router.post("/admin/meta/ontology/action-types/{action_type_name}/execute")
-@_ontology_route("Action 执行失败，请检查参数与对象状态", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def execute_ontology_action_type(
-    action_type_name: str, payload: OntologyActionTypeExecuteRequest, request: Request
-) -> JSONResponse:
-    current_user = _get_current_user(request)
-    data = await _action_type_service.execute_action_type_async(
-        action_type_name,
-        object_key=payload.object_key,
-        parameters=payload.parameters,
-        operator=str(current_user.user_id or ""),
-        operator_name=str(current_user.username or ""),
-        idempotency_key=payload.idempotency_key,
-        expected_baseline=payload.expected_baseline,
-        conflict_check_level=payload.conflict_check_level,
-    )
-    return business_response(data=data, msg="执行成功")
-
-
-@router.post("/admin/meta/ontology/action-types/{action_type_name}/executions/{execution_id}/revert")
-@_ontology_route("Action 撤销失败，请检查执行状态与操作人", ErrorCode.CHATDATA_ONTOLOGY_OPERATION_FAILED)
-async def revert_ontology_action_execution(action_type_name: str, execution_id: int, request: Request) -> JSONResponse:
-    current_user = _get_current_user(request)
-    data = await _action_type_service.revert_execution_async(
-        action_type_name,
-        execution_id,
-        operator=str(current_user.user_id or ""),
-        operator_name=str(current_user.username or ""),
-    )
-    return business_response(data=data, msg="撤销成功")
 
 
 def _filter_consistency_bundle(bundle: dict, ontology_id: int | None) -> dict:

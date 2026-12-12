@@ -1016,6 +1016,52 @@ def test_object_ontology_reassign(harness, deps_ok):
         asyncio.run(ontology_service.set_object_type_ontology_async("Ghost", None))
 
 
+def test_relation_and_move_scope_isolated_between_ontologies(harness, deps_ok):
+    """同名对象/关系分属不同本体时互不影响：删除、状态、换本体都必须按本体定位。"""
+    ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_b = asyncio.run(ontology_service.upsert_ontology_async("ob", _ontology_payload(display_name="本体B")))
+    ontology_c = asyncio.run(ontology_service.upsert_ontology_async("oc", _ontology_payload(display_name="本体C")))
+    a_id, b_id, c_id = int(ontology_a["id"]), int(ontology_b["id"]), int(ontology_c["id"])
+    for oid in (a_id, b_id):
+        asyncio.run(ontology_service.upsert_object_type_async("Customer", _object_payload(ontology_id=oid)))
+        asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=oid)))
+    relation_payload = {
+        "from_object_type_name": "Order",
+        "to_object_type_name": "Customer",
+        "from_columns": ["order_id"],
+        "to_columns": ["order_id"],
+    }
+    for oid in (a_id, b_id):
+        saved = asyncio.run(
+            ontology_service.upsert_relation_async(
+                "order_customer", {**relation_payload, "ontology_id": oid}, allow_overwrite=True
+            )
+        )
+        assert saved["ontology_id"] == oid
+
+    # 删除 B 的关系不能碰到 A 的同名关系
+    asyncio.run(ontology_service.delete_relation_async("order_customer", ontology_id=b_id))
+    assert len(asyncio.run(ontology_service.list_relations_async(ontology_id=a_id))) == 1
+    assert asyncio.run(ontology_service.list_relations_async(ontology_id=b_id)) == []
+
+    # 重建 B 后，未指定本体且同名多义时必须报错，不能静默取第一行
+    asyncio.run(
+        ontology_service.upsert_relation_async(
+            "order_customer", {**relation_payload, "ontology_id": b_id}, allow_overwrite=True
+        )
+    )
+    with pytest.raises(OntologyInvalidError, match="多个本体下同名"):
+        asyncio.run(ontology_service.delete_relation_async("order_customer"))
+    with pytest.raises(OntologyInvalidError, match="多个本体下同名"):
+        asyncio.run(ontology_service.set_relation_status_async("order_customer", "draft"))
+
+    # 对象参与活跃关系时禁止换本体；同名对象未带源本体时拒绝操作
+    with pytest.raises(OntologyStateInvalidError, match="活跃关系类型"):
+        asyncio.run(ontology_service.set_object_type_ontology_async("Customer", c_id, source_ontology_id=a_id))
+    with pytest.raises(OntologyInvalidError, match="多个本体下同名"):
+        asyncio.run(ontology_service.set_object_type_ontology_async("Customer", c_id))
+
+
 # ---------- 事务原子性 ----------
 
 

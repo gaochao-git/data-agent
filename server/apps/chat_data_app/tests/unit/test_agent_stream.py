@@ -471,7 +471,9 @@ def test_run_chat_data_agent_stream_forwards_unattended_flag(monkeypatch):
         events=[(_FakeMessageChunk(content="ok"), {"langgraph_node": "model"})],
         state=SimpleNamespace(tasks=[], values={}),
     )
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
 
     def create_agent(_runtime_options, **kwargs):
         captured_agent_kwargs.update(kwargs)
@@ -508,7 +510,9 @@ def test_generate_chat_data_stream_enters_agent_when_semantic_config_not_selecte
         events=[(_FakeMessageChunk(content="5+5=10"), {"langgraph_node": "model"})],
         state=SimpleNamespace(tasks=[], values={}),
     )
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
 
     def create_agent(_runtime_options, **kwargs):
         captured_agent_kwargs.update(kwargs)
@@ -565,9 +569,12 @@ def test_generate_chat_data_stream_uses_runtime_snapshot_for_system_prompt(monke
         events=[(_FakeMessageChunk(content="完成"), {"langgraph_node": "model"})],
         state=SimpleNamespace(tasks=[], values={}),
     )
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace",
+        fake_prepare_workspace,
     )
 
     async def fake_ensure_runtime_skills(self):
@@ -645,8 +652,13 @@ def test_generate_chat_data_stream_streams_semantic_retrieval_tool_result(monkey
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -689,11 +701,17 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
     )
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace",
+        fake_prepare_workspace,
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -725,8 +743,13 @@ def test_generate_chat_data_stream_keeps_explicit_query_skill(monkeypatch):
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -777,8 +800,13 @@ def test_generate_chat_data_stream_streams_multiple_semantic_configs_as_tool_res
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -832,8 +860,13 @@ def test_generate_chat_data_stream_streams_retrieval_without_query_plan(monkeypa
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -885,8 +918,13 @@ def test_generate_chat_data_stream_streams_retrieval_without_cross_config_decisi
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -915,8 +953,13 @@ def test_generate_chat_data_stream_uses_selected_config_without_precheck(monkeyp
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -944,8 +987,13 @@ def test_generate_chat_data_stream_keeps_supported_selected_config(monkeypatch):
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -973,8 +1021,13 @@ def test_generate_chat_data_stream_runs_after_user_selects_ambiguous_candidate(m
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1001,8 +1054,13 @@ def test_generate_chat_data_stream_does_not_preblock_selected_config(monkeypatch
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1051,8 +1109,13 @@ def test_generate_chat_data_stream_does_not_block_multiple_semantic_configs(monk
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1103,8 +1166,13 @@ def test_generate_chat_data_stream_does_not_block_cross_config_retrieval(monkeyp
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1150,8 +1218,13 @@ def test_generate_chat_data_stream_emits_tool_message_usage_and_done(monkeypatch
         state=SimpleNamespace(tasks=[], values={"token_usage": {"total_tokens": 12}}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1190,7 +1263,9 @@ def test_generate_chat_data_stream_emits_error_when_graph_fails(monkeypatch):
         return _format_sse("error", {"error": error})
 
     monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream._persist_agent_failure", fake_persist)
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
     monkeypatch.setattr(
         "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
         lambda *_args, **_kwargs: _FakeGraph(raise_on_stream=True),
@@ -1234,9 +1309,12 @@ def test_generate_chat_data_stream_reports_graph_recursion_limit(monkeypatch):
             yield  # pragma: no cover - keeps this an async generator for the stream adapter
 
     monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream._persist_agent_failure", fake_persist)
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: RecursionLimitGraph()
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: RecursionLimitGraph(),
     )
 
     events, failure = asyncio.run(
@@ -1275,9 +1353,12 @@ def test_generate_chat_data_stream_keeps_context_limit_error_actionable(monkeypa
             yield  # pragma: no cover - keeps this an async generator for the stream adapter
 
     monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream._persist_agent_failure", fake_persist)
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: ContextLimitGraph()
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: ContextLimitGraph(),
     )
 
     events, failure = asyncio.run(
@@ -1313,8 +1394,13 @@ def test_generate_chat_data_stream_handles_disconnect_and_cached_tables(monkeypa
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(
@@ -1351,8 +1437,13 @@ def test_generate_chat_data_stream_handles_state_lookup_failure_and_chunk_withou
             (_FakeMessageChunk(content="完成"), {"langgraph_node": "model"}),
         ]
     )
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events, failure = asyncio.run(
         _collect_async_iter_until_failure(

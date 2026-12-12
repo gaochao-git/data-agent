@@ -1380,72 +1380,6 @@ export interface MetaGlobalEnumRef {
 
 // ============ 本体后台管理（移植自 feat/ontology-rebuild） ============
 
-export interface OntologyActionTypeParameter {
-  name: string
-  type: 'String' | 'Integer' | 'Decimal' | 'Boolean' | 'Date' | 'DateTime'
-  required: boolean
-  description: string
-}
-
-export interface OntologyActionTypeEditValue {
-  kind: 'parameter' | 'static'
-  parameter?: string
-  value?: unknown
-}
-
-export interface OntologyActionTypeEdit {
-  operation: 'set_property'
-  property: string
-  value: OntologyActionTypeEditValue
-}
-
-export interface OntologyActionTypeItem {
-  id: number
-  action_type_name: string
-  display_name: string
-  description: string
-  object_type_id: number
-  object_type_name: string
-  parameters: OntologyActionTypeParameter[]
-  edits: OntologyActionTypeEdit[]
-  status: 'draft' | 'experimental' | 'certified'
-  create_time?: string
-  update_time?: string
-  create_by_name?: string
-}
-
-export interface OntologyActionTypePayload {
-  object_type_name: string
-  display_name: string
-  description: string
-  parameters: OntologyActionTypeParameter[]
-  edits: OntologyActionTypeEdit[]
-  status: 'draft' | 'experimental' | 'certified'
-  allow_overwrite?: boolean
-}
-
-export interface OntologyActionExecutionItem {
-  id: number
-  action_type_name: string
-  object_type_id: number
-  object_key: string
-  parameters: Record<string, unknown>
-  edits: Array<Record<string, unknown>>
-  status: 'succeeded' | 'failed' | string
-  error_message: string
-  create_time: string
-  create_by: string
-  create_by_name: string
-}
-
-export interface OntologyActionTypeTestRunResult {
-  action_type_name: string
-  object_type_name: string
-  parameters: Record<string, unknown>
-  edits: Array<OntologyActionTypeEdit & { resolved_value?: unknown }>
-  executed: boolean
-}
-
 // 本体对象实例只读投影
 export interface OntologyObjectInstance {
   object_type: string
@@ -1571,8 +1505,6 @@ export interface OntologyObjectTypeItem {
   display_name: string
   description: string
   status: OntologyObjectTypeStatus
-  // 写性（对齐 Palantir Edits opt-in）：read_only=只读；action_writable=允许 Action 覆盖层编辑；action_created=动作对象（无源）
-  write_mode?: 'read_only' | 'action_writable' | 'action_created'
   // 所属本体（纯导航归属，不约束映射的组）
   ontology_id: number | null
   deprecation_reason: string
@@ -1589,8 +1521,13 @@ export interface OntologyObjectTypeItem {
 export interface OntologyRelationTypeItem {
   id?: number
   relation_type_name: string
+  // 关系类型归属本体（= 起始侧对象类型的本体，后端写入口径）
+  ontology_id?: number | null
   from_object_type_name?: string
   to_object_type_name?: string
+  // 两端对象类型所属本体：名字只在本体内唯一，归组/判跨本体必须用这两个 id
+  from_object_type_ontology_id?: number | null
+  to_object_type_ontology_id?: number | null
   from_columns: string[]
   to_columns: string[]
   multiplicity: 'many_to_one' | 'one_to_one'

@@ -7,10 +7,6 @@ import request from '@/utils/request'
 import { CHATDATA_API_PREFIX } from './constants'
 import type {
   ApiResponse,
-  OntologyActionExecutionItem,
-  OntologyActionTypeItem,
-  OntologyActionTypePayload,
-  OntologyActionTypeTestRunResult,
   OntologyItem,
   OntologyObjectInstance,
   OntologySourceBinding,
@@ -225,81 +221,6 @@ export function searchAdminOntologyObjects(
   })
 }
 
-/** 后台：Action Type 定义列表 */
-export function getAdminOntologyActionTypes(objectType?: string): Promise<ApiResponse<{ action_types: OntologyActionTypeItem[] }>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types`,
-    method: 'get',
-    params: objectType ? { object_type: objectType } : undefined
-  })
-}
-
-/** 后台：Action Type 定义详情 */
-export function getAdminOntologyActionType(name: string): Promise<ApiResponse<OntologyActionTypeItem>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types/${encodeURIComponent(name)}`,
-    method: 'get'
-  })
-}
-
-/** 后台：创建/编辑 Action Type 定义 */
-export function upsertAdminOntologyActionType(
-  name: string,
-  data: OntologyActionTypePayload
-): Promise<ApiResponse<OntologyActionTypeItem>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types/${encodeURIComponent(name)}`,
-    method: 'put',
-    data
-  })
-}
-
-/** 后台：删除 Action Type 定义（软删） */
-export function deleteAdminOntologyActionType(name: string): Promise<ApiResponse<{ action_type_name: string }>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types/${encodeURIComponent(name)}`,
-    method: 'delete'
-  })
-}
-
-/** 后台：试运行 Action Type（只校验参数，不写对象） */
-export function testRunAdminOntologyActionType(
-  name: string,
-  parameters: Record<string, unknown>
-): Promise<ApiResponse<OntologyActionTypeTestRunResult>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types/${encodeURIComponent(name)}/test-run`,
-    method: 'post',
-    data: { parameters }
-  })
-}
-
-/** 后台：Action Type 执行审计（Observability） */
-export function getAdminOntologyActionTypeExecutions(
-  name: string,
-  objectKey = '',
-  limit = 50
-): Promise<ApiResponse<{ executions: OntologyActionExecutionItem[] }>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types/${encodeURIComponent(name)}/executions`,
-    method: 'get',
-    params: { object_key: objectKey || undefined, limit }
-  })
-}
-
-/** 后台：执行 Action Type（写对象覆盖层 + 审计） */
-export function executeAdminOntologyActionType(
-  name: string,
-  objectKey: string,
-  parameters: Record<string, unknown>
-): Promise<ApiResponse<{ execution: Record<string, unknown>; object_type_name: string; object_key: string }>> {
-  return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/action-types/${encodeURIComponent(name)}/execute`,
-    method: 'post',
-    data: { object_key: objectKey, parameters }
-  })
-}
-
 /** 后台：按对象主键读取对象实例（数据库只读投影） */
 export function readAdminOntologyObject(
   objectTypeName: string,
@@ -337,7 +258,6 @@ export function upsertAdminOntologyObjectType(
   data: {
     display_name: string
     description?: string
-    write_mode?: 'read_only' | 'action_writable' | 'action_created'
     ontology_id?: number | null
     properties: OntologyPropertyItem[]
     allow_overwrite?: boolean
@@ -383,23 +303,28 @@ export function changeAdminOntologyObjectTypeStatus(
   })
 }
 
-/** 后台：对象本体归属变更（拖拽换本体窄写路径；ontologyId=null 表示移出本体） */
+/** 后台：对象本体归属变更（拖拽换本体窄写路径；ontologyId=null 表示移出本体）。
+ * `sourceOntologyId` 用于跨本体同名时定位当前行，缺省由后端按名字解析（多义时拒绝）。 */
 export function changeAdminOntologyObjectTypeOntology(
   objectTypeName: string,
-  ontologyId: number | null
+  ontologyId: number | null,
+  sourceOntologyId?: number | null
 ): Promise<ApiResponse<OntologyObjectTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/ontology`,
     method: 'post',
-    data: { ontology_id: ontologyId }
+    data: { ontology_id: ontologyId },
+    params: sourceOntologyId ? { ontology_id: sourceOntologyId } : {}
   })
 }
 
-/** 后台：本体关系列表（keyword 模糊过滤；from_object_type/to_object_type 按对象 API 名过滤） */
+/** 后台：本体关系列表（keyword 模糊过滤；from_object_type/to_object_type 按对象 API 名过滤，
+ * ontology_id 用于跨本体同名时限定本体内） */
 export function getAdminOntologyRelationTypes(params?: {
   keyword?: string
   from_object_type?: string
   to_object_type?: string
+  ontology_id?: number
 }): Promise<ApiResponse<{ relation_types: OntologyRelationTypeItem[] }>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/relation-types`,
@@ -412,6 +337,7 @@ export function getAdminOntologyRelationTypes(params?: {
 export function upsertAdminOntologyRelationType(
   relationTypeName: string,
   data: {
+    ontology_id?: number | null
     from_object_type_name: string
     to_object_type_name: string
     multiplicity?: 'many_to_one' | 'one_to_one'

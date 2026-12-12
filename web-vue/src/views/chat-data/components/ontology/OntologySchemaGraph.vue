@@ -210,6 +210,23 @@ const runAutoLayout = () => {
   }
 }
 
+const resetGraph = () => {
+  // 一键回到刚打开时的状态：重新力导到确定性螺旋种子，再把相机与缩放复位
+  if (layouting.value) return
+  layouting.value = true
+  try {
+    if (useSpatialGraph.value) {
+      spatialCanvasRef.value?.relayout()
+      spatialCanvasRef.value?.resetView()
+    } else {
+      echartsCanvasRef.value?.relayout()
+      echartsCanvasRef.value?.resetView()
+    }
+  } finally {
+    layouting.value = false
+  }
+}
+
 const selectByKey = (name?: string) => {
   if (!name) return
   const object = objects.value.find(item => item.object_type_name === name)
@@ -351,6 +368,11 @@ onBeforeUnmount(() => {
               @click="runAutoLayout"
             >
               <i v-if="!layouting" class="fa-solid fa-wand-magic-sparkles text-[10px]"></i>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="重置视图" placement="bottom">
+            <el-button circle size="small" aria-label="重置视图" @click="resetGraph">
+              <i class="fa-solid fa-rotate-left text-[10px]"></i>
             </el-button>
           </el-tooltip>
           <el-tooltip content="适应画布" placement="bottom">

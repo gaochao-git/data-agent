@@ -8,7 +8,7 @@
  * 本体=纯语义容器，不绑数据源组；对象类型分别绑定数据源组内的物理表或 View；
  * 本体子节点为常驻「对象类型/关系类型」分组锚点。
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TreeInstance } from 'element-plus'
 import {
@@ -17,7 +17,6 @@ import {
   deleteAdminOntologyObjectType,
   getAdminOntologies,
   getAdminOntologyObjectType,
-  getAdminOntologyActionTypes,
   getAdminOntologyObjectTypes,
   getAdminOntologyRelationTypes,
   readAdminOntologyObject
@@ -28,16 +27,12 @@ import type {
   OntologyObjectTypeItem,
   OntologyObjectTypeStatus,
   OntologyPropertyItem,
-  OntologyRelationTypeItem,
-  OntologyActionTypeItem
+  OntologyRelationTypeItem
 } from '../../types'
-import ActionTypeAdminPanel from './ActionTypeAdminPanel.vue'
-import ActionTypeView from './ActionTypeView.vue'
 import OntologyConsistencyDialog from './OntologyConsistencyDialog.vue'
 import OntologyForm from './OntologyForm.vue'
 import OntologyObjectForm from './OntologyObjectForm.vue'
 import OntologyModelingImportDialog from './OntologyModelingImportDialog.vue'
-import ObjectInstanceExplorer from './ObjectInstanceExplorer.vue'
 import OntologySchemaGraph from './OntologySchemaGraph.vue'
 import OntologyRelationForm from './OntologyRelationForm.vue'
 import OntologyStatusDialog from './OntologyStatusDialog.vue'
@@ -97,21 +92,17 @@ const occupiedSourceTables = computed<Record<string, string>>(() => {
   for (const item of allObjects.value) {
     const groupId = item.source_binding?.datasource_group_id || ''
     const table = item.source_binding?.physical_table || ''
-    if (groupId && table) map[`${groupId}::${table}`] = item.object_type_name
+    // 一源一对象类型只在本体内生效：键必须带本体，跨本体同名表不能互相占用
+    if (groupId && table) map[`${ontologyBucketKey(item.ontology_id)}::${groupId}::${table}`] = item.object_type_name
   }
   return map
 })
 const relation_types = ref<OntologyRelationTypeItem[]>([])
-const action_types = ref<OntologyActionTypeItem[]>([])
 
 const loadRelationSources = async () => {
   try {
-    const [relationRes, actionRes] = await Promise.all([
-      getAdminOntologyRelationTypes({}),
-      getAdminOntologyActionTypes()
-    ])
+    const relationRes = await getAdminOntologyRelationTypes({})
     if (relationRes.status === 'success') relation_types.value = relationRes.data?.relation_types || []
-    if (actionRes.status === 'success') action_types.value = actionRes.data?.action_types || []
   } catch (err) {
     console.error('获取本体关系分组数据失败:', err)
   }
@@ -141,6 +132,7 @@ const UNGROUPED_ONTOLOGY = '未归本体'
 // 常驻根节点：展示层锚点（右键新增本体），非数据实体，DB 无层级字段
 const ROOT_ROW_KEY = 'ontology-root'
 const PLACEHOLDER_GROUP_META = [
+  { key: 'actions', label: '动作类型', icon: 'fa-bolt', hint: '动作类型暂未开放' },
   { key: 'shared_properties', label: '共享属性', icon: 'fa-share-nodes' },
   { key: 'interfaces', label: '接口', icon: 'fa-code-branch' },
   { key: 'functions', label: '函数', icon: 'fa-calculator' }
@@ -193,13 +185,6 @@ interface RelationNode {
   is_cross_ontology: boolean
   is_leaf: true
 }
-interface ActionTypeNode {
-  row_key: string
-  kind: 'action_type'
-  action_type: OntologyActionTypeItem
-  is_leaf: true
-}
-/** 对象子树分组节点（属性/映射）：UI 导航原语，非本体层级 */
 interface GroupNode {
   row_key: string
   kind: 'group'
@@ -213,7 +198,7 @@ interface GroupNode {
 interface OntologyGroupNode {
   row_key: string
   kind: 'ontology-group'
-  group: 'object_types' | 'relation_types' | 'action_types' | 'shared_properties' | 'interfaces' | 'functions'
+  group: 'object_types' | 'relation_types' | 'actions' | 'shared_properties' | 'interfaces' | 'functions'
   label: string
   ontology_id: number | null
   children: TreeRow[]
@@ -228,13 +213,14 @@ interface EmptyNode {
   label: string
   is_leaf: true
 }
-type TreeRow = RootNode | OntologyNode | OntologyGroupNode | ObjectNodeData | GroupNode | PropertyNode | RelationNode | ActionTypeNode | EmptyNode
+type TreeRow = RootNode | OntologyNode | OntologyGroupNode | ObjectNodeData | GroupNode | PropertyNode | RelationNode | EmptyNode
 
 // 数据版本号：编入对象节点 key，列表刷新/保存后懒加载缓存整体失效，防止展示脏数据
 const dataVersion = ref(0)
 
 const toObjectNode = (item: OntologyObjectTypeItem): ObjectNodeData => ({
-  row_key: `object:${item.object_type_name}:v${dataVersion.value}`,
+  // 对象名只在本体内唯一：key 必须带本体，否则跨本体同名节点会共用详情/加载状态
+  row_key: `object:${ontologyBucketKey(item.ontology_id)}:${item.object_type_name}:v${dataVersion.value}`,
   kind: 'object_type',
   object_type_name: item.object_type_name,
   display_name: item.display_name,
@@ -247,14 +233,29 @@ const toObjectNode = (item: OntologyObjectTypeItem): ObjectNodeData => ({
   is_leaf: true
 })
 
+// 关系端点所属本体：对象类型名只在本体内唯一，优先用后端按 id 回填的端点本体；
+// 只有历史数据缺失该字段时才退回按名字反查（跨本体同名会取到任意一侧，仅作兜底）
+const relationEndpointOntology = (
+  relation: OntologyRelationTypeItem,
+  side: 'from' | 'to'
+): number | null | undefined => {
+  const explicit =
+    side === 'from' ? relation.from_object_type_ontology_id : relation.to_object_type_ontology_id
+  if (explicit !== undefined) return explicit
+  const name =
+    (side === 'from' ? relation.from_object_type_name : relation.to_object_type_name) || ''
+  return objectTypeOntologyMap.value.get(name)
+}
+
 // 关系按两端对象的本体归组：同域一条；跨域在两端本体各显示一条（同一关系、不同出现位置）
 const relationTypeNodesByOntology = computed(() => {
   const map = new Map<number | null, RelationNode[]>()
   for (const rel of relation_types.value) {
-    const fromOntology = objectTypeOntologyMap.value.get(rel.from_object_type_name || '')
-    const toOntology = objectTypeOntologyMap.value.get(rel.to_object_type_name || '')
+    const fromOntology = relationEndpointOntology(rel, 'from')
+    const toOntology = relationEndpointOntology(rel, 'to')
     if (fromOntology === undefined && toOntology === undefined) continue
-    const isCrossOntology = fromOntology !== undefined && toOntology !== undefined && fromOntology !== toOntology
+    const isCrossOntology =
+      fromOntology !== undefined && toOntology !== undefined && fromOntology !== toOntology
     const buckets = new Set<number | null>()
     if (fromOntology !== undefined) buckets.add(fromOntology)
     if (toOntology !== undefined) buckets.add(toOntology)
@@ -272,23 +273,6 @@ const relationTypeNodesByOntology = computed(() => {
   return map
 })
 
-// 动作类型按目标对象类型所属本体归组（一个动作只改一个对象类型，不跨本体重复）
-const actionTypeNodesByOntology = computed(() => {
-  const map = new Map<number | null, ActionTypeNode[]>()
-  for (const action of action_types.value) {
-    const targetOntology = objectTypeOntologyMap.value.get(action.object_type_name || '')
-    if (targetOntology === undefined) continue
-    if (!map.has(targetOntology)) map.set(targetOntology, [])
-    map.get(targetOntology)!.push({
-      row_key: `action:${ontologyBucketKey(targetOntology)}:${action.action_type_name}`,
-      kind: 'action_type',
-      action_type: action,
-      is_leaf: true
-    })
-  }
-  return map
-})
-
 // 本体子节点=常驻「对象类型/关系类型/动作类型」三个分组锚点（空组保留占位，右键入口始终可用）
 const buildOntologyChildren = (ontologyId: number | null, ontologyObjects: OntologyObjectTypeItem[]): TreeRow[] => {
   const bucket = ontologyBucketKey(ontologyId)
@@ -299,10 +283,6 @@ const buildOntologyChildren = (ontologyId: number | null, ontologyObjects: Ontol
   const relationTypeNodes: TreeRow[] = relationTypeNodesByOntology.value.get(ontologyId) || []
   if (relationTypeNodes.length === 0) {
     relationTypeNodes.push({ row_key: `ontology-group:${bucket}:relation_types:empty`, kind: 'empty', label: '暂无关系类型', is_leaf: true })
-  }
-  const actionTypeNodes: TreeRow[] = actionTypeNodesByOntology.value.get(ontologyId) || []
-  if (actionTypeNodes.length === 0) {
-    actionTypeNodes.push({ row_key: `ontology-group:${bucket}:action_types:empty`, kind: 'empty', label: '暂无动作类型', is_leaf: true })
   }
   return [
     {
@@ -323,22 +303,15 @@ const buildOntologyChildren = (ontologyId: number | null, ontologyObjects: Ontol
       children: relationTypeNodes,
       is_leaf: false
     },
-    {
-      row_key: `ontology-group:${bucket}:action_types`,
-      kind: 'ontology-group',
-      group: 'action_types',
-      label: '动作类型',
-      ontology_id: ontologyId,
-      children: actionTypeNodes,
-      is_leaf: false
-    },
     ...PLACEHOLDER_GROUP_META.map(meta => ({
       row_key: `ontology-group:${bucket}:${meta.key}`,
       kind: 'ontology-group' as const,
       group: meta.key,
       label: meta.label,
       ontology_id: ontologyId,
-      children: [],
+      children: 'hint' in meta
+        ? [{ row_key: `ontology-group:${bucket}:${meta.key}:empty`, kind: 'empty' as const, label: meta.hint, is_leaf: true as const }]
+        : [],
       is_leaf: false as const,
       placeholder: true
     }))
@@ -427,7 +400,6 @@ interface ObjectDetailEntry {
   detail: OntologyObjectTypeItem
   fromRelations: OntologyRelationTypeItem[]
   toRelations: OntologyRelationTypeItem[]
-  actionTypes: OntologyActionTypeItem[]
 }
 
 const treeRef = ref<TreeInstance>()
@@ -440,20 +412,24 @@ const fetchObjectEntry = async (objectNode: ObjectNodeData) => {
   const key = objectNode.row_key
   objectLoadState.value = { ...objectLoadState.value, [key]: 'loading' }
   try {
-    const [detailRes, fromRes, toRes, actionRes] = await Promise.all([
+    const [detailRes, fromRes, toRes] = await Promise.all([
       getAdminOntologyObjectType(objectNode.object_type_name, objectNode.ontology_id),
-      getAdminOntologyRelationTypes({ from_object_type: objectNode.object_type_name }),
-      getAdminOntologyRelationTypes({ to_object_type: objectNode.object_type_name }),
-      getAdminOntologyActionTypes(objectNode.object_type_name)
+      getAdminOntologyRelationTypes({
+        from_object_type: objectNode.object_type_name,
+        ontology_id: objectNode.ontology_id ?? undefined
+      }),
+      getAdminOntologyRelationTypes({
+        to_object_type: objectNode.object_type_name,
+        ontology_id: objectNode.ontology_id ?? undefined
+      })
     ])
     if (
       detailRes.status !== 'success' ||
       !detailRes.data ||
       fromRes.status !== 'success' ||
-      toRes.status !== 'success' ||
-      actionRes.status !== 'success'
+      toRes.status !== 'success'
     ) {
-      const msg = detailRes.msg || fromRes.msg || toRes.msg || actionRes.msg || '获取对象详情失败'
+      const msg = detailRes.msg || fromRes.msg || toRes.msg || '获取对象详情失败'
       ElMessage.error(msg)
       objectLoadState.value = { ...objectLoadState.value, [key]: 'error' }
       return
@@ -461,8 +437,7 @@ const fetchObjectEntry = async (objectNode: ObjectNodeData) => {
     const entry: ObjectDetailEntry = {
       detail: detailRes.data,
       fromRelations: fromRes.data?.relation_types || [],
-      toRelations: toRes.data?.relation_types || [],
-      actionTypes: actionRes.data?.action_types || []
+      toRelations: toRes.data?.relation_types || []
     }
     detailStore.value = { ...detailStore.value, [key]: entry }
     objectLoadState.value = { ...objectLoadState.value, [key]: 'ready' }
@@ -665,22 +640,14 @@ const schemaGraphOntologyLabel = ref('')
 const modelingImportVisible = ref(false)
 const consistencyOntologyId = ref<number | undefined>(undefined)
 const consistencyOntologyLabel = ref('')
-const objectDetailView = ref<'overview' | 'instances'>('overview')
 
 const onNodeClick = (data: TreeRow) => {
-  // 动作类型是写操作资源：点击直接打开管理弹窗，不占右侧对象详情位
-  if (data.kind === 'action_type') {
-    closeOntologyGraph()
-    openActionTypeView(data.action_type)
-    return
-  }
   // 根/对象子树分组/本体分组/空态占位是导航容器或提示节点，点击不改变右侧详情；
   // 本体节点有独立详情卡（否则点击后右侧空白）。
   if (data.kind === 'root' || data.kind === 'group' || data.kind === 'ontology' || data.kind === 'ontology-group' || data.kind === 'empty') return
   closeOntologyGraph()
   selectedNode.value = data
   currentNodeKey.value = data.row_key
-  objectDetailView.value = 'overview'
   if (data.kind === 'object_type') {
     ensureObjectData(data)
   }
@@ -885,6 +852,8 @@ const reload = async () => {
 
 const formVisible = ref(false)
 const formObjectName = ref('')
+// 编辑对象的所属本体：对象类型名只在本体内唯一，跨本体同名的详情/保存必须按本体定位
+const formObjectOntologyId = ref<number | null>(null)
 // 新建对象类型时的预选本体（树右键「新建对象类型」从本体节点发起）
 const formDefaultOntologyId = ref<number | null>(null)
 
@@ -906,29 +875,35 @@ const statusTarget = ref<OntologyObjectTypeItem | null>(null)
 
 const openCreate = (ontologyId: number | null = null) => {
   formObjectName.value = ''
+  formObjectOntologyId.value = null
   formDefaultOntologyId.value = ontologyId
   formVisible.value = true
 }
 
-const openEdit = (objectTypeName: string) => {
+const openEdit = (objectTypeName: string, ontologyId: number | null = null) => {
+  // 同名对象可能分属不同本体：按 (名字, 本体) 定位，避免拿旧本体的同名对象做门禁判断
+  const sameObject = (candidate: OntologyObjectTypeItem) =>
+    candidate.object_type_name === objectTypeName && (candidate.ontology_id ?? null) === ontologyId
   // 右键菜单已置灰，这里兜底防止其他入口（键盘/程序调用）打开 deprecated 对象的编辑表单
-  const item =
-    items.value.find(candidate => candidate.object_type_name === objectTypeName) ||
-    allObjects.value.find(candidate => candidate.object_type_name === objectTypeName)
+  const item = items.value.find(sameObject) || allObjects.value.find(sameObject)
   if (item?.status === 'deprecated') {
     ElMessage.warning('已废弃对象类型为终态不可编辑；如需继续演进，请基于替代对象类型重建')
     return
   }
   formObjectName.value = objectTypeName
+  formObjectOntologyId.value = ontologyId
   formVisible.value = true
 }
 
-const openStatus = (objectTypeName: string) => {
-  const key = Object.keys(detailStore.value).find(candidate => candidate.startsWith(`object:${objectTypeName}:`))
+const openStatus = (objectTypeName: string, ontologyId: number | null = null) => {
+  const prefix = `object:${ontologyBucketKey(ontologyId)}:${objectTypeName}:`
+  const key = Object.keys(detailStore.value).find(candidate => candidate.startsWith(prefix))
+  const sameObject = (candidate: OntologyObjectTypeItem) =>
+    candidate.object_type_name === objectTypeName && (candidate.ontology_id ?? null) === ontologyId
   statusTarget.value =
     (key && detailStore.value[key]?.detail) ||
-    items.value.find(item => item.object_type_name === objectTypeName) ||
-    allObjects.value.find(item => item.object_type_name === objectTypeName) ||
+    items.value.find(sameObject) ||
+    allObjects.value.find(sameObject) ||
     null
   statusDialogVisible.value = true
 }
@@ -1058,7 +1033,11 @@ const onNodeDrop = async (draggingNode: { data: TreeRow }, dropNode: { data: Tre
   if (objectNode.ontology_id === targetOntologyId) return
   const targetLabel = target.kind === 'ontology' ? target.ontology_label : ontologyLabelOf(targetOntologyId)
   try {
-    const res = await changeAdminOntologyObjectTypeOntology(objectNode.object_type_name, targetOntologyId)
+    const res = await changeAdminOntologyObjectTypeOntology(
+      objectNode.object_type_name,
+      targetOntologyId,
+      objectNode.ontology_id
+    )
     if (res.status === 'success') {
       ElMessage.success(
         targetOntologyId == null
@@ -1122,9 +1101,9 @@ const openCtxMenu = (event: MouseEvent, node: TreeRow | null) => {
         label: deprecated ? '编辑对象类型（已废弃不可编辑）' : '编辑对象类型',
         icon: 'fa-pen',
         disabled: deprecated,
-        handler: () => openEdit(node.object_type_name)
+        handler: () => openEdit(node.object_type_name, node.ontology_id)
       },
-      { key: 'status-object', label: '状态迁移', icon: 'fa-arrow-right-arrow-left', handler: () => openStatus(node.object_type_name) },
+      { key: 'status-object', label: '状态迁移', icon: 'fa-arrow-right-arrow-left', handler: () => openStatus(node.object_type_name, node.ontology_id) },
       { key: 'delete-object', label: '删除对象类型', icon: 'fa-trash', danger: true, handler: () => removeObject(node.object_type_name, node.status, node.display_name, node.ontology_id) }
     )
   } else if (node && node.kind === 'ontology-group' && node.group === 'object_types') {
@@ -1132,18 +1111,7 @@ const openCtxMenu = (event: MouseEvent, node: TreeRow | null) => {
     menuItems.push({ key: 'create-object', label: '新建对象类型', icon: 'fa-cube', handler: () => openCreate(node.ontology_id) })
   } else if (node && node.kind === 'ontology-group' && node.group === 'relation_types') {
     // 本体的「关系类型」分组：新建关系类型（两端手选，关系类型是对象类型之间的，不再预选单一对象类型）
-    menuItems.push({ key: 'create-relation', label: '新建关系类型', icon: 'fa-plus', handler: () => relationFormRef.value?.openCreate() })
-  } else if (node && node.kind === 'ontology-group' && node.group === 'action_types') {
-    // 本体的「动作类型」分组：新建动作类型（目标对象在弹窗内选择）
-    menuItems.push({ key: 'create-action-type', label: '新建动作类型', icon: 'fa-bolt', handler: () => void openActionTypeManager('create') })
-  } else if (node && node.kind === 'action_type') {
-    // 动作类型节点：编辑 / 试运行 / 执行 / 删除（复用 ActionTypeAdminPanel 单入口）
-    menuItems.push(
-      { key: 'edit-action-type', label: '编辑动作类型', icon: 'fa-pen', handler: () => void openActionTypeManager('edit', node.action_type) },
-      { key: 'test-action-type', label: '试运行', icon: 'fa-vial', handler: () => void openActionTypeManager('test', node.action_type) },
-      { key: 'execute-action-type', label: '执行', icon: 'fa-play', handler: () => void openActionTypeManager('execute', node.action_type) },
-      { key: 'delete-action-type', label: '删除动作类型', icon: 'fa-trash', danger: true, handler: () => void openActionTypeManager('remove', node.action_type) }
-    )
+    menuItems.push({ key: 'create-relation', label: '新建关系类型', icon: 'fa-plus', handler: () => relationFormRef.value?.openCreate('', node.ontology_id) })
   } else if (node && node.kind === 'relation') {
     // 关系条目节点：编辑 / 状态 / 删除
     menuItems.push(
@@ -1166,36 +1134,9 @@ const openCtxMenu = (event: MouseEvent, node: TreeRow | null) => {
 
 const relationFormRef = ref<InstanceType<typeof OntologyRelationForm> | null>(null)
 
-// ---------- 动作类型管理（树右键/点击 → 复用 ActionTypeAdminPanel 弹窗） ----------
+// ---------- 动作类型（能力暂未开放，仅保留占位文案） ----------
 
-const actionTypeManagerVisible = ref(false)
-const actionTypeViewVisible = ref(false)
-const actionTypeViewTarget = ref<OntologyActionTypeItem | null>(null)
-const actionTypePanelRef = ref<InstanceType<typeof ActionTypeAdminPanel> | null>(null)
-
-type ActionTypeManagerMode = 'create' | 'edit' | 'test' | 'execute' | 'remove'
-
-const openActionTypeManager = async (mode: ActionTypeManagerMode, item: OntologyActionTypeItem | null = null) => {
-  actionTypeManagerVisible.value = true
-  await nextTick()
-  await actionTypePanelRef.value?.ensureLoaded()
-  if (mode === 'create') actionTypePanelRef.value?.openCreate()
-  else if (!item) return
-  else if (mode === 'edit') void actionTypePanelRef.value?.openEdit(item)
-  else if (mode === 'test') actionTypePanelRef.value?.openTest(item)
-  else if (mode === 'execute') actionTypePanelRef.value?.openExecute(item)
-  else actionTypePanelRef.value?.remove(item)
-}
-
-const openActionTypeView = (item: OntologyActionTypeItem) => {
-  actionTypeViewTarget.value = item
-  actionTypeViewVisible.value = true
-}
-
-const onActionTypeViewEdit = (item: OntologyActionTypeItem) => {
-  actionTypeViewVisible.value = false
-  void openActionTypeManager('edit', item)
-}
+const ACTION_TYPE_PLACEHOLDER = '动作类型暂未开放'
 
 const openOntologyConsistency = (node: TreeRow) => {
   if (node.kind !== 'ontology' || node.ontology_id == null) return
@@ -1369,7 +1310,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
                       ? 'fa-cube text-blue-400'
                       : data.group === 'relation_types'
                         ? 'fa-circle-nodes text-violet-400'
-                        : data.group === 'action_types'
+                        : data.group === 'actions'
                           ? 'fa-bolt text-amber-500'
                           : data.group === 'shared_properties'
                             ? 'fa-share-nodes text-slate-400'
@@ -1393,12 +1334,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
                 >
                   {{ ONTOLOGY_STATUS_META[data.status as keyof typeof ONTOLOGY_STATUS_META]?.label || data.status }}
                 </el-tag>
-              </span>
-              <!-- 动作类型节点 -->
-              <span v-else-if="data.kind === 'action_type'" class="flex items-center gap-1.5 py-0.5">
-                <i class="fa-solid fa-bolt text-[10px] text-amber-500"></i>
-                <span class="truncate font-mono text-xs text-slate-800" :title="data.action_type.action_type_name">{{ data.action_type.action_type_name }}</span>
-                <el-tag size="small" type="warning" effect="plain">{{ data.action_type.status }}</el-tag>
               </span>
               <!-- 属性分组节点（带计数） -->
               <span v-else-if="data.kind === 'group'" class="flex items-center gap-1.5 py-0.5">
@@ -1535,26 +1470,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
               <div class="col-span-2">描述：<span class="text-slate-700">{{ selectedNode.description || '-' }}</span></div>
             </div>
             </div>
-            <div class="mb-3 flex items-center gap-1 border-b border-slate-100">
-              <button
-                type="button"
-                class="border-0 bg-transparent px-3 py-2 text-xs"
-                :class="objectDetailView === 'overview' ? 'border-b-2 border-blue-500 font-medium text-blue-600' : 'text-slate-500'"
-                @click="objectDetailView = 'overview'"
-              >
-                Overview
-              </button>
-              <button
-                type="button"
-                class="border-0 bg-transparent px-3 py-2 text-xs"
-                :class="objectDetailView === 'instances' ? 'border-b-2 border-blue-500 font-medium text-blue-600' : 'text-slate-500'"
-                @click="objectDetailView = 'instances'"
-              >
-                对象实例
-              </button>
-            </div>
-
-            <div v-if="objectDetailView === 'overview'">
             <!-- 属性清单 -->
             <div class="mb-1 mt-5 flex items-center gap-2 border-t border-slate-100 pt-4">
               <i class="fa-solid fa-tag text-[10px] text-sky-500"></i>
@@ -1589,33 +1504,13 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             </el-table>
             <div v-else class="py-1 text-xs text-slate-400">暂无属性</div>
 
-            <!-- 动作类型（Object type view · Action types） -->
+            <!-- 动作类型（Object type view · Action types，能力暂未开放） -->
             <div class="mb-1 mt-5 flex items-center gap-2 border-t border-slate-100 pt-4">
               <i class="fa-solid fa-bolt text-[10px] text-amber-500"></i>
               <span class="text-xs font-medium text-slate-600">动作类型</span>
-              <span class="text-xs text-slate-400">{{ (selectedObject.entry.actionTypes || []).length }} 个</span>
             </div>
-            <div v-if="(selectedObject.entry.actionTypes || []).length > 0" class="flex flex-col gap-1.5">
-              <div
-                v-for="action in selectedObject.entry.actionTypes"
-                :key="action.action_type_name"
-                class="rounded border border-slate-100 bg-slate-50/60 px-2 py-1.5"
-              >
-                <div class="flex items-center gap-2">
-                  <span class="font-mono text-xs text-slate-700">{{ action.action_type_name }}</span>
-                  <el-tag size="small" :type="action.status === 'certified' ? 'success' : action.status === 'experimental' ? 'warning' : 'info'" effect="plain">
-                    {{ action.status }}
-                  </el-tag>
-                  <span class="text-[11px] text-slate-400">{{ (action.parameters || []).length }} 个参数 · {{ (action.edits || []).length }} 条编辑</span>
-                  <el-button link size="small" type="primary" class="ml-auto" @click="openActionTypeView(action)">查看</el-button>
-                </div>
-                <div v-if="action.display_name || action.description" class="mt-0.5 text-[11px] text-slate-500">
-                  {{ action.display_name || action.description }}
-                </div>
-              </div>
-            </div>
-            <div v-else class="rounded border border-dashed border-slate-200 bg-slate-50/50 px-3 py-3 text-xs text-slate-400">
-              暂无动作类型；可在左侧「动作类型」分组右键新建。
+            <div class="rounded border border-dashed border-slate-200 bg-slate-50/50 px-3 py-3 text-xs text-slate-400">
+              {{ ACTION_TYPE_PLACEHOLDER }}
             </div>
 
             <!-- 参与关系 -->
@@ -1743,15 +1638,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             <div v-else class="py-1 text-xs text-slate-400">未配置物理表或 View</div>
 
             </div>
-            <ObjectInstanceExplorer
-              v-else
-              :object-type="selectedNode.object_type_name"
-              :object-label="selectedNode.display_name || selectedNode.object_type_name"
-              :initial-meta="selectedObject.entry.detail"
-              :initial-from-relations="selectedObject.entry.fromRelations"
-              :initial-to-relations="selectedObject.entry.toRelations"
-            />
-            </div>
           </template>
         </template>
 
@@ -1851,6 +1737,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
     <OntologyObjectForm
       v-model:visible="formVisible"
       :object-type-name="formObjectName"
+      :object-type-ontology-id="formObjectOntologyId"
       :ontologies="ontologies"
       :default-ontology-id="formDefaultOntologyId"
       :occupied-source-tables="occupiedSourceTables"
@@ -1948,18 +1835,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
       <template #footer>
         <el-button @click="objectPreviewVisible = false">关闭</el-button>
       </template>
-    </el-dialog>
-
-    <!-- 单 Action Type 视图：Overview / Logic / Observability -->
-    <ActionTypeView
-      v-model:visible="actionTypeViewVisible"
-      :action-type="actionTypeViewTarget"
-      @edit="onActionTypeViewEdit"
-    />
-
-    <!-- 动作类型管理：从树分组/节点打开，复用 ActionTypeAdminPanel 定义/试运行/执行 -->
-    <el-dialog v-model="actionTypeManagerVisible" title="动作类型" width="min(1100px, 94vw)" destroy-on-close>
-      <ActionTypeAdminPanel ref="actionTypePanelRef" class="h-[68vh]" @changed="loadRelationSources" />
     </el-dialog>
 
     <!-- 一致性健康巡检弹窗：本体↔语义模型失修清单（手动触发，只读不阻断） -->

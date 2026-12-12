@@ -47,7 +47,6 @@ def _existing(*, status: str = "draft") -> dict[str, Any]:
         "display_name": "订单",
         "description": "销售订单",
         "status": status,
-        "write_mode": "read_only",
         "ontology_id": 7,
         "properties": [
             {
@@ -201,7 +200,6 @@ def test_apply_writes_object_semantics_only(monkeypatch):
     assert [call[0] for call in ontology.calls] == ["object"]
     payload = ontology.calls[0][2]
     assert payload["ontology_id"] == 7
-    assert payload["write_mode"] == "read_only"
     assert [prop["property_name"] for prop in payload["properties"]] == ["order_no", "customer_id"]
     assert "source_binding" not in payload
     assert state["entered"] is True
