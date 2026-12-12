@@ -29,7 +29,7 @@ const visible = computed({
 </script>
 
 <template>
-  <div v-if="inline" class="flex h-full min-h-0 flex-col">
+  <div v-if="inline" class="flex h-full min-h-0 w-full min-w-0 flex-col">
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <ChatDataAdminBody
         variant="page"

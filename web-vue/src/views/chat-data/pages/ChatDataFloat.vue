@@ -404,7 +404,8 @@ const windowStyle = computed(() => ({
 .chatdata-float-body .chatdata-root {
   height: 100% !important;
 }
-.chatdata-float-body .chatdata-root > .flex.overflow-hidden {
+/* 主页面各页签内容容器：把视口高度换算成悬浮窗内容区高度 */
+.chatdata-float-body .chatdata-tab-panel {
   height: calc(100% - 48px) !important;
 }
 

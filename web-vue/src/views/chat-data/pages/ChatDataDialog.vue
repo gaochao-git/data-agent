@@ -85,7 +85,8 @@ const normalizeSize = (value: string | number) => {
 .chatdata-dialog-body .chatdata-root {
   height: 100% !important;
 }
-.chatdata-dialog-body .chatdata-root > .flex.overflow-hidden {
+/* 主页面各页签内容容器：把视口高度换算成弹窗内容区高度 */
+.chatdata-dialog-body .chatdata-tab-panel {
   height: calc(100% - 48px) !important;
 }
 </style>
