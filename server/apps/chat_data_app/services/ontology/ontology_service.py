@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import functools
 import json
 from collections.abc import Callable
@@ -331,14 +330,9 @@ class OntologyService:
             return None
         binding_getter = getattr(self._dao, "get_source_binding_async", None)
         object_type_id = int(data["id"])
-        if callable(binding_getter):
-            properties, binding = await asyncio.gather(
-                self._dao.list_properties_async(object_type_id),
-                binding_getter(object_type_id),
-            )
-        else:
-            properties = await self._dao.list_properties_async(object_type_id)
-            binding = None
+        # 事务内多个 DAO 调用共享同一会话，必须顺序执行：并发会导致「事务内禁止并发使用同一数据库会话」
+        properties = await self._dao.list_properties_async(object_type_id)
+        binding = await binding_getter(object_type_id) if callable(binding_getter) else None
         data["properties"] = properties
         if binding:
             table = await get_group_table_async(

@@ -96,8 +96,6 @@ relations:
 ## 对象文件 `objects/<object>.yaml`
 
 ```yaml
-format: chatdata.ontology-object
-schema_version: 1
 object:
   object_type_name: sales_order
   display_name: 订单
@@ -117,7 +115,7 @@ object:
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `format` / `schema_version` | 是 | 固定 `chatdata.ontology-object` / `1` |
+| `format` / `schema_version` | 否 | 对象文件可省略（省略即按对象文件解析）；主文件必须写 `chatdata.ontology-modeling` / `1` |
 | `object.object_type_name` | 是 | 字母数字下划线，1-128，bundle 内唯一 |
 | `object.display_name` | 是 | ≤128 |
 | `object.description` | 否 | ≤1024 |
@@ -143,6 +141,63 @@ object:
 建模文件只交付业务语义：对象、属性、标识键、标题与关系。数据源组、物理表（或 View）、
 列映射、派生表达式编译都在后台对象编辑中单独配置——导入只负责建立/覆盖业务模型，
 不解析也不校验任何物理来源，因此不需要先对齐表结构，也不需要把库表信息写进文件。
+
+## 本体范式对齐（Palantir Ontology）
+
+平台按 Palantir Ontology 的思路组织业务语义：建模文件只承载其中的静态语义，动作与运行时能力在平台侧配置。
+
+| Palantir 概念 | 平台对应 | 建模文件是否承载 |
+|---|---|---|
+| Ontology | 本体（`ontology.ontology_name`） | 是 |
+| Object Type | 对象类型（一个对象文件） | 是 |
+| Property | 属性（`properties[]`） | 是 |
+| Primary Key | 标识键（`identifier_properties`，支持组合键） | 是 |
+| Title Property | 标题属性（`title_property`） | 是 |
+| Link Type | 关系类型（方向、基数、两端展示名与动词） | 是 |
+| Value Type / Enum | `value_type` 与全局枚举 `enum_ref` | 是 |
+| Function | 仅当前行表达式派生（`derivation`），无跨对象函数 | 部分 |
+| Interface | 平台不支持接口与对象类型继承 | 否 |
+| Action Type | 动作类型（创建/更新/删除对象）在平台动作配置中定义 | 否 |
+| Write-back | 对象写性（只读/可回写/动作创建）由动作配置与对象编辑决定 | 否 |
+| Certified | 对象认证状态，认证后标识键与标题冻结 | 否 |
+
+由此得三条取舍：
+
+1. 只建「有业务身份、会被查询或关联」的对象；状态、类型、渠道这类值域用枚举属性表达，不建对象。
+2. 一条关系只表达一个业务含义，命名用「主对象_动词_从对象」（如 `order_of_customer`），并写两端动词。
+3. 平台没有接口和多对多直接关系：共性靠同名字段对齐；多对多必须建关联对象类型（如 `order_product`），关联对象同样要有标识键。
+
+## 建模方法
+
+### 对象边界
+
+- 一个对象类型对应一类有独立生命周期、能被单独引用与查询的业务实体（订单、客户、产品）。
+- 值是文字、枚举、数值、时间的做属性；只有本身有标识、有属性、能独立被关联的才拆成对象。
+- 明细行有业务身份（行号或组合键）时建对象，否则并入主对象属性。
+
+### 标识键
+
+- 用业务上唯一且稳定的键；没有单一业务键时用组合键（如 `order_id + line_no`），按区分度从高到低排列。
+- 不用可变属性（手机号、邮箱、状态）作标识，也不用 Decimal 或派生属性作标识。
+- 代理键与业务键并存时，用业务键作标识，代理键作普通属性，避免跨环境不一致。
+
+### 关系
+
+- 先定方向与基数：多条明细指向一个主对象用 `many_to_one`；两侧都可能多条说明应建关联对象。
+- `from_columns` / `to_columns` 写对应对象上的标识键或语义等价属性，两侧等长。
+- 只建业务上会走的关系，不为穷举外键建关系；关联对象本身也要参与建模。
+
+### 派生与存储
+
+- 能由当前行算出的（金额 = 单价 × 数量、日期截断）用 `derivation.expression`，不重复落存储属性。
+- 需要跨对象聚合、需要回写、需要在物理层索引查询的，落成存储属性，由物理映射提供。
+- 派生属性不能作标识键、标题，也不能是枚举属性。
+
+### 演进
+
+- 以加为主：新增属性直接加；要改语义时新增属性并在 `description` 标注替代关系，不直接改名。
+- 拆对象属破坏性变更：先新增对象与新关系，等看板、问数口径切换后再下线旧对象。
+- 对象名与关系名在本体内唯一；跨本体可同名，导入按本体整体匹配与覆盖。
 
 ## 建模规则
 
@@ -191,7 +246,7 @@ object:
 
 - 把属性和关系都塞进主文件，用户无法按对象增量维护。
 - `ref` 写成绝对路径或 `../`，导入时被拒绝。
-- 对象文件里漏了 `format: chatdata.ontology-object`，被当成主文件解析。
+- 对象文件里漏了 `object` 键，被当成主文件解析。
 - 标识键用了派生属性或 Decimal 属性。
 - 关系引用了一个没有在 bundle 里定义的对象。
 - 在建模文件里写 `datasource_group_name` / `physical_source` / `physical_column` / `write_mode`，被契约判为「字段已移除」。

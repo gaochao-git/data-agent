@@ -37,6 +37,42 @@ def _document(*extra: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+_MAIN_WITH_REF = """
+format: chatdata.ontology-modeling
+schema_version: 1
+ontology:
+  ontology_name: ecommerce
+  display_name: 电商本体
+objects:
+  - ref: objects/sales_order.yaml
+relations: []
+"""
+
+_OBJECT_WITHOUT_FORMAT = """
+object:
+  object_type_name: sales_order
+  display_name: 订单
+  identifier_properties: [order_no]
+  properties:
+    - property_name: order_no
+      display_name: 订单编号
+      value_type: String
+"""
+
+
+def test_object_file_may_omit_format_and_schema_version():
+    """对象文件由主文件 ref 定位，`format` / `schema_version` 可省略。"""
+    document = parse_modeling_document(_MAIN_WITH_REF, {"objects/sales_order.yaml": _OBJECT_WITHOUT_FORMAT})
+    assert document.objects[0].object_type_name == "sales_order"
+    assert parse_object_document(_OBJECT_WITHOUT_FORMAT).object_type_name == "sales_order"
+
+
+def test_object_file_submitted_as_main_document_is_rejected():
+    """缺少主文件顶层字段时按内容识别为对象文件并拒绝，避免误当建模包解析。"""
+    with pytest.raises(ModelingImportError, match="单个对象文件"):
+        parse_modeling_document(_OBJECT_WITHOUT_FORMAT)
+
+
 def test_parse_valid_document_and_stable_digest():
     first = parse_modeling_document(_document())
     reordered = parse_modeling_document(

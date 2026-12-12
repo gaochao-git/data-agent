@@ -41,9 +41,9 @@ relations:
 
 ## 对象文件骨架
 
+对象文件由主文件的 `ref` 定位，`format` / `schema_version` 可省略；写与不写都按对象文件解析。
+
 ```yaml
-format: chatdata.ontology-object
-schema_version: 1
 object:
   object_type_name: <object_api_name>
   display_name: <对象中文名>
@@ -70,6 +70,8 @@ object:
 
 建模文件只描述业务本体：`datasource_group_name`、`physical_source`、`physical_column`、`write_mode` 都已移除，
 写了会被契约按「字段已移除」拒绝；物理表、列映射与对象写性（只读/可回写）都在后台对象编辑和动作配置中单独设置。
+Palantir Ontology 概念与平台字段的对应、以及对象边界/标识键/关系/派生/演进的建模方法，见 `SKILL.md` 的
+「本体范式对齐」与「建模方法」两节。
 
 ## 平台预览与导入
 
@@ -86,7 +88,7 @@ object:
 
 ## 自检清单
 
-1. 每个对象文件只有一个 `object`，且 `format` 为 `chatdata.ontology-object`。
+1. 每个对象文件只有一个 `object` 键；`format` / `schema_version` 可省略。
 2. 主文件每个 `ref` 都指向已交付的对象文件，路径是相对路径且无 `..`。
 3. 对象名、关系名不重复。
 4. 每个对象的标识键、标题属性都在 `properties` 里，且不是派生属性。

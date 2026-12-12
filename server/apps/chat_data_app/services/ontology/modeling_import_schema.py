@@ -228,10 +228,14 @@ class ImportObjectRef(StrictModel):
 
 
 class OntologyObjectDocument(StrictModel):
-    """单个对象的完整定义文件；一个对象只由一个文件定义。"""
+    """单个对象的完整定义文件；一个对象只由一个文件定义。
 
-    format: Literal["chatdata.ontology-object"]
-    schema_version: Literal[1]
+    对象文件由主文件的 `ref` 定位，不需要自描述类型：`format` / `schema_version` 可省略
+    （省略即按对象文件解析），只有主文件必须显式声明，用于识别建模包入口。
+    """
+
+    format: Literal["chatdata.ontology-object"] = "chatdata.ontology-object"
+    schema_version: Literal[1] = SCHEMA_VERSION
     object: ImportObject
 
 
@@ -428,7 +432,9 @@ def parse_object_document(content: str, *, source: str = "") -> ImportObject:
 
 def _merge_object_refs(payload: dict[str, Any], files: Mapping[str, str]) -> dict[str, Any]:
     """把主文件 objects 中的 ref 展开成对象完整定义；其余条目原样保留。"""
-    if payload.get("format") == OBJECT_FORMAT_NAME:
+    if payload.get("format") == OBJECT_FORMAT_NAME or (
+        "object" in payload and "objects" not in payload
+    ):
         raise ModelingImportError("提交的正文是单个对象文件；主文件必须是 chatdata.ontology-modeling")
     entries = payload.get("objects")
     if not isinstance(entries, list) or not entries:
