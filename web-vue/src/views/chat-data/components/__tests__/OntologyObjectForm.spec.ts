@@ -149,8 +149,6 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
         description: '',
         status: 'draft',
         ontology_id: null,
-        deprecation_reason: '',
-        deprecated_until: '',
         successor_object_type_name: '',
         properties: [
           {
@@ -195,8 +193,6 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
         description: '',
         status: 'draft',
         ontology_id: 19,
-        deprecation_reason: '',
-        deprecated_until: '',
         successor_object_type_name: '',
         properties: [
           {
@@ -238,8 +234,6 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
         description: '',
         status: 'draft',
         ontology_id: 19,
-        deprecation_reason: '',
-        deprecated_until: '',
         successor_object_type_name: '',
         properties: [
           {

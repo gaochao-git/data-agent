@@ -78,8 +78,6 @@ def _object_type_row_to_dict(row: ChatDataOntologyObjectType, *, include_audit: 
         "description": _text(row.description_text),
         "status": _text(row.lifecycle_status),
         "ontology_id": int(row.ontology_id) if row.ontology_id else None,
-        "deprecation_reason": _text(row.deprecation_reason),
-        "deprecated_until": _format_datetime(row.deprecated_until),
         "successor_object_type_name": _text(row.successor_object_type_name),
         "delete_flag": int(row.delete_flag or 0),
     }
@@ -1085,9 +1083,10 @@ class OntologyDao:
         operator_name: str,
     ) -> dict[str, Any]:
         async with session_scope() as session:
+            # 一对象一行：软删行也要查出来复活，否则同名重建后会插出第二行，
+            # 下次删除级联置 delete_flag=1 时撞 uniq_source_binding_object。
             stmt = select(ChatDataOntologySourceBinding).where(
                 ChatDataOntologySourceBinding.object_type_id == object_type_id,
-                ChatDataOntologySourceBinding.delete_flag == 0,
             )
             row = (await session.execute(stmt)).scalars().first()
             if row is None:
@@ -1110,6 +1109,8 @@ class OntologyDao:
                 row.physical_table = physical_table
                 row.source_kind = source_kind
                 row.column_mappings_json = json.dumps(column_mappings, ensure_ascii=False)
+                # 软删行复活：一对象一行，不能新插第二行
+                row.delete_flag = 0
                 row.update_by = operator
                 row.update_by_name = operator_name
             session.add(row)
@@ -1120,3 +1121,39 @@ class OntologyDao:
                 "source_kind": _text(row.source_kind),
                 "column_mappings": column_mappings,
             }
+
+    async def soft_delete_source_binding_by_object_type_async(
+        self, object_type_id: int, update_by: str = "", update_by_name: str = ""
+    ) -> None:
+        """把该对象类型的活跃绑定置 delete_flag=1（删除对象类型时级联释放物理表占用）。"""
+        if int(object_type_id or 0) <= 0:
+            return
+        async with session_scope() as session:
+            await session.execute(
+                update(ChatDataOntologySourceBinding)
+                .where(
+                    ChatDataOntologySourceBinding.object_type_id == int(object_type_id),
+                    ChatDataOntologySourceBinding.delete_flag == 0,
+                )
+                .values(delete_flag=1, update_by=update_by or "", update_by_name=update_by_name or "")
+            )
+
+    async def update_source_binding_ontology_async(
+        self, object_type_id: int, ontology_id: int | None, update_by: str = "", update_by_name: str = ""
+    ) -> None:
+        """同步该对象类型活跃绑定的归属本体（换本体后「一源一对象类型」唯一键跟着走）。"""
+        if int(object_type_id or 0) <= 0:
+            return
+        async with session_scope() as session:
+            await session.execute(
+                update(ChatDataOntologySourceBinding)
+                .where(
+                    ChatDataOntologySourceBinding.object_type_id == int(object_type_id),
+                    ChatDataOntologySourceBinding.delete_flag == 0,
+                )
+                .values(
+                    ontology_id=ontology_id,
+                    update_by=update_by or "",
+                    update_by_name=update_by_name or "",
+                )
+            )

@@ -1329,10 +1329,10 @@ class ChatDataOntology(Base):
 class ChatDataOntologyObjectType(Base):
     """本体对象类型表：对象类型/属性/关系类型三等实体之一（属性一等实体见 Property 表）。
 
-    语义模型绑定独立成映射表 chat_data_ontology_mapping（对齐 ossie
-    概念层/映射层分离，「一源一对象类型」由映射表唯一索引约束），本表只存概念层
-    元数据。主键=标识属性（is_identifier）组合，标题键=is_title 属性，均由属性
-    表表达，本表不冗余存储。ontology_id 指向本体实体（纯导航归属），NULL=未挂本体。
+    物理来源绑定独立成 chat_data_ontology_source_binding（对齐 ossie 概念层/映射层分离，
+    「一源一对象类型」由绑定表唯一索引约束），本表只存概念层元数据。主键=标识属性
+    （is_identifier）组合，标题键=is_title 属性，均由属性表表达，本表不冗余存储。
+    ontology_id 指向本体实体（纯导航归属），NULL=未挂本体。
     """
 
     __tablename__ = "chat_data_ontology_object_type"
@@ -1343,8 +1343,6 @@ class ChatDataOntologyObjectType(Base):
     description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
     lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", server_default="draft")
     ontology_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
-    deprecation_reason: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
-    deprecated_until: Mapped[datetime | None] = mapped_column(DateTime)
     successor_object_type_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
@@ -1444,7 +1442,12 @@ class ChatDataOntologyRelationType(Base):
 
 
 class ChatDataOntologySourceBinding(Base):
-    """对象类型的数据源绑定：直接指向数据源组内的物理表或 View。"""
+    """对象类型的数据源绑定：直接指向数据源组内的物理表或 View。
+
+    ontology_id 为归属本体冗余列（换本体时随对象类型同步改写）：唯一键
+    uniq_source_binding_table 只在本体内成立「一源一对象类型」，跨本体可复用同一张
+    物理表；服务层另按 ontology_id 过滤做占用校验，给出可读冲突原因。
+    """
 
     __tablename__ = "chat_data_ontology_source_binding"
 
@@ -1456,7 +1459,7 @@ class ChatDataOntologySourceBinding(Base):
     physical_table: Mapped[str] = mapped_column(String(256), nullable=False)
     source_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="table", server_default="table")
     column_mappings_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
-    delete_flag: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
@@ -1467,7 +1470,9 @@ class ChatDataOntologySourceBinding(Base):
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("object_type_id", "delete_flag", name="uniq_source_binding_object"),
+        # 一个对象类型只允许一行绑定：软删后复活复用该行（翻回 delete_flag=0），
+        # 避免「删了重建再删」时同 object_type_id 出现两条 delete_flag=1 撞唯一键。
+        UniqueConstraint("object_type_id", name="uniq_source_binding_object"),
         UniqueConstraint(
             "ontology_id",
             "datasource_group_id",
@@ -1475,4 +1480,5 @@ class ChatDataOntologySourceBinding(Base):
             "delete_flag",
             name="uniq_source_binding_table",
         ),
+        Index("idx_source_binding_table", "datasource_group_id", "physical_table", "delete_flag"),
     )

@@ -10,7 +10,6 @@ from __future__ import annotations
 import functools
 import json
 from collections.abc import Callable
-from datetime import datetime
 from typing import Any, cast
 
 from sqlalchemy.exc import IntegrityError
@@ -51,9 +50,7 @@ RELATION_MANUAL_STATUSES = ("draft", "experimental", "certified")
 # 对象类型复活时的状态重置：同名软删行重建视为新建对象类型，废弃字段必须清空。
 _REVIVED_OBJECT_RESET = {
     "status": "draft",
-    "deprecation_reason": "",
     "successor_object_type_name": "",
-    "deprecated_until": None,
 }
 
 
@@ -803,7 +800,7 @@ class OntologyService:
         *,
         ontology_id: int | None = None,
     ) -> None:
-        """删除对象类型（软删）：certified 拒绝；同时软删其映射、属性与参与的关系类型。"""
+        """删除对象类型（软删）：certified 拒绝；同时软删其绑定、属性与参与的关系类型。"""
         existing = await self._resolve_object_type_for_write_async(object_type_name, ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"对象类型不存在: {object_type_name}")
@@ -817,6 +814,8 @@ class OntologyService:
             # 按主键删除：级联不能按名字操作，否则会误删其他本体的同名关系（含未挂本体的历史行）
             await self._dao.soft_delete_relation_by_id_async(int(relation["id"]), operator, operator_name)
         await self._dao.replace_properties_async(int(existing["id"]), [], allow_delete=True)
+        # 绑定必须一起软删：否则已删对象继续占用「同一本体一张表只能绑一个对象类型」的名额
+        await self._dao.soft_delete_source_binding_by_object_type_async(int(existing["id"]), operator, operator_name)
         await self._dao.soft_delete_object_type_async(
             object_type_name, operator, operator_name, ontology_id=existing.get("ontology_id")
         )
@@ -882,6 +881,7 @@ class OntologyService:
         """对象类型本体归属变更（拖拽换本体窄写路径；ontology_id=None 表示移出本体）。
 
         归属变更不动对象类型名/属性/映射，无破坏性；deprecated 对象类型也允许挪归属。
+        活跃绑定的归属本体同步改写（唯一键含 ontology_id），换前先校验目标本体内该表未被占用。
         对象类型名只在本体内唯一：``source_ontology_id`` 用于定位当前归属本体
         （前端从拖拽节点带下来）；缺省且同名多行时直接报错，不静默取第一行。
         参与活跃关系类型的对象类型禁止换本体：关系归属取自起始端本体，
@@ -909,6 +909,7 @@ class OntologyService:
             raise OntologyAlreadyExistsError(
                 f"目标本体下已存在同名对象类型: {object_type_name}，请先重命名或删除目标本体下的同名对象"
             )
+        await self._ensure_binding_movable_to_ontology_async(int(existing["id"]), normalized_ontology_id)
         await self._dao.upsert_object_type_async(
             object_type_name,
             {"ontology_id": normalized_ontology_id},
@@ -917,8 +918,32 @@ class OntologyService:
             update_by=operator,
             update_by_name=operator_name,
         )
+        # 绑定归属跟着对象类型走：否则旧本体的唯一键名额继续被占用，新本体内同表也绑不上
+        await self._dao.update_source_binding_ontology_async(
+            int(existing["id"]), normalized_ontology_id, operator, operator_name
+        )
         refreshed = await self._dao.get_object_type_row_scoped_async(object_type_name, normalized_ontology_id)
         return refreshed or existing
+
+    async def _ensure_binding_movable_to_ontology_async(self, object_type_id: int, ontology_id: int | None) -> None:
+        """换本体前的绑定冲突校验：目标本体内该表已被别的对象类型占用时直接拒绝。
+
+        不依赖唯一键兜底：唯一键只会在写库时抛 IntegrityError，前端拿不到可读原因，
+        且事务回滚前已经动了对象类型行。
+        """
+        binding = await self._dao.get_source_binding_async(object_type_id)
+        if not isinstance(binding, dict):
+            return
+        conflicts = await self._dao.list_source_binding_conflicts_async(
+            _text(binding.get("datasource_group_id")),
+            _text(binding.get("physical_table")),
+            ontology_id=ontology_id,
+            exclude_object_type_id=object_type_id,
+        )
+        if not conflicts:
+            return
+        owner = _text(conflicts[0].get("object_type_name")) or str(conflicts[0].get("object_type_id"))
+        raise OntologyStateInvalidError(f"目标本体下该物理表已被 {owner} 绑定，请先解除其绑定再更换本体")
 
     async def _resolve_object_type_for_write_async(
         self, object_type_name: str, ontology_id: int | None
@@ -936,10 +961,7 @@ class OntologyService:
     async def _deprecate_object_type(
         self, existing: dict[str, Any], payload: dict[str, Any], *, operator: str, operator_name: str
     ) -> dict[str, Any]:
-        """废弃为终态：reason 必填，successor 必须存在且非自身；附期限可选。"""
-        reason = _text(payload.get("deprecation_reason"))
-        if not reason:
-            raise OntologyStateInvalidError("废弃对象类型必须填写废弃原因（deprecation_reason）")
+        """废弃为终态：不要求原因；替代对象类型给出时必须存在且非自身。"""
         successor = _text(payload.get("successor_object_type_name"))
         if successor:
             if successor == _text(existing.get("object_type_name")):
@@ -947,14 +969,11 @@ class OntologyService:
             active_names = await self._dao.list_object_type_names_async()
             if successor not in active_names:
                 raise OntologyNotFoundError(f"替代对象类型不存在: {successor}")
-        deprecated_until = _parse_deprecated_until(payload.get("deprecated_until"))
         await self._dao.upsert_object_type_async(
             _text(existing.get("object_type_name")),
             {
                 "status": "deprecated",
-                "deprecation_reason": reason[:512],
                 "successor_object_type_name": successor,
-                **({"deprecated_until": deprecated_until} if deprecated_until else {}),
             },
             allow_overwrite=True,
             ontology_id=existing.get("ontology_id"),
@@ -1593,22 +1612,3 @@ class OntologyService:
             relation["from_object_type_ontology_id"] = from_obj.get("ontology_id")
             relation["to_object_type_ontology_id"] = to_obj.get("ontology_id")
         return relation_types
-
-
-def _parse_deprecated_until(value: Any) -> datetime | None:
-    """解析废弃期限为 datetime（DB DateTime 列不接受字符串，避免 StatementError）。
-
-    接受 "YYYY-MM-DD HH:MM:SS" 与 "YYYY-MM-DD"（后者补 00:00:00）；格式非法抛
-    OntologyInvalidError，不让非法值落到数据库层。
-    """
-    text = _text(value)
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        pass
-    try:
-        return datetime.strptime(f"{text} 00:00:00", "%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        raise OntologyInvalidError("废弃期限格式非法，支持 YYYY-MM-DD HH:MM:SS 或 YYYY-MM-DD") from None

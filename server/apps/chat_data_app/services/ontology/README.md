@@ -179,13 +179,13 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
 ## 治理门禁与不变量
 
 - 写方法统一用 `transaction_scope` 编排事务（DAO 经 ContextVar 复用同一会话），删除/状态迁移等多步写整体回滚，不产生半成功数据。
-- 破坏性变更（source binding 变更、主键/标题键变更、关系类型连接对象类型/关联列/基数变更、certified 对象类型降级到 experimental/draft）需 `confirm_destructive=true`；certified→deprecated 由必填废弃原因兜底，不在此列。
+- 破坏性变更（source binding 变更、主键/标题键变更、关系类型连接对象类型/关联列/基数变更、certified 对象类型降级到 experimental/draft）需 `confirm_destructive=true`；certified→deprecated 不在此列。
 - certified 冻结：主键组合、标题键、既有属性禁删；certified 对象类型禁止删除（只能 deprecated）。
 - 升级 certified 前置：至少一个标识属性；**source binding 必须非空且覆盖全部标识属性**。
 - 对象类型编辑守护：删除/改名属性、变更主键组合时，若会让既有关系类型的 `from_columns`/`to_columns` 悬空则直接拒绝。
 - 关系类型状态：新建与软删复活一律按两侧对象类型状态取较低者；活跃编辑只降不升（`min(旧状态, 派生状态)`）。手动迁移端点 `POST .../relation-types/{name}/status` 的上限 = 两侧对象类型较低者，deprecated 仅随对象类型级联不可手动迁移。
 - 同名活跃对象类型/关系类型/本体再次创建且未带 `allow_overwrite` → 40073；状态违规 → 40074。
-- `deprecated_until` 服务层解析为 datetime（接受 `YYYY-MM-DD HH:MM:SS` / `YYYY-MM-DD`），非法值 40072；本体 API 名限 64 字符（落库列宽）。
+- 废弃对象类型只接受状态与可选 `successor_object_type_name`（必须存在且非自身），不再要求废弃原因或删除期限；本体 API 名限 64 字符（落库列宽）。
 - 关系类型 `from_columns` 必须引用 from 对象类型已定义属性；`to_columns` 必须引用 to 对象类型标识属性；`one_to_one` 两侧都要求引用标识属性（from 侧以标识属性保证唯一性），多对多走 junction 对象类型。
 - 一致性巡检覆盖物理来源存在性、table/view 类型、属性列映射、属性与物理列类型、关系列和跨数据源关系，详见 `ontology_consistency.py`。
 
@@ -302,7 +302,7 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
 - **搜索过滤**：官方支持 prefix/phrase/full-text/geographic/relative date；我们是 keyword LIKE + 比较/isNull/in + and/or/not。
 - **派生属性类型映射**：官方 count/count_distinct → Long、avg → Double；我们收窄为 Integer/Decimal（六类型集内合理，但超大整数有 JS Number 精度风险）。
 - **派生属性排序护栏**：官方 Workshop 对派生排序限制 200 行；我们的对象查询 limit 上限 100，天然低于该值，但聚合派生排序仍建议加显式上限。
-- **状态生命周期**：官方 active/experimental/deprecated/example + 对象类型 promoted；我们是 draft/experimental/certified/deprecated。官方 deprecated 需废弃原因/删除期限/替代资源，我们目前强制原因，期限与替代可选。
+- **状态生命周期**：官方 active/experimental/deprecated/example + 对象类型 promoted；我们是 draft/experimental/certified/deprecated。官方 deprecated 需废弃原因/删除期限/替代资源，我们只保留替代资源（可选），原因与期限已下线。
 
 ## 命名空间：对象/关系按本体唯一（2026-12-12）
 

@@ -571,7 +571,7 @@ CREATE TABLE `chat_data_ontology_source_binding` (
   `physical_table` varchar(256) NOT NULL COMMENT '物理表或View名',
   `source_kind` varchar(16) NOT NULL DEFAULT 'table' COMMENT '来源类型:table/view',
   `column_mappings_json` text NOT NULL COMMENT '对象属性到物理列映射JSON',
-  `delete_flag` bigint(20) NOT NULL DEFAULT '0' COMMENT '删除标识',
+  `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `create_by` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人',
@@ -579,8 +579,9 @@ CREATE TABLE `chat_data_ontology_source_binding` (
   `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_source_binding_object` (`object_type_id`, `delete_flag`),
-  UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`)
+  UNIQUE KEY `uniq_source_binding_object` (`object_type_id`),
+  UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`),
+  KEY `idx_source_binding_table` (`datasource_group_id`, `physical_table`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData对象类型数据源绑定';
 """
 

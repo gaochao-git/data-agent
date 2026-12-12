@@ -271,18 +271,14 @@ def test_certified_freeze_blocks_key_and_property_change(harness, deps_ok):
 def test_status_deprecation_rules_and_finality(harness, deps_ok):
     asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload()))
     asyncio.run(ontology_service.upsert_object_type_async("Payment", _object_payload()))
-    with pytest.raises(OntologyStateInvalidError, match="废弃原因"):
-        asyncio.run(ontology_service.set_object_type_status_async("Order", "deprecated", {}))
     with pytest.raises(OntologyNotFoundError, match="替代对象类型不存在"):
         asyncio.run(
             ontology_service.set_object_type_status_async(
-                "Order", "deprecated", {"deprecation_reason": "口径迁移", "successor_object_type_name": "Ghost"}
+                "Order", "deprecated", {"successor_object_type_name": "Ghost"}
             )
         )
     asyncio.run(
-        ontology_service.set_object_type_status_async(
-            "Order", "deprecated", {"deprecation_reason": "口径迁移", "successor_object_type_name": "Payment"}
-        )
+        ontology_service.set_object_type_status_async("Order", "deprecated", {"successor_object_type_name": "Payment"})
     )
     with pytest.raises(OntologyStateInvalidError, match="不可逆"):
         asyncio.run(ontology_service.set_object_type_status_async("Order", "draft", {}))
@@ -501,9 +497,7 @@ def test_relation_status_deprecated_final_and_guard(harness, deps_ok):
         )
     )
     asyncio.run(
-        ontology_service.set_object_type_status_async(
-            "Order", "deprecated", {"deprecation_reason": "口径迁移", "successor_object_type_name": "User"}
-        )
+        ontology_service.set_object_type_status_async("Order", "deprecated", {"successor_object_type_name": "User"})
     )
     relation_types = asyncio.run(ontology_service.list_relations_async())
     assert relation_types[0]["status"] == "deprecated"
@@ -671,9 +665,7 @@ def test_injection_bundle_excludes_non_active_relations(harness, deps_ok):
     assert len(bundle["relation_types"]) == 1
     # Order 对象类型废弃 → 级联 deprecated，对象类型与关系类型双双退出目录
     asyncio.run(
-        ontology_service.set_object_type_status_async(
-            "Order", "deprecated", {"deprecation_reason": "口径迁移", "successor_object_type_name": "User"}
-        )
+        ontology_service.set_object_type_status_async("Order", "deprecated", {"successor_object_type_name": "User"})
     )
     bundle = asyncio.run(OntologyDao().load_injection_bundle_async(["cfg-1", "cfg-user"]))
     # Order 退出目录；User 仍 certified 合法保留
@@ -1016,6 +1008,136 @@ def test_object_ontology_reassign(harness, deps_ok):
         asyncio.run(ontology_service.set_object_type_ontology_async("Ghost", None))
 
 
+# ---------- source binding 与对象类型生命周期同步（2026-12-12 补） ----------
+
+
+def _install_source_table(monkeypatch) -> None:
+    """数据源元数据桩：group-1/orders 是可绑定物理表（列满足 order_id 映射）。"""
+
+    async def _get_table(group_id: str, table_name: str):
+        if (group_id, table_name) != ("group-1", "orders"):
+            return None
+        return {
+            "datasource_group_id": group_id,
+            "physical_table": table_name,
+            "source_kind": "table",
+            "columns": [{"name": "order_id", "type": "varchar"}],
+            "column_types": {"order_id": "varchar"},
+            "member_datasource_ids": ["m1"],
+            "member_count": 1,
+        }
+
+    monkeypatch.setattr(ontology_service_module, "get_group_table_async", _get_table)
+
+
+def _binding_payload() -> dict:
+    return {
+        "datasource_group_id": "group-1",
+        "physical_table": "orders",
+        "source_kind": "table",
+        "column_mappings": {"order_id": "order_id"},
+    }
+
+
+def _binding_rows(harness) -> list[tuple[int, int]]:
+    """读库取全部绑定行 (ontology_id, delete_flag)，用于校验同步结果而不依赖服务层读接口。"""
+    from sqlalchemy import select
+
+    from utils.models import ChatDataOntologySourceBinding
+
+    async def fetch():
+        async with harness["session_factory"]() as session:
+            rows = (await session.execute(select(ChatDataOntologySourceBinding))).scalars().all()
+            return [(int(row.ontology_id or 0), int(row.delete_flag or 0)) for row in rows]
+
+    return asyncio.run(fetch())
+
+
+def test_delete_object_type_soft_deletes_source_binding(harness, deps_ok, monkeypatch):
+    """删除对象类型必须级联软删绑定，否则已删对象继续占用本体内该物理表的名额。"""
+    _install_source_table(monkeypatch)
+    ontology = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    oid = int(ontology["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=oid)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=oid))
+    assert _binding_rows(harness) == [(oid, 0)]
+
+    asyncio.run(ontology_service.delete_object_type_async("Order", ontology_id=oid))
+
+    assert _binding_rows(harness) == [(oid, 1)]
+
+
+def test_recreate_then_delete_object_type_keeps_single_binding_row(harness, deps_ok, monkeypatch):
+    """删除→同名重建→重新绑表→再删除：绑定只有一行，第二次级联软删不能撞唯一键。"""
+    _install_source_table(monkeypatch)
+    ontology = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    oid = int(ontology["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=oid)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=oid))
+    asyncio.run(ontology_service.delete_object_type_async("Order", ontology_id=oid))
+    assert _binding_rows(harness) == [(oid, 1)]
+
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=oid)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=oid))
+    assert _binding_rows(harness) == [(oid, 0)]
+
+    asyncio.run(ontology_service.delete_object_type_async("Order", ontology_id=oid))
+    assert _binding_rows(harness) == [(oid, 1)]
+
+
+def test_move_object_type_syncs_source_binding_ontology(harness, deps_ok, monkeypatch):
+    """换本体后绑定归属同步到新本体：唯一键 (ontology_id, group, table, delete_flag) 跟着走。"""
+    _install_source_table(monkeypatch)
+    ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_b = asyncio.run(ontology_service.upsert_ontology_async("ob", _ontology_payload(display_name="本体B")))
+    a_id, b_id = int(ontology_a["id"]), int(ontology_b["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=a_id)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=a_id))
+    assert _binding_rows(harness) == [(a_id, 0)]
+
+    asyncio.run(ontology_service.set_object_type_ontology_async("Order", b_id, source_ontology_id=a_id))
+
+    assert _binding_rows(harness) == [(b_id, 0)]
+    binding = asyncio.run(ontology_service.get_object_type_async("Order", ontology_id=b_id))["source_binding"]
+    assert binding["physical_table"] == "orders"
+
+
+def test_move_object_type_rejected_when_target_ontology_table_taken(harness, deps_ok, monkeypatch):
+    """目标本体内该表已被别的对象绑定：换本体必须显式拒绝且不落库，不靠唯一键抛 500。"""
+    _install_source_table(monkeypatch)
+    ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_b = asyncio.run(ontology_service.upsert_ontology_async("ob", _ontology_payload(display_name="本体B")))
+    a_id, b_id = int(ontology_a["id"]), int(ontology_b["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=a_id)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=a_id))
+    asyncio.run(ontology_service.upsert_object_type_async("Customer", _object_payload(ontology_id=b_id)))
+    asyncio.run(ontology_service.set_source_binding_async("Customer", _binding_payload(), ontology_id=b_id))
+
+    with pytest.raises(OntologyStateInvalidError, match="已被 Customer 绑定"):
+        asyncio.run(ontology_service.set_object_type_ontology_async("Order", b_id, source_ontology_id=a_id))
+
+    # 整体回滚：对象类型仍在 A，绑定归属也未改动
+    assert asyncio.run(ontology_service.get_object_type_async("Order", ontology_id=a_id))["ontology_id"] == a_id
+    assert _binding_rows(harness) == sorted([(a_id, 0), (b_id, 0)])
+
+
+def test_table_freed_after_move_allows_new_binding_in_source_ontology(harness, deps_ok, monkeypatch):
+    """对象换到 B 后，A 内另一个对象可以绑定同一张物理表（A 的名额已释放）。"""
+    _install_source_table(monkeypatch)
+    ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_b = asyncio.run(ontology_service.upsert_ontology_async("ob", _ontology_payload(display_name="本体B")))
+    a_id, b_id = int(ontology_a["id"]), int(ontology_b["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=a_id)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=a_id))
+
+    asyncio.run(ontology_service.set_object_type_ontology_async("Order", b_id, source_ontology_id=a_id))
+    asyncio.run(ontology_service.upsert_object_type_async("Refund", _object_payload(ontology_id=a_id)))
+    saved = asyncio.run(ontology_service.set_source_binding_async("Refund", _binding_payload(), ontology_id=a_id))
+
+    assert saved["physical_table"] == "orders"
+    assert sorted(_binding_rows(harness)) == sorted([(a_id, 0), (b_id, 0)])
+
+
 def test_relation_and_move_scope_isolated_between_ontologies(harness, deps_ok):
     """同名对象/关系分属不同本体时互不影响：删除、状态、换本体都必须按本体定位。"""
     ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
@@ -1113,17 +1235,15 @@ def test_object_revival_after_deprecation_resets_zombie_fields(harness, deps_ok)
         ontology_service.set_object_type_status_async(
             "Order",
             "deprecated",
-            {"deprecation_reason": "口径迁移", "successor_object_type_name": "User", "deprecated_until": "2027-01-01"},
+            {"successor_object_type_name": "User"},
         )
     )
-    assert deprecated["deprecated_until"] == "2027-01-01 00:00:00"
+    assert deprecated["successor_object_type_name"] == "User"
     asyncio.run(ontology_service.delete_object_type_async("Order"))
-    # 同名重建 = 新对象类型：废弃状态/原因/替代对象类型/期限全部重置，不能复辟成不可编辑僵尸
+    # 同名重建 = 新对象类型：废弃状态与替代对象类型全部重置，不能复辟成不可编辑僵尸
     revived = asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload()))
     assert revived["status"] == "draft"
-    assert revived["deprecation_reason"] == ""
     assert revived["successor_object_type_name"] == ""
-    assert revived["deprecated_until"] == ""
     # 复活后可正常编辑（不是废弃终态）
     edited = asyncio.run(
         ontology_service.upsert_object_type_async("Order", _object_payload(display_name="订单新"), allow_overwrite=True)
@@ -1300,31 +1420,17 @@ def test_edit_blocked_when_identifier_change_breaks_to_columns(harness, deps_ok)
 # ---------- 其他 P2 ----------
 
 
-def test_deprecated_until_parse_and_invalid(harness, deps_ok):
+def test_deprecate_object_type_without_reason(harness, deps_ok):
+    """废弃不再要求废弃原因/删除期限：只给替代对象类型即可落库为终态 deprecated。"""
     asyncio.run(ontology_service.upsert_object_type_async("User", _object_payload()))
     asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload()))
-    with pytest.raises(OntologyInvalidError, match="废弃期限"):
-        asyncio.run(
-            ontology_service.set_object_type_status_async(
-                "Order",
-                "deprecated",
-                {
-                    "deprecation_reason": "口径迁移",
-                    "successor_object_type_name": "User",
-                    "deprecated_until": "2027/01/01",
-                },
-            )
-        )
-    # 非法值被拒绝后对象类型保持原状态
-    assert asyncio.run(ontology_service.get_object_type_async("Order"))["status"] == "draft"
     saved = asyncio.run(
-        ontology_service.set_object_type_status_async(
-            "Order",
-            "deprecated",
-            {"deprecation_reason": "口径迁移", "successor_object_type_name": "User", "deprecated_until": "2027-01-01"},
-        )
+        ontology_service.set_object_type_status_async("Order", "deprecated", {"successor_object_type_name": "User"})
     )
-    assert saved["deprecated_until"] == "2027-01-01 00:00:00"
+    assert saved["status"] == "deprecated"
+    assert saved["successor_object_type_name"] == "User"
+    with pytest.raises(OntologyStateInvalidError, match="不可逆"):
+        asyncio.run(ontology_service.set_object_type_status_async("Order", "draft", {}))
 
 
 def test_ontology_name_length_limit(harness, deps_ok):

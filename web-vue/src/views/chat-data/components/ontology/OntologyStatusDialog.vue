@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * 本体对象类型状态迁移弹窗：升级（draft→experimental→certified）/ 降级 / 废弃。
- * 废弃为终态不可逆：必填原因，可选替代对象类型与删除期限；certified 降级解除
- * 冻结保护，提交前二次确认并携带 confirm_destructive；认证前置条件（≥1 标识
- * 属性 + 物理来源绑定覆盖标识属性）由后端校验，这里做基础提示。
+ * 废弃为终态不可逆：可选替代对象类型；certified 降级解除冻结保护，提交前二次
+ * 确认并携带 confirm_destructive；认证前置条件（≥1 标识属性 + 物理来源绑定
+ * 覆盖标识属性）由后端校验，这里做基础提示。
  */
 import { computed, ref, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -25,8 +25,6 @@ const visible = defineModel<boolean>('visible', { default: false })
 
 const saving = ref(false)
 const targetStatus = ref<OntologyObjectTypeStatus>('experimental')
-const deprecationReason = ref('')
-const deprecatedUntil = ref('')
 const successorName = ref('')
 
 const currentStatus = computed<OntologyObjectTypeStatus>(() => (props.object?.status as OntologyObjectTypeStatus) || 'draft')
@@ -44,8 +42,6 @@ const successorOptions = computed(() => props.object_types.filter(item => item.o
 
 watch(visible, value => {
   if (!value) return
-  deprecationReason.value = ''
-  deprecatedUntil.value = ''
   successorName.value = ''
   // 默认目标：按当前状态给出升级下一档
   targetStatus.value = currentStatus.value === 'draft' ? 'experimental' : currentStatus.value === 'experimental' ? 'certified' : 'experimental'
@@ -53,10 +49,6 @@ watch(visible, value => {
 
 const confirmStatus = async () => {
   const target = targetStatus.value
-  if (isDeprecating.value && !deprecationReason.value.trim()) {
-    ElMessage.warning('废弃对象类型必须填写废弃原因')
-    return
-  }
   // 废弃为终态不可逆：提交前再做一次独立确认，避免手滑点错目标状态（后端无法回滚）
   if (isDeprecating.value) {
     try {
@@ -86,8 +78,6 @@ const confirmStatus = async () => {
   try {
     const res = await changeAdminOntologyObjectTypeStatus(props.object!.object_type_name, {
       status: target,
-      deprecation_reason: isDeprecating.value ? deprecationReason.value.trim() : undefined,
-      deprecated_until: isDeprecating.value && deprecatedUntil.value ? deprecatedUntil.value : undefined,
       successor_object_type_name: isDeprecating.value && successorName.value ? successorName.value : undefined,
       confirm_destructive: isCertifiedDowngrade ? true : undefined
     })
@@ -115,9 +105,7 @@ const confirmStatus = async () => {
 
     <div v-if="currentStatus === 'deprecated'" class="rounded-lg border border-red-100 bg-red-50 p-3 text-xs leading-5 text-red-600">
       <p class="font-medium"><i class="fa-solid fa-triangle-exclamation mr-1"></i>deprecated 为终态且不可逆</p>
-      <p v-if="object?.deprecation_reason" class="mt-1">废弃原因：{{ object.deprecation_reason }}</p>
       <p v-if="object?.successor_object_type_name" class="mt-0.5">替代对象类型：{{ object.successor_object_type_name }}</p>
-      <p v-if="object?.deprecated_until" class="mt-0.5">删除期限：{{ object.deprecated_until }}</p>
       <p class="mt-1">如需继续演进，请基于替代对象类型重建。</p>
     </div>
 
@@ -159,10 +147,6 @@ const confirmStatus = async () => {
             废弃为终态且不可逆，请谨慎操作。关系类型状态将随对象类型自动级联为废弃。
           </div>
           <div>
-            <div class="mb-1 text-xs text-slate-500">废弃原因（必填）</div>
-            <el-input v-model="deprecationReason" size="small" maxlength="512" placeholder="如：已被新的对象类型替代" />
-          </div>
-          <div>
             <div class="mb-1 text-xs text-slate-500">替代对象类型（可选，需已存在）</div>
             <el-select
               v-model="successorName"
@@ -180,17 +164,6 @@ const confirmStatus = async () => {
                 :value="item.object_type_name"
               />
             </el-select>
-          </div>
-          <div>
-            <div class="mb-1 text-xs text-slate-500">删除期限（可选）</div>
-            <el-date-picker
-              v-model="deprecatedUntil"
-              type="datetime"
-              size="small"
-              value-format="YYYY-MM-DD HH:mm:ss"
-              placeholder="YYYY-MM-DD HH:mm:ss"
-              class="!w-full"
-            />
           </div>
         </template>
       </div>

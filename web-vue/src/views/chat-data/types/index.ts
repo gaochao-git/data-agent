@@ -1507,8 +1507,6 @@ export interface OntologyObjectTypeItem {
   status: OntologyObjectTypeStatus
   // 所属本体（纯导航归属，不约束映射的组）
   ontology_id: number | null
-  deprecation_reason: string
-  deprecated_until: string
   successor_object_type_name: string
   source_binding?: OntologySourceBinding | null
   properties?: OntologyPropertyItem[]

@@ -345,7 +345,7 @@ GET  /api/chatdata/admin/meta/datasets/shipments/semantic-links?datasource_group
 PUT  /api/chatdata/admin/meta/datasets/{dataset}/semantic-links/{semantic_config_id}
 DEL  /api/chatdata/admin/meta/datasets/{dataset}/semantic-links/{semantic_config_id}
 GET  /api/chatdata/admin/meta/ontology/object-types/{name}
-POST /api/chatdata/admin/meta/ontology/object-types/{name}/status      # body: {status, confirm_destructive?, deprecation_reason?}
+POST /api/chatdata/admin/meta/ontology/object-types/{name}/status      # body: {status, confirm_destructive?, successor_object_type_name?}
 ```
 
 ### 8.4 日志

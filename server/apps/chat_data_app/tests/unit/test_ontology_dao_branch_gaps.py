@@ -67,8 +67,6 @@ def _object_type_row(**overrides):
         "description_text": "订单对象",
         "lifecycle_status": "certified",
         "ontology_id": 9,
-        "deprecation_reason": "",
-        "deprecated_until": None,
         "successor_object_type_name": "",
         "delete_flag": 0,
         "create_time": None,

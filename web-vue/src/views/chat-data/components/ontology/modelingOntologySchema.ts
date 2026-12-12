@@ -95,8 +95,6 @@ const buildObject = (raw: unknown): OntologyObjectTypeItem | null => {
     description: asText(object.description),
     status: 'draft',
     ontology_id: null,
-    deprecation_reason: '',
-    deprecated_until: '',
     successor_object_type_name: '',
     properties: buildProperties(object),
   }

@@ -2127,20 +2127,6 @@
             "title": "Confirm Destructive",
             "type": "boolean"
           },
-          "deprecated_until": {
-            "default": "",
-            "description": "废弃删除期限（YYYY-MM-DD HH:MM:SS），可选",
-            "maxLength": 19,
-            "title": "Deprecated Until",
-            "type": "string"
-          },
-          "deprecation_reason": {
-            "default": "",
-            "description": "废弃原因，status=deprecated 时必填",
-            "maxLength": 512,
-            "title": "Deprecation Reason",
-            "type": "string"
-          },
           "status": {
             "description": "目标状态",
             "enum": [

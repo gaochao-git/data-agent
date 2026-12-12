@@ -12,8 +12,6 @@ const objectType = (name: string, displayName: string): OntologyObjectTypeItem =
   description: '',
   status: 'certified',
   ontology_id: 1,
-  deprecation_reason: '',
-  deprecated_until: '',
   successor_object_type_name: ''
 })
 

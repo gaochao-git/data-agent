@@ -132,6 +132,12 @@ class FakeDao:
     async def soft_delete_object_type_async(self, *_args, **_kwargs):
         return None
 
+    async def soft_delete_source_binding_by_object_type_async(self, object_type_id, update_by, update_by_name):
+        self.calls.append(("soft_delete_source_binding", object_type_id))
+
+    async def update_source_binding_ontology_async(self, object_type_id, ontology_id, update_by, update_by_name):
+        self.calls.append(("update_source_binding_ontology", object_type_id, ontology_id))
+
     async def replace_properties_async(self, *_args, **_kwargs):
         return None
 
@@ -496,13 +502,11 @@ def test_set_object_type_ontology_paths(monkeypatch):
 
 def test_deprecate_object_type_paths(monkeypatch):
     service = _svc()
-    with pytest.raises(OntologyStateInvalidError, match="必须填写废弃原因"):
-        asyncio.run(service._deprecate_object_type({"object_type_name": "Order"}, {}, operator="", operator_name=""))
     with pytest.raises(OntologyStateInvalidError, match="不能是对象类型自身"):
         asyncio.run(
             service._deprecate_object_type(
                 {"object_type_name": "Order"},
-                {"deprecation_reason": "x", "successor_object_type_name": "Order"},
+                {"successor_object_type_name": "Order"},
                 operator="",
                 operator_name="",
             )
@@ -511,7 +515,7 @@ def test_deprecate_object_type_paths(monkeypatch):
         asyncio.run(
             service._deprecate_object_type(
                 {"object_type_name": "Order"},
-                {"deprecation_reason": "x", "successor_object_type_name": "New"},
+                {"successor_object_type_name": "New"},
                 operator="",
                 operator_name="",
             )
@@ -525,11 +529,7 @@ def test_deprecate_object_type_paths(monkeypatch):
     result = asyncio.run(
         service._deprecate_object_type(
             {"id": 1, "object_type_name": "Order"},
-            {
-                "deprecation_reason": "x",
-                "successor_object_type_name": "New",
-                "deprecated_until": "2099-01-01",
-            },
+            {"successor_object_type_name": "New"},
             operator="",
             operator_name="",
         )

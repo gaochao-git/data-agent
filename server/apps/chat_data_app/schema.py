@@ -1049,8 +1049,6 @@ class OntologyObjectTypeStatusRequest(BaseModel):
     """本体对象类型状态迁移请求"""
 
     status: Literal["draft", "experimental", "certified", "deprecated"] = Field(..., description="目标状态")
-    deprecation_reason: str = Field(default="", max_length=512, description="废弃原因，status=deprecated 时必填")
-    deprecated_until: str = Field(default="", max_length=19, description="废弃删除期限（YYYY-MM-DD HH:MM:SS），可选")
     successor_object_type_name: str = Field(default="", max_length=128, description="替代对象类型API名，可选但必须存在")
     confirm_destructive: bool = Field(
         default=False,

@@ -288,8 +288,6 @@ export function changeAdminOntologyObjectTypeStatus(
   objectTypeName: string,
   data: {
     status: OntologyObjectTypeStatus
-    deprecation_reason?: string
-    deprecated_until?: string
     successor_object_type_name?: string
     confirm_destructive?: boolean
   },

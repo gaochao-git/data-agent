@@ -269,7 +269,7 @@ ALTER TABLE `chat_data_project_member`
 
 ### 本体完整建表
 
-以下 10 张表按全新环境首次创建整理，直接使用最终结构。新环境只执行本节 `CREATE TABLE`，
+以下 5 张表按全新环境首次创建整理，直接使用最终结构。新环境只执行本节 `CREATE TABLE`，
 不执行任何本体历史升级语句。
 
 ```sql
@@ -296,8 +296,6 @@ CREATE TABLE `chat_data_ontology_object_type` (
   `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '对象类型描述',
   `lifecycle_status` varchar(16) NOT NULL DEFAULT 'draft' COMMENT '生命周期: draft/experimental/certified/deprecated',
   `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体',
-  `deprecation_reason` varchar(512) NOT NULL DEFAULT '' COMMENT '废弃原因，status=deprecated 时有效',
-  `deprecated_until` datetime DEFAULT NULL COMMENT '废弃删除期限，status=deprecated 时有效',
   `successor_object_type_name` varchar(128) NOT NULL DEFAULT '' COMMENT '替代对象类型API名，status=deprecated 时有效',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -379,8 +377,9 @@ CREATE TABLE `chat_data_ontology_source_binding` (
   `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_source_binding_object` (`object_type_id`, `delete_flag`),
-  UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`)
+  UNIQUE KEY `uniq_source_binding_object` (`object_type_id`),
+  UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`),
+  KEY `idx_source_binding_table` (`datasource_group_id`, `physical_table`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData对象类型物理表/View绑定';
 ```
 
