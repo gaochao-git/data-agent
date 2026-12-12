@@ -891,7 +891,10 @@ class OntologyService:
                 _text(relation.get("relation_type_name")), "随对象类型删除"
             )
             await self._dao.soft_delete_relation_async(
-                _text(relation.get("relation_type_name")), operator, operator_name
+                _text(relation.get("relation_type_name")),
+                operator,
+                operator_name,
+                ontology_id=existing.get("ontology_id"),
             )
         await self._dao.replace_properties_async(int(existing["id"]), [], allow_delete=True)
         await self._dao.soft_delete_object_type_async(
@@ -1106,8 +1109,13 @@ class OntologyService:
         """
         name = validator.validate_api_name(relation_type_name, "关系类型API名")
         fields = validator.validate_relation_payload(payload)
-        from_object_type = await self._resolve_active_object_type(payload.get("from_object_type_name"))
-        to_object_type = await self._resolve_active_object_type(payload.get("to_object_type_name"))
+        from_object_type = await self._resolve_active_object_type(
+            payload.get("from_object_type_name"), ontology_id=payload.get("ontology_id")
+        )
+        to_object_type = await self._resolve_active_object_type(
+            payload.get("to_object_type_name"), ontology_id=payload.get("ontology_id")
+        )
+        self._ensure_relation_same_ontology(from_object_type, to_object_type)
         self._reject_relations_on_deprecated(from_object_type, to_object_type)
         await self._validate_relation_from_columns(from_object_type, fields["from_columns"], fields["multiplicity"])
         await self._validate_relation_columns(to_object_type, fields["to_columns"])
@@ -1246,12 +1254,25 @@ class OntologyService:
         if not payload.get("confirm_destructive"):
             raise OntologyStateInvalidError(f"{action}属于破坏性变更，需显式确认（confirm_destructive=true）")
 
-    async def _resolve_active_object_type(self, object_type_name: Any) -> dict[str, Any]:
+    async def _resolve_active_object_type(
+        self, object_type_name: Any, *, ontology_id: int | None = None
+    ) -> dict[str, Any]:
         name = validator.validate_api_name(object_type_name, "关系类型连接对象类型API名")
-        detail = await self._dao.get_object_type_row_async(name)
+        detail = await self._dao.get_object_type_row_async(name, ontology_id=ontology_id)
         if detail is None:
             raise OntologyNotFoundError(f"关系类型连接对象类型不存在: {name}")
         return detail
+
+    @staticmethod
+    def _ensure_relation_same_ontology(
+        from_object_type: dict[str, Any], to_object_type: dict[str, Any]
+    ) -> None:
+        """对象类型名只在本体内唯一：关系两端必须落在同一本体，禁止跨本体连线。"""
+        if int(from_object_type.get("ontology_id") or 0) != int(to_object_type.get("ontology_id") or 0):
+            raise OntologyInvalidError(
+                f"关系类型两端对象类型必须属于同一本体: "
+                f"{from_object_type.get('object_type_name')} / {to_object_type.get('object_type_name')}"
+            )
 
     def _reject_relations_on_deprecated(self, from_object_type: dict[str, Any], to_object_type: dict[str, Any]) -> None:
         for obj in (from_object_type, to_object_type):

@@ -743,6 +743,31 @@ def test_list_relations_filters():
     assert len(by_both) == 1
 
 
+def test_upsert_relation_rejects_cross_ontology(monkeypatch):
+    """对象名只在本体内唯一：关系两端分属不同本体时必须拒绝，避免跨本体连线。"""
+    rows = {
+        "a": {"id": 1, "object_type_name": "a", "ontology_id": 7, "status": "draft"},
+        "b": {"id": 2, "object_type_name": "b", "ontology_id": 8, "status": "draft"},
+    }
+    service = S(dao=FakeDao())
+    monkeypatch.setattr(service_module.validator, "validate_api_name", lambda v, *a, **k: v)
+    monkeypatch.setattr(
+        service_module.validator,
+        "validate_relation_payload",
+        lambda p: {"from_columns": ["a"], "to_columns": ["b"], "multiplicity": "many_to_one"},
+    )
+    monkeypatch.setattr(
+        service, "_resolve_active_object_type", lambda name, **_kw: _async(rows[name])
+    )
+
+    with pytest.raises(service_module.OntologyInvalidError, match="同一本体"):
+        asyncio.run(
+            service.upsert_relation_async(
+                "r", {"from_object_type_name": "a", "to_object_type_name": "b"}, allow_overwrite=True
+            )
+        )
+
+
 def test_upsert_relation_guards(monkeypatch):
     async def noop(*_args, **_kwargs):
         return None
@@ -762,7 +787,9 @@ def test_upsert_relation_guards(monkeypatch):
         relation_row={"id": 1, "status": "draft", "from_object_type_id": 1, "to_object_type_id": 2},
     )
     service = S(dao=dao)
-    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n: _async({"id": 1, "status": "draft"}))
+    monkeypatch.setattr(
+        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
+    )
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
     with pytest.raises(service_module.OntologyAlreadyExistsError, match="关系类型已存在"):
@@ -773,7 +800,9 @@ def test_upsert_relation_guards(monkeypatch):
         asyncio.run(service.upsert_relation_async("r", {}, allow_overwrite=True))
 
     service = S(dao=FakeDao(relation_row=None))
-    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n: _async({"id": 1, "status": "draft"}))
+    monkeypatch.setattr(
+        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
+    )
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
 
@@ -785,7 +814,9 @@ def test_upsert_relation_guards(monkeypatch):
         asyncio.run(service.upsert_relation_async("r", {}, allow_overwrite=True))
 
     service = S(dao=FakeDao(relation_row=None, objects_by_ids={1: {"object_type_name": "A"}}))
-    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n: _async({"id": 1, "status": "draft"}))
+    monkeypatch.setattr(
+        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
+    )
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
     with pytest.raises(OntologyStateInvalidError, match="保存后读取失败"):
@@ -801,7 +832,9 @@ def test_upsert_relation_guards(monkeypatch):
 
     good_dao.get_relation_row_async = get_relation
     service = S(dao=good_dao)
-    monkeypatch.setattr(service, "_resolve_active_object_type", lambda _n: _async({"id": 1, "status": "draft"}))
+    monkeypatch.setattr(
+        service, "_resolve_active_object_type", lambda _n, **_kw: _async({"id": 1, "status": "draft"})
+    )
     monkeypatch.setattr(service, "_validate_relation_from_columns", noop)
     monkeypatch.setattr(service, "_validate_relation_columns", noop)
     result = asyncio.run(service.upsert_relation_async("r", {}, allow_overwrite=True))

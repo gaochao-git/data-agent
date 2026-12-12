@@ -98,6 +98,7 @@ class OntologyModelingImportService:
             )
             relation_results = await self._apply_relations_async(
                 plan,
+                ontology_id=ontology_id,
                 operator=operator,
                 operator_name=operator_name,
             )
@@ -459,6 +460,7 @@ class OntologyModelingImportService:
         self,
         plan: dict[str, Any],
         *,
+        ontology_id: int,
         operator: str,
         operator_name: str,
     ) -> list[dict[str, Any]]:
@@ -466,9 +468,12 @@ class OntologyModelingImportService:
         for item in plan["document"].relations:
             relation_plan = plan["relations"][item.relation_type_name]
             action = relation_plan["action"]
+            payload = copy.deepcopy(relation_plan["payload"])
+            # 关系按 (本体, 名称) 定位；解析两端对象与落库都必须收敛到本次导入的本体，避免跨本体同名污染
+            payload["ontology_id"] = ontology_id
             await self._ontology.upsert_relation_async(
                 item.relation_type_name,
-                copy.deepcopy(relation_plan["payload"]),
+                payload,
                 operator=operator,
                 operator_name=operator_name,
                 allow_overwrite=action == "update",
