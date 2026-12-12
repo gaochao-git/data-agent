@@ -8,7 +8,7 @@
 ## 职责与边界
 
 - **本体**（`chat_data_ontology`）：本体实体（对位 Palantir 一个 ontology），纯语义容器**不绑数据源组**，对齐 Palantir「本体不绑存储」；删除为软删，挂有活跃对象类型时拒绝。2026-10-20 由「领域」更名而来（原 `chat_data_ontology_domain`），同日解耦组绑定（`group_id` 列废弃）。
-- **对象类型**（`chat_data_ontology_object_type`）：业务实体类型，API 名全局唯一且创建后不可改；状态机 `draft → experimental → certified`，`deprecated` 为终态（附原因/期限/替代对象类型，不可逆）。软删同名重建视为新建：复活时状态重置为 `draft` 并清空废弃三元数据。
+- **对象类型**（`chat_data_ontology_object_type`）：业务实体类型，API 名在本体内唯一、创建后不可改（跨本体允许同名，2026-12-12 起）；状态机 `draft → experimental → certified`，`deprecated` 为终态（附原因/期限/替代对象类型，不可逆）。软删同名重建视为新建：复活时状态重置为 `draft` 并清空废弃三元数据。
 - **属性**（`chat_data_ontology_property`）：一等实体。主键 = `is_identifier` 属性组合（业务主键，禁自增行号），标题键 = `is_title` 属性；值类型为内建 6 种或 `enum`。枚举值、单位、存储格式不在本体维护第二份，物化时从映射物理列的数据字典继承；历史 `enum_ref` 仅兼容读取。
 - **关系类型**（`chat_data_ontology_relation_type`）：基数仅 `many_to_one`/`one_to_one`（多对多走 junction 对象类型）；目标侧关联列必须引用对方标识属性（FK→PK 红线）；状态随对象类型级联（降级自动、升级手动）。
 - **Action Type**（`chat_data_ontology_action_type`）：参数 + `set_property` 编辑契约，experimental/certified 可执行（写属性覆盖层 + 审计，不改源库）。
@@ -386,26 +386,63 @@ DDL 见 `next_version.md`「本体 Action Type 定义表」「本体 Action L2.1
 - 查询链路（MCP/DSL）：按「对象名 + 调用方数据源组」消歧；同名对象在同一组都有绑定属于数据冲突，直接报错。
 - 后台接口：对象/关系的详情、编辑、删除、状态、绑定均支持可选 `ontology_id` 查询参数。
 
-存量库升级（`next_version.md` 只放新环境建表，迁移语句单独执行）：
+存量库升级（`next_version.md` 只放新环境建表，迁移语句在本节单独执行，**不要整段重跑**）。
+
+先预检，确认现状后再动 DDL：
 
 ```sql
-ALTER TABLE `chat_data_ontology_object_type`
-  DROP INDEX `uniq_object_type_name`,
-  ADD UNIQUE KEY `uniq_ontology_object_type` (`ontology_id`, `object_type_name`),
-  DROP INDEX `idx_object_type_ontology_id`;
+-- 旧索引是否还在：MySQL 8.0 不支持 DROP INDEX IF EXISTS，不存在的索引不能直接 DROP
+SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS
+WHERE TABLE_SCHEMA = DATABASE()
+  AND INDEX_NAME IN ('uniq_object_type_name', 'uniq_relation_type_name', 'idx_object_type_ontology_id')
+GROUP BY TABLE_NAME, INDEX_NAME;
 
+-- 跨本体关系：回填只按 from 侧归属，两端不同本体会被静默归到起点侧，需先人工确认
+SELECT r.id, r.relation_type_name, o1.ontology_id AS from_ontology_id, o2.ontology_id AS to_ontology_id
+FROM `chat_data_ontology_relation_type` r
+JOIN `chat_data_ontology_object_type` o1 ON o1.id = r.from_object_type_id
+JOIN `chat_data_ontology_object_type` o2 ON o2.id = r.to_object_type_id
+WHERE r.delete_flag = 0 AND o1.ontology_id <> o2.ontology_id;
+
+-- 回填后是否出现同本体重名关系（有结果先改名，再加唯一键）
+SELECT ontology_id, relation_type_name, COUNT(*) AS cnt
+FROM `chat_data_ontology_relation_type`
+WHERE delete_flag = 0
+GROUP BY ontology_id, relation_type_name HAVING cnt > 1;
+```
+
+分四步执行，每步独立提交：
+
+```sql
+-- 1) 对象表：旧唯一索引存在时才 DROP（见预检第一条），再单独加新唯一键
+ALTER TABLE `chat_data_ontology_object_type`
+  DROP INDEX `uniq_object_type_name`;
+
+ALTER TABLE `chat_data_ontology_object_type`
+  ADD UNIQUE KEY `uniq_ontology_object_type` (`ontology_id`, `object_type_name`);
+
+-- 2) 关系表加归属列（列已存在则跳过本步）
 ALTER TABLE `chat_data_ontology_relation_type`
   ADD COLUMN `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体' AFTER `id`;
 
+-- 3) 回填（可重复执行）
 UPDATE `chat_data_ontology_relation_type` r
   JOIN `chat_data_ontology_object_type` o ON o.id = r.from_object_type_id
   SET r.ontology_id = o.ontology_id;
 
+-- 4) 关系表换唯一键并补二级索引
 ALTER TABLE `chat_data_ontology_relation_type`
-  DROP INDEX `uniq_relation_type_name`,
+  DROP INDEX `uniq_relation_type_name`;
+
+ALTER TABLE `chat_data_ontology_relation_type`
   ADD UNIQUE KEY `uniq_ontology_relation_type` (`ontology_id`, `relation_type_name`),
   ADD KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`);
 ```
 
-回填后若同一本体存在重名关系，先改名再建唯一索引；`ontology_id` 为 NULL 的存量对象/关系仍由业务层
-按名字唯一，建议上线前把历史对象挂到对应本体。
+续跑：任一步报错时先重跑预检确认当前状态，只从未完成的那一步继续，不要整段重跑。
+历史上部分环境存在 `idx_object_type_ontology_id`，新结构不再需要：若预检显示它仍在，单独执行
+`ALTER TABLE chat_data_ontology_object_type DROP INDEX idx_object_type_ontology_id;`，不要与唯一键变更合并在同一条 ALTER。
+
+迁移完成后校验：对象/关系表的唯一键都应为 `(ontology_id, name)`，旧索引 `uniq_object_type_name` /
+`uniq_relation_type_name` 已不存在；`ontology_id` 为 NULL 的存量对象/关系仍由业务层按名字唯一，
+建议上线前把历史对象挂到对应本体。

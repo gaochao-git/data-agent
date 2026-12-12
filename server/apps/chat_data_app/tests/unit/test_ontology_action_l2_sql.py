@@ -217,6 +217,18 @@ def test_ontology_ddl_is_create_only():
         assert text_ddl.count(f"CREATE TABLE `{table}`") == 1
 
 
+def test_ontology_namespace_migration_is_reachable_from_release_runbook():
+    """命名空间迁移可被发布流程找到：runbook 指向 README，README 给出预检与续跑口径。"""
+    runbook = _ddl_text()
+    ontology_readme = (
+        Path(__file__).resolve().parents[3] / "chat_data_app/services/ontology/README.md"
+    ).read_text(encoding="utf-8")
+    assert "services/ontology/README.md" in runbook, "发布 runbook 未指向本体命名空间迁移"
+    assert "命名空间：对象/关系按本体唯一" in ontology_readme
+    for token in ("uniq_ontology_object_type", "uniq_ontology_relation_type", "续跑", "跨本体"):
+        assert token in ontology_readme, f"迁移小节缺 {token}"
+
+
 # ---------------------------------------------------------------------------
 # 执行审计 / 覆盖层 DAO：真实 SQL
 # ---------------------------------------------------------------------------
