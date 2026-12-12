@@ -50,7 +50,7 @@ def test_mount_paths_use_one_main_app() -> None:
     mount_mcp_servers(app)
     mounted = {route.path for route in app.routes if isinstance(route, Mount)}
     assert set(MCP_MOUNTS.values()) <= mounted
-    assert mounted == {"/mcp/semantic", "/mcp/ontology", "/mcp/dashboard"}
+    assert mounted == {"/mcp/semantic", "/mcp/ontology", "/mcp/dashboard", "/mcp/ontology-modeling"}
 
 
 def test_require_datasource_access_validates_user_permission(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -463,3 +463,116 @@ def test_mcp_lifespan_starts_and_stops(monkeypatch: pytest.MonkeyPatch, tmp_path
             return True
 
     assert asyncio.run(_run()) is True
+
+
+_MODELING_MAIN = """
+format: chatdata.ontology-modeling
+schema_version: 1
+datasource_group_name: mysql-fxcjg_ai
+ontology:
+  ontology_name: ecommerce
+  display_name: 电商本体
+objects:
+  - ref: objects/sales_order.yaml
+relations: []
+"""
+
+_MODELING_MAIN_UNBOUND = """
+format: chatdata.ontology-modeling
+schema_version: 1
+ontology:
+  ontology_name: ecommerce
+  display_name: 电商本体
+objects:
+  - ref: objects/sales_order.yaml
+relations: []
+"""
+
+_MODELING_OBJECT = """
+format: chatdata.ontology-object
+schema_version: 1
+object:
+  import_mode: create
+  object_type_name: sales_order
+  display_name: 订单
+  physical_source:
+    source_type: mysql
+    database: fxcjg_ai
+    table: orders
+  identifier_properties: [order_no]
+  title_property: order_no
+  properties:
+    - property_name: order_no
+      display_name: 订单编号
+      value_type: String
+      physical_column: order_id
+"""
+
+_MODELING_OBJECT_UNBOUND = _MODELING_OBJECT.replace(
+    """  physical_source:
+    source_type: mysql
+    database: fxcjg_ai
+    table: orders
+""",
+    "",
+)
+
+
+def _modeling_ctx() -> Any:
+    return SimpleNamespace(request_context=SimpleNamespace(meta={}))
+
+
+def test_ontology_modeling_validate_bundle_accepts_valid_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
+    payload = json.loads(
+        asyncio.run(
+            tools_module.ontology_modeling_validate_bundle(
+                _modeling_ctx(),
+                _MODELING_MAIN,
+                {"objects/sales_order.yaml": _MODELING_OBJECT},
+            )
+        )
+    )
+
+    assert payload["valid"] is True
+    assert payload["errors"] == []
+    assert payload["warnings"] == []
+    assert payload["summary"] == {
+        "ontology_name": "ecommerce",
+        "datasource_group_name": "mysql-fxcjg_ai",
+        "object_count": 1,
+        "relation_count": 0,
+        "bound_object_count": 1,
+    }
+    assert payload["digest"]
+
+
+def test_ontology_modeling_validate_bundle_flags_unbound_as_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
+    payload = json.loads(
+        asyncio.run(
+            tools_module.ontology_modeling_validate_bundle(
+                _modeling_ctx(),
+                _MODELING_MAIN_UNBOUND,
+                {"objects/sales_order.yaml": _MODELING_OBJECT_UNBOUND},
+            )
+        )
+    )
+
+    assert payload["valid"] is True
+    assert payload["summary"]["bound_object_count"] == 0
+    assert [item["code"] for item in payload["warnings"]] == [
+        "DATASOURCE_GROUP_UNBOUND",
+        "OBJECT_SOURCE_UNBOUND",
+    ]
+
+
+def test_ontology_modeling_validate_bundle_reports_contract_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools_module, "read_caller_context", lambda ctx: CallerContext(user_id="u1"))
+    payload = json.loads(
+        asyncio.run(tools_module.ontology_modeling_validate_bundle(_modeling_ctx(), _MODELING_MAIN, None))
+    )
+
+    assert payload["valid"] is False
+    assert payload["status"] == "error"
+    assert "对象文件未提交" in payload["errors"][0]

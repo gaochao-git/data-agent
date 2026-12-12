@@ -10,6 +10,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from apps.chat_data_app.services.dashboard.spec_service import validate_dashboard_spec_payload
 from apps.chat_data_app.services.datasource.manager import get_datasource_manager
 from apps.chat_data_app.services.datasource.target_context import source_type_to_dialect
+from apps.chat_data_app.services.ontology.modeling_import_schema import (
+    ModelingImportError,
+    OntologyModelingDocument,
+    parse_modeling_document,
+)
 from apps.chat_data_app.services.query.access import build_query_action_context
 from apps.chat_data_app.services.query.actions import (
     QueryActionContext,
@@ -25,7 +30,7 @@ from .result import json_text, query_result, tool_result
 
 logger = get_logger(__name__)
 
-MCP_AUDIENCES = ("semantic", "ontology", "dashboard")
+MCP_AUDIENCES = ("semantic", "ontology", "dashboard", "ontology-modeling")
 
 SEMANTIC_HELP_DOC_ROOT = "/mnt/skills/semantic-query/references"
 
@@ -241,6 +246,69 @@ async def ontology_help(ctx: Context, datasource_id: str) -> str:
     return await _ontology_query(ctx, datasource_id=datasource_id, operation="help")
 
 
+# ---------------- 本体建模包校验 ----------------
+
+
+def _modeling_bundle_warnings(document: OntologyModelingDocument) -> list[dict[str, str]]:
+    """未声明数据源组或对象物理来源属于「先建模、后绑定」，只提示不判错。"""
+    warnings: list[dict[str, str]] = []
+    if not document.datasource_group_name:
+        warnings.append(
+            {
+                "code": "DATASOURCE_GROUP_UNBOUND",
+                "subject": "",
+                "message": "未声明 datasource_group_name：本次只建模不绑定，导入后需在对象编辑中绑定数据源组",
+            }
+        )
+    warnings.extend(
+        {
+            "code": "OBJECT_SOURCE_UNBOUND",
+            "subject": item.object_type_name,
+            "message": f"对象 {item.object_type_name} 未声明 physical_source，导入后为未绑定数据源的概念对象",
+        }
+        for item in document.objects
+        if item.physical_source is None
+    )
+    return warnings
+
+
+def _modeling_bundle_summary(document: OntologyModelingDocument) -> dict[str, Any]:
+    return {
+        "ontology_name": document.ontology.ontology_name,
+        "datasource_group_name": document.datasource_group_name,
+        "object_count": len(document.objects),
+        "relation_count": len(document.relations),
+        "bound_object_count": sum(1 for item in document.objects if item.physical_source is not None),
+    }
+
+
+async def ontology_modeling_validate_bundle(
+    ctx: Context,
+    main_yaml: str,
+    object_files: dict[str, str] | None = None,
+) -> str:
+    """Validate a chatdata.ontology-modeling bundle (main YAML plus objects/*.yaml contents).
+
+    `object_files` maps the bundle-relative path (e.g. objects/sales_order.yaml) to YAML text,
+    matching the `objects[].ref` entries in the main file.
+    """
+    _require_caller(ctx)
+    try:
+        document = parse_modeling_document(main_yaml, object_files)
+    except ModelingImportError as exc:
+        return json_text({"status": "error", "valid": False, "errors": [str(exc)], "warnings": []})
+    return json_text(
+        {
+            "status": "success",
+            "valid": True,
+            "errors": [],
+            "warnings": _modeling_bundle_warnings(document),
+            "summary": _modeling_bundle_summary(document),
+            "digest": document.content_digest(),
+        }
+    )
+
+
 # ---------------- 看板校验 ----------------
 
 
@@ -320,6 +388,13 @@ def _build_ontology_server() -> MCPServer:
     return mcp
 
 
+def _build_ontology_modeling_server() -> MCPServer:
+    """建模工具单独一个 server id：MCP server id 全局唯一，不能与 ontology-query 共用。"""
+    mcp = _new_server("ChatData Ontology Modeling Server", "ontology-modeling")
+    mcp.tool(name="mcp_ontology_modeling_validate_bundle")(ontology_modeling_validate_bundle)
+    return mcp
+
+
 def _build_dashboard_server() -> MCPServer:
     mcp = _new_server("ChatData Dashboard Server", "dashboard")
     mcp.tool(name="mcp_dashboard_list_datasources")(list_datasources)
@@ -331,6 +406,7 @@ _BUILDERS = {
     "semantic": _build_semantic_server,
     "ontology": _build_ontology_server,
     "dashboard": _build_dashboard_server,
+    "ontology-modeling": _build_ontology_modeling_server,
 }
 
 
@@ -348,6 +424,7 @@ __all__ = [
     "list_datasources",
     "ontology_help",
     "ontology_list_targets",
+    "ontology_modeling_validate_bundle",
     "ontology_object_detail",
     "ontology_query_dsl",
     "ontology_query_sql",

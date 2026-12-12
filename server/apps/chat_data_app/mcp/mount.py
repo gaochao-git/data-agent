@@ -1,10 +1,11 @@
-"""把三个 MCP server 挂到主 FastAPI 进程。
+"""把四个 MCP server 挂到主 FastAPI 进程。
 
-三个 server 共用主 API 端口，通过路径区分：
+四个 server 共用主 API 端口，通过路径区分：
 
 - ``/mcp/semantic``
 - ``/mcp/ontology``
 - ``/mcp/dashboard``
+- ``/mcp/ontology-modeling``
 
 MCP 2026-07-28 协议本身是无状态的；``MCP_STATELESS_HTTP`` 只影响 SDK 对旧协议
 客户端的兼容路径。本项目客户端与 server 同为 2.x，默认开启无状态模式，便于多进程
@@ -27,6 +28,7 @@ MCP_MOUNTS = {
     "semantic": "/mcp/semantic",
     "ontology": "/mcp/ontology",
     "dashboard": "/mcp/dashboard",
+    "ontology-modeling": "/mcp/ontology-modeling",
 }
 
 

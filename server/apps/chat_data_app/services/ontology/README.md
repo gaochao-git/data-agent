@@ -32,6 +32,12 @@
 `datasource_group_name` 声明联动数据源组，并通过物理表、物理列和本体 API 名描述对象、
 属性与关系。文件不保存成员、连接信息或凭据。
 
+- 允许「先建模、后绑定」：`datasource_group_name` 与对象 `physical_source` 都可省略，
+  此时预览跳过数据源组存在性与物理表/物理列校验，只给 `DATASOURCE_GROUP_UNBOUND` /
+  `OBJECT_SOURCE_UNBOUND` 警告；导入后对象类型不带 source binding，需在后台对象编辑中
+  补绑数据源组、物理表与列映射，未绑定对象不能生成 SQL 或参与问数；
+- 未绑定对象仍校验契约内信息：属性与标识键、派生表达式结构（不编译物理列）、
+  `create/update/reuse/auto` 与既有对象/关系一致性；
 - 管理端入口：`POST /admin/meta/ontology/modeling/preview` 与 `.../apply`；
 - preview 严格拒绝未知字段、重复 YAML 键和跨物理源/关系端点错误，并在文件声明的
   数据源组真实表/View 中解析唯一物理表、物理列、类型兼容、一源一对象占用和既有
@@ -53,11 +59,15 @@
 - 一个对象只能由一个文件定义；`ref` 只接受 bundle 内相对路径（禁 `..`、绝对路径、反斜杠、空段），
   被引用文件必须随同一请求提交，否则 preview 直接报「对象文件未提交」；
 - 合并后再整体校验：对象名/关系名唯一、同一 bundle 一张物理表只支撑一个对象、关系两端必须在同一 bundle 内；
-- `preview`/`apply` 请求体新增 `files: [{path, content}]`（≤200 个、单文件 ≤2,000,000 字符、
-  合计 ≤10,000,000 字符），摘要覆盖合并后的完整文档；
-- 摘要锁定口径不变：预览后任改主文件或对象文件都必须重新预览；
-- 前端导入弹窗支持一次多选主文件与全部对象文件，按正文 `format` 自动识别主文件，
-  多选只能拿到文件名时按唯一同名文件回退解析。
+- 导入只接受 zip：`preview-zip` / `apply-zip` 接收压缩包，包内恰好一个主文件
+  （`format: chatdata.ontology-modeling`），其余 YAML 必须是对象文件（`format: chatdata.ontology-object`），
+  无法识别的 YAML 直接拒绝；
+- 限制：压缩包 ≤20MB、单 YAML ≤2,000,000 字符、合计 ≤10,000,000 字符、条目数 ≤250；
+- 解压后剥掉公共根目录，按 `objects[].ref` 相对路径匹配，缺失或同名歧义即报错；
+- 摘要锁定口径不变：预览后更换压缩包必须重新预览；
+- 前端导入弹窗只接收 `.zip`，前端仅做后缀与体积拦截，格式校验全部在服务端；
+- 建模包契约自检走独立 MCP `/mcp/ontology-modeling`（工具 `mcp_ontology_modeling_validate_bundle`，
+  入参主文件正文 + 对象文件内容），与导入共用 `parse_modeling_document`；技能不执行本地脚本。
 
 ## 查询能力路由（语义 / 本体二选一，2026-10-23）
 

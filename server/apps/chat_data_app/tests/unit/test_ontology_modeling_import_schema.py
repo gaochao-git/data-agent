@@ -181,12 +181,31 @@ relations: []""",
         ("identifier_properties: [order_no]", "identifier_properties: [order-no]", "identifier_properties"),
         ("identifier_properties: [order_no]", "identifier_properties: [order_no, order_no]", "不能重复"),
         ("title_property: order_no", "title_property: order-no", "title_property"),
-        ("datasource_group_name: mysql-fxcjg_ai", "datasource_group_name: ''", "datasource_group_name"),
     ],
 )
 def test_reject_invalid_contract_values(old: str, new: str, message: str):
     with pytest.raises(ModelingImportError, match=message):
         parse_modeling_document(_document().replace(old, new))
+
+
+def test_datasource_group_name_and_physical_source_are_optional():
+    content = (
+        _document()
+        .replace("datasource_group_name: mysql-fxcjg_ai\n", "")
+        .replace(
+            """    physical_source:
+      source_type: mysql
+      database: fxcjg_ai
+      table: orders
+""",
+            "",
+        )
+    )
+
+    document = parse_modeling_document(content)
+
+    assert document.datasource_group_name == ""
+    assert document.objects[0].physical_source is None
 
 
 def test_reject_derived_property_as_identifier_and_decimal_identifier():

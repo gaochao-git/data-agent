@@ -2,8 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
-  previewAdminOntologyModeling: vi.fn(),
-  applyAdminOntologyModeling: vi.fn(),
+  previewAdminOntologyModelingZip: vi.fn(),
+  applyAdminOntologyModelingZip: vi.fn(),
 }))
 
 const elMocks = vi.hoisted(() => ({
@@ -29,22 +29,6 @@ vi.mock('element-plus', () => ({
 import OntologyModelingImportDialog from '../ontology/OntologyModelingImportDialog.vue'
 
 const groupName = 'mysql-fxcjg_ai'
-const content = [
-  'format: chatdata.ontology-modeling',
-  'schema_version: 1',
-  `datasource_group_name: ${groupName}`,
-  'ontology:',
-  '  ontology_name: ecommerce',
-  '  display_name: 电商本体',
-  'objects:',
-  '  - import_mode: create',
-  '    object_type_name: sales_order',
-  '    physical_source:',
-  '      source_type: mysql',
-  '      database: fxcjg_ai',
-  '      table: orders',
-  'relations: []',
-]
 
 const previewData = {
   digest: 'a'.repeat(64),
@@ -61,6 +45,7 @@ const previewData = {
     datasource_group_id: 'group-1',
     source_type: 'mysql',
     database: 'fxcjg_ai',
+    bound: true,
   },
   summary: {
     object_count: 1,
@@ -81,6 +66,7 @@ const previewData = {
         database: 'fxcjg_ai',
         table: 'orders',
       },
+      binding_status: 'bound',
       physical_table: 'orders',
       source_kind: 'table',
       exists: false,
@@ -101,6 +87,28 @@ const previewData = {
   blocking_issues: [],
   warnings: [],
   can_apply: true,
+}
+
+const unboundPreviewData = {
+  ...previewData,
+  scope: { ...previewData.scope, datasource_group_name: '', datasource_group_id: '', bound: false },
+  summary: { ...previewData.summary, physical_source_count: 0, warning_count: 1 },
+  objects: [
+    {
+      ...previewData.objects[0],
+      physical_source: null,
+      binding_status: 'unbound',
+      physical_table: '',
+      source_kind: '',
+    },
+  ],
+  warnings: [
+    {
+      code: 'DATASOURCE_GROUP_UNBOUND',
+      subject: '',
+      message: '建模文件未声明 datasource_group_name，导入后需在对象编辑中绑定数据源组',
+    },
+  ],
 }
 
 const mountDialog = async (visible = true) => {
@@ -135,17 +143,24 @@ const mountDialog = async (visible = true) => {
 
 type DialogWrapper = Awaited<ReturnType<typeof mountDialog>>
 
-const fillContent = (wrapper: DialogWrapper) =>
-  wrapper.get('[data-testid="ontology-modeling-content"]').setValue(content.join('\n'))
+const makeZip = (name = 'bundle.zip') =>
+  new File(['zip-bytes'], name, { type: 'application/zip' })
+
+const selectZip = async (wrapper: DialogWrapper, file: File) => {
+  const input = wrapper.get('[data-testid="ontology-modeling-file"]')
+  Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+  await input.trigger('change')
+  await flushPromises()
+}
 
 describe('OntologyModelingImportDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    apiMocks.previewAdminOntologyModeling.mockResolvedValue({
+    apiMocks.previewAdminOntologyModelingZip.mockResolvedValue({
       status: 'success',
       data: previewData,
     })
-    apiMocks.applyAdminOntologyModeling.mockResolvedValue({
+    apiMocks.applyAdminOntologyModelingZip.mockResolvedValue({
       status: 'success',
       data: {
         digest: previewData.digest,
@@ -160,100 +175,89 @@ describe('OntologyModelingImportDialog', () => {
     elMocks.boxConfirm.mockResolvedValue(undefined)
   })
 
-  it('enables preview from the YAML datasource group without an extra selector', async () => {
+  it('enables preview only after picking a modeling zip', async () => {
     const wrapper = await mountDialog()
-    await fillContent(wrapper)
-    await flushPromises()
+
+    expect(wrapper.get('[data-testid="ontology-modeling-preview"]').attributes('disabled')).toBeDefined()
+
+    await selectZip(wrapper, makeZip())
 
     expect(wrapper.get('[data-testid="ontology-modeling-preview"]').attributes('disabled')).toBeUndefined()
-    expect(wrapper.text()).toContain('datasource_group_name')
+    expect(wrapper.text()).toContain('bundle.zip')
+    expect(wrapper.text()).toContain('format: chatdata.ontology-modeling')
   })
 
-  it('previews and applies using the datasource group declared in YAML', async () => {
+  it('previews and applies the uploaded zip', async () => {
     const wrapper = await mountDialog()
-    await fillContent(wrapper)
+    const file = makeZip()
+    await selectZip(wrapper, file)
     await wrapper.get('[data-testid="ontology-modeling-preview"]').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.previewAdminOntologyModeling).toHaveBeenCalledWith(content.join('\n'), [])
+    expect(apiMocks.previewAdminOntologyModelingZip).toHaveBeenCalledWith(file)
     expect(wrapper.text()).toContain('校验通过')
     expect(wrapper.text()).toContain('fxcjg_ai.orders')
-    expect(wrapper.text()).toContain('1 个')
     expect(wrapper.text()).toContain('order_belongs_to_customer')
 
     await wrapper.get('[data-testid="ontology-modeling-apply"]').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.applyAdminOntologyModeling).toHaveBeenCalledWith(
-      content.join('\n'),
-      previewData.digest,
-      [],
-    )
+    expect(apiMocks.applyAdminOntologyModelingZip).toHaveBeenCalledWith(file, previewData.digest)
     expect(wrapper.emitted('imported')).toHaveLength(1)
     const visibleEvents = wrapper.emitted('update:visible') || []
     expect(visibleEvents[visibleEvents.length - 1]).toEqual([false])
   })
 
-  it('invalidates a successful preview after the YAML changes', async () => {
+  it('clears the previous preview after replacing the zip', async () => {
     const wrapper = await mountDialog()
-    await fillContent(wrapper)
+    await selectZip(wrapper, makeZip('first.zip'))
     await wrapper.get('[data-testid="ontology-modeling-preview"]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('[data-testid="ontology-modeling-apply"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="ontology-modeling-content"]').setValue(`${content.join('\n')}\n# changed`)
-    await flushPromises()
+    await selectZip(wrapper, makeZip('second.zip'))
 
-    expect(wrapper.text()).toContain('文件内容已变化，请重新预览后再导入')
+    expect(wrapper.text()).not.toContain('校验通过')
     expect(wrapper.get('[data-testid="ontology-modeling-apply"]').attributes('disabled')).toBeDefined()
   })
 
-  it('collects the main file and referenced object files in one selection', async () => {
+  it('rejects non-zip selection before calling the api', async () => {
     const wrapper = await mountDialog()
-    const mainText = [
-      'format: chatdata.ontology-modeling',
-      'schema_version: 1',
-      `datasource_group_name: ${groupName}`,
-      'ontology:',
-      '  ontology_name: ecommerce',
-      '  display_name: 电商本体',
-      'objects:',
-      '  - ref: objects/sales_order.yaml',
-      'relations: []',
-    ].join('\n')
-    const objectText = [
-      'format: chatdata.ontology-object',
-      'schema_version: 1',
-      'object:',
-      '  import_mode: create',
-      '  object_type_name: sales_order',
-      '  display_name: 订单',
-      '  physical_source:',
-      '    source_type: mysql',
-      '    database: fxcjg_ai',
-      '    table: orders',
-      '  identifier_properties: [id]',
-      '  properties:',
-      '    - property_name: id',
-      '      value_type: String',
-      '      physical_column: id',
-    ].join('\n')
-    const input = wrapper.get('[data-testid="ontology-modeling-file"]')
-    Object.defineProperty(input.element, 'files', {
-      value: [
-        new File([mainText], 'main.yaml', { type: 'text/yaml' }),
-        new File([objectText], 'sales_order.yaml', { type: 'text/yaml' }),
-      ],
-      configurable: true,
+
+    await selectZip(wrapper, new File(['x'], 'bundle.yaml', { type: 'text/yaml' }))
+
+    expect(elMocks.warning).toHaveBeenCalledWith('只支持 .zip 压缩包')
+    expect(apiMocks.previewAdminOntologyModelingZip).not.toHaveBeenCalled()
+  })
+
+  it('rejects oversized archives before calling the api', async () => {
+    const wrapper = await mountDialog()
+    const oversized = makeZip('huge.zip')
+    Object.defineProperty(oversized, 'size', { value: 21 * 1024 * 1024 })
+
+    await selectZip(wrapper, oversized)
+
+    expect(elMocks.warning).toHaveBeenCalledWith('压缩包不能超过 20MB')
+    expect(apiMocks.previewAdminOntologyModelingZip).not.toHaveBeenCalled()
+  })
+
+  it('shows bind-later hints when the bundle declares no datasource group', async () => {
+    apiMocks.previewAdminOntologyModelingZip.mockResolvedValue({
+      status: 'success',
+      data: unboundPreviewData,
     })
-    await input.trigger('change')
-    await vi.waitFor(() => {
-      expect(wrapper.text()).toContain('1 个对象文件')
-    })
+    const wrapper = await mountDialog()
+    await selectZip(wrapper, makeZip())
     await wrapper.get('[data-testid="ontology-modeling-preview"]').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.previewAdminOntologyModeling).toHaveBeenCalledWith(mainText, [
-      { path: 'sales_order.yaml', content: objectText },
-    ])
+    expect(wrapper.text()).toContain('可导入，有警告')
+    expect(wrapper.text()).toContain('未绑定（导入后可在对象编辑中绑定）')
+    expect(wrapper.text()).toContain('未声明 physical_source')
+
+    await wrapper.get('[data-testid="ontology-modeling-apply"]').trigger('click')
+    await flushPromises()
+
+    expect(elMocks.boxConfirm.mock.calls[0]?.[0]).toContain('导入后需在对象编辑中绑定数据源')
   })
 })

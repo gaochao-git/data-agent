@@ -17,7 +17,7 @@
 ```yaml
 format: chatdata.ontology-modeling
 schema_version: 1
-datasource_group_name: <数据源组名>
+datasource_group_name: <数据源组名，可省略：省略表示先建模、后绑定>
 ontology:
   ontology_name: <ontology_api_name>
   display_name: <本体中文名>
@@ -46,7 +46,7 @@ object:
   display_name: <对象中文名>
   description: <可选说明>
   write_mode: read_only
-  physical_source:
+  physical_source:  # 可省略：省略表示该对象导入后不绑定数据源，后续在对象编辑中补绑
     source_type: mysql
     database: <库名>
     table: <表或 View 名>
@@ -74,8 +74,11 @@ object:
 
 ## 平台预览与导入
 
-- 后台入口：本体建模页「导入本体建模文件」，可一次多选 `main.yaml` 与全部 `objects/*.yaml`。
+- 交付前自检：调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`（`main_yaml` + `object_files`），
+  返回 `valid=false` 时按 `errors` 修正后重跑；不要用本地脚本或人工目测代替。
+- 后台入口：本体建模页「导入本体建模文件」，把 bundle 目录打包成 zip 后上传（包内需含一个 `main.yaml` 与全部 `objects/*.yaml`）。
 - 预览会校验：数据源组是否存在、物理表/View 是否匹配、物理表是否被其它对象占用、属性列是否存在、关系两端是否可用。
+  未声明 `datasource_group_name` 或对象 `physical_source` 时跳过对应物理校验，只给警告，导入后对象需在对象编辑中绑定数据源。
 - 预览返回摘要（digest）用于锁定文件内容；预览后修改任一文件都必须重新预览。
 - 应用是单事务：任一对象、绑定或关系失败则整体回滚。
 

@@ -344,11 +344,15 @@ def test_validate_apply_request_requires_digest_and_reports_blockers():
         OntologyModelingImportService._validate_apply_request(plan, "abc")
 
 
-def test_resolve_group_requires_datasource_group_name():
+def test_resolve_group_without_name_marks_unbound_without_blocking():
     service, _ = _service()
     blocking: list[dict[str, str]] = []
-    assert asyncio.run(service._resolve_group_async(" ", blocking)) is None
-    assert [item["code"] for item in blocking] == ["DATASOURCE_GROUP_REQUIRED"]
+    warnings: list[dict[str, str]] = []
+
+    assert asyncio.run(service._resolve_group_async(" ", blocking, warnings)) is None
+
+    assert blocking == []
+    assert [item["code"] for item in warnings] == ["DATASOURCE_GROUP_UNBOUND"]
 
 
 # ---------- 本体解析 ----------

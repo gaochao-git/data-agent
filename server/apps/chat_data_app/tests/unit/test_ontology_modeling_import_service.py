@@ -435,3 +435,126 @@ def test_update_blocks_property_removal(monkeypatch):
 
     assert preview["can_apply"] is False
     assert any(item["code"] == "OBJECT_PROPERTY_REMOVAL_BLOCKED" for item in preview["blocking_issues"])
+
+
+def _unbound_content(*, datasource_group_name: str = "", with_source: bool = False) -> str:
+    """先建模、后绑定的主文件：可省略数据源组与对象 physical_source。"""
+    lines = ["format: chatdata.ontology-modeling", "schema_version: 1"]
+    if datasource_group_name:
+        lines.append(f"datasource_group_name: {datasource_group_name}")
+    lines.extend(
+        [
+            "ontology:",
+            "  ontology_name: ecommerce",
+            "  display_name: 电商本体",
+            "  description: 订单与客户",
+            "objects:",
+            "  - import_mode: create",
+            "    object_type_name: sales_order",
+            "    display_name: 订单",
+            "    description: 销售订单",
+        ]
+    )
+    if with_source:
+        lines.extend(
+            [
+                "    physical_source:",
+                "      source_type: mysql",
+                "      database: fxcjg_ai",
+                "      table: orders",
+            ]
+        )
+    lines.extend(
+        [
+            "    identifier_properties: [order_no]",
+            "    title_property: order_no",
+            "    properties:",
+            "      - property_name: order_no",
+            "        display_name: 订单编号",
+            "        value_type: String",
+            "        physical_column: order_id",
+            "relations: []",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def test_preview_allows_modeling_first_without_datasource_group():
+    service, _, manager = _service()
+
+    result = _preview(service, _unbound_content())
+
+    assert manager.requested_names == []
+    assert result["can_apply"] is True
+    assert result["scope"]["bound"] is False
+    assert result["objects"][0]["binding_status"] == "unbound"
+    assert result["objects"][0]["physical_source"] is None
+    assert result["summary"]["physical_source_count"] == 0
+    assert [item["code"] for item in result["warnings"]] == ["DATASOURCE_GROUP_UNBOUND"]
+
+
+def test_preview_warns_when_declared_physical_source_is_skipped():
+    service, _, _ = _service()
+
+    result = _preview(service, _unbound_content(with_source=True))
+
+    assert result["can_apply"] is True
+    assert result["objects"][0]["binding_status"] == "unbound"
+    assert [item["code"] for item in result["warnings"]] == [
+        "DATASOURCE_GROUP_UNBOUND",
+        "PHYSICAL_SOURCE_SKIPPED",
+    ]
+
+
+def test_preview_leaves_object_unbound_inside_known_group():
+    service, _, manager = _service()
+
+    result = _preview(service, _unbound_content(datasource_group_name="mysql-fxcjg_ai"))
+
+    assert manager.requested_names == ["mysql-fxcjg_ai"]
+    assert result["scope"]["bound"] is True
+    assert result["objects"][0]["binding_status"] == "unbound"
+    assert [item["code"] for item in result["warnings"]] == ["OBJECT_SOURCE_UNBOUND"]
+    assert result["can_apply"] is True
+
+
+def test_preview_validates_derivation_references_on_unbound_object():
+    content = _unbound_content().replace(
+        "relations: []",
+        """      - property_name: amount_copy
+        display_name: 金额副本
+        value_type: Decimal
+        derivation:
+          kind: expression
+          expression: missing_column + 1
+relations: []""",
+    )
+    service, _, _ = _service()
+
+    result = _preview(service, content)
+
+    assert result["can_apply"] is False
+    assert any(item["code"] == "DERIVATION_EXPRESSION_INVALID" for item in result["blocking_issues"])
+
+
+def test_apply_creates_unbound_object_without_source_binding(monkeypatch):
+    service, ontology, _ = _service()
+    _patch_transaction(monkeypatch)
+
+    async def _readback(_plan):
+        return {"objects": [{"object_type_name": "sales_order"}], "relations": []}
+
+    monkeypatch.setattr(service, "_readback_async", _readback)
+    preview = _preview(service, _unbound_content())
+    result = asyncio.run(
+        service.apply_async(
+            _unbound_content(),
+            expected_digest=preview["digest"],
+        )
+    )
+
+    assert result["objects"][0]["status"] == "applied"
+    assert [call[0] for call in ontology.calls] == ["object"]
+    payload = ontology.calls[0][2]
+    assert payload["ontology_id"] == 7
+    assert [prop["property_name"] for prop in payload["properties"]] == ["order_no"]

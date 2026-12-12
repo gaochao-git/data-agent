@@ -4,15 +4,17 @@
 
 ## 端点
 
-三个 server 共用主 API 端口（默认 `5001`）：
+四个 server 共用主 API 端口（默认 `5001`）：
 
 | server | 路径 | JWT audience |
 |---|---|---|
 | 语义查询 | `/mcp/semantic` | `semantic` |
 | 本体查询 | `/mcp/ontology` | `ontology` |
 | 看板校验 | `/mcp/dashboard` | `dashboard` |
+| 本体建模校验 | `/mcp/ontology-modeling` | `ontology-modeling` |
 
-插件 `plugin.json` 的 `mcp_servers[].url` 需要指向对应路径。
+插件 `plugin.json` 的 `mcp_servers[].id` 全局唯一且等于 JWT audience；因此共用 `/mcp/ontology`
+的两个插件会冲突，需要独立工具时单独挂 server（如本体建模的 bundle 契约校验）。
 
 ## 配置
 
@@ -43,7 +45,7 @@ cd server
 python main.py
 ```
 
-`main.py` 的 lifespan 会启动三个 MCP 会话管理器；`/mcp/*` 路径跳过 GZip，
+`main.py` 的 lifespan 会启动四个 MCP 会话管理器；`/mcp/*` 路径跳过 GZip，
 避免流式响应被缓冲。
 
 ## 历史独立 MCP

@@ -133,14 +133,14 @@ class ImportProperty(StrictModel):
 
 
 class ImportObject(StrictModel):
-    """物理表支撑的本体对象类型。"""
+    """本体对象类型；`physical_source` 可为空，表示先建模、后续在对象编辑中绑定数据源。"""
 
     import_mode: Literal["create", "update", "reuse", "auto"]
     object_type_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1024)
     write_mode: Literal["read_only", "action_writable"] = "read_only"
-    physical_source: ImportPhysicalSource
+    physical_source: ImportPhysicalSource | None = None
     identifier_properties: list[str] = Field(..., min_length=1, max_length=20)
     title_property: str | None = Field(default=None, max_length=128)
     properties: list[ImportProperty] = Field(..., min_length=1, max_length=MAX_PROPERTIES_PER_OBJECT)
@@ -290,11 +290,14 @@ class ImportRelation(StrictModel):
 
 
 class OntologyModelingDocument(StrictModel):
-    """完整、严格、可计算稳定摘要的物理本体导入文件。"""
+    """完整、严格、可计算稳定摘要的本体建模导入文件。
+
+    `datasource_group_name` 可为空：空表示本次只建立概念模型，物理来源留待后台对象编辑绑定。
+    """
 
     format: Literal["chatdata.ontology-modeling"]
     schema_version: Literal[1]
-    datasource_group_name: str = Field(..., min_length=1, max_length=128)
+    datasource_group_name: str = Field(default="", max_length=128)
     ontology: ImportOntology
     objects: list[ImportObject] = Field(..., min_length=1, max_length=MAX_OBJECTS)
     relations: list[ImportRelation] = Field(default_factory=list, max_length=MAX_RELATIONS)
@@ -307,6 +310,7 @@ class OntologyModelingDocument(StrictModel):
         physical_sources = [
             (item.physical_source.source_type, item.physical_source.database, item.physical_source.table)
             for item in self.objects
+            if item.physical_source is not None
         ]
         if len(physical_sources) != len(set(physical_sources)):
             raise ValueError("同一导入文件内一张物理表只能支撑一个对象类型")

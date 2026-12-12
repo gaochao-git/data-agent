@@ -1009,7 +1009,7 @@ ChatData
 - 预期：
   - **顶层口径不变：只有 outputs 行出现该按钮**（白名单 `ARCHIVE_DOWNLOADABLE_DIRECTORIES`，2026-09-19 用户拍板）；uploads / workspace 顶层及其子目录都不可打包。
   - **outputs 下的任意层级子目录都可单独打包**（2026-09-24 放开）：按钮 hover 显现（与文件行下载同口径，避免子目录多时图标压过目录名），文件名取路径末段（`月报.zip`，不含斜杠）。
-  - zip 内容 = 该文件树节点下的可见文件（顶层打包时 arcname 保留 `outputs/...` 目录结构；系统数据目录 `workspace/.system/*` 与内部文件不进包，且这些目录行不出现打包按钮）。注意这里与单文件下载口径不同：单文件下载已放开 `.system`，打包仍只放开 `outputs` 及其子目录。
+  - zip 内容 = 该文件树节点下的可见文件（顶层 `outputs` 打包保留 `outputs/...` 结构；子目录打包以所选目录为根，点 `outputs/月报` 解压后是 `月报/...`；系统数据目录 `workspace/.system/*` 与内部文件不进包，且这些目录行不出现打包按钮）。注意这里与单文件下载口径不同：单文件下载已放开 `.system`，打包仍只放开 `outputs` 及其子目录。
   - 大小限制针对 **zip 产物**（`CHAT_DATA_WORKSPACE_ARCHIVE_MAX_MB` 默认 50MB，限压缩后大小无法前端预检），超限后端中止并 toast 业务文案「压缩包超过大小限制…已中止打包」；业务错误以 HTTP 200 + JSON 体返回（blob.type=application/json），前端解析 msg 提示。
 - 边界：目录参数容错 `outputs/../uploads`（拒绝，后端 `normalize_archive_directory` 拦 `..` 与非法首段，返回业务错误而非 500）；空目录不显示按钮；打包中按钮进 spin 且重复点击被吞。
 - 关联：`utils/consoleFileTree.ts`（`isWorkspaceDirectoryArchiveDownloadable`）、`ConversationWorkspacePanel.vue`、`agent_app/routers/runtime/conversation_workspace.py`（archive）、`agent_app/agent_service/workspace/conversation_workspace.py`（`normalize_archive_directory`）。

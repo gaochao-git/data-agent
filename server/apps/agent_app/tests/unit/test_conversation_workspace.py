@@ -2114,8 +2114,6 @@ async def test_delete_conversation_workspace_file_rejects_running_run(monkeypatc
     assert draft.exists()
 
 
-
-
 # ---------------------------------------------------------------------------
 # 目录打包下载（archive）
 # ---------------------------------------------------------------------------
@@ -2199,7 +2197,7 @@ def test_archive_supports_subdirectory_and_rejects_escape(monkeypatch, tmp_path)
     assert payload["filename"] == "月报.zip", "zip 名取末段，不能把斜杠带进文件名"
     assert payload["file_count"] == 1
     with zipfile.ZipFile(payload["temp_path"]) as zf:
-        assert zf.namelist() == ["outputs/月报/明细.csv"]
+        assert zf.namelist() == ["月报/明细.csv"], "子目录包以所选目录为根，解压后不该多套 outputs"
     os.unlink(payload["temp_path"])
 
     # 首尾斜杠与 Windows 分隔符归一到同一口径

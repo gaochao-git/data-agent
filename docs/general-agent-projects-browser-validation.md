@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | `支付领域本体查询` | `ontology-query` | 项目上下文、本体查询、看板预览和写入（看板能力已内置，无需绑插件） |
 | `hive-localhost语义查询` | 无（绑定数据源组后自动挂载内置 `semantic_query_tool` + `semantic-query` 技能） | 项目级语义查询、成员权限、查询结果渲染、看板生成 |
-| `电商项目` | `example-plugin`、`fault-analysis`、`ontology-auto-modeling` | 多插件、技能和 MCP 组合 |
+| `电商项目` | `example-plugin`、`fault-analysis`、`ontology-modeling` | 多插件、技能和 MCP 组合（`ontology-modeling` 依赖本体 MCP 的建模包校验工具） |
 
 主要数据源组：
 

@@ -16,7 +16,11 @@ from ...daos.meta_global_enum_dao import _split_enum_ref
 from ...daos.ontology_dao import OntologyDao
 from ..datasource.manager import get_datasource_manager
 from ..meta.global_enum_service import MetaGlobalEnumNotFoundError, global_enum_service
-from .derivation_expression import DerivationExpressionError, validate_expression_binding
+from .derivation_expression import (
+    DerivationExpressionError,
+    validate_derivation_expression,
+    validate_expression_binding,
+)
 from .modeling_import_schema import (
     ImportObject,
     ImportProperty,
@@ -182,13 +186,14 @@ class OntologyModelingImportService:
     ) -> dict[str, Any]:
         blocking: list[dict[str, str]] = []
         warnings: list[dict[str, str]] = []
-        group = await self._resolve_group_async(document.datasource_group_name, blocking)
+        group = await self._resolve_group_async(document.datasource_group_name, blocking, warnings)
         ontology_plan = await self._resolve_ontology_async(document, blocking)
         object_plans = await self._build_object_plans_async(
             document,
             group=group,
             ontology_plan=ontology_plan,
             blocking=blocking,
+            warnings=warnings,
         )
         relation_plans = await self._build_relation_plans(
             document,
@@ -219,11 +224,18 @@ class OntologyModelingImportService:
         self,
         datasource_group_name: str,
         blocking: list[dict[str, str]],
+        warnings: list[dict[str, str]],
     ) -> dict[str, Any] | None:
+        """解析数据源组；未声明组名不阻断，按「先建模、后绑定」导入纯概念对象。"""
         manager = self._datasource_manager or get_datasource_manager()
         group_name = _text(datasource_group_name)
         if not group_name:
-            blocking.append(_issue("DATASOURCE_GROUP_REQUIRED", "建模文件必须声明 datasource_group_name"))
+            warnings.append(
+                _issue(
+                    "DATASOURCE_GROUP_UNBOUND",
+                    "建模文件未声明 datasource_group_name，本次导入不校验物理表，导入后需在对象编辑中绑定数据源组",
+                )
+            )
             return None
         group = await manager.get_datasource_by_group_name_async(group_name)
         if group is None:
@@ -316,43 +328,98 @@ class OntologyModelingImportService:
         group: dict[str, Any] | None,
         ontology_plan: dict[str, Any],
         blocking: list[dict[str, str]],
+        warnings: list[dict[str, str]],
     ) -> dict[str, dict[str, Any]]:
         plans: dict[str, dict[str, Any]] = {}
         group_id = _text((group or {}).get("group_id") or (group or {}).get("id"))
+        ontology_id = (ontology_plan.get("existing") or {}).get("id")
         for item in document.objects:
-            existing = await self._ontology.get_object_type_async(item.object_type_name)
-            table = self._match_table(item, group=group, blocking=blocking)
-            if table is None:
-                plans[item.object_type_name] = self._empty_object_plan(
-                    item,
-                    existing,
-                    ontology_id=(ontology_plan.get("existing") or {}).get("id"),
-                    group_id=group_id,
-                )
-                continue
+            plans[item.object_type_name] = await self._object_plan_async(
+                item,
+                group=group,
+                group_id=group_id,
+                ontology_id=ontology_id,
+                blocking=blocking,
+                warnings=warnings,
+            )
+        await self._validate_property_enums_async(plans, blocking=blocking)
+        return plans
+
+    async def _object_plan_async(
+        self,
+        item: ImportObject,
+        *,
+        group: dict[str, Any] | None,
+        group_id: str,
+        ontology_id: Any,
+        blocking: list[dict[str, str]],
+        warnings: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        """单个对象类型计划：能解析物理表则校验绑定，否则按未绑定概念对象处理。"""
+        existing = await self._ontology.get_object_type_async(item.object_type_name)
+        if item.physical_source is None or group is None:
+            self._append_unbound_warning(item, group, warnings)
             plan = self._build_object_plan(
                 item,
                 existing=existing,
-                table=table,
-                ontology_id=(ontology_plan.get("existing") or {}).get("id"),
-                group_id=group_id,
+                table=None,
+                ontology_id=ontology_id,
+                group_id="",
             )
             await self._validate_object_plan_async(plan, blocking=blocking)
-            plans[item.object_type_name] = plan
-        await self._validate_property_enums_async(plans, blocking=blocking)
-        return plans
+            return plan
+        table = self._match_table(item, group=group, blocking=blocking)
+        if table is None:
+            return self._empty_object_plan(item, existing, ontology_id=ontology_id, group_id=group_id)
+        plan = self._build_object_plan(
+            item,
+            existing=existing,
+            table=table,
+            ontology_id=ontology_id,
+            group_id=group_id,
+        )
+        await self._validate_object_plan_async(plan, blocking=blocking)
+        return plan
+
+    @staticmethod
+    def _append_unbound_warning(
+        item: ImportObject,
+        group: dict[str, Any] | None,
+        warnings: list[dict[str, str]],
+    ) -> None:
+        """补对象级未绑定提示；组名整体缺失时已由组解析统一提示，不重复刷屏。"""
+        if item.physical_source is None:
+            if group is not None:
+                warnings.append(
+                    _issue(
+                        "OBJECT_SOURCE_UNBOUND",
+                        f"对象 {item.object_type_name} 未声明 physical_source，导入后为未绑定数据源的概念对象",
+                        subject=item.object_type_name,
+                    )
+                )
+            return
+        warnings.append(
+            _issue(
+                "PHYSICAL_SOURCE_SKIPPED",
+                f"对象 {item.object_type_name} 声明了 physical_source，"
+                "但建模文件未声明 datasource_group_name，已跳过物理校验",
+                subject=item.object_type_name,
+            )
+        )
 
     @classmethod
     def _match_table(
         cls,
         item: ImportObject,
         *,
-        group: dict[str, Any] | None,
+        group: dict[str, Any],
         blocking: list[dict[str, str]],
     ) -> dict[str, Any] | None:
-        if group is None or not cls._validate_physical_source_group(item, group, blocking):
+        if not cls._validate_physical_source_group(item, group, blocking):
             return None
-        table_name = item.physical_source.table
+        source = item.physical_source
+        assert source is not None  # 仅在对象声明了物理来源时匹配物理表
+        table_name = source.table
         table = next(
             (
                 candidate
@@ -365,8 +432,7 @@ class OntologyModelingImportService:
             blocking.append(
                 _issue(
                     "PHYSICAL_TABLE_NOT_FOUND",
-                    f"对象 {item.object_type_name} 的物理表或 View 不存在: "
-                    f"{item.physical_source.database}.{table_name}",
+                    f"对象 {item.object_type_name} 的物理表或 View 不存在: {source.database}.{table_name}",
                     subject=item.object_type_name,
                 )
             )
@@ -380,6 +446,7 @@ class OntologyModelingImportService:
         blocking: list[dict[str, str]],
     ) -> bool:
         source = item.physical_source
+        assert source is not None  # 仅在对象声明了物理来源时校验来源类型与库
         group_source_type = _text(group.get("source_type")).lower()
         if group_source_type and source.source_type != group_source_type:
             blocking.append(
@@ -426,15 +493,39 @@ class OntologyModelingImportService:
             "blocked": True,
         }
 
+    @staticmethod
+    def _validate_logical_derivations(
+        plan: dict[str, Any],
+        *,
+        blocking: list[dict[str, str]],
+    ) -> None:
+        """无物理列映射时只校验表达式结构与属性引用，编译留到绑定数据源之后。"""
+        item: ImportObject = plan["item"]
+        allowed = {prop.property_name for prop in item.properties if prop.derivation is None}
+        for prop in item.properties:
+            if prop.derivation is None:
+                continue
+            try:
+                validate_derivation_expression(prop.derivation.expression, allowed)
+            except DerivationExpressionError as exc:
+                blocking.append(
+                    _issue(
+                        "DERIVATION_EXPRESSION_INVALID",
+                        f"对象 {item.object_type_name} 的派生属性表达式非法: {exc}",
+                        subject=item.object_type_name,
+                    )
+                )
+
     def _build_object_plan(
         self,
         item: ImportObject,
         *,
         existing: dict[str, Any] | None,
-        table: dict[str, Any],
+        table: dict[str, Any] | None,
         ontology_id: Any,
         group_id: str,
     ) -> dict[str, Any]:
+        """对象计划；`table` 为空表示未绑定物理来源，只创建概念对象不写 binding。"""
         properties = [self._property_payload(item, prop) for prop in item.properties]
         return {
             "action": item.import_mode,
@@ -475,7 +566,11 @@ class OntologyModelingImportService:
         *,
         blocking: list[dict[str, str]],
     ) -> None:
-        self._validate_property_columns(plan, blocking=blocking)
+        """已绑定对象校验物理列与表占用；未绑定对象只校验派生表达式结构。"""
+        if plan["table"] is None:
+            self._validate_logical_derivations(plan, blocking=blocking)
+        else:
+            self._validate_property_columns(plan, blocking=blocking)
         self._resolve_object_plan_action(plan)
         self._validate_action_existence(
             plan["item"],
@@ -484,7 +579,8 @@ class OntologyModelingImportService:
             blocking,
             action=plan["action"],
         )
-        await self._validate_table_occupancy_async(plan, blocking)
+        if plan["table"] is not None:
+            await self._validate_table_occupancy_async(plan, blocking)
         if plan["existing"] is None:
             return
         if plan["action"] == "reuse":
@@ -593,7 +689,7 @@ class OntologyModelingImportService:
         """枚举属性只引用平台全局枚举：预览阶段确认枚举存在，同一枚举只查一次。"""
         resolved: dict[str, dict[str, Any] | None] = {}
         for plan in plans.values():
-            if plan.get("table") is None:
+            if plan.get("payload") is None:
                 continue
             item: ImportObject = plan["item"]
             for prop in item.properties:
@@ -625,6 +721,8 @@ class OntologyModelingImportService:
         blocking: list[dict[str, str]],
     ) -> None:
         item: ImportObject = plan["item"]
+        source = item.physical_source
+        assert source is not None  # 仅已绑定对象校验表占用
         table = plan["table"]
         existing = plan["existing"] or {}
         conflicts = await self._dao.list_source_binding_conflicts_async(
@@ -640,7 +738,7 @@ class OntologyModelingImportService:
         blocking.append(
             _issue(
                 "SOURCE_TABLE_ALREADY_OCCUPIED",
-                f"物理来源 {item.physical_source.database}.{_text(table.get('table_name'))} "
+                f"物理来源 {source.database}.{_text(table.get('table_name'))} "
                 f"已被对象类型 {owners} 占用；一张表只能支撑一个对象类型",
                 subject=item.object_type_name,
             )
@@ -672,7 +770,7 @@ class OntologyModelingImportService:
     def _object_reuse_mismatches(
         item: ImportObject,
         existing: dict[str, Any],
-        table: dict[str, Any],
+        table: dict[str, Any] | None,
         column_mappings: dict[str, str],
         expected_ontology_id: Any,
         *,
@@ -688,6 +786,10 @@ class OntologyModelingImportService:
         ):
             if _text(existing.get(field)) != _text(expected):
                 mismatches.append(field)
+        if _existing_property_signature(existing) != _import_property_signature(item):
+            mismatches.append("properties")
+        if table is None:  # 未绑定对象不对物理来源做强一致校验，绑定关系归对象编辑维护
+            return mismatches
         binding = existing.get("source_binding") or {}
         if _text(binding.get("datasource_group_id")) != group_id:
             mismatches.append("datasource_group_id")
@@ -697,8 +799,6 @@ class OntologyModelingImportService:
             mismatches.append("source_kind")
         if dict(binding.get("column_mappings") or {}) != column_mappings:
             mismatches.append("column_mappings")
-        if _existing_property_signature(existing) != _import_property_signature(item):
-            mismatches.append("properties")
         return mismatches
 
     @staticmethod
@@ -879,6 +979,15 @@ class OntologyModelingImportService:
         return [field for field, expected_value in expected.items() if existing.get(field) != expected_value]
 
     @staticmethod
+    def _binding_status(plan: dict[str, Any]) -> str:
+        """对象物理来源状态：已绑定 / 未绑定（先建模后绑定）/ 声明了但解析不到表。"""
+        if plan.get("table") is not None:
+            return "bound"
+        if plan.get("payload") is None:
+            return "unresolved"
+        return "unbound"
+
+    @staticmethod
     def _preview_objects(
         document: OntologyModelingDocument,
         object_plans: dict[str, dict[str, Any]],
@@ -893,7 +1002,10 @@ class OntologyModelingImportService:
                     "declared_action": item.import_mode,
                     "object_type_name": item.object_type_name,
                     "display_name": item.display_name,
-                    "physical_source": item.physical_source.model_dump(mode="json"),
+                    "physical_source": (
+                        item.physical_source.model_dump(mode="json") if item.physical_source is not None else None
+                    ),
+                    "binding_status": OntologyModelingImportService._binding_status(resolved),
                     "physical_table": _text(table.get("table_name")),
                     "source_kind": _source_kind(table) if table else "",
                     "exists": resolved.get("existing") is not None,
@@ -947,6 +1059,7 @@ class OntologyModelingImportService:
                 "datasource_group_id": _text((plan["group"] or {}).get("group_id") or (plan["group"] or {}).get("id")),
                 "source_type": _text((plan["group"] or {}).get("source_type")),
                 "database": _group_database(plan["group"] or {}),
+                "bound": plan["group"] is not None,
             },
             "summary": {
                 "object_count": len(document.objects),
@@ -955,7 +1068,7 @@ class OntologyModelingImportService:
                     {
                         _text(item.physical_source.table)
                         for item in document.objects
-                        if _text(item.physical_source.table)
+                        if item.physical_source is not None and _text(item.physical_source.table)
                     }
                 ),
                 "object_actions": object_actions,
@@ -1020,17 +1133,18 @@ class OntologyModelingImportService:
                 allow_overwrite=action == "update",
             )
             table = object_plan["table"]
-            await self._ontology.set_source_binding_async(
-                item.object_type_name,
-                {
-                    "datasource_group_id": _text(object_plan.get("group_id")),
-                    "physical_table": _text(table.get("table_name")),
-                    "source_kind": _source_kind(table),
-                    "column_mappings": object_plan["column_mappings"],
-                },
-                operator=operator,
-                operator_name=operator_name,
-            )
+            if table is not None:
+                await self._ontology.set_source_binding_async(
+                    item.object_type_name,
+                    {
+                        "datasource_group_id": _text(object_plan.get("group_id")),
+                        "physical_table": _text(table.get("table_name")),
+                        "source_kind": _source_kind(table),
+                        "column_mappings": object_plan["column_mappings"],
+                    },
+                    operator=operator,
+                    operator_name=operator_name,
+                )
             results.append({"object_type_name": item.object_type_name, "status": "applied"})
         return results
 

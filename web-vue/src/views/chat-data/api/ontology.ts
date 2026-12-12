@@ -14,7 +14,6 @@ import type {
   OntologyItem,
   OntologyObjectInstance,
   OntologySourceBinding,
-  OntologyObjectListItem,
   OntologyObjectFilter,
   OntologyObjectListResult,
   OntologyObjectSearchResult,
@@ -66,6 +65,8 @@ export interface OntologyModelingPreviewResult {
     datasource_group_id: string
     source_type: string
     database: string
+    /** 主文件是否声明并解析到数据源组；false 表示先建模、后续在对象编辑中绑定 */
+    bound: boolean
   }
   summary: {
     object_count: number
@@ -84,7 +85,9 @@ export interface OntologyModelingPreviewResult {
       source_type: string
       database: string
       table: string
-    }
+    } | null
+    /** bound 已绑定；unbound 未声明物理来源（导入后绑定）；unresolved 声明了但解析不到表 */
+    binding_status: 'bound' | 'unbound' | 'unresolved' | string
     physical_table: string
     source_kind: string
     exists: boolean
@@ -144,38 +147,33 @@ export function checkAdminOntologyConsistency(
   })
 }
 
-/** 建模 bundle 里被主文件 objects[].ref 引用的对象文件 */
-export interface OntologyModelingBundleFile {
-  path: string
-  content: string
-}
-
-/** 后台：按建模文件声明的数据源组预览物理源本体建模文件。 */
-export function previewAdminOntologyModeling(
-  content: string,
-  files: OntologyModelingBundleFile[] = []
+/** 后台：上传建模 zip，按主文件声明的数据源组预览物理源本体建模文件。 */
+export function previewAdminOntologyModelingZip(
+  file: File
 ): Promise<ApiResponse<OntologyModelingPreviewResult>> {
+  const form = new FormData()
+  form.append('file', file)
   return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/modeling/preview`,
+    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/modeling/preview-zip`,
     method: 'post',
-    data: files.length ? { content, files } : { content }
+    data: form,
+    headers: { 'Content-Type': 'multipart/form-data' }
   })
 }
 
-/** 后台：使用预览摘要确认后，在单事务内应用本体建模文件。 */
-export function applyAdminOntologyModeling(
-  content: string,
-  expectedDigest: string,
-  files: OntologyModelingBundleFile[] = []
+/** 后台：上传建模 zip，使用预览摘要确认后在单事务内应用。 */
+export function applyAdminOntologyModelingZip(
+  file: File,
+  expectedDigest: string
 ): Promise<ApiResponse<OntologyModelingApplyResult>> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('expected_digest', expectedDigest)
   return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/modeling/apply`,
+    url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/modeling/apply-zip`,
     method: 'post',
-    data: {
-      content,
-      expected_digest: expectedDigest,
-      ...(files.length ? { files } : {})
-    }
+    data: form,
+    headers: { 'Content-Type': 'multipart/form-data' }
   })
 }
 

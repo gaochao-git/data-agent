@@ -1,4 +1,4 @@
-# 本体建模（YAML bundle）插件
+# 本体建模插件
 
 以「技能 + 产物文件」形态提供本体建模能力：用户在对话里描述业务域，智能体产出一个细粒度建模包
 （`main.yaml` + `objects/*.yaml`）到会话产物区，右侧控制台可预览本体图谱与下载，后续由后台导入生效。
@@ -6,15 +6,18 @@
 ## 内容
 
 ```text
-ontology-ttl-modeling/
+ontology-modeling/
 ├── plugin.json
-└── skills/ontology-ttl-modeling/
+└── skills/ontology-modeling/
     ├── SKILL.md                                    # 建模流程、主文件/对象文件契约、硬约束
     ├── references/modeling-bundle-conventions.md    # bundle 骨架、预览导入说明、自检清单
     └── assets/example-orders/                       # 完整示例 bundle（main.yaml + objects/）
 ```
 
-本插件不声明 MCP server：建模只依赖对话输入与工作区文件，不读取数据库、不写本体库。
+插件只声明平台内置的本体建模 MCP（`/mcp/ontology-modeling`）里的建模包校验工具
+`mcp_ontology_modeling_validate_bundle`：技能不执行本地脚本、不连数据库、不写本体库，
+校验逻辑与后台导入共用同一份契约解析，避免两套规则漂移。
+该 server 独立于 `/mcp/ontology`（`ontology-query` 已占用该 id，MCP server id 全局唯一）。
 
 ## 交付形态
 
@@ -28,19 +31,19 @@ ontology-ttl-modeling/
 2. 新建一个项目（如「本体建模」），在项目里勾选本插件；
 3. 本体建模页打开 AI 助手，选择该项目，描述业务域即可产出 bundle；
 4. 产物在 `outputs/` 下，右侧控制台可预览图谱、下载；
-5. 后台本体建模页「导入本体建模文件」多选主文件与全部对象文件完成导入。
+5. 把 bundle 目录打包成 zip，在后台本体建模页「导入本体建模文件」上传完成导入。
 
 ## 打包与安装
 
 ```bash
 cd plugins
-zip -r /tmp/ontology-ttl-modeling.zip ontology-ttl-modeling
+zip -r /tmp/ontology-modeling.zip ontology-modeling
 curl -X POST -H "X-Service-Token: <token>" \
-  -F "file=@/tmp/ontology-ttl-modeling.zip" \
+  -F "file=@/tmp/ontology-modeling.zip" \
   http://127.0.0.1:5001/api/chatdata/admin/plugins/install
 ```
 
-安装后经 `PUT /admin/plugins/ontology-ttl-modeling/enabled` 启用；插件技能对新会话生效。
+安装后经 `PUT /admin/plugins/ontology-modeling/enabled` 启用；插件技能对新会话生效。
 
 ## 边界
 

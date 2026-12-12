@@ -1,6 +1,6 @@
 ---
-name: ontology-ttl-modeling
-title: 本体建模（YAML bundle）
+name: ontology-modeling
+title: 本体建模
 description: 通过对话把业务域整理成 chatdata.ontology-modeling 细粒度建模包（main.yaml 统筹 + 每个对象一个 objects/*.yaml），产出对象类型、属性、标识键与关系，写入会话产物区供右侧控制台预览图谱与下载；用户要求生成、补全或修改本体建模文件、本体 YAML、对象/关系定义时使用。
 metadata:
   domain: 本体建模
@@ -8,7 +8,7 @@ metadata:
   output_type: files
 ---
 
-# 本体建模（YAML bundle）
+# 本体建模
 
 ## 目标
 
@@ -26,14 +26,14 @@ metadata:
 - `objects/<object>.yaml`：一个文件完整定义一个对象（基本信息、全部属性、标识键、物理来源）。
 - 一个领域对象多时必须拆分：单文件几百个对象既难维护也无法增量修改。
 
-本技能只产出文件，不写数据库、不调用任何本体写接口。是否生效由用户在后台「本体建模 → 导入」多选主文件与对象文件后决定。
+本技能只产出文件，不写数据库、不调用任何本体写接口。是否生效由用户把 bundle 目录打包成 zip，在后台「本体建模 → 导入」上传后决定。
 
 ## 交付口径
 
 1. 唯一交付是 YAML bundle：不产出 OWL/Turtle，平台导入与图谱预览都只认 `chatdata.ontology-*` YAML。
 2. 每个对象一个文件，文件名用对象 API 名（英文小写下划线），放在 `objects/` 下。
 3. 关系只写在主文件，用 `object_type_name` 引用两端对象，不在对象文件里写关系。
-4. 产出后必须 `present_artifacts` 展示 `main.yaml` 与对象文件，并在回复里给出目录路径与「右侧控制台可预览图谱、下载；后台本体建模页可多选导入」的说明。
+4. 产出后必须 `present_artifacts` 展示 `main.yaml` 与对象文件，并在回复里给出目录路径与「右侧控制台可预览图谱；打包成 zip 后在后台本体建模页导入」的说明。
 5. 正文不粘贴文件全文；只在需要确认时引用少量关键片段。
 6. 修改已有 bundle 时：只改对应对象文件；增删对象或关系时才改主文件。改前先 `file_read` 读回，不要重新生成一套命名。
 
@@ -70,7 +70,7 @@ relations:
 |---|---|---|
 | `format` | 是 | 固定 `chatdata.ontology-modeling` |
 | `schema_version` | 是 | 固定 `1` |
-| `datasource_group_name` | 是 | 目标数据源组名，预览时平台校验是否存在 |
+| `datasource_group_name` | 否 | 目标数据源组名，预览时校验是否存在；省略表示先建模、后绑定，本次不校验物理表 |
 | `ontology.ontology_name` | 是 | 本体 API 名，字母数字下划线，1-64 |
 | `ontology.display_name` | 是 | 本体中文名，≤128 |
 | `ontology.description` | 否 | ≤512 |
@@ -115,7 +115,7 @@ object:
 | `object.display_name` | 是 | ≤128 |
 | `object.description` | 否 | ≤1024 |
 | `object.write_mode` | 否 | `read_only`（默认）/ `action_writable` |
-| `object.physical_source` | 是 | `source_type`（mysql/hive）、`database`、`table`，必须与数据源组内真实表/View 一致 |
+| `object.physical_source` | 否 | `source_type`（mysql/hive）、`database`、`table`，必须与数据源组内真实表/View 一致；省略表示该对象暂不绑定，导入后在对象编辑中绑定 |
 | `object.identifier_properties` | 是 | 1-20 个属性名，必须是已定义属性，不能是派生属性或 Decimal |
 | `object.title_property` | 否 | 展示标题属性，必须已定义且非派生 |
 | `object.properties[]` | 是 | 1-500；存储属性给 `physical_column`，派生属性给 `derivation` |
@@ -127,12 +127,19 @@ object:
 枚举属性：`value_type: enum` 必须同时给 `enum_ref`（平台全局枚举名，`枚举名` 或 `业务域:枚举名`），
 枚举值不在建模文件里重复写，由全局枚举/物理列数据字典提供；物理列仍写承载编码的普通列。
 
+## 先建模、后绑定（可选）
+
+不确定数据源组或还没对齐表结构时，可以省略 `datasource_group_name` 与对象 `physical_source`：
+导入后得到的是未绑定数据源的概念对象，暂不生成 SQL、不能直接问数；后台在对象编辑里补绑数据源组、
+物理表与列映射即可。此时预览会给 `DATASOURCE_GROUP_UNBOUND` / `OBJECT_SOURCE_UNBOUND` 警告，
+属预期提示而不是错误；`physical_column` 仍要写，作为绑定时的列映射依据。
+
 ## 建模规则
 
 | 业务概念 | 表达 | 说明 |
 |---|---|---|
 | 对象类型 | 一个对象文件 | 名字用英文小写下划线，中文名放 `display_name` |
-| 物理来源 | `physical_source` | 必须来自项目数据源组里的真实库表/View，不编造 |
+| 物理来源 | `physical_source`（可选） | 必须来自项目数据源组里的真实库表/View，不编造；未对齐表结构时可省略，导入后绑定 |
 | 属性 | `properties[]` | 列名写在 `physical_column`，不把物理列名当属性 API 名 |
 | 派生属性 | `derivation.expression` | 只用当前行表达式，不写 SQL、不做关系聚合 |
 | 标识键 | `identifier_properties` | 业务唯一键，多列组合时按顺序列出 |
@@ -160,8 +167,11 @@ object:
 1. 读取输入：用户业务描述、既有 bundle（`file_read`）或项目资料；需要表结构时先查数据源组的表与列，不猜。
 2. 先给出对象清单与关系清单确认一版；用户已要求直接产出时跳过确认。
 3. 先写 `main.yaml`（定对象清单与关系），再逐个写 `objects/*.yaml`。
-4. 自检：每个对象都有 `physical_source` 与 `identifier_properties`；标识键属性都在 `properties` 里；
-   关系两端对象都存在；没有两个对象共用一张物理表；没有重复对象名。
+4. 自检：调用本体建模 MCP 工具 `mcp_ontology_modeling_validate_bundle`，`main_yaml` 传主文件正文，
+   `object_files` 传对象文件内容（bundle 内相对路径 → YAML 文本，如 `objects/sales_order.yaml`）；
+   `valid` 为 `false` 时按 `errors` 修正文件后重新校验，不要跳过或用人工目测替代。
+   该工具只校验结构与契约，不连数据源，因此 `physical_source` 的表/列是否存在仍需另行确认
+   （省略 `physical_source` 的未绑定 bundle 不涉及该确认）。
 5. `file_write` 落盘、`present_artifacts` 展示，回复交付说明。
 
 ## 常见错误
@@ -177,4 +187,6 @@ object:
 ## 参考
 
 - bundle 完整字段契约与模板：`references/modeling-bundle-conventions.md`
+- 契约校验工具：MCP `mcp_ontology_modeling_validate_bundle`（`/mcp/ontology-modeling`，入参 `main_yaml` + `object_files`，返回
+  `valid` / `errors` / `warnings` / `summary` / `digest`；`warnings` 对应「先建模、后绑定」的未绑定对象）
 - 示例 bundle：`assets/example-orders/main.yaml`、`assets/example-orders/objects/*.yaml`

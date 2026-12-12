@@ -1,92 +1,124 @@
-"""本体建模导入 Admin API 契约测试。"""
+"""本体建模 zip 导入接口测试：只接受带建模契约的压缩包。"""
 
 from __future__ import annotations
 
+import io
+import zipfile
 from unittest.mock import AsyncMock
 
 import pytest
 
 from apps.chat_data_app.routers import ontology_modeling_admin as routes
+from apps.chat_data_app.services.ontology.modeling_bundle_zip import (
+    MAX_ARCHIVE_BYTES,
+    extract_modeling_bundle,
+)
+from apps.chat_data_app.services.ontology.modeling_import_schema import ModelingImportError
 
-_PREVIEW_URL = "/api/chatdata/admin/meta/ontology/modeling/preview"
-_APPLY_URL = "/api/chatdata/admin/meta/ontology/modeling/apply"
+_PREVIEW_URL = "/api/chatdata/admin/meta/ontology/modeling/preview-zip"
+_APPLY_URL = "/api/chatdata/admin/meta/ontology/modeling/apply-zip"
+
+_MAIN = "format: chatdata.ontology-modeling\nontology:\n  code: demo\n"
+_OBJECT = "format: chatdata.ontology-object\nobject_type_name: account\n"
 
 
-def test_preview_contract(client, auth_headers, monkeypatch):
-    model = AsyncMock(
-        return_value={
-            "digest": "a" * 64,
-            "can_apply": True,
-            "summary": {"blocking_issue_count": 0},
-        }
+def _zip_bytes(files: dict[str, str], *, root: str = "") -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path, content in files.items():
+            archive.writestr(f"{root}/{path}" if root else path, content)
+    return buffer.getvalue()
+
+
+def _post(client, url, payload, headers, *, data=None, name="bundle.zip"):
+    return client.post(
+        url,
+        files={"file": (name, payload, "application/zip")},
+        data=data or {},
+        headers=headers,
     )
+
+
+def test_preview_reads_bundle_from_zip(client, auth_headers, monkeypatch):
+    model = AsyncMock(return_value={"digest": "a" * 64, "can_apply": True})
     monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
+    payload = _zip_bytes({"main.yaml": _MAIN, "objects/account.yaml": _OBJECT}, root="demo-ontology")
 
-    response = client.post(
-        _PREVIEW_URL,
-        json={
-            "content": "format: chatdata.ontology-modeling",
-        },
-        headers=auth_headers,
-    )
+    response = _post(client, _PREVIEW_URL, payload, auth_headers)
 
     assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "success"
-    assert payload["data"]["can_apply"] is True
-    model.assert_awaited_once_with("format: chatdata.ontology-modeling", {})
+    assert response.json()["data"]["can_apply"] is True
+    content, files = model.await_args.args
+    assert content == _MAIN
+    assert files == {"objects/account.yaml": _OBJECT}
 
 
-def test_preview_rejects_oversized_bundle(client, auth_headers, monkeypatch):
-    import apps.chat_data_app.schema as schema_module
-
-    model = AsyncMock(return_value={"digest": "a" * 64})
+def test_preview_rejects_non_zip_filename(client, auth_headers, monkeypatch):
+    model = AsyncMock()
     monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
-    monkeypatch.setattr(schema_module, "MAX_BUNDLE_TOTAL_CHARS", 12)
 
-    response = client.post(
-        _PREVIEW_URL,
-        json={
-            "content": "format: chatdata.ontology-modeling",
-            "files": [{"path": "objects/a.yaml", "content": "x" * 20}],
-        },
-        headers=auth_headers,
-    )
+    response = _post(client, _PREVIEW_URL, _zip_bytes({"main.yaml": _MAIN}), auth_headers, name="bundle.yaml")
 
-    assert response.status_code == 422
+    assert response.json()["code"] == 40080
+    assert "只支持 .zip" in response.json()["msg"]
     model.assert_not_awaited()
 
 
-def test_bundle_total_size_reports_limit(monkeypatch):
-    from pydantic import ValidationError
+def test_preview_rejects_invalid_zip_bytes(client, auth_headers):
+    response = _post(client, _PREVIEW_URL, b"not a zip", auth_headers)
 
-    import apps.chat_data_app.schema as schema_module
-
-    monkeypatch.setattr(schema_module, "MAX_BUNDLE_TOTAL_CHARS", 12)
-
-    with pytest.raises(ValidationError, match="总大小"):
-        schema_module.OntologyModelingPreviewRequest(
-            content="abc",
-            files=[{"path": "objects/a.yaml", "content": "x" * 20}],
-        )
+    assert response.json()["status"] == "error"
+    assert response.json()["code"] == 40080
 
 
-def test_apply_contract(client, auth_headers, monkeypatch):
+def test_preview_rejects_missing_main_file(client, auth_headers):
+    response = _post(client, _PREVIEW_URL, _zip_bytes({"objects/account.yaml": _OBJECT}), auth_headers)
+
+    assert "未找到建模主文件" in response.json()["msg"]
+
+
+def test_preview_rejects_multiple_main_files(client, auth_headers):
+    payload = _zip_bytes({"a.yaml": _MAIN, "b.yaml": _MAIN, "objects/account.yaml": _OBJECT})
+
+    response = _post(client, _PREVIEW_URL, payload, auth_headers)
+
+    assert "只能包含一个建模主文件" in response.json()["msg"]
+
+
+def test_preview_rejects_unknown_yaml(client, auth_headers):
+    payload = _zip_bytes({"main.yaml": _MAIN, "objects/account.yaml": _OBJECT, "notes/readme.yaml": "hello: world\n"})
+
+    response = _post(client, _PREVIEW_URL, payload, auth_headers)
+
+    assert "无法识别的建模文件" in response.json()["msg"]
+
+
+def test_preview_ignores_non_yaml_entries(client, auth_headers, monkeypatch):
+    model = AsyncMock(return_value={"digest": "a" * 64})
+    monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
+    payload = _zip_bytes({"main.yaml": _MAIN, "objects/account.yaml": _OBJECT, "README.md": "# demo\n"})
+
+    response = _post(client, _PREVIEW_URL, payload, auth_headers)
+
+    assert response.status_code == 200
+    assert model.await_args.args[1] == {"objects/account.yaml": _OBJECT}
+
+
+def test_apply_passes_digest_and_operator(client, auth_headers, monkeypatch):
     model = AsyncMock(return_value={"digest": "a" * 64, "objects": [], "relations": []})
     monkeypatch.setattr(routes.modeling_import_service, "apply_async", model)
 
-    response = client.post(
+    response = _post(
+        client,
         _APPLY_URL,
-        json={
-            "content": "format: chatdata.ontology-modeling",
-            "expected_digest": "a" * 64,
-        },
-        headers=auth_headers,
+        _zip_bytes({"main.yaml": _MAIN}),
+        auth_headers,
+        data={"expected_digest": "a" * 64},
     )
 
     assert response.status_code == 200
     assert response.json()["status"] == "success"
-    model.assert_awaited_once()
+    assert model.await_args.kwargs["expected_digest"] == "a" * 64
     assert model.await_args.kwargs["operator"] == "user_a"
     assert model.await_args.kwargs["operator_name"] == "测试用户"
 
@@ -98,11 +130,7 @@ def test_preview_maps_invalid_file_to_business_error(client, auth_headers, monke
         AsyncMock(side_effect=ValueError("建模文件不符合契约")),
     )
 
-    response = client.post(
-        _PREVIEW_URL,
-        json={"content": "bad"},
-        headers=auth_headers,
-    )
+    response = _post(client, _PREVIEW_URL, _zip_bytes({"main.yaml": _MAIN}), auth_headers)
 
     payload = response.json()
     assert response.status_code == 200
@@ -111,51 +139,15 @@ def test_preview_maps_invalid_file_to_business_error(client, auth_headers, monke
     assert payload["msg"] == "建模文件不符合契约"
 
 
-@pytest.mark.parametrize("url", [_PREVIEW_URL, _APPLY_URL])
-def test_modeling_import_requires_auth(url, client):
-    response = client.post(
-        url,
-        json={
-            "content": "x",
-            "expected_digest": "a" * 64,
-        },
-    )
-    assert response.status_code in (401, 403)
+def test_extract_bundle_rejects_oversized_archive():
+    with pytest.raises(ModelingImportError, match="不能超过"):
+        extract_modeling_bundle(b"x" * (MAX_ARCHIVE_BYTES + 1))
 
 
-def test_preview_passes_object_files_as_path_mapping(client, auth_headers, monkeypatch):
-    model = AsyncMock(return_value={"digest": "a" * 64, "can_apply": True})
-    monkeypatch.setattr(routes.modeling_import_service, "preview_async", model)
+def test_extract_bundle_rejects_path_traversal():
+    payload = _zip_bytes({"main.yaml": _MAIN, "../evil.yaml": _OBJECT})
 
-    response = client.post(
-        _PREVIEW_URL,
-        json={
-            "content": "format: chatdata.ontology-modeling",
-            "files": [
-                {"path": "objects/sales_order.yaml", "content": "format: chatdata.ontology-object"},
-            ],
-        },
-        headers=auth_headers,
-    )
+    content, files = extract_modeling_bundle(payload)
 
-    assert response.status_code == 200
-    model.assert_awaited_once_with(
-        "format: chatdata.ontology-modeling",
-        {"objects/sales_order.yaml": "format: chatdata.ontology-object"},
-    )
-
-
-def test_preview_rejects_duplicate_bundle_paths(client, auth_headers):
-    response = client.post(
-        _PREVIEW_URL,
-        json={
-            "content": "format: chatdata.ontology-modeling",
-            "files": [
-                {"path": "objects/sales_order.yaml", "content": "a"},
-                {"path": "objects/sales_order.yaml", "content": "b"},
-            ],
-        },
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 422
+    assert content == _MAIN
+    assert files == {}

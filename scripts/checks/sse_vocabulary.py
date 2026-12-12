@@ -28,7 +28,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ROOT = REPO_ROOT / "server"
 FRONTEND_TYPES = REPO_ROOT / "web-vue" / "src" / "views" / "chat-data" / "types" / "index.ts"
-PROTOCOL_MODULE = BACKEND_ROOT / "apps" / "agent_app" / "streaming" / "sse_protocol.py"
+PROTOCOL_MODULE = BACKEND_ROOT / "apps" / "agent_app" / "agent_core" / "streaming" / "sse_protocol.py"
 
 # 允许的动态帧名实参：子智能体 custom 流传入的 event_type
 DYNAMIC_ARGS = {"event_type"}

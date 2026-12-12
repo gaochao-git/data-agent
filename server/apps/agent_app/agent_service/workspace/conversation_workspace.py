@@ -717,6 +717,19 @@ def _is_under_archive_directory(relative_path: str, directory: str) -> bool:
     return path == directory or path.startswith(f"{directory}/")
 
 
+def _archive_arcname(relative_path: str, directory: str) -> str:
+    """压缩包内路径：以所选目录为根，避免子目录包解压后多出一层父目录。
+
+    顶层 ``outputs`` 打包保持 ``outputs/...`` 结构；``outputs/月报`` 则打成
+    ``月报/...``，解压后就是用户点击的那个目录本身。
+    """
+    parent = directory.rsplit("/", 1)[0] if "/" in directory else ""
+    prefix = f"{parent}/"
+    if parent and relative_path.startswith(prefix):
+        return relative_path[len(prefix) :]
+    return relative_path
+
+
 def _archive_workspace_directory(
     conversation_id: str,
     directory: str,
@@ -768,8 +781,8 @@ def _archive_workspace_directory(
                 target = resolve_workspace_path(root, f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}")
                 if not target.is_file():
                     continue
-                # arcname 用相对路径（含顶层目录前缀），解压后保留 outputs/... 的目录结构
-                zf.write(target, arcname=relative_path)
+                # arcname 以所选目录为根：顶层 outputs 包仍是 outputs/...，子目录包不再多套父目录
+                zf.write(target, arcname=_archive_arcname(relative_path, normalized_directory))
                 written += 1
                 if os.path.getsize(tmp_path) > archive_max_bytes:
                     raise WorkspaceArchiveTooLargeError(archive_max_bytes)

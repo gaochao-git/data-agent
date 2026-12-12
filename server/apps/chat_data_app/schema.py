@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from utils.chart_types import ChartType
 
-from .services.ontology.modeling_import_schema import MAX_BUNDLE_TOTAL_CHARS
 from .services.runtime_config import MAX_QUERY_TIMEOUT_SECONDS
 from .services.semantic.core.input_validator import FILTER_OPERATORS
 
@@ -890,40 +889,6 @@ class OntologyUpsertRequest(BaseModel):
     display_name: str = Field(default="", max_length=128, description="展示名，缺省用本体名")
     description: str = Field(default="", max_length=512, description="本体描述")
     allow_overwrite: bool = Field(default=False, description="编辑既有活跃本体时为 True")
-
-
-class OntologyModelingBundleFile(BaseModel):
-    """建模 bundle 附带的对象文件；path 与主文件里的 objects[].ref 对应。"""
-
-    path: str = Field(..., min_length=1, max_length=256, description="相对路径，与主文件 objects[].ref 一致")
-    content: str = Field(..., min_length=1, max_length=2_000_000, description="对象文件 YAML 全文")
-
-
-class OntologyModelingPreviewRequest(BaseModel):
-    """物理源本体建模文件预览请求：主文件 + 可选对象文件。"""
-
-    content: str = Field(..., min_length=1, max_length=2_000_000, description="YAML 建模主文件全文")
-    files: list[OntologyModelingBundleFile] = Field(
-        default_factory=list,
-        max_length=200,
-        description="bundle 对象文件；主文件用 objects[].ref 按相对路径引用",
-    )
-
-    @model_validator(mode="after")
-    def validate_bundle_files(self) -> "OntologyModelingPreviewRequest":
-        paths = [item.path.strip() for item in self.files]
-        if len(paths) != len(set(paths)):
-            raise ValueError("files 中 path 不能重复")
-        total_chars = len(self.content) + sum(len(item.content) for item in self.files)
-        if total_chars > MAX_BUNDLE_TOTAL_CHARS:
-            raise ValueError(f"建模文件总大小不能超过 {MAX_BUNDLE_TOTAL_CHARS} 字符")
-        return self
-
-
-class OntologyModelingApplyRequest(OntologyModelingPreviewRequest):
-    """确认应用建模文件；摘要必须来自同一文件的 preview 响应。"""
-
-    expected_digest: str = Field(..., min_length=64, max_length=64, description="预览返回的 SHA-256 摘要")
 
 
 class OntologyDerivationFilter(BaseModel):
