@@ -21,8 +21,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits<{
-  select: [objectTypeName: string]
-  close: []
   'change-engine': [engine: GraphEngine]
 }>()
 
@@ -225,12 +223,6 @@ const collapsePanel = () => {
   panelCollapsed.value = true
 }
 
-const openSelected = () => {
-  if (!selectedName.value) return
-  emit('select', selectedName.value)
-  emit('close')
-}
-
 // 切换渲染引擎：新内核挂载后会通过 zoom-change 上报真实缩放，这里先把显示归位
 watch(
   () => props.graphEngine,
@@ -317,7 +309,7 @@ onBeforeUnmount(() => {
     <div class="flex min-h-0 flex-1 gap-3 p-3">
       <section
         v-loading="loading"
-        class="graph-stage relative min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+        class="graph-stage group relative min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
       >
         <OntologyGraph3DCanvas
           v-if="useSpatialGraph"
@@ -348,7 +340,7 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="graphModel.nodes.length > 0"
-          class="absolute right-3 top-3 z-[2] flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur"
+          class="absolute right-3 top-3 z-[2] flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 opacity-0 shadow-sm backdrop-blur transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100"
         >
           <el-tooltip content="自动布局" placement="bottom">
             <el-button
@@ -409,20 +401,6 @@ onBeforeUnmount(() => {
             </el-tooltip>
           </span>
         </div>
-        <div
-          v-if="graphModel.nodes.length > 0"
-          class="graph-legend absolute left-3 top-3 z-[2] flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white/90 px-2.5 py-1.5 text-[10px] text-slate-500 shadow-sm backdrop-blur"
-        >
-          <span class="flex items-center gap-1 text-slate-600">
-            <i class="fa-solid fa-circle-nodes text-[9px] text-blue-500"></i>
-            节点大小反映关联度
-          </span>
-          <span class="h-3 w-px bg-slate-200"></span>
-          <span class="flex items-center gap-1 text-slate-500">
-            <i class="fa-solid fa-arrow-right-arrow-left text-[9px] text-slate-400"></i>
-            关系双向可遍历
-          </span>
-        </div>
       </section>
 
       <aside
@@ -440,9 +418,6 @@ onBeforeUnmount(() => {
               @click="collapsePanel"
             >
               <i class="fa-solid fa-angles-right text-[9px]"></i>
-            </el-button>
-            <el-button link size="small" type="primary" class="!p-0" @click="openSelected">
-              打开
             </el-button>
           </div>
           <div v-if="selectedDetail?.display_name" class="mt-0.5 truncate text-xs text-slate-500">
@@ -513,8 +488,7 @@ onBeforeUnmount(() => {
 
 @container (max-width: 480px) {
   .graph-header-ontology,
-  .graph-engine-switch-label,
-  .graph-legend {
+  .graph-engine-switch-label {
     display: none;
   }
 }

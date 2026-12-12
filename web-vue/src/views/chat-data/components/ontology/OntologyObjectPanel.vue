@@ -1216,15 +1216,6 @@ const closeOntologyGraph = () => {
   schemaGraphOntologyLabel.value = ''
 }
 
-const selectObjectFromGraph = (objectTypeName: string) => {
-  const node = findObjectNode(objectTypeName)
-  if (!node) return
-  closeOntologyGraph()
-  treeCollapsed.value = false
-  onNodeClick(node)
-  currentNodeKey.value = node.row_key
-}
-
 const findObjectNode = (objectTypeName: string): ObjectNodeData | null => {
   for (const root of treeData.value) {
     for (const ontology of root.children) {
@@ -1504,7 +1495,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           :ontology-id="schemaGraphOntologyId"
           :ontology-label="schemaGraphOntologyLabel"
           :graph-engine="ontologyGraphEngine"
-          @select="selectObjectFromGraph"
           @close="closeOntologyGraph"
           @change-engine="setOntologyGraphEngine"
         />
