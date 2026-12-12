@@ -142,6 +142,7 @@ class ImportObject(StrictModel):
     object_type_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1024)
+    # 主键唯一：只允许一个标识属性，不支持联合主键（在 validator 中给出中文提示）
     identifier_properties: list[str] = Field(..., min_length=1, max_length=20)
     title_property: str | None = Field(default=None, max_length=128)
     properties: list[ImportProperty] = Field(..., min_length=1, max_length=MAX_PROPERTIES_PER_OBJECT)
@@ -166,6 +167,8 @@ class ImportObject(StrictModel):
             raise ValueError("identifier_properties 仅允许字母、数字、下划线")
         if len(normalized) != len(set(normalized)):
             raise ValueError("identifier_properties 不能重复")
+        if len(normalized) > 1:
+            raise ValueError("identifier_properties 只能有一个标识属性：主键唯一，不支持联合主键")
         return normalized
 
     @field_validator("title_property")

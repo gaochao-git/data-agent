@@ -365,7 +365,7 @@ def test_validate_relation_column_problems():
     problems = S._relation_column_problems(["ghost"], {"ghost"})
     assert problems == ["引用了被移除的属性 ghost"]
     assert S._relation_column_problems(["a"], set()) == []
-    assert S._relation_column_problems(["a"], set(), True, {"b"}) == ["不再是标识属性（主键组合变更）: a"]
+    assert S._relation_column_problems(["a"], set(), True, {"b"}) == ["不再是标识属性（主键变更）: a"]
     assert S._relation_column_problems(["b"], set(), True, {"b"}) == []
 
 
@@ -417,7 +417,7 @@ def test_enforce_derivation_edit_guard_paths():
 
 
 def test_enforce_certified_freeze():
-    with pytest.raises(OntologyStateInvalidError, match="主键组合与标题键冻结"):
+    with pytest.raises(OntologyStateInvalidError, match="主键与标题键冻结"):
         _svc()._enforce_certified_freeze({}, [], ["a"], ["b"], [], [], [])
     with pytest.raises(OntologyStateInvalidError, match="禁止删除属性"):
         _svc()._enforce_certified_freeze({}, [{"property_name": "a"}], ["a"], ["a"], [], [], [{"property_name": "b"}])

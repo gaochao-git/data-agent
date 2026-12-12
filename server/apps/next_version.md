@@ -319,7 +319,7 @@ CREATE TABLE `chat_data_ontology_property` (
   `enum_ref` varchar(260) NOT NULL DEFAULT '' COMMENT '全局枚举引用，value_type=enum 时非空',
   `render_hints_json` text COMMENT '渲染提示JSON文本',
   `derivation_json` text COMMENT '派生属性推导定义JSON文本（NULL=普通存储属性）',
-  `is_identifier` smallint(6) NOT NULL DEFAULT '0' COMMENT '标识属性: 1-参与对象类型主键组合',
+  `is_identifier` smallint(6) NOT NULL DEFAULT '0' COMMENT '标识属性: 1-对象类型唯一主键（不支持联合主键）',
   `is_title` smallint(6) NOT NULL DEFAULT '0' COMMENT '标题属性: 1-对象类型标题键',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

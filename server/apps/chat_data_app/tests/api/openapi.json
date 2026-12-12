@@ -2328,7 +2328,7 @@
           },
           "is_identifier": {
             "default": false,
-            "description": "标识属性：参与对象类型主键组合（业务主键，禁自增行号）",
+            "description": "标识属性：对象类型唯一主键（业务主键，禁自增行号，不支持联合主键）",
             "title": "Is Identifier",
             "type": "boolean"
           },

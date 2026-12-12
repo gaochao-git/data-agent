@@ -350,7 +350,7 @@ const destructiveActions = computed(() => {
     JSON.stringify(oldIds) !== JSON.stringify(newIds) ||
     JSON.stringify(oldTitles) !== JSON.stringify(newTitles)
   ) {
-    actions.push('主键组合或标题键变更')
+    actions.push('主键或标题键变更')
   }
   return actions
 })
@@ -379,7 +379,7 @@ const validateForm = (): string => {
     if (row.is_identifier) identifierCount += 1
     if (row.is_title) titleCount += 1
   }
-  if (identifierCount < 1) return '对象类型至少需要一个标识属性（主键），禁止用自增行号当主键'
+  if (identifierCount !== 1) return '对象类型必须且只能有一个标识属性（主键唯一，不支持联合主键）'
   if (titleCount > 1) return '对象类型至多一个标题属性'
   // 映射不自动带出：选了物理表就必须逐个属性显式选择映射列，避免"看起来已配好"直接落库
   if (sourcePhysicalTable.value) {

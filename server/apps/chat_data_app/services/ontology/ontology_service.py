@@ -657,7 +657,7 @@ class OntologyService:
                 existing, old_properties, properties, old_identifiers, new_identifiers
             )
             if old_identifiers != new_identifiers or old_titles != new_titles:
-                self._require_destructive_confirm(payload, "主键组合或标题键变更")
+                self._require_destructive_confirm(payload, "主键或标题键变更")
 
     async def _enforce_relation_column_guard(
         self,
@@ -767,7 +767,7 @@ class OntologyService:
             return []
         invalid = sorted({column for column in columns if column not in new_identifier_set})
         if invalid:
-            return [f"不再是标识属性（主键组合变更）: {', '.join(invalid)}"]
+            return [f"不再是标识属性（主键变更）: {', '.join(invalid)}"]
         return []
 
     def _enforce_certified_freeze(
@@ -782,7 +782,7 @@ class OntologyService:
     ) -> None:
         """certified 冻结：主键/标题键不可变，既有属性禁删（API 名由 URL 定位天然冻结）。"""
         if old_identifiers != new_identifiers or old_titles != new_titles:
-            raise OntologyStateInvalidError("certified 对象类型的主键组合与标题键冻结，请先降级为 experimental 再变更")
+            raise OntologyStateInvalidError("certified 对象类型的主键与标题键冻结，请先降级为 experimental 再变更")
         old_names = {item["property_name"] for item in old_properties}
         new_names = {item["property_name"] for item in new_properties}
         removed = old_names - new_names

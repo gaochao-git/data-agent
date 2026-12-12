@@ -119,8 +119,14 @@ def test_validate_property_items_requires_non_empty_list(raw_items):
 
 
 def test_validate_property_items_requires_identifier():
-    with pytest.raises(OntologyInvalidError, match="至少需要一个标识属性"):
+    with pytest.raises(OntologyInvalidError, match="必须且只能有一个标识属性"):
         validator.validate_property_items([_property("order_no", is_identifier=False)])
+
+
+def test_validate_property_items_rejects_multiple_identifiers():
+    """主键唯一：两个标识属性视为联合主键，直接拒绝。"""
+    with pytest.raises(OntologyInvalidError, match="不支持联合主键"):
+        validator.validate_property_items([_identifier(), _property("b", is_identifier=True)])
 
 
 def test_validate_property_items_rejects_multiple_titles():

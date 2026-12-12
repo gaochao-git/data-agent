@@ -207,6 +207,7 @@ def test_reject_relation_to_undefined_object():
         ("object_type_name: sales_order", "object_type_name: sales-order", "object_type_name"),
         ("identifier_properties: [order_no]", "identifier_properties: [order-no]", "identifier_properties"),
         ("identifier_properties: [order_no]", "identifier_properties: [order_no, order_no]", "不能重复"),
+        ("identifier_properties: [order_no]", "identifier_properties: [order_no, id]", "只能有一个标识属性"),
         ("title_property: order_no", "title_property: order-no", "title_property"),
     ],
 )

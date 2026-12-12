@@ -80,6 +80,14 @@ const onTitleChange = (row: OntologyPropertyItem, checked: boolean | string | nu
   })
 }
 
+const onIdentifierChange = (row: OntologyPropertyItem, checked: boolean | string | number) => {
+  if (!checked) return
+  // 主键唯一：勾选新的标识属性时取消其它行的标识，不产生联合主键
+  props.rows.forEach(item => {
+    if (item !== row && !isFrozen(item.property_name)) item.is_identifier = false
+  })
+}
+
 // 物理列字典只有一个权威入口：本体页只负责定位并复用语义模型的管理弹窗。
 const dictionaryDialogVisible = ref(false)
 const dictionaryTarget = ref<PropertyDictionaryTarget>({
@@ -259,6 +267,7 @@ watch(showDerivedForm, value => {
           v-model="row.is_identifier"
           :disabled="isFrozen(row.property_name) || row.value_type === 'Decimal' || isDerived(row)"
           :title="row.value_type === 'Decimal' ? 'Decimal 为浮点/小数类型，禁止作为标识属性' : undefined"
+          @change="(checked: boolean | string | number) => onIdentifierChange(row, checked)"
         />
       </div>
       <div class="flex w-14 shrink-0 justify-center">

@@ -26,7 +26,7 @@
 | 对象聚合 | group_by + count/count_distinct/sum/avg/min/max | ✅ 子集 | 无官方 range 时间桶、无 collect/percentile |
 | Action | 参数 + set_property 编辑 + 覆盖层 + 审计 | ⚠️ L1 | 无 create/link/edit、审批、副作用、回滚 |
 | Dataset 绑定 | source binding + member 绑定 | ✅ | 一源一对象类型；多 member 查询需显式指定 |
-| 对象身份 | `member:object_type:local_key` | ✅ | 复合主键未支持 |
+| 对象身份 | `member:object_type:local_key` | ✅ | 主键唯一，不支持联合主键 |
 | 一致性巡检 | 关系/列/模型路径检查 | ✅ | 按 Dataset binding 组装 |
 | 接口 / 共享属性 / 函数 | 树占位 | ❌ | 未实现 |
 | Object Set | 无 | ❌ | 无 static/dynamic/temporary |

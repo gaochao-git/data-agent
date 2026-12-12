@@ -113,8 +113,8 @@ def validate_property_items(raw_items: Any) -> list[dict[str, Any]]:
         identifier_count += 1 if item["is_identifier"] else 0
         title_count += 1 if item["is_title"] else 0
         items.append(item)
-    if identifier_count < 1:
-        raise _invalid("对象类型至少需要一个标识属性（is_identifier）作为主键组成，禁止用自增行号当主键")
+    if identifier_count != 1:
+        raise _invalid("对象类型必须且只能有一个标识属性（is_identifier）：主键唯一，不支持联合主键")
     if title_count > 1:
         raise _invalid("对象类型至多一个标题属性（is_title）")
     return items
