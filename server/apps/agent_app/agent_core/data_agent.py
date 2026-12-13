@@ -50,6 +50,7 @@ from .tools.catalog import build_tool_catalog
 from .tools.registry import (
     TOOL_BUILD_GROUPS,
     ToolBuildContext,
+    tool_declaration,
     tool_enabled,
     tool_requires_user_interaction,
 )
@@ -70,8 +71,8 @@ class AgentRunControls:
     静默降级为无围栏、无 steering 的普通运行。
 
     ``disable_user_interaction``：无人值守时不装配审批中间件；系统工具
-    ``SYSTEM_TOOL_APPROVALS=ask`` 与 MCP ``tools.<name>.approval=ask`` 工具在装配层
-    fail-closed 剔除，不向模型暴露。
+    ``system_tool_approval=ask``（内置声明或业务端口声明）与 MCP
+    ``tools.<name>.approval=ask`` 工具在装配层 fail-closed 剔除，不向模型暴露。
     """
 
     run_id: str | None = None
@@ -242,13 +243,20 @@ def _build_enabled_tools(context: ToolBuildContext, *, skip_user_interaction: bo
     """按构建组装配并按单工具定义过滤；禁用/交互工具不会进入模型工具面。"""
     tools: list = []
     for tool_spec in TOOL_BUILD_GROUPS:
-        if all(not tool_enabled(name) for name in tool_spec.provides):
+        # 静态 provides 全禁用才整组跳过；provides_from_port 的槽位名在运行期才确定，
+        # 组级不预判，交给下方逐工具 tool_enabled 过滤。
+        if tool_spec.provides and all(not tool_enabled(name) for name in tool_spec.provides):
             continue
         for tool in tool_spec.build(context):
             name = str(getattr(tool, "name", "") or "")
             if skip_user_interaction and tool_requires_user_interaction(name):
                 continue
-            if not tool_enabled(name):
+            declaration = tool_declaration(name)
+            if declaration is None:
+                # 构建了但注册表没有它（典型：项目端口漏写 tool_specs）→ 静默消失，必须留痕。
+                logger.warning("工具已构建但未在注册表声明，跳过装配: %s", name)
+                continue
+            if not declaration.enabled:
                 continue
             tools.append(tool)
     return tools

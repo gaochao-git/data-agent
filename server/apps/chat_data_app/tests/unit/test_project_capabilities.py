@@ -11,7 +11,7 @@ from apps.agent_app.agent_core.contracts.project_capability import build_project
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.agent_core.data_agent import IdentityContext, ModelInvocationConfig
 from apps.agent_app.agent_core.runtime_options import AgentRuntimeOptions
-from apps.agent_app.agent_core.tools.registry import TOOL_BUILD_GROUPS, TOOL_DEFINITIONS, ToolBuildContext
+from apps.agent_app.agent_core.tools.registry import ToolBuildContext
 from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 from apps.chat_data_app.services.project_capabilities import SEMANTIC_QUERY_SKILL
 from apps.chat_data_app.services.project_capabilities import capabilities as capabilities_module
@@ -127,7 +127,29 @@ def test_port_returns_empty_without_registered_provider(tmp_path, monkeypatch):
     assert asyncio.run(project_skill_sources_async(project_id="p1")) == []
 
 
-def test_registry_declares_project_tool_slot():
-    declared = {name for group in TOOL_BUILD_GROUPS for name in group.provides}
-    assert SEMANTIC_QUERY_TOOL_NAME in declared
-    assert TOOL_DEFINITIONS[SEMANTIC_QUERY_TOOL_NAME].display_name == "语义查询"
+def test_tool_declares_skill_prerequisite(tmp_path):
+    """工具必须声明 ``required_skills``：未先 load_skill 的调用由前置门禁拒绝。
+
+    技能前置只能靠工具 metadata 传达（内核 ``merged_tool_required_skills`` 按工具对象
+    读取），这里走真实解析入口，证明格式被门禁接受，而不只是写了一个没人读的字段。
+    """
+    from apps.agent_app.agent_core.middleware.skill_prerequisite import merged_tool_required_skills
+
+    tools = capabilities_module.ChatDataProjectTools().build_tools(_tool_context(tmp_path, datasource_group_id="ds_1"))
+
+    assert tools[0].metadata["required_skills"] == (SEMANTIC_QUERY_SKILL,)
+    assert merged_tool_required_skills(tools) == {SEMANTIC_QUERY_TOOL_NAME: (SEMANTIC_QUERY_SKILL,)}
+
+
+def test_registry_declares_project_tool_slot(monkeypatch):
+    """工具名由业务端口声明，内核注册表合并后即可解析到它。"""
+    provider = capabilities_module.ChatDataProjectTools()
+    specs = {spec["name"]: spec for spec in provider.tool_specs()}
+    assert specs[SEMANTIC_QUERY_TOOL_NAME]["display_name"] == "语义查询"
+
+    contract_module = importlib.import_module("apps.agent_app.agent_core.contracts.project_capability")
+    monkeypatch.setattr(contract_module, "_tool_provider", provider)
+    registry = importlib.import_module("apps.agent_app.agent_core.tools.registry")
+    assert SEMANTIC_QUERY_TOOL_NAME in registry.provided_tool_names()
+    assert registry.tool_display_names()[SEMANTIC_QUERY_TOOL_NAME] == "语义查询"
+    assert registry.tool_enabled(SEMANTIC_QUERY_TOOL_NAME) is True

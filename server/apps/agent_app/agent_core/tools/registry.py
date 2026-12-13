@@ -14,6 +14,10 @@
 与 ``utils/builtin_skills.py`` 的分工：那里登记技能名，这里登记工具名；
 技能文档单向引用工具名，本模块不反向依赖技能。
 
+项目专属工具（业务端口按项目绑定装配的那一类）不在本模块写死工具名：
+``ToolBuildGroup.provides_from_port`` 标记的槽位由业务端口在 ``tool_specs`` 里声明
+工具名与审批/风险/展示名，注册表在查询时合并——新增业务域不需要改内核。
+
 2026-09-18：``semantic_search`` 工具与 ``semantic_model_search`` LLM 检索器整体下线
 （不再通过大模型选模型，业务实体定位走物化 YAML + ``file_grep``/``file_read`` 自导航）。
 """
@@ -26,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from utils.builtin_skills import OFFICE_SKILL
 
-from ..contracts.project_capability import build_project_tools
+from ..contracts.project_capability import build_project_tools, project_tool_specs
 from .ask_user_question import ask_user_question_tool
 from .bash_run import create_bash_run_tool
 from .calculator import calculator_tool
@@ -67,11 +71,15 @@ class ToolBuildGroup:
 
     只负责“怎么构建”；审批/风险/展示名/技能前置/交互需求等单工具策略
     统一由 ``ToolDefinition`` 声明，避免组级配置混入不同工具语义。
+
+    ``provides_from_port=True`` 表示工具名由业务端口在运行期声明（此时静态
+    ``provides`` 为空），注册表在查询时合并，组本身仍是固定的装配顺序位。
     """
 
     provides: tuple[str, ...]
     build: Callable[[ToolBuildContext], Sequence[Any]]
     note: str = ""
+    provides_from_port: bool = False
 
 
 TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
@@ -129,9 +137,10 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
         note="精确数值计算",
     ),
     ToolBuildGroup(
-        provides=("semantic_query_tool",),
+        provides=(),
         build=build_project_tools,
-        note="项目专属语义查询工具：由业务端口按项目绑定装配，未绑定或未装配实现时不出现",
+        note="项目专属工具：由业务端口按项目绑定装配，工具名与审批/风险由端口声明；未绑定或未装配实现时不出现",
+        provides_from_port=True,
     ),
     ToolBuildGroup(
         provides=("ask_user_question",),
@@ -199,7 +208,6 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "get_current_time": ToolDefinition(approval="allow", risk="low", display_name="获取当前时间"),
     "load_skill": ToolDefinition(approval="allow", risk="low", display_name="加载技能"),
     "calculator_tool": ToolDefinition(approval="allow", risk="low", display_name="精确计算"),
-    "semantic_query_tool": ToolDefinition(approval="allow", risk="medium", display_name="语义查询"),
     "ask_user_question": ToolDefinition(
         approval="allow",
         risk="low",
@@ -225,6 +233,8 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
 }
 
 # 由逐工具声明生成的兼容视图；消费方仍可读取/测试这些 map。
+# 只含内核静态声明的工具：业务端口声明的项目工具随注册时机变化，不进这两张表，
+# 统一经 ``tool_declaration`` / ``system_tool_approval`` / ``tool_risk`` 查询。
 SYSTEM_TOOL_APPROVALS: dict[str, str] = {}
 TOOL_RISK: dict[str, str] = {}
 for _spec in TOOL_BUILD_GROUPS:
@@ -245,38 +255,77 @@ for _tool_name in MIDDLEWARE_INJECTED_APPROVAL_TOOLS:
 SYSTEM_TOOL_APPROVAL_DEFAULT = "ask"
 
 
-def tool_display_names() -> dict[str, str]:
-    """返回所有系统/中间件工具的展示名；前端 /config 消费，未知工具由前端兜底。"""
+def project_tool_definitions() -> dict[str, ToolDefinition]:
+    """业务端口声明的项目工具，转换为与内置工具同构的逐工具声明。"""
     return {
-        name: declaration.display_name for name, declaration in TOOL_DEFINITIONS.items() if declaration.display_name
+        spec.name: ToolDefinition(
+            approval=spec.approval,
+            risk=spec.risk,
+            display_name=spec.display_name,
+            enabled=spec.enabled,
+            requires_user_interaction=spec.requires_user_interaction,
+        )
+        for spec in project_tool_specs()
     }
+
+
+def tool_declaration(tool_name: str) -> ToolDefinition | None:
+    """按工具名取声明：内核静态声明优先，其次业务端口声明的项目工具。"""
+    name = str(tool_name or "").strip()
+    declaration = TOOL_DEFINITIONS.get(name)
+    return declaration if declaration is not None else project_tool_definitions().get(name)
+
+
+def tool_display_names() -> dict[str, str]:
+    """返回所有系统/中间件/项目工具的展示名；前端 /config 消费，未知工具由前端兜底。"""
+    names = {
+        name: declaration.display_name
+        for name, declaration in TOOL_DEFINITIONS.items()
+        if declaration.display_name
+    }
+    for name, declaration in project_tool_definitions().items():
+        if declaration.display_name:
+            names.setdefault(name, declaration.display_name)
+    return names
 
 
 def tool_enabled(tool_name: str) -> bool:
     """工具是否启用；未知工具按 False 处理（不构建）。"""
-    declaration = TOOL_DEFINITIONS.get(str(tool_name or "").strip())
+    declaration = tool_declaration(tool_name)
     return bool(declaration.enabled) if declaration else False
 
 
 def tool_requires_user_interaction(tool_name: str) -> bool:
     """工具是否需要用户实时应答；未知工具按 False 处理。"""
-    declaration = TOOL_DEFINITIONS.get(str(tool_name or "").strip())
+    declaration = tool_declaration(tool_name)
     return bool(declaration.requires_user_interaction) if declaration else False
 
 
 def system_tool_approval(tool_name: str) -> str:
     """返回系统工具审批档位；未配置时 fail-closed 为 ask。"""
-    return SYSTEM_TOOL_APPROVALS.get(str(tool_name or "").strip(), SYSTEM_TOOL_APPROVAL_DEFAULT)
+    name = str(tool_name or "").strip()
+    approval = SYSTEM_TOOL_APPROVALS.get(name)
+    if approval is not None:
+        return approval
+    declaration = project_tool_definitions().get(name)
+    return declaration.approval if declaration else SYSTEM_TOOL_APPROVAL_DEFAULT
 
 
 def tool_risk(tool_name: str) -> str:
     """返回系统工具风险分级；未配置时按 medium 保守处理。"""
-    return TOOL_RISK.get(str(tool_name or "").strip(), "medium")
+    name = str(tool_name or "").strip()
+    risk = TOOL_RISK.get(name)
+    if risk is not None:
+        return risk
+    declaration = project_tool_definitions().get(name)
+    return declaration.risk if declaration else "medium"
 
 
 def provided_tool_names() -> frozenset[str]:
-    """注册表声明的全部工具名（含受开关控制、当前未挂载的工具）。"""
-    return frozenset(name for spec in TOOL_BUILD_GROUPS for name in spec.provides)
+    """注册表声明的全部工具名（含受开关控制、当前未挂载的工具与项目工具）。"""
+    names = {name for spec in TOOL_BUILD_GROUPS for name in spec.provides}
+    names.update(project_tool_definitions())
+    return frozenset(names)
 
 
 def system_approval_required_tools() -> frozenset[str]:
@@ -307,5 +356,7 @@ __all__ = [
     "system_tool_approval",
     "system_approval_required_tools",
     "TOOL_REQUIRED_SKILLS",
+    "project_tool_definitions",
     "provided_tool_names",
+    "tool_declaration",
 ]

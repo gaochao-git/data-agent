@@ -44,7 +44,9 @@ const tooltipState = reactive({
   sections: [] as FieldTooltipSection[]
 })
 const { getColumnDict, loadTablesColumnDicts, resetColumnDictCache } = useColumnDictCache()
-let tooltipHideTimer: ReturnType<typeof window.setTimeout> | null = null
+// 浏览器环境下 window.setTimeout 返回 number；不用 ReturnType<typeof window.setTimeout>，
+// 该写法在 @types/node 在场时会被解析成 Node 的 Timeout，与 clearTimeout 的入参类型不符。
+let tooltipHideTimer: number | null = null
 
 const clearTooltipHideTimer = () => {
   if (!tooltipHideTimer) return

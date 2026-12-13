@@ -11,7 +11,6 @@ import os
 from typing import Literal, cast
 
 from utils.logger import get_logger
-from utils.model_runtime import DEFAULT_CONTEXT_WINDOW
 
 logger = get_logger(__name__)
 
@@ -63,15 +62,15 @@ def read_bool_env(name: str, default: bool = False) -> bool:
     )
 
 
-DEFAULT_ROW_LIMIT = read_positive_int_env("CHATDATA_ROW_LIMIT", 100)
-MAX_QUERY_TIMEOUT_SECONDS = 3600
 TOOL_RESULT_OFFLOAD_SIZE = read_positive_int_env("CHAT_DATA_TOOL_RESULT_OFFLOAD_SIZE", 32000)
 SUBAGENT_RESULT_PREVIEW_MAX_CHARS = TOOL_RESULT_OFFLOAD_SIZE
-AGENT_RECURSION_LIMIT = read_positive_int_env("CHAT_DATA_AGENT_RECURSION_LIMIT", 40)
 FILE_READ_MAX_CHARS = max(4096, read_positive_int_env("CHAT_DATA_FILE_READ_MAX_CHARS", 25000))
-TEXT_PREVIEW_MAX_MB = read_positive_int_env("CHAT_DATA_TEXT_PREVIEW_MAX_MB", 5)
-OFFICE_PREVIEW_SOURCE_MAX_MB = read_positive_int_env("CHAT_DATA_OFFICE_PREVIEW_SOURCE_MAX_MB", 50)
-WORKSPACE_ARCHIVE_MAX_MB = read_positive_int_env("CHAT_DATA_WORKSPACE_ARCHIVE_MAX_MB", 50)
+# 内核不持有行数限制与查询超时上限：两者都是问数业务口径，权威入口在
+# chat_data_app/services/runtime_config.py（DEFAULT_ROW_LIMIT / MAX_QUERY_TIMEOUT_SECONDS）。
+# 本模块曾各留一份同名实现（含 normalize_row_limit），业务侧从不 import（边界测试禁止），
+# 只有自身的分支覆盖测试在跑，已删。
+# 文本/Office 预览源上限、目录打包上限同样不在本模块：它们走后台配置变量表，经
+# get_runtime_setting 读取。此处曾各留一份同名镜像值，零消费方，已删。
 
 _raw_workspace_backend = str(os.getenv("CHAT_DATA_DEFAULT_WORKSPACE_BACKEND") or "local").strip().lower() or "local"
 if _raw_workspace_backend not in ("local", "sandbox"):
@@ -131,20 +130,7 @@ def is_context_usage_system_prompt_visible() -> bool:
     return CONTEXT_USAGE_SHOW_SYSTEM_PROMPT
 
 
-def normalize_row_limit(limit: int | None, max_rows: int | None = None) -> int:
-    """读取请求行数限制，未传时使用全局配置。"""
-    effective_max = DEFAULT_ROW_LIMIT if max_rows is None else max_rows
-    if limit is None:
-        return effective_max
-    if not isinstance(limit, int) or limit < 1:
-        raise ValueError(f"查询结果行数限制必须为正整数，当前值：{limit}")
-    if limit > effective_max:
-        raise ValueError(f"查询结果最多返回 {effective_max} 条，请调整查询条件")
-    return limit
-
-
 __all__ = [
-    "AGENT_RECURSION_LIMIT",
     "CHAT_DATA_DEFAULT_EXPLORE_SUBAGENT_ENABLED",
     "CHAT_DATA_DEFAULT_GENERAL_SUBAGENT_ENABLED",
     "CHAT_DATA_DEFAULT_WORKSPACE_BACKEND",
@@ -152,19 +138,12 @@ __all__ = [
     "CONTEXT_COMPRESSION_ENABLED",
     "CONTEXT_COMPRESSION_MAX_TRIGGER_RATIO",
     "CONTEXT_USAGE_SHOW_SYSTEM_PROMPT",
-    "DEFAULT_CONTEXT_WINDOW",
-    "DEFAULT_ROW_LIMIT",
     "FILE_READ_MAX_CHARS",
     "LLM_FIRST_TOKEN_TIMEOUT_SECONDS",
-    "MAX_QUERY_TIMEOUT_SECONDS",
-    "OFFICE_PREVIEW_SOURCE_MAX_MB",
     "SUBAGENT_RESULT_PREVIEW_MAX_CHARS",
-    "TEXT_PREVIEW_MAX_MB",
     "TOOL_RESULT_OFFLOAD_SIZE",
-    "WORKSPACE_ARCHIVE_MAX_MB",
     "get_context_compression_config",
     "is_context_usage_system_prompt_visible",
-    "normalize_row_limit",
     "read_bool_env",
     "read_bounded_float_env",
     "read_compression_trigger_ratio_env",

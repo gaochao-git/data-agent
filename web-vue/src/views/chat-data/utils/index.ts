@@ -3,14 +3,6 @@
  */
 
 export { readLocalStorage, writeLocalStorage } from './localStorage'
-export {
-  SIDEBAR_TAB_STORAGE_KEY,
-  defaultSidebarTab,
-  readSidebarTabMemory,
-  rememberSidebarTab,
-  resolveSidebarTab,
-} from './sidebarTab'
-export type { SidebarTabMemory } from './sidebarTab'
 export { cleanDisplayError, dedupeRepeatedErrorText, normalizeErrorKey, stripAnsiErrorText } from './errorText'
 export { normalizeMarkdownFences, renderMarkdown } from './markdown'
 export { renderMermaidBlocks } from './mermaid'

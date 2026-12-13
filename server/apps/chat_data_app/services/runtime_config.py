@@ -82,26 +82,20 @@ TOOL_RESULT_OFFLOAD_SIZE = read_positive_int_env("CHAT_DATA_TOOL_RESULT_OFFLOAD_
 # 要么完整原文、要么信封，不会在 SSE 层被二次砍断。这里的截断仅作防御性兜底
 # （例如外置落盘失败时的长内容回退）。
 SUBAGENT_RESULT_PREVIEW_MAX_CHARS = TOOL_RESULT_OFFLOAD_SIZE
-# 主智能体与子智能体共用的 super-step 上限，两处必须同源：
-# 子图的一次调用整体只占主图 1 个 super-step，但子图内部有自己的循环，若两边
-# 口径不一致（子图更宽松）会出现「主图还有余量、子图已先耗尽」的错位。
-# langgraph 未显式设置时默认仅 25 个 super-step（约 12 轮工具循环），复杂分析
-# 任务会抛 GraphRecursionError，故显式抬到 40。
-AGENT_RECURSION_LIMIT = read_positive_int_env("CHAT_DATA_AGENT_RECURSION_LIMIT", 40)
-# 子图调用配置的兜底口径（agent_app/middleware/subagents.py::build_subagent_invocation_config）；
-# 主图装配已改为运行期经后台配置变量表读取（CHAT_DATA_AGENT_RECURSION_LIMIT），见 agent_stream。
+# 主图与子智能体的 super-step 上限统一走后台配置变量表
+# （CHAT_DATA_AGENT_RECURSION_LIMIT，见 setting_service 的 SETTING_REGISTRY）：主图在
+# agent_stream 读取，子图在 subagents.build_subagent_invocation_config 兜底。本模块不再
+# 保留同名环境变量常量——历史镜像值没有任何消费方，留着只会让人以为这里才是真值。
 FILE_READ_MAX_CHARS = max(4096, read_positive_int_env("CHAT_DATA_FILE_READ_MAX_CHARS", 25000))
 # SQL 查询缓存开关/过期时间已迁移到后台配置变量表（CHAT_DATA_QUERY_CACHE_ENABLED / _TTL_SECONDS），
 # 运行期读取见 sql_run/cache.py；前端 runtime_config 展示值同样走配置服务。
-# 会话工作区文件预览源文件上限（MB）：文本预览与 Office 预览各一档，消费者为
-# conversation_workspace（字节值在彼处由 MB 派生）。注意与 OFFICE_PREVIEW_MAX_CHARS
-# （Office 转出 HTML 的字符上限，12MB，独立配置）是两回事。
-TEXT_PREVIEW_MAX_MB = read_positive_int_env("CHAT_DATA_TEXT_PREVIEW_MAX_MB", 5)
-OFFICE_PREVIEW_SOURCE_MAX_MB = read_positive_int_env("CHAT_DATA_OFFICE_PREVIEW_SOURCE_MAX_MB", 50)
-# 会话工作区目录打包下载的压缩包大小上限（MB）：限的是 zip 产物字节而非源文件总大小
-# （压缩率不可控，限源大小无法预测产物；用户拍板 2026-09-19 限压缩后大小）。默认 50。
-# 消费者为 conversation_workspace 的目录打包下载，打包过程中边写边计量、超限即中止。
-WORKSPACE_ARCHIVE_MAX_MB = read_positive_int_env("CHAT_DATA_WORKSPACE_ARCHIVE_MAX_MB", 50)
+# 以下三项工作区上限统一走后台配置变量表（见 setting_service 的 SETTING_REGISTRY），
+# 运行期由 conversation_workspace 经 get_runtime_setting 读取，本模块不再保留同名常量：
+# - CHAT_DATA_TEXT_PREVIEW_MAX_MB / CHAT_DATA_OFFICE_PREVIEW_SOURCE_MAX_MB：文本与 Office
+#   预览的源文件上限（MB），字节值在消费侧由 MB 派生；注意与 OFFICE_PREVIEW_MAX_CHARS
+#   （Office 转出 HTML 的字符上限，独立配置）是两回事；
+# - CHAT_DATA_WORKSPACE_ARCHIVE_MAX_MB：目录打包 zip 产物上限（MB），限的是压缩后字节
+#   而非源文件总大小（压缩率不可控，限源大小无法预测产物；2026-09-19 用户拍板）。
 
 # ---- 单一 ChatData Agent 运行配置 ----
 # ``workspace_backend``（隔离模式：本地/沙箱）只决定文件与执行环境；工具启停由

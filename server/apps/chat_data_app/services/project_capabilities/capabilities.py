@@ -14,7 +14,7 @@ from typing import Any
 from utils.logger import get_logger
 from utils.project_binding import DATASOURCE_GROUP_BINDING
 
-from .semantic_query_tool import create_semantic_query_tool
+from .semantic_query_tool import SEMANTIC_QUERY_TOOL_NAME, create_semantic_query_tool
 
 logger = get_logger(__name__)
 
@@ -40,20 +40,39 @@ def _workspace_conversation_id(workspace_root: str) -> str:
 class ChatDataProjectTools:
     """``ProjectToolPort`` 实现：按项目绑定装配数据查询工具。"""
 
+    def tool_specs(self) -> list[dict[str, Any]]:
+        """声明语义查询工具的注册元数据；内核据此登记工具名、审批/风险与展示名。
+
+        返回纯字典而不是内核的 ``ProjectToolSpec``：业务域生产代码不得 import
+        ``agent_app``（边界测试守护），跨边界的只有标量。
+        """
+        return [
+            {
+                "name": SEMANTIC_QUERY_TOOL_NAME,
+                "approval": "allow",
+                "risk": "medium",
+                "display_name": "语义查询",
+                "description": "项目专属语义查询工具：按项目绑定的数据源组执行语义/本体查询",
+            }
+        ]
+
     def build_tools(self, context: Any) -> list[Any]:
         project = context.business.get("project")
         datasource_group_id = _bound_datasource_group_id(getattr(project, "bindings", None))
         if not datasource_group_id:
             return []
-        return [
-            create_semantic_query_tool(
-                datasource_id=datasource_group_id,
-                user_id=context.identity.user_id or "",
-                operator_name=context.identity.operator_name or "",
-                conversation_id=_workspace_conversation_id(context.workspace_runtime.workspace_root),
-                query_text=str(context.business.get("query_text") or ""),
-            )
-        ]
+        tool = create_semantic_query_tool(
+            datasource_id=datasource_group_id,
+            user_id=context.identity.user_id or "",
+            operator_name=context.identity.operator_name or "",
+            conversation_id=_workspace_conversation_id(context.workspace_runtime.workspace_root),
+            query_text=str(context.business.get("query_text") or ""),
+        )
+        # 技能前置走工具 metadata：内核 merged_tool_required_skills 按工具对象读取它
+        # （与 MCP 工具同一条通道），未先 load_skill 的调用会被前置门禁拒绝并回自愈错误，
+        # 不再只靠工具描述提示模型自觉。技能名与 ChatDataProjectSkills 同源，不另存字面值。
+        tool.metadata = {**(tool.metadata or {}), "required_skills": (SEMANTIC_QUERY_SKILL,)}
+        return [tool]
 
 
 class ChatDataProjectSkills:

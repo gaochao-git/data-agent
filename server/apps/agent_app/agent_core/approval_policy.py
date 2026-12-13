@@ -2,7 +2,8 @@
 
 系统工具与 MCP 工具当前仍从不同来源读取配置：
 
-- 系统工具：``tools.registry.SYSTEM_TOOL_APPROVALS``；
+- 系统工具：注册表声明（内置 ``TOOL_DEFINITIONS`` + 业务端口 ``tool_specs``，
+  经 ``system_tool_approval`` 解析，未声明缺省 ask）；
 - MCP 工具：插件 ``mcp_servers[].tools.<name>.approval``，由 manager 透出到工具 metadata。
 
 本模块把两边的差异收敛为一张 ``{tool_name: ask|allow}`` 映射，供审批中间件、

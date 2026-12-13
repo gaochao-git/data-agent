@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from utils.logger import get_logger
 
+from ..contracts.project_capability import project_tool_specs
 from .registry import (
     MIDDLEWARE_INJECTED_APPROVAL_TOOLS,
     TOOL_BUILD_GROUPS,
@@ -136,6 +137,29 @@ def _builtin_descriptors() -> list[ToolDescriptor]:
                 requires_user_interaction=TOOL_DEFINITIONS[name].requires_user_interaction,
             )
         )
+    # 项目工具由业务端口在运行期声明，静态声明面里只有槽位；未装配实现时为空。
+    # 与内置工具重名时按内置声明处理（与 ``tool_declaration`` 的优先级一致），
+    # 否则目录里会出现同一工具的两份元数据。
+    known = {descriptor.name for descriptor in descriptors}
+    for spec in project_tool_specs():
+        if spec.name in known:
+            logger.warning("[tool_catalog] 项目工具与内置工具重名，按内置声明处理: %s", spec.name)
+            continue
+        descriptors.append(
+            ToolDescriptor(
+                name=spec.name,
+                source="builtin",
+                risk=spec.risk,  # type: ignore[arg-type]
+                permission=f"tool:{spec.name}",
+                owner="platform",
+                approval=normalize_tool_approval(spec.approval),
+                display_name=spec.display_name,
+                description=spec.description,
+                enabled=spec.enabled,
+                requires_user_interaction=spec.requires_user_interaction,
+            )
+        )
+        known.add(spec.name)
     return descriptors
 
 

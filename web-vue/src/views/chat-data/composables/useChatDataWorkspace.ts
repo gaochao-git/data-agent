@@ -385,16 +385,15 @@ const createChatDataWorkspace = (
     targets: ExecutionTargetOption[],
     currentIds: string[],
     templateId?: string,
-    multiple = true,
-    defaultAll = false,
   ): string[] => {
     const availableIds = targets.map(item => item.member_datasource_id)
     if (availableIds.length === 0) return []
 
+    // 保留已选（执行对象多选，不收敛为单一值）；不保留时按模板对象 → 首个对象兜底，
+    // 不默认全选：全选只存在于对话页的历史口径，工作区始终从单个执行对象起步。
     const retainedIds = currentIds.filter(id => availableIds.includes(id))
-    if (retainedIds.length > 0) return multiple ? retainedIds : [retainedIds[0]!]
+    if (retainedIds.length > 0) return retainedIds
 
-    if (multiple && defaultAll) return [...availableIds]
     if (templateId && availableIds.includes(templateId)) return [templateId]
     return [availableIds[0]!]
   }
@@ -404,8 +403,6 @@ const createChatDataWorkspace = (
       executionTargets.value,
       selectedMemberDatasourceIds.value,
       currentDatasource.value?.template_datasource_id,
-      true,
-      false,
     )
     if (isSameStringArray(nextIds, selectedMemberDatasourceIds.value)) return
     selectedMemberDatasourceIds.value = nextIds
@@ -433,7 +430,6 @@ const createChatDataWorkspace = (
   const showContextSelectorDialog = ref(false)
   const draftSelectedDatasourceId = ref('')
   const draftSelectedMemberDatasourceIds = ref<string[]>([])
-  const draftDefaultAllExecutionTargets = ref(false)
 
   const draftDatasource = computed(() => {
     const datasourceId = draftSelectedDatasourceId.value || selectedDatasourceId.value
@@ -461,7 +457,6 @@ const createChatDataWorkspace = (
     }
     draftSelectedDatasourceId.value = selectedDatasourceId.value || resolveDefaultDatasourceId(datasources.value)
     draftSelectedMemberDatasourceIds.value = [...selectedMemberDatasourceIds.value]
-    draftDefaultAllExecutionTargets.value = false
     showContextSelectorDialog.value = true
   }
 
@@ -476,8 +471,6 @@ const createChatDataWorkspace = (
         draftExecutionTargets.value,
         draftSelectedMemberDatasourceIds.value,
         draftDatasource.value?.template_datasource_id,
-        true,
-        draftDefaultAllExecutionTargets.value,
       )
       if (isSameStringArray(nextIds, draftSelectedMemberDatasourceIds.value)) return
       draftSelectedMemberDatasourceIds.value = nextIds
@@ -493,8 +486,6 @@ const createChatDataWorkspace = (
       draftExecutionTargets.value,
       draftSelectedMemberDatasourceIds.value,
       draftDatasource.value?.template_datasource_id,
-      true,
-      draftDefaultAllExecutionTargets.value,
     )
     const datasourceChanged = Boolean(
       draftSelectedDatasourceId.value && draftSelectedDatasourceId.value !== selectedDatasourceId.value,

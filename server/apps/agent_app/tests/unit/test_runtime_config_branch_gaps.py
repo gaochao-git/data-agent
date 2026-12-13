@@ -98,22 +98,6 @@ def test_context_compression_config_and_system_prompt_flag(monkeypatch):
     assert rc.is_context_usage_system_prompt_visible() is True
 
 
-def test_normalize_row_limit_branches(monkeypatch):
-    monkeypatch.setattr(rc, "DEFAULT_ROW_LIMIT", 100)
-
-    assert rc.normalize_row_limit(None) == 100
-    assert rc.normalize_row_limit(None, 10) == 10
-    assert rc.normalize_row_limit(5) == 5
-    assert rc.normalize_row_limit(5, 10) == 5
-
-    for invalid in (0, -1, "5", 1.5):
-        with pytest.raises(ValueError, match="正整数"):
-            rc.normalize_row_limit(invalid)  # type: ignore[arg-type]
-
-    with pytest.raises(ValueError, match="最多返回"):
-        rc.normalize_row_limit(101)
-
-
 def test_invalid_workspace_backend_falls_back_to_local(monkeypatch):
     monkeypatch.setenv("CHAT_DATA_DEFAULT_WORKSPACE_BACKEND", "sandbox")
     importlib.reload(rc)

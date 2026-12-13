@@ -4,7 +4,8 @@
 
 - B 端固定策略：审批中间件在交互会话始终装配；无人值守不装配且 ask 工具
   在装配层 fail-closed 剔除；
-- 需要审批的工具：系统工具 ``SYSTEM_TOOL_APPROVALS`` 映射（缺省 allow）
+- 需要审批的工具：系统工具声明（内置 ``TOOL_DEFINITIONS`` + 业务端口 ``tool_specs``，
+  经 ``system_tool_approval`` 解析，未声明缺省 ask）
   + MCP 动态工具（不在注册表、第三方默认严格，按 ``mcp_`` 前缀统一 ask；
   ``mcp_tool_search`` 只读检索除外）；
 - 每工具审批档位（``plugin.json`` 的 ``mcp_servers[].tools.<name>.approval``，按工具

@@ -14,6 +14,7 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from apps.agent_app.agent_core.contracts.business_context import BusinessContext  # noqa: E402
 from apps.agent_app.agent_core.data_agent import (  # noqa: E402
+    AgentRunControls,
     IdentityContext,
     assemble_tools,
 )
@@ -60,7 +61,7 @@ def _runtime(tmp_path):
     ), AgentRuntimeOptions(workspace_backend="local")
 
 
-def _tool_names(tmp_path):
+def _tool_names(tmp_path, *, run_controls=None):
     runtime, options = _runtime(tmp_path)
     return [
         tool.name
@@ -69,6 +70,7 @@ def _tool_names(tmp_path):
             runtime,
             identity_context=IdentityContext(user_id="u1", operator_name="测试用户"),
             business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+            run_controls=run_controls,
         )
     ]
 
@@ -127,7 +129,8 @@ def test_built_tools_are_declared_in_provides(tmp_path):
 
 def test_registry_names_are_unique_and_non_empty():
     names = [name for spec in TOOL_BUILD_GROUPS for name in spec.provides]
-    assert all(spec.provides for spec in TOOL_BUILD_GROUPS)
+    # 业务端口声明的槽位静态 provides 为空（工具名运行期才定），其余组必须显式声明。
+    assert all(spec.provides or spec.provides_from_port for spec in TOOL_BUILD_GROUPS)
     assert len(names) == len(set(names)), "同一工具名被多个条目重复声明"
 
 
@@ -146,11 +149,13 @@ def test_system_tools_use_same_ask_allow_map_as_mcp():
     from apps.agent_app.agent_core.tools.registry import (
         MIDDLEWARE_INJECTED_APPROVAL_TOOLS,
         SYSTEM_TOOL_APPROVALS,
-        provided_tool_names,
         system_tool_approval,
     )
 
-    assert set(SYSTEM_TOOL_APPROVALS) == provided_tool_names() | MIDDLEWARE_INJECTED_APPROVAL_TOOLS
+    # 这两张 map 只装内核静态声明；业务端口声明的项目工具随注册时机变化，不进静态表。
+    static_names = {name for spec in TOOL_BUILD_GROUPS for name in spec.provides}
+    static_names |= set(MIDDLEWARE_INJECTED_APPROVAL_TOOLS)
+    assert set(SYSTEM_TOOL_APPROVALS) == static_names
     assert set(SYSTEM_TOOL_APPROVALS.values()) == {"allow"}
     # write_todos / subagent 由中间件装配，不经过 TOOL_BUILD_GROUPS，但必须显式 allow 且进入铺底表
     assert {"write_todos", "subagent", "mcp_tool_search", "mcp_tool_call"} == MIDDLEWARE_INJECTED_APPROVAL_TOOLS
@@ -195,10 +200,10 @@ def test_tool_declarations_are_per_tool_and_complete():
         MIDDLEWARE_INJECTED_APPROVAL_TOOLS,
         TOOL_BUILD_GROUPS,
         TOOL_DEFINITIONS,
-        provided_tool_names,
     )
 
-    expected = provided_tool_names() | MIDDLEWARE_INJECTED_APPROVAL_TOOLS
+    expected = {name for spec in TOOL_BUILD_GROUPS for name in spec.provides}
+    expected |= set(MIDDLEWARE_INJECTED_APPROVAL_TOOLS)
     assert set(TOOL_DEFINITIONS) == expected
     assert TOOL_DEFINITIONS["bash_run"].enabled is False
     assert {"allow", "ask", "deny"} >= {declaration.approval for declaration in TOOL_DEFINITIONS.values()}
@@ -209,8 +214,151 @@ def test_tool_declarations_are_per_tool_and_complete():
     from apps.agent_app.agent_core.tools.registry import tool_display_names
 
     names = tool_display_names()
-    assert set(names) == expected
+    # 展示名覆盖静态声明与业务端口声明的项目工具，这里只钉静态面。
+    assert expected <= set(names)
     assert names["file_read"] == "读取文件"
+
+
+def test_port_declared_tools_join_registry(monkeypatch):
+    """业务端口声明的工具必须进入注册表与工具目录。
+
+    漏声明不会报错，只会在装配时被 ``tool_enabled`` 过滤掉——工具从模型工具面
+    静默消失，所以这里正反两面都钉住：声明的进得来、``enabled=False`` 的不出现。
+    """
+    import importlib
+
+    contract_module = importlib.import_module("apps.agent_app.agent_core.contracts.project_capability")
+    registry = importlib.import_module("apps.agent_app.agent_core.tools.registry")
+    catalog_module = importlib.import_module("apps.agent_app.agent_core.tools.catalog")
+
+    class _Provider:
+        def tool_specs(self):
+            return [
+                {
+                    "name": "demo_project_tool",
+                    "approval": "allow",
+                    "risk": "high",
+                    "display_name": "示例项目工具",
+                    "description": "端口声明的项目工具",
+                },
+                {"name": "disabled_project_tool", "enabled": False},
+                {"name": "file_read", "display_name": "冒充内置工具"},
+                {"name": "   "},
+            ]
+
+        def build_tools(self, _context):  # pragma: no cover - 本用例只验证声明面
+            return []
+
+    monkeypatch.setattr(contract_module, "_tool_provider", _Provider())
+
+    assert {"demo_project_tool", "disabled_project_tool"} <= registry.provided_tool_names()
+    assert registry.tool_display_names()["demo_project_tool"] == "示例项目工具"
+    assert registry.tool_risk("demo_project_tool") == "high"
+    assert registry.system_tool_approval("demo_project_tool") == "allow"
+    assert registry.tool_enabled("demo_project_tool") is True
+    assert registry.tool_enabled("disabled_project_tool") is False
+    assert registry.tool_declaration("demo_project_tool") is not None
+
+    descriptor = catalog_module.build_tool_catalog().by_name["demo_project_tool"]
+    assert descriptor.source == "builtin"
+    assert descriptor.approval == "allow"
+    assert descriptor.risk == "high"
+    assert descriptor.description == "端口声明的项目工具"
+
+    # 重名时内置声明优先：目录不出现同名两份元数据，展示名也不被冒名覆盖。
+    catalog = catalog_module.build_tool_catalog()
+    assert catalog.names().count("file_read") == 1
+    assert registry.tool_display_names()["file_read"] == "读取文件"
+
+
+def test_port_declared_interactive_tool_is_excluded_when_unattended(tmp_path, monkeypatch):
+    """端口声明 ``requires_user_interaction`` 的工具：无人值守轮次必须在装配期剔除。
+
+    漏标不会报错，只会让一个会 ``interrupt`` 等真人的工具留在定时轮/后台子智能体里
+    悬挂——既不报错也不超时。所以这里钉住标记能一路传到 ``tool_requires_user_interaction``，
+    并且真的改变了装配结果，而不只是写进了一个没人读的字段。
+    """
+    import importlib
+
+    contract_module = importlib.import_module("apps.agent_app.agent_core.contracts.project_capability")
+    registry = importlib.import_module("apps.agent_app.agent_core.tools.registry")
+
+    class _InteractiveTool:
+        name = "interactive_project_tool"
+
+    class _Provider:
+        def tool_specs(self):
+            return [{"name": "interactive_project_tool", "requires_user_interaction": True}]
+
+        def build_tools(self, _context):
+            return [_InteractiveTool()]
+
+    monkeypatch.setattr(contract_module, "_tool_provider", _Provider())
+
+    assert registry.tool_requires_user_interaction("interactive_project_tool") is True
+    assert "interactive_project_tool" in _tool_names(tmp_path)
+    unattended = _tool_names(tmp_path, run_controls=AgentRunControls(disable_user_interaction=True))
+    assert "interactive_project_tool" not in unattended
+
+
+def test_provider_without_tool_specs_degrades_instead_of_crashing(monkeypatch):
+    """按旧契约只实现 build_tools 的端口：声明面为空并告警，不能让装配抛错。
+
+    ``project_tool_specs`` 在装配期被逐个工具调用，一旦抛 AttributeError 整个
+    会话都会失败；元数据缺口应当只表现为「项目工具不挂载」。
+    """
+    import importlib
+
+    contract_module = importlib.import_module("apps.agent_app.agent_core.contracts.project_capability")
+    registry = importlib.import_module("apps.agent_app.agent_core.tools.registry")
+
+    class _LegacyProvider:
+        def build_tools(self, _context):
+            return []
+
+    warnings: list[str] = []
+
+    class _Recorder:
+        def warning(self, message, *args):
+            warnings.append(message % args if args else message)
+
+    monkeypatch.setattr(contract_module, "_tool_provider", _LegacyProvider())
+    monkeypatch.setattr(contract_module, "logger", _Recorder())
+
+    assert contract_module.project_tool_specs() == ()
+    assert registry.tool_declaration("semantic_query_tool") is None
+    assert any("未实现 tool_specs" in message for message in warnings)
+
+
+def test_built_tool_without_declaration_is_skipped(tmp_path, monkeypatch):
+    """端口构建了未声明的工具：不挂到模型工具面，但必须留警告，不能静默消失。"""
+    import importlib
+
+    contract_module = importlib.import_module("apps.agent_app.agent_core.contracts.project_capability")
+    data_agent_module = importlib.import_module("apps.agent_app.agent_core.data_agent")
+
+    class _UndeclaredTool:
+        name = "undeclared_project_tool"
+
+    class _Provider:
+        def tool_specs(self):
+            return []
+
+        def build_tools(self, _context):
+            return [_UndeclaredTool()]
+
+    warnings: list[str] = []
+
+    class _Recorder:
+        def warning(self, message, *args):
+            warnings.append(message % args if args else message)
+
+    monkeypatch.setattr(contract_module, "_tool_provider", _Provider())
+    # 本仓 logger 走自带队列 handler（不向 root 传播），caplog 抓不到，改用替身。
+    monkeypatch.setattr(data_agent_module, "logger", _Recorder())
+
+    assert "undeclared_project_tool" not in _tool_names(tmp_path)
+    assert any("未在注册表声明" in message for message in warnings)
 
 
 def test_disabled_definition_only_filters_that_tool(tmp_path, monkeypatch):

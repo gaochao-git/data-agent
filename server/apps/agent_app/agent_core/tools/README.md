@@ -37,5 +37,12 @@
 - `ToolBuildGroup`（`TOOL_BUILD_GROUPS`）只描述构建组：哪些工具共享一次构建、如何构建；
 - `ToolDefinition`（`TOOL_DEFINITIONS`）逐工具声明审批、风险、展示名、技能前置、
   交互需求和启停，构建组不再携带 `approval` / `risk` / `risk_overrides`；
+- 项目专属工具（`provides_from_port=True` 的槽位）不在内核写死工具名：业务端口经
+  `ProjectToolPort.tool_specs()` 声明 `name` / `approval` / `risk` / `display_name` /
+  `enabled` / `requires_user_interaction`，注册表的 `tool_declaration` /
+  `provided_tool_names` / `tool_display_names` 与 `ToolCatalog` 在查询时合并。
+  **声明缺失不会报错，构建出来的工具会在装配期被跳过并留 warning**，新增业务域时
+  先补 `tool_specs` 再写工具；会暂停等用户应答的项目工具必须标
+  `requires_user_interaction=True`，否则定时轮/后台子智能体里会停在 `interrupt` 上；
 - `tool_display_names()` 由 `/config` 下发，前端本地映射只做兜底；
 - `ToolCatalog` 合并两类声明，运行时仍按工具粒度管理。
