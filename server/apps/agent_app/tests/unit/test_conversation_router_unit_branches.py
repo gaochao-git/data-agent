@@ -1088,7 +1088,9 @@ async def test_resume_question_leaves_claim_for_runtime_when_stream_creation_fai
     )
     monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", claim)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "restore_question_answer", restore)
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.resume_chat_data_question_handler", fail_resume)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.resume_chat_data_question_handler", fail_resume
+    )
 
     with pytest.raises(RuntimeError, match="stream creation failed"):
         await conversation_router._resume_question("conv-1", "q1", {"answers": []}, FakeRequest())
@@ -1124,7 +1126,9 @@ async def test_resume_question_subscribes_after_existing_question_events(router_
         conversation_router.agent_run_event_service, "latest_event_id", lambda _run_id: _async_value("old-tail-0")
     )
     monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", claim)
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.resume_chat_data_question_handler", resume)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.resume_chat_data_question_handler", resume
+    )
 
     result = await conversation_router._resume_question(
         "conv-1",

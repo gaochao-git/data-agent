@@ -1,27 +1,13 @@
-"""Ontology query projects keep one object definition per YAML file."""
+"""本体查询技能按目录导航读取对象文件。
+
+项目模板目录（``docs/ontology-query-project-template``）已随本体按域隔离下线，
+这里只保留技能文档的导航约束。
+"""
 
 from pathlib import Path
 
-import yaml
-
 REPO_ROOT = Path(__file__).resolve().parents[5]
-PROJECT_DIR = REPO_ROOT / "docs" / "ontology-query-project-template"
 SKILL_PATH = REPO_ROOT / "plugins" / "ontology-query" / "skills" / "ontology-query" / "SKILL.md"
-
-
-def test_template_uses_catalog_and_per_object_files():
-    catalog = yaml.safe_load((PROJECT_DIR / "_catalog.yaml").read_text(encoding="utf-8"))
-
-    assert catalog["format"] == "chatdata.ontology-query-catalog"
-    assert catalog["object_types"] == []
-    assert catalog["tables"] == []
-    assert catalog["objects_directory"] == "object_types"
-    assert catalog["tables_directory"] == "tables"
-    assert catalog["relation_types_file"] == "relation_types.yaml"
-    assert catalog["query_guide_file"] == "query-guide.md"
-    assert (PROJECT_DIR / "object_types").is_dir()
-    assert (PROJECT_DIR / "tables").is_dir()
-    assert not (PROJECT_DIR / "object-types.yaml").exists()
 
 
 def test_skill_navigates_catalog_before_reading_object_files():

@@ -157,7 +157,8 @@ async def test_context_compression_compresses_completed_old_rounds_and_logs_toke
     logs = []
 
     monkeypatch.setattr(
-        "apps.agent_app.agent_core.middleware.context_compression.logger.info", lambda *args, **kwargs: logs.append(args)
+        "apps.agent_app.agent_core.middleware.context_compression.logger.info",
+        lambda *args, **kwargs: logs.append(args),
     )
     messages = []
     for index in range(6):

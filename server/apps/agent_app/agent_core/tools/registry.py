@@ -279,9 +279,7 @@ def tool_declaration(tool_name: str) -> ToolDefinition | None:
 def tool_display_names() -> dict[str, str]:
     """返回所有系统/中间件/项目工具的展示名；前端 /config 消费，未知工具由前端兜底。"""
     names = {
-        name: declaration.display_name
-        for name, declaration in TOOL_DEFINITIONS.items()
-        if declaration.display_name
+        name: declaration.display_name for name, declaration in TOOL_DEFINITIONS.items() if declaration.display_name
     }
     for name, declaration in project_tool_definitions().items():
         if declaration.display_name:

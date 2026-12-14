@@ -134,8 +134,7 @@ class ProjectCreateRequest(ProjectConfigPayload):
     bindings: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "绑定的业务来源键值，键名由业务端口声明、至多一个；"
-            "非空时创建即物化该来源资产，且不能同时提交 project_files"
+            "绑定的业务来源键值，键名由业务端口声明、至多一个；非空时创建即物化该来源资产，且不能同时提交 project_files"
         ),
     )
 

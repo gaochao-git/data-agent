@@ -11,14 +11,14 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 FORMAT_NAME = "chatdata.ontology-modeling"
 OBJECT_FORMAT_NAME = "chatdata.ontology-object"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION: Final = 1
 MAX_DOCUMENT_CHARS = 2_000_000
 MAX_OBJECTS = 200
 MAX_PROPERTIES_PER_OBJECT = 500

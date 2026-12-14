@@ -141,25 +141,25 @@ def _builtin_descriptors() -> list[ToolDescriptor]:
     # 与内置工具重名时按内置声明处理（与 ``tool_declaration`` 的优先级一致），
     # 否则目录里会出现同一工具的两份元数据。
     known = {descriptor.name for descriptor in descriptors}
-    for spec in project_tool_specs():
-        if spec.name in known:
-            logger.warning("[tool_catalog] 项目工具与内置工具重名，按内置声明处理: %s", spec.name)
+    for project_spec in project_tool_specs():
+        if project_spec.name in known:
+            logger.warning("[tool_catalog] 项目工具与内置工具重名，按内置声明处理: %s", project_spec.name)
             continue
         descriptors.append(
             ToolDescriptor(
-                name=spec.name,
+                name=project_spec.name,
                 source="builtin",
-                risk=spec.risk,  # type: ignore[arg-type]
-                permission=f"tool:{spec.name}",
+                risk=project_spec.risk,  # type: ignore[arg-type]
+                permission=f"tool:{project_spec.name}",
                 owner="platform",
-                approval=normalize_tool_approval(spec.approval),
-                display_name=spec.display_name,
-                description=spec.description,
-                enabled=spec.enabled,
-                requires_user_interaction=spec.requires_user_interaction,
+                approval=normalize_tool_approval(project_spec.approval),
+                display_name=project_spec.display_name,
+                description=project_spec.description,
+                enabled=project_spec.enabled,
+                requires_user_interaction=project_spec.requires_user_interaction,
             )
         )
-        known.add(spec.name)
+        known.add(project_spec.name)
     return descriptors
 
 

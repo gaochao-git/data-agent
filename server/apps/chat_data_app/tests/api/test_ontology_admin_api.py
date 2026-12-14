@@ -342,5 +342,3 @@ def test_object_search_multi_member_returns_results_contract(client, auth_header
     assert captured == {"object_type": "customer", "members": ["ORG_CODE1", "ORG_CODE2"]}
     assert [item["member_datasource_id"] for item in payload["data"]["results"]] == ["ORG_CODE1", "ORG_CODE2"]
     assert payload["data"]["total_count"] == 2
-
-

@@ -169,11 +169,17 @@ def test_generate_chat_data_stream_passes_quoted_snippets_to_inner(monkeypatch, 
         state=SimpleNamespace(tasks=[], values={}),
     )
 
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer())
     monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace", fake_prepare_workspace
+        "apps.agent_app.agent_service.conversation.agent_stream.get_checkpointer", lambda: _fake_checkpointer()
     )
-    monkeypatch.setattr("apps.agent_app.agent_service.conversation.agent_stream.create_default_agent", lambda *_args, **_kwargs: fake_graph)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_conversation_workspace",
+        fake_prepare_workspace,
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_stream.create_default_agent",
+        lambda *_args, **_kwargs: fake_graph,
+    )
 
     events = asyncio.run(
         _collect_async_iter(

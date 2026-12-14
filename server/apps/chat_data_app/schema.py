@@ -953,7 +953,9 @@ class OntologyPropertyItem(BaseModel):
     render_hints: dict[str, bool] = Field(
         default_factory=dict, description="渲染提示: searchable/sortable/low_cardinality"
     )
-    is_identifier: bool = Field(default=False, description="标识属性：对象类型唯一主键（业务主键，禁自增行号，不支持联合主键）")
+    is_identifier: bool = Field(
+        default=False, description="标识属性：对象类型唯一主键（业务主键，禁自增行号，不支持联合主键）"
+    )
     is_title: bool = Field(default=False, description="标题属性：对象类型标题键（每对象类型至多一个）")
     derivation: OntologyPropertyDerivation | None = Field(
         default=None,

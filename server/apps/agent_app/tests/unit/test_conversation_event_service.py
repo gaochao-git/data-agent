@@ -757,9 +757,7 @@ async def test_event_append_retries_connection_errors_and_propagates_final_failu
     async def skip_retry_delay(_delay):
         return None
 
-    monkeypatch.setattr(
-        "apps.agent_app.agent_service.run.conversation_event_service.asyncio.sleep", skip_retry_delay
-    )
+    monkeypatch.setattr("apps.agent_app.agent_service.run.conversation_event_service.asyncio.sleep", skip_retry_delay)
     message = HumanMessage(content="重试写入", id="turn-retry")
     retry_dao = RetryDao(failures=2)
     await ConversationEventService(retry_dao).persist_user_message(
