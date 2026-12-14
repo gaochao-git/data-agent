@@ -24,8 +24,8 @@ from ...agent_admin.schema import (
     ProjectCreateRequest,
     ProjectDirectoryCreateRequest,
     ProjectFileWriteRequest,
-    ProjectMembersReplaceRequest,
     ProjectNodeMoveRequest,
+    ProjectPermissionsReplaceRequest,
     ProjectUpdateRequest,
 )
 from ...agent_admin.services import project_service
@@ -565,12 +565,12 @@ async def delete_project(project_id: str, request: Request) -> JSONResponse:
         )
 
 
-@admin_router.get("/{project_id}/members")
-async def list_project_members(project_id: str, request: Request) -> JSONResponse:
+@admin_router.get("/{project_id}/permissions")
+async def list_project_permissions(project_id: str, request: Request) -> JSONResponse:
     try:
         _get_current_user(request)
-        members = await project_service.list_project_members(project_id)
-        return business_response(data={"members": members}, msg="获取成功")
+        permissions = await project_service.list_project_permissions(project_id)
+        return business_response(data={"permissions": permissions}, msg="获取成功")
     except project_service.ProjectError as exc:
         return _error_response(exc)
     except Exception as exc:
@@ -582,21 +582,21 @@ async def list_project_members(project_id: str, request: Request) -> JSONRespons
         )
 
 
-@admin_router.put("/{project_id}/members")
-async def replace_project_members(
+@admin_router.put("/{project_id}/permissions")
+async def replace_project_permissions(
     project_id: str,
-    payload: ProjectMembersReplaceRequest,
+    payload: ProjectPermissionsReplaceRequest,
     request: Request,
 ) -> JSONResponse:
     try:
         user_id, user_name = _operator(request)
-        members = await project_service.replace_project_members(
+        permissions = await project_service.replace_project_permissions(
             project_id,
-            list(payload.members),
+            list(payload.permissions),
             user_id=user_id,
             user_name=user_name,
         )
-        return business_response(data={"members": members}, msg="项目成员已更新")
+        return business_response(data={"permissions": permissions}, msg="项目成员已更新")
     except project_service.ProjectError as exc:
         return _error_response(exc)
     except Exception as exc:

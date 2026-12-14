@@ -20,21 +20,21 @@ import {
   getAdminProjectFileContent,
   getAdminProjectFiles,
   getAdminProjectOfficeHtmlPreview,
-  getAdminProjectMembers,
+  getAdminProjectPermissions,
   listAdminProjects,
   moveProjectNode,
   previewProjectAssetRefresh,
   putProjectFileContent,
   refreshProjectAssets,
-  replaceProjectMembers
+  replaceProjectPermissions
 } from '../api'
 import type {
   ChatDataProject,
   ChatDataProjectAssetDiff,
   ChatDataProjectDirectoryEntry,
   ChatDataProjectFileEntry,
-  ChatDataProjectMember,
-  ChatDataProjectMemberPayload
+  ChatDataProjectPermission,
+  ChatDataProjectPermissionPayload
 } from '../types/project'
 import {
   buildProjectExportFileName,
@@ -75,7 +75,7 @@ interface PendingUploadFile {
   relativePath: string
 }
 
-interface MemberRow extends ChatDataProjectMemberPayload {
+interface MemberRow extends ChatDataProjectPermissionPayload {
   create_by_name?: string
   update_by_name?: string
   create_time?: string
@@ -95,7 +95,7 @@ const keyword = ref('')
 const projects = ref<ChatDataProject[]>([])
 const selectedProjectId = ref('')
 const project = ref<ChatDataProject | null>(null)
-const members = ref<ChatDataProjectMember[]>([])
+const members = ref<ChatDataProjectPermission[]>([])
 const activeTab = ref<DetailTab>('overview')
 const editorRef = ref<InstanceType<typeof ProjectEditorDialog> | null>(null)
 
@@ -125,7 +125,7 @@ const assetConfirmDelete = ref(false)
 const assetOverwriteConflicts = ref(false)
 const memberDialogVisible = ref(false)
 const editingMemberIndex = ref<number | null>(null)
-const memberForm = reactive<ChatDataProjectMemberPayload>({
+const memberForm = reactive<ChatDataProjectPermissionPayload>({
   user_name: '',
   remark_text: ''
 })
@@ -413,7 +413,7 @@ const loadProjectData = async (projectId: string) => {
   try {
     const [detailRes, membersRes] = await Promise.all([
       getAdminProject(projectId),
-      getAdminProjectMembers(projectId)
+      getAdminProjectPermissions(projectId)
     ])
     if (detailRes.status !== 'success') {
       ElMessage.error(detailRes.msg || '获取项目详情失败')
@@ -425,7 +425,7 @@ const loadProjectData = async (projectId: string) => {
     activeDirectoryPath.value = ''
     projectFileViewMode.value = 'preview'
     members.value =
-      membersRes.status === 'success' ? membersRes.data.members || [] : []
+      membersRes.status === 'success' ? membersRes.data.permissions || [] : []
     memberRows.value = members.value.map(item => ({ ...item }))
     memberPage.value = 1
     selectedProjectId.value = projectId
@@ -1180,7 +1180,7 @@ const persistMemberRows = async (nextRows: MemberRow[], successMessage: string) 
   if (!project.value || !canManageProject.value) return false
   savingMembers.value = true
   try {
-    const res = await replaceProjectMembers(
+    const res = await replaceProjectPermissions(
       project.value.project_id,
       nextRows.map(item => ({
         user_name: item.user_name,
@@ -1191,7 +1191,7 @@ const persistMemberRows = async (nextRows: MemberRow[], successMessage: string) 
       ElMessage.error(res.msg || '保存项目成员失败')
       return false
     }
-    members.value = res.data.members || []
+    members.value = res.data.permissions || []
     memberRows.value = members.value.map(item => ({ ...item }))
     ElMessage.success(successMessage)
     return true
@@ -1218,7 +1218,7 @@ const saveMemberDraft = async () => {
     ElMessage.warning('该用户已在项目成员中')
     return
   }
-  const nextRow: ChatDataProjectMemberPayload = {
+  const nextRow: ChatDataProjectPermissionPayload = {
     user_name: userName,
     remark_text: (memberForm.remark_text || '').trim()
   }

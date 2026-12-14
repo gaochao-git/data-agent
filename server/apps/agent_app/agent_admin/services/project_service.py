@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
 from utils.logger import get_logger
-from utils.models import ChatDataProject, ChatDataProjectMember
+from utils.models import ChatDataProject, ChatDataProjectPermission
 from utils.project_asset import (
     ProjectAssetBundle,
     ProjectAssetError,
@@ -816,7 +816,7 @@ async def _establish_project_directory_locked(
 async def _project_to_dict(
     project: ChatDataProject,
     *,
-    member: ChatDataProjectMember | None = None,
+    permission: ChatDataProjectPermission | None = None,
     include_files: bool = True,
 ) -> dict[str, Any]:
     """项目视图：详情只返回文件清单（路径/大小/更新时间），正文按需走单文件接口。"""
@@ -844,7 +844,7 @@ async def _project_to_dict(
         "description": project.project_description or "",
         "owner_user_id": project.owner_user_id,
         "owner_user_name": project.owner_user_name,
-        "is_member": member is not None,
+        "has_access": permission is not None,
         "bindings": bindings,
         "source_label": _source_label(bindings),
         "create_time": _format_time(project.create_time),
@@ -853,10 +853,10 @@ async def _project_to_dict(
     }
 
 
-def _ensure_member(project_id: str, member: ChatDataProjectMember | None) -> ChatDataProjectMember:
-    if member is None:
+def _ensure_permission(project_id: str, permission: ChatDataProjectPermission | None) -> ChatDataProjectPermission:
+    if permission is None:
         raise ProjectPermissionError(f"无权访问项目: {project_id}")
-    return member
+    return permission
 
 
 def build_project_runtime_context(
@@ -1055,8 +1055,8 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
                     project_directory=project_directory,
                 )
             raise
-    # 负责人只是元信息，权限只来自成员表；创建人需要被显式添加为成员后才能使用项目。
-    return await _project_to_dict(project, member=None)
+    # 负责人只是元信息，权限只来自项目授权表；创建人需要被显式授权后才能使用项目。
+    return await _project_to_dict(project, permission=None)
 
 
 def _read_asset_scope_sync(project_directory: str, scope_dir: str) -> dict[str, str]:
@@ -1158,7 +1158,7 @@ async def preview_project_asset_refresh(
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     _ensure_asset_project(project)
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     files, diff = await _load_asset_render(project, user_id=user_id, user_name=user_name)
     return _asset_diff_payload(project, files, diff)
 
@@ -1218,7 +1218,7 @@ async def refresh_project_assets(
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     _ensure_asset_project(project)
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     async with _project_write_lock(project_id):
         current = await project_dao.get_project(project_id)
         if current is None:
@@ -1457,13 +1457,13 @@ async def update_project(
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    member = await project_dao.get_member(project_id, user_name)
+    permission = await project_dao.get_permission(project_id, user_name)
     data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
     _ensure_bindings_unchanged(project, data["bindings"])
     await _ensure_project_name_available(data["project_name"], exclude_project_id=project_id)
     has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
     if has_file_mutation and not allow_non_member:
-        _ensure_member(project_id, member)
+        _ensure_permission(project_id, permission)
 
     try:
         updated = (
@@ -1483,7 +1483,7 @@ async def update_project(
         _raise_project_unique_error(err, project_name=data["project_name"])
     if updated is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    return await _project_to_dict(updated, member=member)
+    return await _project_to_dict(updated, permission=permission)
 
 
 async def delete_project(
@@ -1512,15 +1512,15 @@ async def delete_project(
 
 
 async def list_projects(user_name: str) -> list[dict[str, Any]]:
-    """后台列出全部项目，并标注当前用户是否为项目成员。"""
+    """后台列出全部项目，并标注当前用户是否已获授权。"""
     rows = await project_dao.list_all_for_user(user_name)
-    return [await _project_to_dict(project, member=member, include_files=False) for project, member in rows]
+    return [await _project_to_dict(project, permission=permission, include_files=False) for project, permission in rows]
 
 
 async def list_authorized_projects(user_name: str) -> list[dict[str, Any]]:
-    """公共列表只返回当前用户作为成员参与的项目。"""
-    rows = await project_dao.list_for_member(user_name)
-    return [await _project_to_dict(project, member=member, include_files=False) for project, member in rows]
+    """公共列表只返回当前用户已获授权的项目。"""
+    rows = await project_dao.list_for_permission(user_name)
+    return [await _project_to_dict(project, permission=permission, include_files=False) for project, permission in rows]
 
 
 async def get_project_detail(
@@ -1532,10 +1532,10 @@ async def get_project_detail(
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    member = await project_dao.get_member(project_id, user_name)
+    permission = await project_dao.get_permission(project_id, user_name)
     if not allow_non_member:
-        _ensure_member(project_id, member)
-    return await _project_to_dict(project, member=member)
+        _ensure_permission(project_id, permission)
+    return await _project_to_dict(project, permission=permission)
 
 
 async def list_project_files(
@@ -1549,7 +1549,7 @@ async def list_project_files(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     return await _list_project_file_entries(_project_storage_directory(project))
 
 
@@ -1564,7 +1564,7 @@ async def list_project_directories(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     return await _list_project_directory_entries(_project_storage_directory(project))
 
 
@@ -1580,7 +1580,7 @@ async def read_project_file_content(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     normalized = _normalize_project_file_path(file_path)
     target = _safe_project_file_target(project_dir(_project_storage_directory(project)), normalized)
     if not target.is_file():
@@ -1605,7 +1605,7 @@ async def export_project_zip(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     async with _project_write_lock(project_id):
         data = await asyncio.to_thread(
             _build_project_zip_sync,
@@ -1631,7 +1631,7 @@ async def write_project_file(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
 
     async with _project_write_lock(project_id):
         project = await project_dao.get_project(project_id)
@@ -1669,7 +1669,7 @@ async def delete_project_file(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     async with _project_write_lock(project_id):
         await _delete_project_file_locked(_project_storage_directory(project), file_path)
 
@@ -1686,7 +1686,7 @@ async def create_project_directory(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     normalized = _normalize_project_directory_path(directory_path)
     project_directory = _project_storage_directory(project)
     async with _project_write_lock(project_id):
@@ -1718,7 +1718,7 @@ async def move_project_node(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     normalized_source = _normalize_project_directory_path(source_path)
     normalized_target = _normalize_project_directory_path(target_path)
     if normalized_source == normalized_target:
@@ -1754,7 +1754,7 @@ async def delete_project_directory(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     normalized = _normalize_project_directory_path(directory_path)
     async with _project_write_lock(project_id):
         await asyncio.to_thread(
@@ -1764,11 +1764,11 @@ async def delete_project_directory(
         )
 
 
-async def list_project_members(project_id: str) -> list[dict[str, Any]]:
+async def list_project_permissions(project_id: str) -> list[dict[str, Any]]:
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    rows = await project_dao.list_members(project_id)
+    rows = await project_dao.list_permissions(project_id)
     return [
         {
             "project_id": row.project_id,
@@ -1783,11 +1783,11 @@ async def list_project_members(project_id: str) -> list[dict[str, Any]]:
     ]
 
 
-def _normalize_member_items(members: list[Any]) -> list[dict[str, str]]:
+def _normalize_permission_items(permissions: list[Any]) -> list[dict[str, str]]:
     # 唯一键在 MySQL 默认 collation 下大小写不敏感，这里按 casefold 判重并报错，
     # 避免 "Zhang" 与 "zhang" 被当成两名成员、入库时撞唯一键；不静默省略用户输入。
     normalized: dict[str, dict[str, str]] = {}
-    for raw in members:
+    for raw in permissions:
         item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw or {})
         user_name = str(item.get("user_name") or "").strip()
         if not user_name:
@@ -1804,9 +1804,9 @@ def _normalize_member_items(members: list[Any]) -> list[dict[str, str]]:
     return list(normalized.values())
 
 
-async def replace_project_members(
+async def replace_project_permissions(
     project_id: str,
-    members: list[Any],
+    permissions: list[Any],
     *,
     user_id: str,
     user_name: str,
@@ -1814,28 +1814,28 @@ async def replace_project_members(
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    normalized = _normalize_member_items(members)
+    normalized = _normalize_permission_items(permissions)
     try:
-        await project_dao.replace_members(
+        await project_dao.replace_permissions(
             project_id=project_id,
-            members=normalized,
+            permissions=normalized,
             operator_id=user_id,
             operator_name=user_name,
             now=datetime.now(),
         )
     except IntegrityError as err:
-        if "uniq_project_member" in str(getattr(err, "orig", err)):
+        if "uniq_project_permission" in str(getattr(err, "orig", err)):
             raise ProjectValidationError("成员用户名重复") from err
         raise
-    return await list_project_members(project_id)
+    return await list_project_permissions(project_id)
 
 
 async def resolve_project_for_conversation(project_id: str, *, user_name: str) -> str:
-    """创建会话时校验项目成员关系并绑定当前项目。"""
+    """创建会话时校验项目访问授权并绑定当前项目。"""
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+    _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     return project.project_id
 
 
@@ -1846,7 +1846,7 @@ async def get_runtime_context(project_id: str, *, user_name: str) -> ProjectRunt
     project = await project_dao.get_project(project_id)
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+    _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     return build_project_runtime_context(project)
 
 
@@ -1871,7 +1871,7 @@ async def resolve_project_office_preview_file(
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     if not allow_non_member:
-        _ensure_member(project_id, await project_dao.get_member(project_id, user_name))
+        _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
     normalized_path = _normalize_project_file_path(file_path)
     if _project_file_extension(normalized_path) not in PROJECT_OFFICE_PREVIEW_EXTENSIONS:
         raise ProjectValidationError(f"仅支持预览 Office 文件: {normalized_path}")
@@ -1899,11 +1899,11 @@ __all__ = [
     "get_runtime_context",
     "list_project_files",
     "list_project_directories",
-    "list_project_members",
+    "list_project_permissions",
     "list_projects",
     "list_authorized_projects",
     "read_project_file_content",
-    "replace_project_members",
+    "replace_project_permissions",
     "resolve_project_office_preview_file",
     "resolve_project_for_conversation",
     "move_project_node",

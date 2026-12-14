@@ -11,16 +11,16 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
         return {
             "project_id": "p1",
             "project_name": payload.project_name,
-            "is_member": True,
+            "has_access": True,
         }
 
     async def list_authorized_projects(user_name):
         assert user_name == "测试用户"
-        return [{"project_id": "p1", "project_name": "支付监管", "is_member": True}]
+        return [{"project_id": "p1", "project_name": "支付监管", "has_access": True}]
 
     async def list_projects(user_name):
         assert user_name == "测试用户"
-        return [{"project_id": "p1", "project_name": "支付监管", "is_member": False}]
+        return [{"project_id": "p1", "project_name": "支付监管", "has_access": False}]
 
     async def update_project(project_id, payload, *, user_id, user_name, allow_non_member=False):
         assert (
@@ -66,7 +66,7 @@ def test_project_api_contract(client, auth_headers, monkeypatch):
     assert listed.json()["data"]["projects"][0]["project_name"] == "支付监管"
 
     admin_listed = client.get("/api/chatdata/admin/projects", headers=auth_headers)
-    assert admin_listed.json()["data"]["projects"][0]["is_member"] is False
+    assert admin_listed.json()["data"]["projects"][0]["has_access"] is False
 
     updated = client.put(
         "/api/chatdata/admin/projects/p1",

@@ -3194,43 +3194,6 @@
         "title": "ProjectFileWriteRequest",
         "type": "object"
       },
-      "ProjectMemberItem": {
-        "description": "项目成员授权项；成员身份以用户名唯一标识。",
-        "properties": {
-          "remark_text": {
-            "default": "",
-            "description": "成员备注，可选",
-            "maxLength": 255,
-            "title": "Remark Text",
-            "type": "string"
-          },
-          "user_name": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "User Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_name"
-        ],
-        "title": "ProjectMemberItem",
-        "type": "object"
-      },
-      "ProjectMembersReplaceRequest": {
-        "description": "整体替换项目成员；负责人不保留特权，未提交的成员会被移除。",
-        "properties": {
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/ProjectMemberItem"
-            },
-            "title": "Members",
-            "type": "array"
-          }
-        },
-        "title": "ProjectMembersReplaceRequest",
-        "type": "object"
-      },
       "ProjectNodeMoveRequest": {
         "description": "项目文件或目录移动、重命名请求。",
         "properties": {
@@ -3254,6 +3217,43 @@
           "target_path"
         ],
         "title": "ProjectNodeMoveRequest",
+        "type": "object"
+      },
+      "ProjectPermissionItem": {
+        "description": "项目访问授权项；成员身份以用户名唯一标识。",
+        "properties": {
+          "remark_text": {
+            "default": "",
+            "description": "成员备注，可选",
+            "maxLength": 255,
+            "title": "Remark Text",
+            "type": "string"
+          },
+          "user_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_name"
+        ],
+        "title": "ProjectPermissionItem",
+        "type": "object"
+      },
+      "ProjectPermissionsReplaceRequest": {
+        "description": "整体替换项目访问授权；负责人不保留特权，未提交的授权会被移除。",
+        "properties": {
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectPermissionItem"
+            },
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "title": "ProjectPermissionsReplaceRequest",
         "type": "object"
       },
       "ProjectUpdateRequest": {
@@ -11003,9 +11003,9 @@
         ]
       }
     },
-    "/api/chatdata/admin/projects/{project_id}/members": {
+    "/api/chatdata/admin/projects/{project_id}/permissions": {
       "get": {
-        "operationId": "list_project_members_api_chatdata_admin_projects__project_id__members_get",
+        "operationId": "list_project_permissions_api_chatdata_admin_projects__project_id__permissions_get",
         "parameters": [
           {
             "in": "path",
@@ -11044,13 +11044,13 @@
             "ServiceToken": []
           }
         ],
-        "summary": "List Project Members",
+        "summary": "List Project Permissions",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
         ]
       },
       "put": {
-        "operationId": "replace_project_members_api_chatdata_admin_projects__project_id__members_put",
+        "operationId": "replace_project_permissions_api_chatdata_admin_projects__project_id__permissions_put",
         "parameters": [
           {
             "in": "path",
@@ -11066,7 +11066,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProjectMembersReplaceRequest"
+                "$ref": "#/components/schemas/ProjectPermissionsReplaceRequest"
               }
             }
           },
@@ -11099,7 +11099,7 @@
             "ServiceToken": []
           }
         ],
-        "summary": "Replace Project Members",
+        "summary": "Replace Project Permissions",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
         ]

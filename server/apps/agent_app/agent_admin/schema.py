@@ -154,17 +154,17 @@ class ProjectUpdateRequest(ProjectCreateRequest):
     )
 
 
-class ProjectMemberItem(BaseModel):
-    """项目成员授权项；成员身份以用户名唯一标识。"""
+class ProjectPermissionItem(BaseModel):
+    """项目访问授权项；成员身份以用户名唯一标识。"""
 
     user_name: str = Field(..., min_length=1, max_length=100)
     remark_text: str = Field(default="", max_length=255, description="成员备注，可选")
 
 
-class ProjectMembersReplaceRequest(BaseModel):
-    """整体替换项目成员；负责人不保留特权，未提交的成员会被移除。"""
+class ProjectPermissionsReplaceRequest(BaseModel):
+    """整体替换项目访问授权；负责人不保留特权，未提交的授权会被移除。"""
 
-    members: list[ProjectMemberItem] = Field(default_factory=list)
+    permissions: list[ProjectPermissionItem] = Field(default_factory=list)
 
 
 class SkillCreateRequest(BaseModel):

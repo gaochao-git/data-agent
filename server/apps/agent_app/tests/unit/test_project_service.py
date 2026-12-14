@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from apps.agent_app.agent_admin.daos.project_dao import ProjectDao
 from apps.agent_app.agent_admin.schema import (
     ProjectCreateRequest,
-    ProjectMemberItem,
+    ProjectPermissionItem,
     ProjectUpdateRequest,
 )
 from apps.agent_app.agent_admin.services import project_service
@@ -23,19 +23,19 @@ from apps.agent_app.agent_core.workspace.runtime import resolve_workspace_path, 
 from apps.agent_app.agent_core.workspace.workspace_project_mount import prepare_project_mount
 from apps.agent_app.agent_service.conversation import conversation_service as conversation_module
 from apps.agent_app.agent_service.conversation.agent_run_support import _mount_project_files
-from utils.models import Base, ChatDataProject, ChatDataProjectMember
+from utils.models import Base, ChatDataProject, ChatDataProjectPermission
 from utils.storage_paths import project_dir
 
 _REAL_GET_PROJECT_BINDING = conversation_module.get_project_binding
 
 
 def test_project_tables_use_multi_word_column_names():
-    for table in (ChatDataProject.__table__, ChatDataProjectMember.__table__):
+    for table in (ChatDataProject.__table__, ChatDataProjectPermission.__table__):
         invalid = [column.name for column in table.columns if column.name != "id" and "_" not in column.name]
         assert invalid == []
     assert "project_files_json" not in ChatDataProject.__table__.columns
     # 成员身份以用户名唯一标识，不再保留 user_id 列。
-    assert "user_id" not in ChatDataProjectMember.__table__.columns
+    assert "user_id" not in ChatDataProjectPermission.__table__.columns
 
 
 @pytest.fixture()
@@ -75,9 +75,9 @@ async def _create_and_grant(
 ) -> dict:
     """创建项目后把创建人显式加为成员：负责人不再自动拥有权限。"""
     created = await project_service.create_project(payload, user_id=user_id, user_name=user_name)
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         created["project_id"],
-        [ProjectMemberItem(user_name=user_name)],
+        [ProjectPermissionItem(user_name=user_name)],
         user_id=user_id,
         user_name=user_name,
     )
@@ -98,19 +98,19 @@ async def test_project_config_members_and_runtime_permission(project_db):
     )
     project_id = created["project_id"]
     # 负责人只是元信息，创建后不会自动获得成员权限。
-    assert created["is_member"] is False
+    assert created["has_access"] is False
     assert created["project_file_count"] == 2
     assert "current_version_no" not in created
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         project_id,
-        [ProjectMemberItem(user_name="用户一")],
+        [ProjectPermissionItem(user_name="用户一")],
         user_id="u1",
         user_name="用户一",
     )
 
     listed = await project_service.list_authorized_projects("用户一")
     assert [item["project_id"] for item in listed] == [project_id]
-    assert listed[0]["is_member"] is True
+    assert listed[0]["has_access"] is True
     assert listed[0]["project_file_count"] == 2
     assert "project_files" not in listed[0]
 
@@ -139,14 +139,14 @@ async def test_project_config_members_and_runtime_permission(project_db):
     assert latest_runtime.project_directory_name == "知识库"
     assert (Path(latest_runtime.project_root) / "AGENTS.md").read_text(encoding="utf-8") == "更新后的规则"
 
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         project_id,
-        [ProjectMemberItem(user_name="用户二")],
+        [ProjectPermissionItem(user_name="用户二")],
         user_id="u1",
         user_name="用户一",
     )
     assert await project_service.get_runtime_context(project_id, user_name="用户二") is not None
-    await project_service.replace_project_members(project_id, [], user_id="u1", user_name="用户一")
+    await project_service.replace_project_permissions(project_id, [], user_id="u1", user_name="用户一")
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.get_runtime_context(project_id, user_name="用户二")
 
@@ -316,7 +316,7 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
 
     listed = await project_service.list_projects("后台管理员")
     assert {item["project_name"] for item in listed} == {"所有者项目", "其他项目"}
-    assert {item["is_member"] for item in listed} == {False}
+    assert {item["has_access"] for item in listed} == {False}
     assert await project_service.list_authorized_projects("后台管理员") == []
 
     with pytest.raises(project_service.ProjectPermissionError):
@@ -327,10 +327,10 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
         user_name="后台管理员",
         allow_non_member=True,
     )
-    assert detail["is_member"] is False
-    members = await project_service.list_project_members(owner_project["project_id"])
+    assert detail["has_access"] is False
+    permissions = await project_service.list_project_permissions(owner_project["project_id"])
     # 创建人不会自动成为成员，需要显式授予权限。
-    assert members == []
+    assert permissions == []
 
     updated = await project_service.update_project(
         owner_project["project_id"],
@@ -349,9 +349,9 @@ async def test_admin_project_management_is_separate_from_runtime_membership(proj
     with pytest.raises(project_service.ProjectPermissionError):
         await project_service.get_runtime_context(owner_project["project_id"], user_name="后台管理员")
 
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         owner_project["project_id"],
-        [ProjectMemberItem(user_name="后台管理员")],
+        [ProjectPermissionItem(user_name="后台管理员")],
         user_id="admin_user",
         user_name="后台管理员",
     )
@@ -845,9 +845,9 @@ async def test_project_directory_mutations_require_membership(project_db):
         user_name="项目所有者",
     )
     project_id = created["project_id"]
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         project_id,
-        [ProjectMemberItem(user_name="普通成员")],
+        [ProjectPermissionItem(user_name="普通成员")],
         user_id="owner",
         user_name="项目所有者",
     )
@@ -994,14 +994,14 @@ async def test_project_file_access_follows_membership(project_db):
         user_name="项目所有者",
     )
     project_id = created["project_id"]
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         project_id,
-        [ProjectMemberItem(user_name="项目所有者"), ProjectMemberItem(user_name="普通成员")],
+        [ProjectPermissionItem(user_name="项目所有者"), ProjectPermissionItem(user_name="普通成员")],
         user_id="owner",
         user_name="项目所有者",
     )
 
-    for user_id, user_name in (("owner", "项目所有者"), ("member", "普通成员")):
+    for user_id, user_name in (("owner", "项目所有者"), ("permission", "普通成员")):
         assert len(await project_service.list_project_files(project_id, user_name=user_name)) == 2
         assert (
             await project_service.read_project_file_content(
@@ -1305,7 +1305,7 @@ async def test_delete_project_soft_deletes_metadata_and_removes_files(project_db
     with pytest.raises(project_service.ProjectNotFoundError):
         await project_service.get_project_detail(project_id, user_name="用户一")
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.list_project_members(project_id)
+        await project_service.list_project_permissions(project_id)
 
 
 @pytest.mark.asyncio

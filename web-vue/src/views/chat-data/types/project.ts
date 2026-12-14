@@ -35,7 +35,7 @@ export interface ChatDataProject extends ChatDataProjectConfig {
   description: string
   owner_user_id: string
   owner_user_name: string
-  is_member: boolean
+  has_access: boolean
   /** 项目绑定的业务来源键值；空对象表示目录型项目。 */
   bindings: Record<string, string>
   /** 来源展示名（端口声明），未绑定时为空串。 */
@@ -51,7 +51,7 @@ export interface ChatDataProjectSourceSpec {
   candidates: Array<{ value: string; label: string }>
 }
 
-export interface ChatDataProjectMember {
+export interface ChatDataProjectPermission {
   project_id: string
   user_name: string
   remark_text: string
@@ -104,7 +104,7 @@ export interface ChatDataProjectUpdatePayload extends ChatDataProjectCreatePaylo
   delete_paths?: string[]
 }
 
-export interface ChatDataProjectMemberPayload {
+export interface ChatDataProjectPermissionPayload {
   user_name: string
   /** 成员备注，可选。 */
   remark_text?: string

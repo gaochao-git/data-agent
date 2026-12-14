@@ -88,10 +88,10 @@ class ChatDataProject(Base):
     )
 
 
-class ChatDataProjectMember(Base):
-    """项目成员；资源授权仍由各资源自身权限实时判断。"""
+class ChatDataProjectPermission(Base):
+    """项目访问授权：哪些用户可访问该项目；资源授权仍由各资源自身权限实时判断。"""
 
-    __tablename__ = "chat_data_project_member"
+    __tablename__ = "chat_data_project_permission"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     project_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
@@ -108,8 +108,8 @@ class ChatDataProjectMember(Base):
     update_by_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
 
     __table_args__ = (
-        UniqueConstraint("project_id", "user_name", name="uniq_project_member"),
-        Index("idx_project_member_name", "user_name", "delete_flag"),
+        UniqueConstraint("project_id", "user_name", name="uniq_project_permission"),
+        Index("idx_project_permission_user", "user_name", "delete_flag"),
     )
 
 

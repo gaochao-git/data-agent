@@ -9,7 +9,7 @@ from sqlalchemy import and_, select
 from sqlalchemy import update as sa_update
 
 from utils.database import get_session as default_get_session
-from utils.models import ChatDataProject, ChatDataProjectMember
+from utils.models import ChatDataProject, ChatDataProjectPermission
 
 # 与 chat_data_project.project_name / project_directory 的 varchar(128) 对齐
 _PROJECT_NAME_MAX_LENGTH = 128
@@ -70,30 +70,30 @@ class ProjectDao:
     async def list_all_for_user(
         self,
         user_name: str,
-    ) -> list[tuple[ChatDataProject, ChatDataProjectMember | None]]:
-        """返回后台可见的全部项目，并附带当前用户的成员记录（非成员为 None）。"""
+    ) -> list[tuple[ChatDataProject, ChatDataProjectPermission | None]]:
+        """返回后台可见的全部项目，并附带当前用户的授权记录（未授权为 None）。"""
         if not str(user_name or "").strip():
-            return await self._list_projects_without_member()
+            return await self._list_projects_without_permission()
         async with self._session_context() as session:
             result = await session.execute(
-                select(ChatDataProject, ChatDataProjectMember)
+                select(ChatDataProject, ChatDataProjectPermission)
                 .outerjoin(
-                    ChatDataProjectMember,
+                    ChatDataProjectPermission,
                     and_(
-                        ChatDataProjectMember.project_id == ChatDataProject.project_id,
-                        ChatDataProjectMember.user_name == user_name,
-                        ChatDataProjectMember.delete_flag == 0,
+                        ChatDataProjectPermission.project_id == ChatDataProject.project_id,
+                        ChatDataProjectPermission.user_name == user_name,
+                        ChatDataProjectPermission.delete_flag == 0,
                     ),
                 )
                 .where(ChatDataProject.delete_flag == 0)
                 .order_by(ChatDataProject.update_time.desc(), ChatDataProject.id.desc())
             )
-            return [(project, member) for project, member in result.all()]
+            return [(project, permission) for project, permission in result.all()]
 
-    async def _list_projects_without_member(
+    async def _list_projects_without_permission(
         self,
-    ) -> list[tuple[ChatDataProject, ChatDataProjectMember | None]]:
-        """用户名缺失时只返回项目本身，不匹配任何成员关系。"""
+    ) -> list[tuple[ChatDataProject, ChatDataProjectPermission | None]]:
+        """用户名缺失时只返回项目本身，不匹配任何授权关系。"""
         async with self._session_context() as session:
             result = await session.execute(
                 select(ChatDataProject)
@@ -102,30 +102,30 @@ class ProjectDao:
             )
             return [(project, None) for project in result.scalars().all()]
 
-    async def list_for_member(
+    async def list_for_permission(
         self,
         user_name: str,
-    ) -> list[tuple[ChatDataProject, ChatDataProjectMember]]:
-        """内连接成员表，只返回当前用户作为成员参与的项目。"""
+    ) -> list[tuple[ChatDataProject, ChatDataProjectPermission]]:
+        """内连接授权表，只返回当前用户已获授权的项目。"""
         if not str(user_name or "").strip():
             return []
         async with self._session_context() as session:
             result = await session.execute(
-                select(ChatDataProject, ChatDataProjectMember)
+                select(ChatDataProject, ChatDataProjectPermission)
                 .join(
-                    ChatDataProjectMember,
+                    ChatDataProjectPermission,
                     and_(
-                        ChatDataProjectMember.project_id == ChatDataProject.project_id,
-                        ChatDataProjectMember.delete_flag == 0,
+                        ChatDataProjectPermission.project_id == ChatDataProject.project_id,
+                        ChatDataProjectPermission.delete_flag == 0,
                     ),
                 )
                 .where(
                     ChatDataProject.delete_flag == 0,
-                    ChatDataProjectMember.user_name == user_name,
+                    ChatDataProjectPermission.user_name == user_name,
                 )
                 .order_by(ChatDataProject.update_time.desc(), ChatDataProject.id.desc())
             )
-            return [(project, member) for project, member in result.all()]
+            return [(project, permission) for project, permission in result.all()]
 
     async def get_project(self, project_id: str, *, for_update: bool = False) -> ChatDataProject | None:
         async with self._session_context() as session:
@@ -249,51 +249,51 @@ class ProjectDao:
                 )
             )
 
-    async def get_member(self, project_id: str, user_name: str) -> ChatDataProjectMember | None:
+    async def get_permission(self, project_id: str, user_name: str) -> ChatDataProjectPermission | None:
         # 空用户名必须视为非成员，避免匹配到历史空用户名行造成越权。
         if not str(user_name or "").strip():
             return None
         async with self._session_context() as session:
             result = await session.execute(
-                select(ChatDataProjectMember).where(
-                    ChatDataProjectMember.project_id == project_id,
-                    ChatDataProjectMember.user_name == user_name,
-                    ChatDataProjectMember.delete_flag == 0,
+                select(ChatDataProjectPermission).where(
+                    ChatDataProjectPermission.project_id == project_id,
+                    ChatDataProjectPermission.user_name == user_name,
+                    ChatDataProjectPermission.delete_flag == 0,
                 )
             )
             return result.scalar_one_or_none()
 
-    async def list_members(self, project_id: str) -> list[ChatDataProjectMember]:
+    async def list_permissions(self, project_id: str) -> list[ChatDataProjectPermission]:
         async with self._session_context() as session:
             result = await session.execute(
-                select(ChatDataProjectMember)
+                select(ChatDataProjectPermission)
                 .where(
-                    ChatDataProjectMember.project_id == project_id,
-                    ChatDataProjectMember.delete_flag == 0,
+                    ChatDataProjectPermission.project_id == project_id,
+                    ChatDataProjectPermission.delete_flag == 0,
                 )
-                .order_by(ChatDataProjectMember.id.asc())
+                .order_by(ChatDataProjectPermission.id.asc())
             )
             return list(result.scalars().all())
 
-    async def replace_members(
+    async def replace_permissions(
         self,
         *,
         project_id: str,
-        members: Sequence[dict[str, str]],
+        permissions: Sequence[dict[str, str]],
         operator_id: str,
         operator_name: str,
         now: datetime,
     ) -> None:
-        """整体替换成员；已有行复活，未提交行软删，负责人没有保留特权。"""
+        """整体替换授权；已有行复活，未提交行软删，负责人没有保留特权。"""
         async with self._session_context() as session:
             result = await session.execute(
-                select(ChatDataProjectMember).where(ChatDataProjectMember.project_id == project_id)
+                select(ChatDataProjectPermission).where(ChatDataProjectPermission.project_id == project_id)
             )
             # 唯一键依赖 MySQL 默认大小写不敏感 collation，这里同样按 casefold
             # 归一，避免仅大小写不同的用户名被当成两行写入后撞唯一键。
             existing = {row.user_name.casefold(): row for row in result.scalars().all()}
             desired: dict[str, dict[str, str]] = {}
-            for item in members:
+            for item in permissions:
                 user_name = str(item.get("user_name") or "").strip()
                 if user_name:
                     desired.setdefault(
@@ -314,7 +314,7 @@ class ProjectDao:
                 row = existing.get(key)
                 if row is None:
                     session.add(
-                        ChatDataProjectMember(
+                        ChatDataProjectPermission(
                             project_id=project_id,
                             user_name=user_name,
                             remark_text=item["remark_text"],
@@ -364,10 +364,10 @@ class ProjectDao:
                 row.update_by = operator_id
                 row.update_by_name = operator_name
             await session.execute(
-                sa_update(ChatDataProjectMember)
+                sa_update(ChatDataProjectPermission)
                 .where(
-                    ChatDataProjectMember.project_id == project_id,
-                    ChatDataProjectMember.delete_flag == 0,
+                    ChatDataProjectPermission.project_id == project_id,
+                    ChatDataProjectPermission.delete_flag == 0,
                 )
                 .values(
                     delete_flag=1,

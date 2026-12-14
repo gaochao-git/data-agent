@@ -103,7 +103,7 @@ CREATE TABLE `chat_data_plugin_permission` (
 
 ### 通用智能体项目
 
-项目使用稳定 `project_id`，数据库只保存项目元数据、绑定的插件和成员关系；
+项目使用稳定 `project_id`，数据库只保存项目元数据、绑定的插件和访问授权；
 项目文件正文保存在 `CHAT_DATA_HOME/projects/<project_directory>/`，单文件上限
 20MB、项目总上限 50MB。`project_directory` 是用户上传的一级目录名，同时作为
 物理存储根和智能体挂载名：用户上传 `ontology/AGENTS.md` 后，物理路径为
@@ -139,7 +139,7 @@ CREATE TABLE `chat_data_project` (
   KEY `idx_project_owner` (`owner_user_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目';
 
-CREATE TABLE `chat_data_project_member` (
+CREATE TABLE `chat_data_project_permission` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
   `user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '成员用户名',
@@ -152,9 +152,9 @@ CREATE TABLE `chat_data_project_member` (
   `update_by` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人',
   `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uniq_project_member` (`project_id`, `user_name`),
-  KEY `idx_project_member_name` (`user_name`, `delete_flag`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目成员';
+  UNIQUE KEY `uniq_project_permission` (`project_id`, `user_name`),
+  KEY `idx_project_permission_user` (`user_name`, `delete_flag`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目访问授权';
 ```
 
 存量环境（新装环境直接用上面的建表语句）：

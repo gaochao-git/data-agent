@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from apps.agent_app.agent_admin.daos.project_dao import ProjectDao
 from apps.agent_app.agent_admin.schema import (
     ProjectCreateRequest,
-    ProjectMemberItem,
+    ProjectPermissionItem,
     ProjectUpdateRequest,
 )
 from apps.agent_app.agent_admin.services import project_service
@@ -64,9 +64,9 @@ async def _create(project_db, name: str, **kwargs) -> dict:
         user_id="u1",
         user_name="用户一",
     )
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         created["project_id"],
-        [ProjectMemberItem(user_name="用户一")],
+        [ProjectPermissionItem(user_name="用户一")],
         user_id="u1",
         user_name="用户一",
     )
@@ -706,14 +706,14 @@ async def test_member_validation_and_missing_project(project_db, monkeypatch):
     project_id = created["project_id"]
 
     with pytest.raises(project_service.ProjectValidationError, match="成员用户名不能为空"):
-        await project_service.replace_project_members(
+        await project_service.replace_project_permissions(
             project_id,
-            [ProjectMemberItem.model_construct(user_name="", role="member")],
+            [ProjectPermissionItem.model_construct(user_name="", role="member")],
             user_id="u1",
             user_name="用户一",
         )
     with pytest.raises(project_service.ProjectNotFoundError):
-        await project_service.replace_project_members(
+        await project_service.replace_project_permissions(
             "missing",
             [],
             user_id="u1",
@@ -721,19 +721,19 @@ async def test_member_validation_and_missing_project(project_db, monkeypatch):
         )
 
 
-def test_normalize_member_items_rejects_duplicates():
+def test_normalize_permission_items_rejects_duplicates():
     with pytest.raises(project_service.ProjectValidationError, match="成员用户名重复"):
-        project_service._normalize_member_items(
+        project_service._normalize_permission_items(
             [
-                ProjectMemberItem.model_construct(user_name="Zhang", role="member"),
-                ProjectMemberItem.model_construct(user_name="  zhang ", role="member"),
+                ProjectPermissionItem.model_construct(user_name="Zhang", role="member"),
+                ProjectPermissionItem.model_construct(user_name="  zhang ", role="member"),
             ]
         )
     with pytest.raises(project_service.ProjectValidationError, match="成员用户名重复"):
-        project_service._normalize_member_items(
+        project_service._normalize_permission_items(
             [
-                ProjectMemberItem.model_construct(user_name="张三", role="member"),
-                ProjectMemberItem.model_construct(user_name=" 张三 ", role="member"),
+                ProjectPermissionItem.model_construct(user_name="张三", role="member"),
+                ProjectPermissionItem.model_construct(user_name=" 张三 ", role="member"),
             ]
         )
 
@@ -741,16 +741,16 @@ def test_normalize_member_items_rejects_duplicates():
 @pytest.mark.asyncio
 async def test_member_remark_round_trips(project_db):
     created = await _create(project_db, "成员备注")
-    await project_service.replace_project_members(
+    await project_service.replace_project_permissions(
         created["project_id"],
-        [ProjectMemberItem(user_name="张三", remark_text=" 临时授权 ")],
+        [ProjectPermissionItem(user_name="张三", remark_text=" 临时授权 ")],
         user_id="u1",
         user_name="用户一",
     )
 
-    members = await project_service.list_project_members(created["project_id"])
-    assert members[0]["user_name"] == "张三"
-    assert members[0]["remark_text"] == "临时授权"
+    permissions = await project_service.list_project_permissions(created["project_id"])
+    assert permissions[0]["user_name"] == "张三"
+    assert permissions[0]["remark_text"] == "临时授权"
 
 
 @pytest.mark.asyncio

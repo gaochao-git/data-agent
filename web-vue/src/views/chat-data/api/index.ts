@@ -16,8 +16,8 @@ import type {
   ChatDataProjectFileContent,
   ChatDataProjectFileEntry,
   ChatDataProjectDirectoryEntry,
-  ChatDataProjectMember,
-  ChatDataProjectMemberPayload,
+  ChatDataProjectPermission,
+  ChatDataProjectPermissionPayload,
   ChatDataProjectSourceSpec,
 } from '../types/project'
 import type {
@@ -274,23 +274,23 @@ export function exportAdminProjectZip(projectId: string): Promise<Blob> {
   }) as unknown as Promise<Blob>
 }
 
-export function getAdminProjectMembers(
+export function getAdminProjectPermissions(
   projectId: string
-): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
+): Promise<ApiResponse<{ permissions: ChatDataProjectPermission[] }>> {
   return request({
-    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/permissions`,
     method: 'get'
   })
 }
 
-export function replaceProjectMembers(
+export function replaceProjectPermissions(
   projectId: string,
-  members: ChatDataProjectMemberPayload[]
-): Promise<ApiResponse<{ members: ChatDataProjectMember[] }>> {
+  permissions: ChatDataProjectPermissionPayload[]
+): Promise<ApiResponse<{ permissions: ChatDataProjectPermission[] }>> {
   return request({
-    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/members`,
+    url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}/permissions`,
     method: 'put',
-    data: { members }
+    data: { permissions }
   })
 }
 

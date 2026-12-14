@@ -14,11 +14,11 @@ const apiMocks = vi.hoisted(() => ({
   getAdminProjectFileContent: vi.fn(),
   getAdminProjectFiles: vi.fn(),
   getAdminProjectOfficeHtmlPreview: vi.fn(),
-  getAdminProjectMembers: vi.fn(),
+  getAdminProjectPermissions: vi.fn(),
   listAdminProjects: vi.fn(),
   moveProjectNode: vi.fn(),
   putProjectFileContent: vi.fn(),
-  replaceProjectMembers: vi.fn()
+  replaceProjectPermissions: vi.fn()
 }))
 
 const messageMocks = vi.hoisted(() => ({
@@ -45,7 +45,7 @@ const project = {
   description: '项目文件布局测试',
   owner_user_id: '10001',
   owner_user_name: '测试用户',
-  is_member: true,
+  has_access: true,
   create_time: '2026-12-04 10:00:00',
   update_time: '2026-12-04 10:00:00',
   plugin_names: [],
@@ -251,9 +251,9 @@ describe('ProjectAdminPanel 项目文件布局', () => {
       status: 'success',
       data: project
     })
-    apiMocks.getAdminProjectMembers.mockResolvedValue({
+    apiMocks.getAdminProjectPermissions.mockResolvedValue({
       status: 'success',
-      data: { members: [] }
+      data: { permissions: [] }
     })
     apiMocks.getAdminProjectFileContent.mockResolvedValue({
       status: 'success',
