@@ -1,4 +1,4 @@
-"""数据源组型项目的资产物化与增量刷新。"""
+"""来源型项目的资产物化与增量刷新。"""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -10,11 +10,14 @@ from apps.agent_app.agent_admin.daos.project_dao import ProjectDao
 from apps.agent_app.agent_admin.schema import ProjectCreateRequest, ProjectUpdateRequest
 from apps.agent_app.agent_admin.services import project_service
 from utils.models import Base
-from utils.project_asset import ProjectAssetBundle
+from utils.project_asset import ProjectAssetBundle, ProjectSourceSpec
 from utils.storage_paths import project_dir
 
-DATASOURCE_GROUP_ID = "ds_group_1"
-DATASOURCE_GROUP_NAME = "监管数据组"
+# 来源键与业务无关：内核只按端口声明执行通用约束，不认具体业务词汇。
+SOURCE_KEY = "source_key"
+SOURCE_VALUE = "src_1"
+SOURCE_LABEL = "测试来源"
+SOURCE_DIR_NAME = "监管数据组"
 SEMANTIC_FILE = "semantic/模型A__abcd1234.yaml"
 CATALOG_FILE = "semantic/_semantic_catalog.yaml"
 
@@ -46,14 +49,33 @@ def project_db(monkeypatch, tmp_path):
     asyncio.run(engine.dispose())
 
 
-def _fake_renderer(monkeypatch, snapshots, group_name: str = DATASOURCE_GROUP_NAME):
+def _fake_source(
+    monkeypatch,
+    *,
+    exclusive: bool = True,
+    immutable: bool = True,
+    scope_dir: str = "semantic",
+) -> ProjectSourceSpec:
+    """声明一个与业务无关的来源；内核只按这些开关执行通用约束。"""
+    spec = ProjectSourceSpec(
+        binding_key=SOURCE_KEY,
+        label=SOURCE_LABEL,
+        exclusive=exclusive,
+        immutable=immutable,
+        asset_scope_dir=scope_dir,
+    )
+    monkeypatch.setattr(project_service, "project_source_specs", lambda: (spec,))
+    return spec
+
+
+def _fake_renderer(monkeypatch, snapshots, directory_name: str = SOURCE_DIR_NAME):
     """按调用顺序返回预置资产快照，记录调用次数。"""
     calls = {"count": 0}
 
-    async def fake_render(datasource_group_id, *, user_id="", operator_name=""):
+    async def fake_render(binding_key, binding_value, *, user_id="", operator_name=""):
         index = min(calls["count"], len(snapshots) - 1)
         calls["count"] += 1
-        return ProjectAssetBundle(datasource_group_name=group_name, files=dict(snapshots[index]))
+        return ProjectAssetBundle(directory_name=directory_name, files=dict(snapshots[index]))
 
     monkeypatch.setattr(project_service, "render_project_assets", fake_render)
     return calls
@@ -64,7 +86,7 @@ def _create_payload(**overrides):
         "project_name": "监管语义项目",
         "description": "",
         "plugin_names": [],
-        "datasource_group_id": DATASOURCE_GROUP_ID,
+        "bindings": {SOURCE_KEY: SOURCE_VALUE},
     }
     data.update(overrides)
     return ProjectCreateRequest(**data)
@@ -80,22 +102,25 @@ def _first_snapshot():
 
 def test_create_project_materializes_semantic_assets(project_db, monkeypatch):
     snapshot = _first_snapshot()
+    _fake_source(monkeypatch)
     calls = _fake_renderer(monkeypatch, [snapshot])
 
     created = asyncio.run(_create_asset_project(snapshot))
 
     root = project_dir(created["project_directory"])
-    assert created["project_directory"] == DATASOURCE_GROUP_NAME
+    assert created["project_directory"] == SOURCE_DIR_NAME
     assert (root / SEMANTIC_FILE).read_text(encoding="utf-8") == snapshot[SEMANTIC_FILE]
-    assert created["datasource_group_id"] == DATASOURCE_GROUP_ID
+    assert created["bindings"] == {SOURCE_KEY: SOURCE_VALUE}
+    assert created["source_label"] == SOURCE_LABEL
     assert calls["count"] == 1
 
 
-def test_create_project_rejects_second_project_for_same_group(project_db, monkeypatch):
+def test_create_project_rejects_second_project_for_same_source(project_db, monkeypatch):
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [_first_snapshot()])
     asyncio.run(_create_asset_project(_first_snapshot()))
 
-    with pytest.raises(project_service.ProjectValidationError, match="一个数据源组只允许一个项目"):
+    with pytest.raises(project_service.ProjectValidationError, match="只允许一个项目"):
         asyncio.run(
             project_service.create_project(
                 _create_payload(project_name="另一个项目"),
@@ -105,7 +130,67 @@ def test_create_project_rejects_second_project_for_same_group(project_db, monkey
         )
 
 
+def test_create_project_allows_repeated_binding_when_source_not_exclusive(project_db, monkeypatch):
+    """来源声明非独占时，同一个值可以建多个项目。
+
+    目录唯一是另一条独立约束：端口给两个项目不同的目录名才建得起来，
+    非独占只放开「来源值唯一」这一条。
+    """
+    _fake_source(monkeypatch, exclusive=False)
+    snapshots = [_first_snapshot(), _first_snapshot()]
+    directory_names = [SOURCE_DIR_NAME, "第二个目录"]
+    calls = {"count": 0}
+
+    async def fake_render(binding_key, binding_value, *, user_id="", operator_name=""):
+        index = min(calls["count"], len(snapshots) - 1)
+        calls["count"] += 1
+        return ProjectAssetBundle(directory_name=directory_names[index], files=dict(snapshots[index]))
+
+    monkeypatch.setattr(project_service, "render_project_assets", fake_render)
+    asyncio.run(_create_asset_project(_first_snapshot()))
+
+    created = asyncio.run(
+        project_service.create_project(
+            _create_payload(project_name="另一个项目"),
+            user_id="u1",
+            user_name="用户一",
+        )
+    )
+
+    assert created["bindings"] == {SOURCE_KEY: SOURCE_VALUE}
+    assert created["project_directory"] == "第二个目录"
+
+
+def test_create_project_rejects_undeclared_source(project_db, monkeypatch):
+    _fake_source(monkeypatch)
+    _fake_renderer(monkeypatch, [_first_snapshot()])
+
+    with pytest.raises(project_service.ProjectValidationError, match="未声明的项目来源"):
+        asyncio.run(
+            project_service.create_project(
+                _create_payload(bindings={"other_key": "x"}),
+                user_id="u1",
+                user_name="用户一",
+            )
+        )
+
+
+def test_create_project_rejects_multiple_sources(project_db, monkeypatch):
+    _fake_source(monkeypatch)
+    _fake_renderer(monkeypatch, [_first_snapshot()])
+
+    with pytest.raises(project_service.ProjectValidationError, match="最多绑定一个来源"):
+        asyncio.run(
+            project_service.create_project(
+                _create_payload(bindings={SOURCE_KEY: SOURCE_VALUE, "other_key": "x"}),
+                user_id="u1",
+                user_name="用户一",
+            )
+        )
+
+
 def test_create_project_rejects_mixed_source(project_db, monkeypatch):
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [_first_snapshot()])
     payload = _create_payload(project_files={"readme.md": "# hi"})
 
@@ -113,7 +198,8 @@ def test_create_project_rejects_mixed_source(project_db, monkeypatch):
         asyncio.run(project_service.create_project(payload, user_id="u1", user_name="用户一"))
 
 
-def test_update_project_cannot_change_datasource_binding(project_db, monkeypatch):
+def test_update_project_cannot_change_source_binding(project_db, monkeypatch):
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [_first_snapshot()])
     created = asyncio.run(_create_asset_project(_first_snapshot()))
 
@@ -121,10 +207,47 @@ def test_update_project_cannot_change_datasource_binding(project_db, monkeypatch
         project_name=created["project_name"],
         description="",
         plugin_names=[],
-        datasource_group_id="ds_group_2",
+        bindings={SOURCE_KEY: "src_2"},
     )
     with pytest.raises(project_service.ProjectValidationError, match="创建后不可修改"):
         asyncio.run(project_service.update_project(created["project_id"], payload, user_id="u1", user_name="用户一"))
+
+
+def test_update_project_keeps_binding_when_omitted(project_db, monkeypatch):
+    """省略绑定键表示不改动：更新元信息不能把绑定写丢。"""
+    _fake_source(monkeypatch)
+    _fake_renderer(monkeypatch, [_first_snapshot()])
+    created = asyncio.run(_create_asset_project(_first_snapshot()))
+
+    payload = ProjectUpdateRequest(
+        project_name=created["project_name"],
+        description="改个描述",
+        plugin_names=[],
+    )
+    updated = asyncio.run(
+        project_service.update_project(created["project_id"], payload, user_id="u1", user_name="用户一")
+    )
+
+    assert updated["bindings"] == {SOURCE_KEY: SOURCE_VALUE}
+
+
+def test_update_project_allows_rebinding_when_source_mutable(project_db, monkeypatch):
+    """来源声明可变时允许换绑，换绑后按新值落库。"""
+    _fake_source(monkeypatch, immutable=False)
+    _fake_renderer(monkeypatch, [_first_snapshot()])
+    created = asyncio.run(_create_asset_project(_first_snapshot()))
+
+    payload = ProjectUpdateRequest(
+        project_name=created["project_name"],
+        description="",
+        plugin_names=[],
+        bindings={SOURCE_KEY: "src_2"},
+    )
+    updated = asyncio.run(
+        project_service.update_project(created["project_id"], payload, user_id="u1", user_name="用户一")
+    )
+
+    assert updated["bindings"] == {SOURCE_KEY: "src_2"}
 
 
 def test_preview_asset_refresh_reports_diff_without_writing(project_db, monkeypatch):
@@ -134,6 +257,7 @@ def test_preview_asset_refresh_reports_diff_without_writing(project_db, monkeypa
         "semantic/模型B__efgh5678.yaml": "model: new\n",
         CATALOG_FILE: first[CATALOG_FILE],
     }
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [first, second])
     created = asyncio.run(_create_asset_project(first))
 
@@ -154,6 +278,7 @@ def test_preview_asset_refresh_reports_diff_without_writing(project_db, monkeypa
 def test_refresh_asset_requires_confirm_for_changed_file(project_db, monkeypatch):
     first = _first_snapshot()
     second = {SEMANTIC_FILE: "model: v2\n", CATALOG_FILE: first[CATALOG_FILE]}
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [first, second])
     created = asyncio.run(_create_asset_project(first))
     root = project_dir(created["project_directory"])
@@ -185,6 +310,7 @@ def test_refresh_asset_requires_confirm_for_changed_file(project_db, monkeypatch
 def test_refresh_asset_requires_confirmation_then_applies(project_db, monkeypatch):
     first = _first_snapshot()
     second = {SEMANTIC_FILE: "model: v2\n", CATALOG_FILE: first[CATALOG_FILE]}
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [first, second])
     created = asyncio.run(_create_asset_project(first))
     root = project_dir(created["project_directory"])
@@ -219,6 +345,7 @@ def test_refresh_asset_requires_confirmation_then_applies(project_db, monkeypatc
 def test_refresh_asset_rolls_back_on_write_failure(project_db, monkeypatch):
     first = _first_snapshot()
     second = {SEMANTIC_FILE: "model: v2\n", CATALOG_FILE: first[CATALOG_FILE]}
+    _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [first, second])
     created = asyncio.run(_create_asset_project(first))
     root = project_dir(created["project_directory"])

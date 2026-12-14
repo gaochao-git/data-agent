@@ -134,10 +134,11 @@ index.vue
   -> services/sql_run/executor.py
 ```
 
-语义查询与看板已改为**项目绑定型内置能力**：项目行带 `datasource_group_id` 时，装配
-`semantic_query_tool`（`list_execution_targets` / `validate_dsl` / `execute_query` /
-`validate_dashboard`）并把 `semantic-query` 技能纳入会话技能快照；目录型项目两者都不出现。
-实现见 `services/project_capabilities/`，技能资产见 `skills/semantic-query/`。
+语义查询与看板已改为**项目绑定型内置能力**：项目 `bindings` 含本端口声明的来源键
+（`datasource_group_id`）时，装配 `semantic_query_tool`（`list_execution_targets` /
+`validate_dsl` / `execute_query` / `validate_dashboard`）并把 `semantic-query` 技能纳入
+会话技能快照；目录型项目两者都不出现。实现见 `services/project_capabilities/`，技能资产见
+`skills/semantic-query/`。
 本体查询仍由 `plugins/ontology-query` 提供：插件声明 `ontology-query` 技能和必需的本体查询 MCP，
 工具为 `list_targets`、`query_dsl`、`query_sql`、`object_detail`、`help`。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在

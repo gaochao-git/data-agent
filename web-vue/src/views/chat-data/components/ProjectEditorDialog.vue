@@ -2,23 +2,26 @@
 /**
  * 项目创建 / 配置编辑弹窗。
  *
- * 创建时先选项目来源：导入目录（内容由用户维护）或绑定数据源组（创建即物化该组
- * 语义模型，项目走语义查询）。来源创建后不可更换；项目文件统一在项目详情右侧维护。
+ * 创建时先选项目来源：导入目录（内容由用户维护）或绑定业务端口声明的来源
+ * （创建即物化该来源的资产）。来源创建后不可更换；项目文件统一在项目详情右侧维护。
  */
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { createProject, getAdminDatasources, getAdminPlugins, updateProject } from '../api'
-import type { ChatDataProject } from '../types/project'
+import { createProject, getAdminPlugins, getAdminProjectSourceSpecs, updateProject } from '../api'
+import type { ChatDataProject, ChatDataProjectSourceSpec } from '../types/project'
 
 type EditorMode = 'create-project' | 'edit-project'
-type ProjectSource = 'directory' | 'datasource'
+
+/** 来源选择器里的「导入目录」固定项；其余选项来自端口声明的来源。 */
+const DIRECTORY_SOURCE = 'directory'
 
 interface EditorForm {
   project_name: string
   description: string
   plugin_names: string[]
-  source: ProjectSource
-  datasource_group_id: string
+  /** DIRECTORY_SOURCE 或某个来源的 binding_key。 */
+  source: string
+  binding_value: string
 }
 
 const emit = defineEmits<{
@@ -31,18 +34,27 @@ const loadingOptions = ref(false)
 const mode = ref<EditorMode>('create-project')
 const projectId = ref('')
 const plugins = ref<Array<{ name: string; display_name: string; enabled: boolean }>>([])
-const datasources = ref<Array<{ id: string; group_name: string }>>([])
+const sourceSpecs = ref<ChatDataProjectSourceSpec[]>([])
 
 const form = reactive<EditorForm>({
   project_name: '',
   description: '',
   plugin_names: [],
-  source: 'directory',
-  datasource_group_id: ''
+  source: DIRECTORY_SOURCE,
+  binding_value: ''
 })
 
 const isCreateProject = computed(() => mode.value === 'create-project')
 const dialogTitle = computed(() => (isCreateProject.value ? '新建项目' : '编辑项目'))
+
+const sourceOptions = computed(() => [
+  { value: DIRECTORY_SOURCE, label: '导入目录' },
+  ...sourceSpecs.value.map(spec => ({ value: spec.binding_key, label: spec.label }))
+])
+
+const currentSpec = computed(
+  () => sourceSpecs.value.find(spec => spec.binding_key === form.source) || null
+)
 
 const pluginOptions = computed(() => {
   const rows = new Map(
@@ -65,17 +77,17 @@ const resetForm = () => {
   form.project_name = ''
   form.description = ''
   form.plugin_names = []
-  form.source = 'directory'
-  form.datasource_group_id = ''
+  form.source = DIRECTORY_SOURCE
+  form.binding_value = ''
 }
 
 const loadOptions = async () => {
   if (loadingOptions.value) return
   loadingOptions.value = true
   try {
-    const [pluginRes, datasourceRes] = await Promise.all([
+    const [pluginRes, specRes] = await Promise.all([
       getAdminPlugins({ limit: 200, offset: 0 }),
-      getAdminDatasources({ include_tables: false })
+      getAdminProjectSourceSpecs()
     ])
     if (pluginRes.status === 'success') {
       plugins.value = (pluginRes.data.plugins || []).map(item => ({
@@ -84,11 +96,8 @@ const loadOptions = async () => {
         enabled: item.enabled
       }))
     }
-    if (datasourceRes.status === 'success') {
-      datasources.value = (datasourceRes.data.datasources || []).map(item => ({
-        id: item.id,
-        group_name: item.group_name || item.id
-      }))
+    if (specRes.status === 'success') {
+      sourceSpecs.value = specRes.data || []
     }
   } catch (err) {
     console.error('加载项目可选配置失败:', err)
@@ -112,8 +121,9 @@ const openEdit = (project: ChatDataProject) => {
   form.project_name = project.project_name
   form.description = project.description
   form.plugin_names = [...(project.plugin_names || [])]
-  form.source = project.datasource_group_id ? 'datasource' : 'directory'
-  form.datasource_group_id = project.datasource_group_id || ''
+  const bindingKey = Object.keys(project.bindings || {})[0] || ''
+  form.source = bindingKey || DIRECTORY_SOURCE
+  form.binding_value = (bindingKey && project.bindings[bindingKey]) || ''
   visible.value = true
   void loadOptions()
 }
@@ -127,9 +137,9 @@ const submit = async () => {
     ElMessage.warning('项目标识缺失')
     return
   }
-  const bindDatasource = isCreateProject.value && form.source === 'datasource'
-  if (bindDatasource && !form.datasource_group_id) {
-    ElMessage.warning('请选择要导入的数据源组')
+  const bindSource = isCreateProject.value && form.source !== DIRECTORY_SOURCE
+  if (bindSource && !form.binding_value) {
+    ElMessage.warning('请选择要导入的来源')
     return
   }
   saving.value = true
@@ -138,7 +148,7 @@ const submit = async () => {
       project_name: form.project_name.trim(),
       description: form.description.trim(),
       plugin_names: form.plugin_names,
-      ...(bindDatasource ? { datasource_group_id: form.datasource_group_id } : {})
+      ...(bindSource ? { bindings: { [form.source]: form.binding_value } } : {})
     }
     const res = isCreateProject.value
       ? await createProject(payload)
@@ -203,32 +213,33 @@ defineExpose({ openCreate, openEdit })
       <div class="mt-2">
         <div class="mb-1 text-[11px] text-slate-500">项目来源</div>
         <el-radio-group v-model="form.source" size="small" :disabled="!isCreateProject">
-          <el-radio value="directory">导入目录</el-radio>
-          <el-radio value="datasource">导入数据源组</el-radio>
+          <el-radio v-for="item in sourceOptions" :key="item.value" :value="item.value">
+            {{ item.label }}
+          </el-radio>
         </el-radio-group>
-        <div v-if="form.source === 'datasource'" class="mt-2 flex items-center gap-2">
+        <div v-if="currentSpec" class="mt-2 flex items-center gap-2">
           <el-select
-            v-model="form.datasource_group_id"
+            v-model="form.binding_value"
             size="small"
             filterable
             :loading="loadingOptions"
             :disabled="!isCreateProject"
-            placeholder="选择数据源组"
+            :placeholder="`选择${currentSpec.label}`"
             class="!w-full"
           >
             <el-option
-              v-for="item in datasources"
-              :key="item.id"
-              :label="item.group_name"
-              :value="item.id"
+              v-for="item in currentSpec.candidates"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
             />
           </el-select>
         </div>
         <div class="mt-1 text-[11px] text-slate-400">
           {{
-            form.source === 'datasource'
-              ? '创建时以数据源组名作为项目目录，自动把语义模型物化到目录下的 semantic/，后续可手动刷新；一个数据源组只能创建一个项目，来源创建后不可更换。'
-              : '项目内容由用户在详情右侧导入目录或上传文件；目录型项目不能再绑定数据源组。'
+            currentSpec
+              ? '创建时以来源名作为项目目录并物化资产，后续可手动刷新；一个来源只能创建一个项目，来源创建后不可更换。'
+              : '项目内容由用户在详情右侧导入目录或上传文件；目录型项目不能再绑定来源。'
           }}
         </div>
       </div>
@@ -255,7 +266,7 @@ defineExpose({ openCreate, openEdit })
           />
         </el-select>
       </div>
-      <div v-if="isCreateProject && form.source === 'directory'" class="mt-2 text-[11px] text-slate-400">
+      <div v-if="isCreateProject && form.source === DIRECTORY_SOURCE" class="mt-2 text-[11px] text-slate-400">
         项目文件可在创建后于项目详情右侧导入目录或上传文件。
       </div>
     </section>

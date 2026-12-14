@@ -250,6 +250,22 @@ async def list_projects(request: Request) -> JSONResponse:
     return await _project_list_response(request, allow_non_member=True)
 
 
+# 必须注册在 `/{project_id}` 之前，否则会被路径参数路由吞掉
+@admin_router.get("/source-specs")
+async def list_project_source_specs() -> JSONResponse:
+    """项目来源声明与候选列表，供后台创建项目时选择来源。"""
+    try:
+        data = await project_service.list_project_source_options()
+        return business_response(data=data, msg="获取成功")
+    except Exception as exc:
+        return _unexpected_error(
+            exc,
+            "获取项目来源声明失败",
+            "获取项目来源声明失败，请稍后重试",
+            ErrorCode.CHATDATA_PROJECT_OPERATION_FAILED,
+        )
+
+
 @public_router.get("/{project_id}")
 async def get_project(project_id: str, request: Request) -> JSONResponse:
     return await _project_detail_response(project_id, request, allow_non_member=False)

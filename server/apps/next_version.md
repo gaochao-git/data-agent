@@ -124,7 +124,7 @@ CREATE TABLE `chat_data_project` (
   `owner_user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户ID',
   `owner_user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户名',
   `plugin_names_json` text NOT NULL COMMENT '项目绑定的插件名JSON数组',
-  `datasource_group_id` varchar(128) NOT NULL DEFAULT '' COMMENT '绑定的数据源组ID，空表示目录型项目',
+  `bindings_json` text NOT NULL COMMENT '项目绑定的业务来源键值JSON对象，键名由业务端口声明，空对象表示目录型项目',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -136,8 +136,7 @@ CREATE TABLE `chat_data_project` (
   UNIQUE KEY `uniq_project_id` (`project_id`),
   UNIQUE KEY `uniq_project_name_del` (`project_name`, `delete_flag`),
   UNIQUE KEY `uniq_project_directory_del` (`project_directory`, `delete_flag`),
-  KEY `idx_project_owner` (`owner_user_id`, `delete_flag`),
-  KEY `idx_project_datasource_group` (`datasource_group_id`, `delete_flag`)
+  KEY `idx_project_owner` (`owner_user_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData 通用智能体项目';
 
 CREATE TABLE `chat_data_project_member` (

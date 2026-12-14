@@ -18,6 +18,7 @@ import type {
   ChatDataProjectDirectoryEntry,
   ChatDataProjectMember,
   ChatDataProjectMemberPayload,
+  ChatDataProjectSourceSpec,
 } from '../types/project'
 import type {
   ApiResponse,
@@ -195,6 +196,14 @@ export function getProjectFileContent(
 export function listAdminProjects(): Promise<ApiResponse<{ projects: ChatDataProject[] }>> {
   return request({
     url: ADMIN_PROJECT_API_PREFIX,
+    method: 'get'
+  })
+}
+
+/** 后台管理：项目来源声明与候选列表；来源由业务端口声明，前端不认具体业务概念。 */
+export function getAdminProjectSourceSpecs(): Promise<ApiResponse<ChatDataProjectSourceSpec[]>> {
+  return request({
+    url: `${ADMIN_PROJECT_API_PREFIX}/source-specs`,
     method: 'get'
   })
 }

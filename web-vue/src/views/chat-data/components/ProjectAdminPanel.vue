@@ -519,18 +519,18 @@ const assetDiffGroups = computed(() => {
 })
 
 const openAssetRefresh = async () => {
-  if (!project.value?.datasource_group_id || assetDiffLoading.value) return
+  if (!project.value || !Object.keys(project.value.bindings || {}).length || assetDiffLoading.value) return
   assetDiffLoading.value = true
   try {
     const res = await previewProjectAssetRefresh(project.value.project_id)
     if (res.status !== 'success') {
-      ElMessage.error(res.msg || '预览语义资产刷新失败')
+      ElMessage.error(res.msg || '预览来源资产刷新失败')
       return
     }
     const diff = res.data
     const total = diff.counts.added + diff.counts.changed + diff.counts.deleted
     if (total === 0) {
-      ElMessage.success('语义资产已是最新')
+      ElMessage.success('来源资产已是最新')
       return
     }
     assetDiff.value = diff
@@ -538,7 +538,7 @@ const openAssetRefresh = async () => {
     assetOverwriteConflicts.value = false
     assetDialogVisible.value = true
   } catch (err) {
-    console.error('预览语义资产刷新失败:', err)
+    console.error('预览来源资产刷新失败:', err)
   } finally {
     assetDiffLoading.value = false
   }
@@ -553,14 +553,14 @@ const applyAssetRefresh = async () => {
       overwrite_conflicts: assetOverwriteConflicts.value
     })
     if (res.status !== 'success') {
-      ElMessage.error(res.msg || '刷新语义资产失败')
+      ElMessage.error(res.msg || '刷新来源资产失败')
       return
     }
     assetDialogVisible.value = false
-    ElMessage.success('语义资产已刷新')
+    ElMessage.success('来源资产已刷新')
     await loadProjectData(project.value.project_id)
   } catch (err) {
-    console.error('刷新语义资产失败:', err)
+    console.error('刷新来源资产失败:', err)
   } finally {
     assetRefreshing.value = false
   }
@@ -1422,26 +1422,26 @@ defineExpose({ ensureLoaded })
                     <dt class="text-slate-400">项目来源</dt>
                     <dd class="truncate text-slate-700">
                       {{
-                        project.datasource_group_id
-                          ? `数据源组（语义查询）· ${projectDisplayDirectory(project) || project.datasource_group_id}`
+                        project.source_label
+                          ? `${project.source_label} · ${projectDisplayDirectory(project) || Object.values(project.bindings || {})[0]}`
                           : '目录导入'
                       }}
                     </dd>
                   </div>
                   <div
-                    v-if="project.datasource_group_id"
+                    v-if="project.source_label"
                     class="grid min-w-0 grid-cols-[88px_minmax(0,1fr)] gap-x-3"
                   >
-                    <dt class="text-slate-400">语义资产</dt>
+                    <dt class="text-slate-400">来源资产</dt>
                     <dd class="flex min-w-0 items-center gap-2 text-slate-600">
-                      <span class="truncate">按数据源组生成，可手动刷新</span>
+                      <span class="truncate">按{{ project.source_label }}生成，可手动刷新</span>
                       <el-button
                         size="small"
                         circle
                         class="!m-0 !h-6 !w-6 !p-0"
                         :icon="Refresh"
                         :loading="assetDiffLoading"
-                        title="刷新语义资产"
+                        title="刷新来源资产"
                         @click="openAssetRefresh"
                       />
                     </dd>
@@ -1856,14 +1856,14 @@ defineExpose({ ensureLoaded })
 
     <el-dialog
       v-model="assetDialogVisible"
-      title="刷新语义资产"
+      title="刷新来源资产"
       :width="'min(680px, 94vw)'"
       :close-on-click-modal="!assetRefreshing"
       append-to-body
     >
       <div v-if="assetDiff" class="space-y-3 text-xs text-slate-600">
         <div class="text-[11px] text-slate-400">
-          数据源组 {{ assetDiff.datasource_group_id }} 本次渲染 {{ assetDiff.rendered_file_count }} 个文件；
+          {{ assetDiff.source_label }} 本次渲染 {{ assetDiff.rendered_file_count }} 个文件；
           只写入缺失文件，已存在且内容不同、以及平台不再生成的文件需要显式确认。
         </div>
         <div class="flex flex-wrap gap-2">

@@ -36,10 +36,19 @@ export interface ChatDataProject extends ChatDataProjectConfig {
   owner_user_id: string
   owner_user_name: string
   is_member: boolean
-  /** 数据源组型项目绑定的数据源组；为空表示目录型项目。 */
-  datasource_group_id?: string
+  /** 项目绑定的业务来源键值；空对象表示目录型项目。 */
+  bindings: Record<string, string>
+  /** 来源展示名（端口声明），未绑定时为空串。 */
+  source_label: string
   create_time: string
   update_time: string
+}
+
+/** 业务端口声明的项目来源：后台按它渲染来源选择器与候选列表。 */
+export interface ChatDataProjectSourceSpec {
+  binding_key: string
+  label: string
+  candidates: Array<{ value: string; label: string }>
 }
 
 export interface ChatDataProjectMember {
@@ -61,14 +70,15 @@ export interface ChatDataProjectConfigPayload {
 export interface ChatDataProjectCreatePayload extends ChatDataProjectConfigPayload {
   project_name: string
   description: string
-  /** 绑定的数据源组；非空表示数据源组型项目（走语义查询），创建时自动物化语义模型，且不能再提交 project_files。 */
-  datasource_group_id?: string
+  /** 绑定的业务来源键值（键名来自 source-specs，至多一个）；非空表示来源型项目，创建时自动物化资产，且不能再提交 project_files。 */
+  bindings?: Record<string, string>
 }
 
 /** 资产刷新预览：平台渲染结果与项目现有文件的差异。 */
 export interface ChatDataProjectAssetDiff {
   project_id: string
-  datasource_group_id: string
+  bindings: Record<string, string>
+  source_label: string
   rendered_file_count: number
   counts: {
     added: number

@@ -14,7 +14,14 @@ from typing import Any
 import yaml
 
 from utils.logger import get_logger
-from utils.project_asset import ProjectAssetBundle, ProjectAssetError, ProjectAssetPort
+from utils.project_asset import (
+    ProjectAssetBundle,
+    ProjectAssetError,
+    ProjectAssetPort,
+    ProjectSourceCandidate,
+    ProjectSourceSpec,
+)
+from utils.project_binding import DATASOURCE_GROUP_BINDING
 
 from ..datasource.manager import get_datasource_manager
 from ..semantic.run.chat_data_ossie_converter import ChatDataToOssieConverter
@@ -104,16 +111,42 @@ async def render_semantic_assets(datasource_group_id: str, *, user_id: str = "")
 
 
 class ChatDataProjectAssets(ProjectAssetPort):
-    """ChatData 实现：把数据源组语义模型渲染成项目文件。"""
+    """ChatData 实现：项目来源是数据源组，资产是语义模型文件。"""
+
+    def source_specs(self) -> tuple[ProjectSourceSpec, ...]:
+        """唯一来源：数据源组。一个组只建一个项目，绑定不可换，资产落 semantic/。"""
+        return (
+            ProjectSourceSpec(
+                binding_key=DATASOURCE_GROUP_BINDING,
+                label="数据源组（语义查询）",
+                exclusive=True,
+                immutable=True,
+                asset_scope_dir=SEMANTIC_DIR,
+            ),
+        )
+
+    async def list_source_candidates(self, binding_key: str) -> tuple[ProjectSourceCandidate, ...]:
+        """数据源组候选；非本端口声明的绑定键返回空。"""
+        if binding_key != DATASOURCE_GROUP_BINDING:
+            return ()
+        datasources = await get_datasource_manager().get_all_datasources_async(include_tables=False)
+        return tuple(
+            ProjectSourceCandidate(value=_text(item.get("id")), label=_text(item.get("group_name")))
+            for item in datasources
+            if _text(item.get("id"))
+        )
 
     async def render_assets(
         self,
-        datasource_group_id: str,
+        binding_key: str,
+        binding_value: str,
         *,
         user_id: str = "",
         operator_name: str = "",
     ) -> ProjectAssetBundle:
-        group_id = _text(datasource_group_id)
+        if binding_key != DATASOURCE_GROUP_BINDING:
+            raise ProjectAssetError(f"不支持的项目来源: {binding_key}")
+        group_id = _text(binding_value)
         if not group_id:
             raise ProjectAssetError("项目未绑定数据源组")
         datasource = await get_datasource_manager().get_datasource_meta_async(group_id)
@@ -128,7 +161,7 @@ class ChatDataProjectAssets(ProjectAssetPort):
             len(files),
             operator_name,
         )
-        return ProjectAssetBundle(datasource_group_name=group_name, files=files)
+        return ProjectAssetBundle(directory_name=group_name, files=files)
 
 
 __all__ = ["ChatDataProjectAssets", "render_semantic_assets"]

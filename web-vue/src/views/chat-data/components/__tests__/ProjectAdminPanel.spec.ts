@@ -185,7 +185,10 @@ const emptyProject = {
   project_files: []
 }
 
-type ProjectFixture = typeof nestedProject & { datasource_group_id?: string }
+type ProjectFixture = typeof nestedProject & {
+  bindings?: Record<string, string>
+  source_label?: string
+}
 
 const loadProject = async () => {
   const wrapper = mountPanel()
@@ -357,10 +360,11 @@ describe('ProjectAdminPanel 项目文件布局', () => {
     expect(docsText).toContain('删除目录')
   })
 
-  it('数据源组项目以数据源组名作为文件树根节点', async () => {
+  it('来源型项目以来源名作为文件树根节点', async () => {
     const wrapper = await loadProjectWith({
       ...nestedProject,
-      datasource_group_id: 'ds_1',
+      bindings: { datasource_group_id: 'ds_1' },
+      source_label: '数据源组（语义查询）',
       project_directory: '监管数据组'
     })
 

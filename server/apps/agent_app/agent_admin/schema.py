@@ -125,16 +125,18 @@ class ProjectFileChangeRequest(BaseModel):
 class ProjectCreateRequest(ProjectConfigPayload):
     """创建项目请求。
 
-    项目来源二选一：``datasource_group_id`` 非空表示数据源组型项目（走语义查询），
-    创建时按该组自动物化语义模型文件；``project_files`` 非空表示目录型项目。
+    项目来源二选一：``bindings`` 非空表示来源型项目，创建时按绑定物化资产文件；
+    ``project_files`` 非空表示目录型项目。
     """
 
     project_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=1000)
-    datasource_group_id: str = Field(
-        default="",
-        max_length=128,
-        description="绑定的数据源组 ID；非空时创建即物化该组语义模型，且不能同时提交 project_files",
+    bindings: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "绑定的业务来源键值，键名由业务端口声明、至多一个；"
+            "非空时创建即物化该来源资产，且不能同时提交 project_files"
+        ),
     )
 
 

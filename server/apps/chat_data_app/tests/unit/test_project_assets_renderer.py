@@ -7,6 +7,7 @@ import yaml
 
 from apps.chat_data_app.services.project_assets import asset_renderer
 from utils.project_asset import ProjectAssetError
+from utils.project_binding import DATASOURCE_GROUP_BINDING
 
 
 class _FakeSemanticService:
@@ -30,6 +31,13 @@ class _FakeDatasourceManager:
         if self._group_name is None:
             return None
         return {"id": datasource_id, "group_name": self._group_name}
+
+    async def get_all_datasources_async(self, include_tables: bool = True):
+        return [
+            {"id": "ds_1", "group_name": "监管数据组"},
+            {"id": "ds_2", "group_name": "执法数据组"},
+            {"id": "", "group_name": "脏数据组"},
+        ]
 
 
 def _patch(monkeypatch, configs, group_name: str | None = "监管数据组"):
@@ -83,16 +91,16 @@ def test_adapter_requires_datasource_group():
     adapter = asset_renderer.ChatDataProjectAssets()
 
     with pytest.raises(ProjectAssetError, match="未绑定数据源组"):
-        asyncio.run(adapter.render_assets(""))
+        asyncio.run(adapter.render_assets(DATASOURCE_GROUP_BINDING, ""))
 
 
 def test_adapter_returns_rendered_files(monkeypatch):
     _patch(monkeypatch, [{"id": "sc_1_abcd1234", "name": "模型A"}])
     adapter = asset_renderer.ChatDataProjectAssets()
 
-    bundle = asyncio.run(adapter.render_assets("ds_1"))
+    bundle = asyncio.run(adapter.render_assets(DATASOURCE_GROUP_BINDING, "ds_1"))
 
-    assert bundle.datasource_group_name == "监管数据组"
+    assert bundle.directory_name == "监管数据组"
     assert "semantic/_semantic_catalog.yaml" in bundle.files
 
 
@@ -101,7 +109,41 @@ def test_adapter_rejects_missing_group(monkeypatch):
     adapter = asset_renderer.ChatDataProjectAssets()
 
     with pytest.raises(ProjectAssetError, match="数据源组不存在或缺少名称"):
-        asyncio.run(adapter.render_assets("ds_1"))
+        asyncio.run(adapter.render_assets(DATASOURCE_GROUP_BINDING, "ds_1"))
+
+
+def test_adapter_declares_datasource_group_source():
+    """来源声明：独占、不可变、资产落 semantic/，展示名供后台显示项目来源。"""
+    (spec,) = asset_renderer.ChatDataProjectAssets().source_specs()
+
+    assert spec.binding_key == DATASOURCE_GROUP_BINDING
+    assert spec.label == "数据源组（语义查询）"
+    assert spec.exclusive is True
+    assert spec.immutable is True
+    assert spec.asset_scope_dir == "semantic"
+
+
+def test_adapter_rejects_undeclared_source(monkeypatch):
+    _patch(monkeypatch, [{"id": "sc_1_abcd1234", "name": "模型A"}])
+    adapter = asset_renderer.ChatDataProjectAssets()
+
+    with pytest.raises(ProjectAssetError, match="不支持的项目来源"):
+        asyncio.run(adapter.render_assets("other_binding", "ds_1"))
+
+
+def test_adapter_lists_source_candidates(monkeypatch):
+    """候选只列有 ID 的数据源组；未声明的绑定键返回空。"""
+    _patch(monkeypatch, [])
+    adapter = asset_renderer.ChatDataProjectAssets()
+
+    candidates = asyncio.run(adapter.list_source_candidates(DATASOURCE_GROUP_BINDING))
+    unknown = asyncio.run(adapter.list_source_candidates("other_binding"))
+
+    assert [(item.value, item.label) for item in candidates] == [
+        ("ds_1", "监管数据组"),
+        ("ds_2", "执法数据组"),
+    ]
+    assert unknown == ()
 
 
 def test_render_semantic_assets_rejects_model_without_identity(monkeypatch):

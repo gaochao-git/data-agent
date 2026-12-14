@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy import update as sa_update
@@ -42,7 +43,7 @@ class ProjectDao:
         owner_user_name: str,
         plugin_names_json: str,
         now: datetime,
-        datasource_group_id: str = "",
+        bindings_json: str = "{}",
     ) -> ChatDataProject:
         """原子创建项目；负责人只是元信息，不自动授予成员权限。"""
         async with self._session_context() as session:
@@ -54,7 +55,7 @@ class ProjectDao:
                 owner_user_id=owner_user_id,
                 owner_user_name=owner_user_name,
                 plugin_names_json=plugin_names_json,
-                datasource_group_id=datasource_group_id,
+                bindings_json=bindings_json,
                 delete_flag=0,
                 create_time=now,
                 update_time=now,
@@ -172,22 +173,21 @@ class ProjectDao:
             result = await session.execute(query.limit(1))
             return result.scalar_one_or_none()
 
-    async def get_active_by_datasource_group_id(
-        self,
-        datasource_group_id: str,
-        *,
-        exclude_project_id: str = "",
-    ) -> ChatDataProject | None:
-        """按数据源组查未删除项目；一个数据源组只允许一个项目（目录名即组名）。"""
+    async def list_active_binding_rows(self) -> list[tuple[str, str, str]]:
+        """未删除项目的 ``(project_id, project_name, bindings_json)``。
+
+        来源独占校验按绑定键解析比对：绑定存的是 JSON 文本，无法走列等值查询，
+        由服务层解析后判断占用。项目数量有上限，全表扫可接受。
+        """
         async with self._session_context() as session:
-            query = select(ChatDataProject).where(
-                ChatDataProject.delete_flag == 0,
-                ChatDataProject.datasource_group_id == datasource_group_id,
+            result = await session.execute(
+                select(
+                    ChatDataProject.project_id,
+                    ChatDataProject.project_name,
+                    ChatDataProject.bindings_json,
+                ).where(ChatDataProject.delete_flag == 0)
             )
-            if exclude_project_id:
-                query = query.where(ChatDataProject.project_id != exclude_project_id)
-            result = await session.execute(query.limit(1))
-            return result.scalar_one_or_none()
+            return [(row[0], row[1], row[2]) for row in result.all()]
 
     async def update_project(
         self,
@@ -199,8 +199,19 @@ class ProjectDao:
         operator_id: str,
         operator_name: str,
         now: datetime,
+        bindings_json: str | None = None,
     ) -> ChatDataProject | None:
-        """更新项目基本信息和当前执行配置。"""
+        """更新项目基本信息和当前执行配置；``bindings_json`` 为 None 表示不改绑定。"""
+        values: dict[str, Any] = {
+            "project_name": project_name,
+            "project_description": description,
+            "plugin_names_json": plugin_names_json,
+            "update_time": now,
+            "update_by": operator_id,
+            "update_by_name": operator_name,
+        }
+        if bindings_json is not None:
+            values["bindings_json"] = bindings_json
         async with self._session_context() as session:
             await session.execute(
                 sa_update(ChatDataProject)
@@ -208,14 +219,7 @@ class ProjectDao:
                     ChatDataProject.project_id == project_id,
                     ChatDataProject.delete_flag == 0,
                 )
-                .values(
-                    project_name=project_name,
-                    project_description=description,
-                    plugin_names_json=plugin_names_json,
-                    update_time=now,
-                    update_by=operator_id,
-                    update_by_name=operator_name,
-                )
+                .values(**values)
             )
             project_result = await session.execute(
                 select(ChatDataProject).where(

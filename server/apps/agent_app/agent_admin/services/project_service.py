@@ -13,7 +13,7 @@ import re
 import shutil
 import uuid
 import zipfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -24,8 +24,14 @@ from sqlalchemy.exc import IntegrityError
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
 from utils.logger import get_logger
 from utils.models import ChatDataProject, ChatDataProjectMember
-from utils.project_asset import ProjectAssetBundle, ProjectAssetError, render_project_assets
-from utils.project_binding import DATASOURCE_GROUP_BINDING
+from utils.project_asset import (
+    ProjectAssetBundle,
+    ProjectAssetError,
+    ProjectSourceSpec,
+    list_project_source_candidates,
+    project_source_specs,
+    render_project_assets,
+)
 from utils.redis_lock import (
     file_lock,
     project_directory_lease_key,
@@ -51,8 +57,6 @@ PROJECT_FILE_ALLOWED_EXTENSIONS = PROJECT_FILE_TEXT_EXTENSIONS | PROJECT_FILE_BI
 PROJECT_OFFICE_PREVIEW_EXTENSIONS = frozenset({"docx", "xlsx", "pptx"})
 PROJECT_PLUGIN_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 PROJECT_FILE_SYSTEM_NAMES = frozenset({".DS_Store"})
-# 平台物化资产所在目录：刷新差异只在这个范围内比对，用户导入的其它文件不受影响。
-ASSET_SCOPE_DIR = "semantic"
 ASSET_DIFF_PREVIEW_LIMIT = 50
 
 
@@ -92,6 +96,69 @@ def _json_list(value: str) -> list[str]:
     if not isinstance(data, list):
         return []
     return [str(item).strip() for item in data if str(item).strip()]
+
+
+def _parse_bindings(raw: str) -> dict[str, str]:
+    """解析项目绑定（JSON 文本）；空串视为空映射。
+
+    加列迁移留下的历史行是空串而非 ``{}``，必须容错。其余非法 JSON 直接报错：
+    绑定由内核写入，非法即代码缺陷，不能静默降级成目录型项目。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError) as err:
+        raise ProjectValidationError(f"项目绑定不是合法 JSON: {err}") from err
+    if not isinstance(data, dict):
+        raise ProjectValidationError("项目绑定必须是键值对象")
+    return {str(key).strip(): str(value).strip() for key, value in data.items() if str(key).strip()}
+
+
+def _dump_bindings(bindings: Mapping[str, str]) -> str:
+    """绑定序列化；键排序保证同一份绑定写出稳定文本。"""
+    return json.dumps(dict(bindings), ensure_ascii=False, sort_keys=True)
+
+
+def _source_specs_by_key() -> dict[str, ProjectSourceSpec]:
+    """端口声明的来源，按绑定键索引。"""
+    return {spec.binding_key: spec for spec in project_source_specs()}
+
+
+def _source_label(bindings: Mapping[str, str]) -> str:
+    """来源展示名，供后台显示项目来源；未绑定时为空。"""
+    if not bindings:
+        return ""
+    spec = _source_specs_by_key().get(next(iter(bindings)))
+    return spec.label if spec else ""
+
+
+def _project_source(project: ChatDataProject) -> tuple[ProjectSourceSpec, str]:
+    """项目绑定的来源声明与取值；未绑定或端口未声明该来源时抛校验错误。"""
+    bindings = _parse_bindings(project.bindings_json)
+    if not bindings:
+        raise ProjectValidationError("项目未绑定来源，无需物化资产")
+    binding_key, binding_value = next(iter(bindings.items()))
+    spec = _source_specs_by_key().get(binding_key)
+    if spec is None:
+        raise ProjectValidationError(f"未声明的项目来源: {binding_key}")
+    return spec, binding_value
+
+
+async def list_project_source_options() -> list[dict[str, Any]]:
+    """来源声明与候选列表，供后台创建项目时选择来源。"""
+    options: list[dict[str, Any]] = []
+    for spec in project_source_specs():
+        candidates = await list_project_source_candidates(spec.binding_key)
+        options.append(
+            {
+                "binding_key": spec.binding_key,
+                "label": spec.label,
+                "candidates": [{"value": item.value, "label": item.label} for item in candidates],
+            }
+        )
+    return options
 
 
 def _format_time(value: datetime | None) -> str:
@@ -520,6 +587,31 @@ def _normalize_plugin_names(plugin_names: list[str] | None) -> list[str]:
     return normalized
 
 
+def _normalize_bindings(raw: Any) -> dict[str, str]:
+    """项目来源绑定：最多一个键，且键必须由业务端口声明过。
+
+    空绑定（目录型项目）不查端口声明，只有真正绑定来源时才要求端口已装配。
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ProjectValidationError("bindings 必须是键值对象")
+    bindings = {
+        str(key).strip(): str(value).strip()
+        for key, value in raw.items()
+        if str(key).strip() and str(value).strip()
+    }
+    if not bindings:
+        return {}
+    if len(bindings) > 1:
+        raise ProjectValidationError("一个项目最多绑定一个来源")
+    specs = _source_specs_by_key()
+    for key in bindings:
+        if key not in specs:
+            raise ProjectValidationError(f"未声明的项目来源: {key}")
+    return bindings
+
+
 def _normalize_project_payload(payload: Any) -> dict[str, Any]:
     data = payload.model_dump() if hasattr(payload, "model_dump") else dict(payload or {})
     try:
@@ -531,7 +623,7 @@ def _normalize_project_payload(payload: Any) -> dict[str, Any]:
         "description": str(data.get("description") or "").strip(),
         "project_files": _normalize_project_files(data.get("project_files")),
         "plugin_names": _normalize_plugin_names(data.get("plugin_names")),
-        "datasource_group_id": str(data.get("datasource_group_id") or "").strip(),
+        "bindings": _normalize_bindings(data.get("bindings")),
     }
 
 
@@ -730,6 +822,7 @@ async def _project_to_dict(
 ) -> dict[str, Any]:
     """项目视图：详情只返回文件清单（路径/大小/更新时间），正文按需走单文件接口。"""
     storage_directory = _project_storage_directory(project)
+    bindings = _parse_bindings(project.bindings_json)
     result: dict[str, Any] = {
         "plugin_names": _json_list(project.plugin_names_json),
         "project_file_count": 0,
@@ -753,7 +846,8 @@ async def _project_to_dict(
         "owner_user_id": project.owner_user_id,
         "owner_user_name": project.owner_user_name,
         "is_member": member is not None,
-        "datasource_group_id": project.datasource_group_id or "",
+        "bindings": bindings,
+        "source_label": _source_label(bindings),
         "create_time": _format_time(project.create_time),
         "update_time": _format_time(project.update_time),
         **result,
@@ -775,7 +869,6 @@ def build_project_runtime_context(
     可见的挂载名。新建项目尚未导入目录时以项目名作为占位目录。
     """
     storage_directory = _project_storage_directory(project)
-    datasource_group_id = str(project.datasource_group_id or "").strip()
     return ProjectRuntimeContext(
         project_id=project.project_id,
         project_name=project.project_name,
@@ -783,8 +876,8 @@ def build_project_runtime_context(
         project_root=str(project_dir(storage_directory)),
         project_directory_name=storage_directory,
         plugin_names=tuple(_json_list(project.plugin_names_json)),
-        # 已绑定的业务资源才进 bindings；空映射即目录型项目。
-        bindings={DATASOURCE_GROUP_BINDING: datasource_group_id} if datasource_group_id else {},
+        # 绑定原样透传，内核不解读键的业务含义；空映射即目录型项目。
+        bindings=_parse_bindings(project.bindings_json),
     )
 
 
@@ -801,54 +894,74 @@ async def _ensure_project_directory_available(project_directory: str, *, exclude
 
 
 async def _render_project_assets(
-    datasource_group_id: str,
+    binding_key: str,
+    binding_value: str,
     *,
     user_id: str,
     user_name: str,
 ) -> ProjectAssetBundle:
-    """渲染数据源组资产，失败统一转项目校验错误，调用方不会落半套文件。"""
+    """按绑定渲染来源资产，失败统一转项目校验错误，调用方不会落半套文件。"""
     try:
         bundle = await render_project_assets(
-            datasource_group_id,
+            binding_key,
+            binding_value,
             user_id=user_id,
             operator_name=user_name,
         )
     except ProjectAssetError as exc:
         raise ProjectValidationError(f"项目资产物化失败: {exc}") from exc
     if not bundle.files:
-        raise ProjectValidationError("项目资产物化结果为空，请检查数据源组配置")
+        raise ProjectValidationError("项目资产物化结果为空，请检查来源配置")
     if len(bundle.files) > PROJECT_FILE_MAX_COUNT:
         raise ProjectValidationError(f"项目资产文件超过项目上限 {PROJECT_FILE_MAX_COUNT} 个")
     return bundle
 
 
-def _project_directory_from_group_name(group_name: str) -> str:
-    """数据源组型项目的物理目录就是数据源组名，后续可在同目录追加其它文件。"""
+def _project_directory_from_bundle(bundle: ProjectAssetBundle) -> str:
+    """来源型项目的物理目录由端口给定，内核只做目录名合法性校验。"""
     try:
-        return validate_project_directory_name(group_name)
+        return validate_project_directory_name(bundle.directory_name)
     except ValueError as exc:
-        raise ProjectValidationError(f"数据源组名不能作为项目目录: {exc}") from exc
+        raise ProjectValidationError(f"来源名不能作为项目目录: {exc}") from exc
 
 
-def _raise_datasource_project_exists(existing: ChatDataProject) -> NoReturn:
-    raise ProjectValidationError(
-        f"该数据源组已创建项目: {existing.project_name}（{existing.project_id}），一个数据源组只允许一个项目"
-    )
+async def _ensure_source_available(
+    spec: ProjectSourceSpec,
+    value: str,
+    *,
+    exclude_project_id: str = "",
+) -> None:
+    """独占来源的值在未删除项目内唯一；非独占来源或空值直接跳过。
+
+    绑定存的是 JSON 文本，无法走列等值查询，这里取未删除项目的绑定行解析比对。
+    """
+    if not spec.exclusive or not value:
+        return
+    label = spec.label or spec.binding_key
+    for project_id, project_name, bindings_json in await project_dao.list_active_binding_rows():
+        if exclude_project_id and project_id == exclude_project_id:
+            continue
+        if _parse_bindings(bindings_json).get(spec.binding_key) == value:
+            raise ProjectValidationError(
+                f"该{label}已创建项目: {project_name}（{project_id}），一个{label}只允许一个项目"
+            )
 
 
 async def _prepare_asset_project(
-    datasource_group_id: str,
+    binding_key: str,
+    binding_value: str,
     *,
     user_id: str,
     user_name: str,
 ) -> tuple[dict[str, str], str]:
-    """渲染数据源组资产并推导物理目录；返回 (项目文件, 项目目录名)。"""
+    """渲染来源资产并推导物理目录；返回 (项目文件, 项目目录名)。"""
     bundle = await _render_project_assets(
-        datasource_group_id,
+        binding_key,
+        binding_value,
         user_id=user_id,
         user_name=user_name,
     )
-    return bundle.files, _project_directory_from_group_name(bundle.datasource_group_name)
+    return bundle.files, _project_directory_from_bundle(bundle)
 
 
 def _normalize_uploaded_project_files(
@@ -866,29 +979,23 @@ def _normalize_uploaded_project_files(
     return stripped, upload_directory
 
 
-async def _ensure_datasource_group_unbound(datasource_group_id: str) -> None:
-    """同一个数据源组只允许一个未删除项目；空 ID（目录型项目）直接跳过。"""
-    if not datasource_group_id:
-        return
-    existing = await project_dao.get_active_by_datasource_group_id(datasource_group_id)
-    if existing is not None:
-        _raise_datasource_project_exists(existing)
-
-
 async def _resolve_project_source(
-    datasource_group_id: str,
+    bindings: Mapping[str, str],
     project_files: dict[str, str],
     *,
     user_id: str,
     user_name: str,
 ) -> tuple[dict[str, str], str]:
-    """解析项目来源：数据源组型先查重再物化，目录型按上传目录归一。"""
-    if not datasource_group_id:
+    """解析项目来源：来源型先查重再物化，目录型按上传目录归一。"""
+    if not bindings:
         return _normalize_uploaded_project_files(project_files)
+    binding_key, binding_value = next(iter(bindings.items()))
+    spec = _source_specs_by_key()[binding_key]
     # 先查重再渲染：重复创建不必付一次全量物化成本
-    await _ensure_datasource_group_unbound(datasource_group_id)
+    await _ensure_source_available(spec, binding_value)
     return await _prepare_asset_project(
-        datasource_group_id,
+        binding_key,
+        binding_value,
         user_id=user_id,
         user_name=user_name,
     )
@@ -897,8 +1004,8 @@ async def _resolve_project_source(
 async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[str, Any]:
     """创建项目；负责人仅作元信息，不自动授予成员权限。
 
-    项目来源二选一：绑定数据源组时创建即物化该组语义模型文件，物理目录直接用
-    数据源组名（同一组只允许一个项目）；否则按上传目录建立目录型项目，上传的
+    项目来源二选一：绑定来源时创建即物化该来源的资产文件，物理目录由端口给定
+    （独占来源同一个值只允许一个项目）；否则按上传目录建立目录型项目，上传的
     一级目录直接作为项目物理目录和挂载名。
     """
     data = _normalize_project_payload(payload)
@@ -907,12 +1014,12 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
     if not str(user_name or "").strip():
         raise ProjectValidationError("当前用户缺少用户名，无法创建项目")
     project_name = data["project_name"]
-    datasource_group_id = data["datasource_group_id"]
+    bindings = data["bindings"]
     project_files = data["project_files"] or {}
-    if datasource_group_id and project_files:
-        raise ProjectValidationError("数据源组型项目不能同时提交项目文件，项目来源只能二选一")
+    if bindings and project_files:
+        raise ProjectValidationError("来源型项目不能同时提交项目文件，项目来源只能二选一")
     project_files, project_directory = await _resolve_project_source(
-        datasource_group_id,
+        bindings,
         project_files,
         user_id=user_id,
         user_name=user_name,
@@ -920,8 +1027,10 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
     project_directory = project_directory or project_name
     async with _project_directory_lock(project_directory):
         await _ensure_project_name_available(project_name)
-        # 目录锁内二次查重：并发创建同一数据源组的项目时只允许一个成功
-        await _ensure_datasource_group_unbound(datasource_group_id)
+        if bindings:
+            # 目录锁内二次查重：并发创建同一来源的项目时只允许一个成功
+            binding_key, binding_value = next(iter(bindings.items()))
+            await _ensure_source_available(_source_specs_by_key()[binding_key], binding_value)
         await _ensure_project_directory_available(project_directory)
         if _project_directory_has_content(project_dir(project_directory)):
             raise ProjectValidationError(f"项目目录已存在且不为空，请先清理: {project_directory}")
@@ -938,7 +1047,7 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
                 owner_user_name=user_name,
                 plugin_names_json=json.dumps(data["plugin_names"], ensure_ascii=False),
                 now=now,
-                datasource_group_id=datasource_group_id,
+                bindings_json=_dump_bindings(bindings),
             )
         except Exception as err:
             await _remove_project_files(project_directory)
@@ -953,10 +1062,10 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
     return await _project_to_dict(project, member=None)
 
 
-def _read_asset_scope_sync(project_directory: str) -> dict[str, str]:
-    """读取平台管理范围内的现有资产文件（语义目录），用于刷新差异。"""
+def _read_asset_scope_sync(project_directory: str, scope_dir: str) -> dict[str, str]:
+    """读取端口声明范围内的现有资产文件，用于刷新差异；范围外的用户文件不受影响。"""
     root = project_dir(project_directory)
-    scope = root / ASSET_SCOPE_DIR
+    scope = root / scope_dir if scope_dir else root
     if not scope.is_dir():
         return {}
     contents: dict[str, str] = {}
@@ -997,12 +1106,18 @@ async def _load_asset_render(
     user_name: str,
 ) -> tuple[dict[str, str], dict[str, list[str]]]:
     """渲染资产并计算差异；返回 (渲染文件, 差异)。"""
+    spec, binding_value = _project_source(project)
     bundle = await _render_project_assets(
-        project.datasource_group_id,
+        spec.binding_key,
+        binding_value,
         user_id=user_id,
         user_name=user_name,
     )
-    disk = await asyncio.to_thread(_read_asset_scope_sync, _project_storage_directory(project))
+    disk = await asyncio.to_thread(
+        _read_asset_scope_sync,
+        _project_storage_directory(project),
+        spec.asset_scope_dir,
+    )
     return bundle.files, _asset_diff(bundle.files, disk)
 
 
@@ -1013,9 +1128,11 @@ def _asset_diff_payload(
 ) -> dict[str, Any]:
     """资产差异响应：列表按上限截断，完整计数单独返回，供后台确认弹窗展示。"""
     counts = {key: len(value) for key, value in diff.items()}
+    bindings = _parse_bindings(project.bindings_json)
     payload: dict[str, Any] = {
         "project_id": project.project_id,
-        "datasource_group_id": project.datasource_group_id or "",
+        "bindings": bindings,
+        "source_label": _source_label(bindings),
         "rendered_file_count": len(files),
         "counts": counts,
         "truncated": any(len(value) > ASSET_DIFF_PREVIEW_LIMIT for value in diff.values()),
@@ -1026,9 +1143,9 @@ def _asset_diff_payload(
 
 
 def _ensure_asset_project(project: ChatDataProject) -> None:
-    """只有绑定数据源组的项目才有平台资产需要刷新。"""
-    if not (project.datasource_group_id or ""):
-        raise ProjectValidationError("项目未绑定数据源组，无需物化资产")
+    """只有绑定来源的项目才有平台资产需要刷新。"""
+    if not _parse_bindings(project.bindings_json):
+        raise ProjectValidationError("项目未绑定来源，无需物化资产")
 
 
 async def preview_project_asset_refresh(
@@ -1136,15 +1253,22 @@ async def refresh_project_assets(
     return _asset_diff_payload(current, files, diff)
 
 
-def _ensure_asset_binding_unchanged(project: ChatDataProject, datasource_group_id: str) -> None:
-    """项目来源创建后不可变更：目录型不能补绑数据源组，数据源组型也不能换组。
+def _ensure_bindings_unchanged(project: ChatDataProject, requested: Mapping[str, str]) -> None:
+    """不可变来源的绑定创建后不可变更：目录型不能补绑，来源型也不能换值。
 
-    更新请求省略该字段（空串）表示不改动；显式传了不同值就拒绝，不静默忽略。
+    更新请求省略绑定表示不改动，此时不查端口声明；显式传了值才比对，
+    传了不同值就拒绝，不静默忽略。
     """
-    requested = str(datasource_group_id or "").strip()
-    if not requested or requested == (project.datasource_group_id or ""):
+    if not requested:
         return
-    raise ProjectValidationError("项目数据源组绑定创建后不可修改，请新建项目")
+    current = _parse_bindings(project.bindings_json)
+    for key, spec in _source_specs_by_key().items():
+        if not spec.immutable:
+            continue
+        value = str(requested.get(key) or "").strip()
+        if not value or value == str(current.get(key) or ""):
+            continue
+        raise ProjectValidationError(f"项目来源 {spec.label or key} 创建后不可修改，请新建项目")
 
 
 def _normalize_project_update(
@@ -1179,6 +1303,7 @@ async def _persist_project_update(
         operator_id=user_id,
         operator_name=user_name,
         now=datetime.now(),
+        bindings_json=_dump_bindings(data["bindings"]),
     )
 
 
@@ -1342,7 +1467,9 @@ async def update_project(
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     member = await project_dao.get_member(project_id, user_name)
     data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
-    _ensure_asset_binding_unchanged(project, data["datasource_group_id"])
+    _ensure_bindings_unchanged(project, data["bindings"])
+    # 省略的键表示不改动：与现有绑定合并后再落库，避免把没传的绑定写丢
+    data["bindings"] = {**_parse_bindings(project.bindings_json), **data["bindings"]}
     await _ensure_project_name_available(data["project_name"], exclude_project_id=project_id)
     has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
     if has_file_mutation and not allow_non_member:

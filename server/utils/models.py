@@ -66,9 +66,9 @@ class ChatDataProject(Base):
     owner_user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
     owner_user_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
     plugin_names_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
-    # 数据源组型项目：绑定的数据源组 ID；为空表示目录型项目（内容由用户导入维护）。
-    # 绑定即走语义查询，语义资产由平台生成、按需手动刷新，不落同步状态与文件指纹。
-    datasource_group_id: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
+    # 项目绑定的业务来源键值（JSON 文本）：键名由业务端口声明，内核只透传不解读；
+    # 空映射表示目录型项目（内容由用户导入维护）。资产由端口生成、按需手动刷新。
+    bindings_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(

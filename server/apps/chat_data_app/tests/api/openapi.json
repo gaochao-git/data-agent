@@ -3053,14 +3053,15 @@
         "type": "object"
       },
       "ProjectCreateRequest": {
-        "description": "创建项目请求。\n\n项目来源二选一：``datasource_group_id`` 非空表示数据源组型项目（走语义查询），\n创建时按该组自动物化语义模型文件；``project_files`` 非空表示目录型项目。",
+        "description": "创建项目请求。\n\n项目来源二选一：``bindings`` 非空表示来源型项目，创建时按绑定物化资产文件；\n``project_files`` 非空表示目录型项目。",
         "properties": {
-          "datasource_group_id": {
-            "default": "",
-            "description": "绑定的数据源组 ID；非空时创建即物化该组语义模型，且不能同时提交 project_files",
-            "maxLength": 128,
-            "title": "Datasource Group Id",
-            "type": "string"
+          "bindings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "绑定的业务来源键值，键名由业务端口声明、至多一个；非空时创建即物化该来源资产，且不能同时提交 project_files",
+            "title": "Bindings",
+            "type": "object"
           },
           "description": {
             "default": "",
@@ -3258,12 +3259,13 @@
       "ProjectUpdateRequest": {
         "description": "更新项目基本信息与当前执行配置。",
         "properties": {
-          "datasource_group_id": {
-            "default": "",
-            "description": "绑定的数据源组 ID；非空时创建即物化该组语义模型，且不能同时提交 project_files",
-            "maxLength": 128,
-            "title": "Datasource Group Id",
-            "type": "string"
+          "bindings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "绑定的业务来源键值，键名由业务端口声明、至多一个；非空时创建即物化该来源资产，且不能同时提交 project_files",
+            "title": "Bindings",
+            "type": "object"
           },
           "delete_paths": {
             "description": "与元信息一起原子提交的文件删除路径",
@@ -10226,6 +10228,33 @@
           }
         ],
         "summary": "Create Project",
+        "tags": [
+          "ChatData 通用智能体项目（Admin）"
+        ]
+      }
+    },
+    "/api/chatdata/admin/projects/source-specs": {
+      "get": {
+        "description": "项目来源声明与候选列表，供后台创建项目时选择来源。",
+        "operationId": "list_project_source_specs_api_chatdata_admin_projects_source_specs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Project Source Specs",
         "tags": [
           "ChatData 通用智能体项目（Admin）"
         ]

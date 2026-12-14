@@ -439,14 +439,32 @@ def test_build_project_runtime_context_uses_project_directory(tmp_path, monkeypa
         project_directory="ontology",
         owner_user_id="u1",
         plugin_names_json="[]",
-        datasource_group_id="ds_1",
+        bindings_json='{"source_key": "src_1"}',
     )
 
     context = project_service.build_project_runtime_context(project)
 
     assert context.project_root == str(root)
     assert context.project_directory_name == "ontology"
-    assert context.bindings == {"datasource_group_id": "ds_1"}
+    assert context.bindings == {"source_key": "src_1"}
+
+
+def test_build_project_runtime_context_treats_empty_bindings_as_directory_project(tmp_path, monkeypatch):
+    """加列迁移留下的历史行是空串而非 ``{}``，解析时必须容错成空映射。"""
+    root = tmp_path / "projects" / "ontology"
+    monkeypatch.setattr(project_service, "project_dir", lambda _name: root)
+    project = SimpleNamespace(
+        project_id="p1",
+        project_name="支付监管",
+        project_directory="ontology",
+        owner_user_id="u1",
+        plugin_names_json="[]",
+        bindings_json="",
+    )
+
+    context = project_service.build_project_runtime_context(project)
+
+    assert context.bindings == {}
 
 
 @pytest.mark.asyncio

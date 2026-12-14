@@ -1,11 +1,12 @@
-"""项目语义资产刷新 API：参数透传与错误映射。"""
+"""项目来源资产刷新 API：参数透传与错误映射。"""
 
 from apps.agent_app.agent_admin.services import project_service
 
 URL = "/api/chatdata/admin/projects/p1/assets/refresh"
 ASSET_DIFF = {
     "project_id": "p1",
-    "datasource_group_id": "ds_1",
+    "bindings": {"datasource_group_id": "ds_1"},
+    "source_label": "数据源组（语义查询）",
     "rendered_file_count": 2,
     "counts": {"added": 1, "changed": 1, "deleted": 0},
     "added": ["semantic/模型B__abcd1234.yaml"],
@@ -56,11 +57,11 @@ def test_refresh_project_assets_passes_confirmation(client, auth_headers, monkey
 
 def test_project_assets_api_maps_validation_error(client, auth_headers, monkeypatch):
     async def preview(project_id, *, user_id="", user_name, allow_non_member=False):
-        raise project_service.ProjectValidationError("项目未绑定数据源组，无需物化资产")
+        raise project_service.ProjectValidationError("项目未绑定来源，无需物化资产")
 
     monkeypatch.setattr(project_service, "preview_project_asset_refresh", preview)
 
     response = client.get(URL, headers=auth_headers)
 
     assert response.json()["status"] == "error"
-    assert response.json()["msg"] == "项目未绑定数据源组，无需物化资产"
+    assert response.json()["msg"] == "项目未绑定来源，无需物化资产"
