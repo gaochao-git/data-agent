@@ -101,8 +101,9 @@ def _json_list(value: str) -> list[str]:
 def _parse_bindings(raw: str) -> dict[str, str]:
     """解析项目绑定（JSON 文本）；空串视为空映射。
 
-    加列迁移留下的历史行是空串而非 ``{}``，必须容错。其余非法 JSON 直接报错：
-    绑定由内核写入，非法即代码缺陷，不能静默降级成目录型项目。
+    ``bindings_json`` 是 text 列、没有 DB 默认值，手工 SQL 或数据导入插行仍可能
+    留下空串，按空映射处理。其余非法 JSON 直接报错：绑定由内核写入，非法即代码
+    缺陷，不能静默降级成目录型项目。
     """
     text = str(raw or "").strip()
     if not text:
@@ -597,9 +598,7 @@ def _normalize_bindings(raw: Any) -> dict[str, str]:
     if not isinstance(raw, dict):
         raise ProjectValidationError("bindings 必须是键值对象")
     bindings = {
-        str(key).strip(): str(value).strip()
-        for key, value in raw.items()
-        if str(key).strip() and str(value).strip()
+        str(key).strip(): str(value).strip() for key, value in raw.items() if str(key).strip() and str(value).strip()
     }
     if not bindings:
         return {}
@@ -973,9 +972,7 @@ def _normalize_uploaded_project_files(
         return project_files, ""
     if any(len(PurePosixPath(path).parts) == 1 for path in project_files):
         raise ProjectValidationError("项目文件必须位于同一个一级目录下")
-    stripped = {
-        _strip_upload_prefix(path, upload_directory): content for path, content in project_files.items()
-    }
+    stripped = {_strip_upload_prefix(path, upload_directory): content for path, content in project_files.items()}
     return stripped, upload_directory
 
 
@@ -1254,21 +1251,17 @@ async def refresh_project_assets(
 
 
 def _ensure_bindings_unchanged(project: ChatDataProject, requested: Mapping[str, str]) -> None:
-    """不可变来源的绑定创建后不可变更：目录型不能补绑，来源型也不能换值。
+    """项目来源绑定创建后不可变更：目录型不能补绑，来源型也不能换值。
 
-    更新请求省略绑定表示不改动，此时不查端口声明；显式传了值才比对，
-    传了不同值就拒绝，不静默忽略。
+    绑定决定物理目录名、资产归属与运行期能力，换绑会同时破坏这三处一致性，
+    因此这是内核保证的存储契约，不由端口声明。更新请求省略绑定表示不改动；
+    显式传了不同值就拒绝，不静默忽略。
     """
     if not requested:
         return
     current = _parse_bindings(project.bindings_json)
-    for key, spec in _source_specs_by_key().items():
-        if not spec.immutable:
-            continue
-        value = str(requested.get(key) or "").strip()
-        if not value or value == str(current.get(key) or ""):
-            continue
-        raise ProjectValidationError(f"项目来源 {spec.label or key} 创建后不可修改，请新建项目")
+    if {**current, **requested} != current:
+        raise ProjectValidationError(f"项目来源 {next(iter(requested))} 创建后不可修改，请新建项目")
 
 
 def _normalize_project_update(
@@ -1303,7 +1296,6 @@ async def _persist_project_update(
         operator_id=user_id,
         operator_name=user_name,
         now=datetime.now(),
-        bindings_json=_dump_bindings(data["bindings"]),
     )
 
 
@@ -1468,8 +1460,6 @@ async def update_project(
     member = await project_dao.get_member(project_id, user_name)
     data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
     _ensure_bindings_unchanged(project, data["bindings"])
-    # 省略的键表示不改动：与现有绑定合并后再落库，避免把没传的绑定写丢
-    data["bindings"] = {**_parse_bindings(project.bindings_json), **data["bindings"]}
     await _ensure_project_name_available(data["project_name"], exclude_project_id=project_id)
     has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
     if has_file_mutation and not allow_non_member:

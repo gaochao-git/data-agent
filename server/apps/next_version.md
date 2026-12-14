@@ -165,6 +165,9 @@ CREATE TABLE `chat_data_project_member` (
   （`projects/<项目名>/<上传目录>/`）不做自动兼容，需要人工整理或重新导入；
 - 应用已不再回退 `projects/<project_id>`：`project_directory` 为空的项目必须先迁移，
   否则项目读写会直接报「项目目录未初始化」。
+- 项目来源绑定（`bindings_json`）功能尚未上线，**不提供旧 `datasource_group_id` 列的迁移**；
+  早先按旧 DDL 建过的联调库重建即可，或手工补 `bindings_json`（text）列并把历史行回填 `'{}'`
+  （`text` 列没有 DB 默认值，空串虽然会被当作空映射，回填更干净）。
 
 缺少 `project_directory` 列时先补列，再按项目改成实际目录名：
 

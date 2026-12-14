@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy import update as sa_update
@@ -199,19 +198,8 @@ class ProjectDao:
         operator_id: str,
         operator_name: str,
         now: datetime,
-        bindings_json: str | None = None,
     ) -> ChatDataProject | None:
-        """更新项目基本信息和当前执行配置；``bindings_json`` 为 None 表示不改绑定。"""
-        values: dict[str, Any] = {
-            "project_name": project_name,
-            "project_description": description,
-            "plugin_names_json": plugin_names_json,
-            "update_time": now,
-            "update_by": operator_id,
-            "update_by_name": operator_name,
-        }
-        if bindings_json is not None:
-            values["bindings_json"] = bindings_json
+        """更新项目基本信息和当前执行配置；绑定创建后不可变，本方法不改绑定。"""
         async with self._session_context() as session:
             await session.execute(
                 sa_update(ChatDataProject)
@@ -219,7 +207,14 @@ class ProjectDao:
                     ChatDataProject.project_id == project_id,
                     ChatDataProject.delete_flag == 0,
                 )
-                .values(**values)
+                .values(
+                    project_name=project_name,
+                    project_description=description,
+                    plugin_names_json=plugin_names_json,
+                    update_time=now,
+                    update_by=operator_id,
+                    update_by_name=operator_name,
+                )
             )
             project_result = await session.execute(
                 select(ChatDataProject).where(

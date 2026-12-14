@@ -20,17 +20,17 @@ class ProjectAssetError(ValueError):
 class ProjectSourceSpec:
     """一种项目来源的声明：绑定键 + 内核需要执行的通用约束。
 
-    内核只按这些开关执行通用规则，不理解 ``binding_key`` 的业务含义。
+    内核只按 ``exclusive`` 执行通用规则，不理解 ``binding_key`` 的业务含义；
+    「绑定创建后不可变更」是内核保证的存储契约，不在此声明。
     """
 
     binding_key: str
+    # 资产落项目根下的哪个子目录。资产刷新会删除该目录下渲染结果中不存在的文件，
+    # 不要指向用户可写目录。
+    asset_scope_dir: str
     label: str = ""
     # 该键的值在未删除项目内唯一（一个来源只允许一个项目）。
     exclusive: bool = True
-    # 创建后不可变更（不能换绑，也不能给目录型项目补绑）。
-    immutable: bool = True
-    # 资产落项目根下的哪个子目录；空串表示直接放项目根。
-    asset_scope_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,11 @@ class ProjectAssetPort(ABC):
 
     @abstractmethod
     def source_specs(self) -> tuple[ProjectSourceSpec, ...]:
-        """声明本业务域支持的项目来源；空元组表示只支持目录型项目。"""
+        """声明本业务域支持的项目来源；空元组表示只支持目录型项目。
+
+        内核当前限制一个项目最多绑定一个来源键，资产渲染与来源展示名解析都按
+        「取第一个键」实现；放开多键前必须同步改这两处。
+        """
 
     @abstractmethod
     async def list_source_candidates(self, binding_key: str) -> tuple[ProjectSourceCandidate, ...]:

@@ -113,13 +113,12 @@ def test_adapter_rejects_missing_group(monkeypatch):
 
 
 def test_adapter_declares_datasource_group_source():
-    """来源声明：独占、不可变、资产落 semantic/，展示名供后台显示项目来源。"""
+    """来源声明：独占、资产落 semantic/，展示名供后台显示项目来源。"""
     (spec,) = asset_renderer.ChatDataProjectAssets().source_specs()
 
     assert spec.binding_key == DATASOURCE_GROUP_BINDING
     assert spec.label == "数据源组（语义查询）"
     assert spec.exclusive is True
-    assert spec.immutable is True
     assert spec.asset_scope_dir == "semantic"
 
 

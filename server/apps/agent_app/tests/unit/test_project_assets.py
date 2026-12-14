@@ -53,16 +53,14 @@ def _fake_source(
     monkeypatch,
     *,
     exclusive: bool = True,
-    immutable: bool = True,
     scope_dir: str = "semantic",
 ) -> ProjectSourceSpec:
-    """声明一个与业务无关的来源；内核只按这些开关执行通用约束。"""
+    """声明一个与业务无关的来源；内核只按 exclusive 执行通用约束。"""
     spec = ProjectSourceSpec(
         binding_key=SOURCE_KEY,
+        asset_scope_dir=scope_dir,
         label=SOURCE_LABEL,
         exclusive=exclusive,
-        immutable=immutable,
-        asset_scope_dir=scope_dir,
     )
     monkeypatch.setattr(project_service, "project_source_specs", lambda: (spec,))
     return spec
@@ -231,23 +229,25 @@ def test_update_project_keeps_binding_when_omitted(project_db, monkeypatch):
     assert updated["bindings"] == {SOURCE_KEY: SOURCE_VALUE}
 
 
-def test_update_project_allows_rebinding_when_source_mutable(project_db, monkeypatch):
-    """来源声明可变时允许换绑，换绑后按新值落库。"""
-    _fake_source(monkeypatch, immutable=False)
-    _fake_renderer(monkeypatch, [_first_snapshot()])
-    created = asyncio.run(_create_asset_project(_first_snapshot()))
+def test_update_project_cannot_bind_directory_project(project_db, monkeypatch):
+    """目录型项目不能补绑来源：绑定决定目录名、资产与运行期能力，创建后不可变更。"""
+    _fake_source(monkeypatch)
+    created = asyncio.run(
+        project_service.create_project(
+            _create_payload(project_name="目录项目", bindings={}),
+            user_id="u1",
+            user_name="用户一",
+        )
+    )
 
     payload = ProjectUpdateRequest(
         project_name=created["project_name"],
         description="",
         plugin_names=[],
-        bindings={SOURCE_KEY: "src_2"},
+        bindings={SOURCE_KEY: SOURCE_VALUE},
     )
-    updated = asyncio.run(
-        project_service.update_project(created["project_id"], payload, user_id="u1", user_name="用户一")
-    )
-
-    assert updated["bindings"] == {SOURCE_KEY: "src_2"}
+    with pytest.raises(project_service.ProjectValidationError, match="创建后不可修改"):
+        asyncio.run(project_service.update_project(created["project_id"], payload, user_id="u1", user_name="用户一"))
 
 
 def test_preview_asset_refresh_reports_diff_without_writing(project_db, monkeypatch):

@@ -114,14 +114,13 @@ class ChatDataProjectAssets(ProjectAssetPort):
     """ChatData 实现：项目来源是数据源组，资产是语义模型文件。"""
 
     def source_specs(self) -> tuple[ProjectSourceSpec, ...]:
-        """唯一来源：数据源组。一个组只建一个项目，绑定不可换，资产落 semantic/。"""
+        """唯一来源：数据源组。一个组只建一个项目，资产落 semantic/。"""
         return (
             ProjectSourceSpec(
                 binding_key=DATASOURCE_GROUP_BINDING,
+                asset_scope_dir=SEMANTIC_DIR,
                 label="数据源组（语义查询）",
                 exclusive=True,
-                immutable=True,
-                asset_scope_dir=SEMANTIC_DIR,
             ),
         )
 
