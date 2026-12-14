@@ -4,7 +4,7 @@
 
 - `capabilities.py`：`ChatDataProjectTools`（`ProjectToolPort`）与 `ChatDataProjectSkills`
   （`ProjectSkillPort`）。绑定由项目上下文（`ProjectRuntimeContext.bindings`，键名见
-  `utils/project_binding.py`）原样透传，本包不再回查项目存储；没有数据源组绑定即返回空，
+  `services/project_bindings.py`）原样透传，本包不再回查项目存储；没有数据源组绑定即返回空，
   工具与技能都不出现，通用智能体形态不变。
 - `semantic_query_tool.py`：`semantic_query_tool` 单工具，按 `action` 分派
   `list_execution_targets` / `validate_dsl` / `execute_query` / `validate_dashboard`。

@@ -467,7 +467,7 @@ async def delete_project_directory(
 
 @admin_router.get("/{project_id}/assets/refresh")
 async def preview_project_asset_refresh(project_id: str, request: Request) -> JSONResponse:
-    """预览数据源组资产刷新差异（不写文件）。"""
+    """预览项目来源资产刷新差异（不写文件）。"""
     try:
         user_id, user_name = _operator(request)
         data = await project_service.preview_project_asset_refresh(
@@ -494,7 +494,7 @@ async def refresh_project_assets(
     payload: ProjectAssetRefreshRequest,
     request: Request,
 ) -> JSONResponse:
-    """增量刷新数据源组资产；删除与人工修改覆盖必须显式确认。"""
+    """增量刷新项目来源资产；删除与人工修改覆盖必须显式确认。"""
     try:
         user_id, user_name = _operator(request)
         data = await project_service.refresh_project_assets(

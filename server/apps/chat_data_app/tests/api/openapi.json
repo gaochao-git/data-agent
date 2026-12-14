@@ -10409,7 +10409,7 @@
     },
     "/api/chatdata/admin/projects/{project_id}/assets/refresh": {
       "get": {
-        "description": "预览数据源组资产刷新差异（不写文件）。",
+        "description": "预览项目来源资产刷新差异（不写文件）。",
         "operationId": "preview_project_asset_refresh_api_chatdata_admin_projects__project_id__assets_refresh_get",
         "parameters": [
           {
@@ -10455,7 +10455,7 @@
         ]
       },
       "post": {
-        "description": "增量刷新数据源组资产；删除与人工修改覆盖必须显式确认。",
+        "description": "增量刷新项目来源资产；删除与人工修改覆盖必须显式确认。",
         "operationId": "refresh_project_assets_api_chatdata_admin_projects__project_id__assets_refresh_post",
         "parameters": [
           {

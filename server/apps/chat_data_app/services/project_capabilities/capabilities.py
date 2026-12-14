@@ -2,7 +2,7 @@
 
 对齐「内置工具 + 内置技能」形态：项目上下文带数据源组绑定时装配
 ``semantic_query_tool`` 并纳入 ``semantic-query`` 技能；未绑定的项目两者都不出现，
-通用智能体保持原样。绑定键由 ``utils.project_binding`` 统一声明，本模块只读不解析项目存储。
+通用智能体保持原样。绑定键由 ``services.project_bindings`` 统一声明，本模块只读不解析项目存储。
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from utils.logger import get_logger
-from utils.project_binding import DATASOURCE_GROUP_BINDING
 
+from ..project_bindings import bound_datasource_group_id
 from .semantic_query_tool import SEMANTIC_QUERY_TOOL_NAME, create_semantic_query_tool
 
 logger = get_logger(__name__)
@@ -22,11 +22,6 @@ logger = get_logger(__name__)
 # 因为它的可见性由项目绑定决定，而不是对所有会话可见。
 SEMANTIC_QUERY_SKILL = "semantic-query"
 PROJECT_SKILLS_ROOT = Path(__file__).resolve().parents[2] / "skills"
-
-
-def _bound_datasource_group_id(bindings: Mapping[str, str] | None) -> str:
-    """读取项目绑定的数据源组标识；未绑定返回空串。"""
-    return str((bindings or {}).get(DATASOURCE_GROUP_BINDING) or "").strip()
 
 
 def _workspace_conversation_id(workspace_root: str) -> str:
@@ -58,7 +53,7 @@ class ChatDataProjectTools:
 
     def build_tools(self, context: Any) -> list[Any]:
         project = context.business.get("project")
-        datasource_group_id = _bound_datasource_group_id(getattr(project, "bindings", None))
+        datasource_group_id = bound_datasource_group_id(getattr(project, "bindings", None))
         if not datasource_group_id:
             return []
         tool = create_semantic_query_tool(
@@ -87,7 +82,7 @@ class ChatDataProjectSkills:
     ) -> list[tuple[str, Path]]:
         # 绑定键由调用方的项目上下文透传；用户可见性已由项目权限在入口处校验。
         del user_id, project_id
-        if not _bound_datasource_group_id(bindings):
+        if not bound_datasource_group_id(bindings):
             return []
         skill_dir = PROJECT_SKILLS_ROOT / SEMANTIC_QUERY_SKILL
         if not (skill_dir / "SKILL.md").is_file():

@@ -21,9 +21,9 @@ from utils.project_asset import (
     ProjectSourceCandidate,
     ProjectSourceSpec,
 )
-from utils.project_binding import DATASOURCE_GROUP_BINDING
 
 from ..datasource.manager import get_datasource_manager
+from ..project_bindings import DATASOURCE_GROUP_BINDING
 from ..semantic.run.chat_data_ossie_converter import ChatDataToOssieConverter
 from ..semantic.run.semantic_config_service import SemanticConfigService, get_semantic_config_service
 

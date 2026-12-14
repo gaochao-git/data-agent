@@ -6,8 +6,8 @@ import pytest
 import yaml
 
 from apps.chat_data_app.services.project_assets import asset_renderer
+from apps.chat_data_app.services.project_bindings import DATASOURCE_GROUP_BINDING
 from utils.project_asset import ProjectAssetError
-from utils.project_binding import DATASOURCE_GROUP_BINDING
 
 
 class _FakeSemanticService:
