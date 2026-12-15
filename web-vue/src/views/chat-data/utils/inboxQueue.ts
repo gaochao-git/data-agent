@@ -6,6 +6,8 @@ export type InboxMessageStatus = 'pending' | 'claimed' | 'consumed' | 'cancelled
 export interface InboxQueueItem {
   clientId: string
   messageId?: string
+  /** 输入所属 Run：仅在创建/读取该队列项的会话上下文中有效，Run 被 continuation 接管后随快照更新。 */
+  runId?: string
   content: string
   queueType: InboxQueueType
   status: 'submitting' | InboxMessageStatus
@@ -20,6 +22,7 @@ export interface InboxQueueItem {
 
 export interface InboxServerMessage {
   message_id: string
+  run_id?: string
   content: string
   queue_type: InboxQueueType
   status: InboxMessageStatus
@@ -90,6 +93,7 @@ export const reconcileInboxSnapshot = (
       admittedMessageIds.push(item.messageId)
       queue.push({
         ...item,
+        runId: serverItem.run_id ?? item.runId,
         content: serverItem.content,
         queueType: serverItem.queue_type,
         status: serverItem.status,
@@ -100,6 +104,7 @@ export const reconcileInboxSnapshot = (
     if (serverItem.status === 'cancelled') continue
     queue.push({
       ...item,
+      runId: serverItem.run_id ?? item.runId,
       content: serverItem.content,
       queueType: serverItem.queue_type,
       status: serverItem.status,
@@ -112,6 +117,7 @@ export const reconcileInboxSnapshot = (
     const item: InboxQueueItem = {
       clientId: `server-${serverItem.message_id}`,
       messageId: serverItem.message_id,
+      runId: serverItem.run_id,
       content: serverItem.content,
       queueType: serverItem.queue_type,
       status: serverItem.status,

@@ -851,6 +851,8 @@ export interface ApprovalItem {
 export interface PendingUserQuestion {
   question_id: string
   turn_id?: string
+  /** 该问题所属 Run（由运行对象/待答问题接口补充）。 */
+  run_id?: string
   /** approval = 工具审批（批量时逐条选择允许/拒绝） */
   kind?: string
   /** 审批载荷生成时间（epoch 毫秒），用于展示弹窗触发时间 */
@@ -864,6 +866,49 @@ export interface UserQuestionAnswer {
   selected: string[]
   custom: string
   skipped?: boolean
+}
+
+export type ChatDataRunStatus =
+  | 'pending'
+  | 'active'
+  | 'cancelling'
+  | 'interrupting'
+  | 'interrupted'
+  | 'waiting_user'
+  | 'finished'
+  | 'failed'
+  | 'cancelled'
+
+/** Run 的排队输入（原 steer 消息）。 */
+export interface ChatDataRunInput {
+  id: string
+  run_id: string
+  query: string
+  queue_type: 'next-step' | 'next-turn'
+  status: 'pending' | 'claimed' | 'consumed' | 'cancelled'
+  /** 服务端随行元数据（file_selections/quoted_snippets/file_ids）；旧数据或纯文本消息为 null。 */
+  meta?: { file_selections?: string[]; quoted_snippets?: Array<{ text: string }>; file_ids?: string[] } | null
+  create_time: string
+}
+
+/** 会话内一次 Agent 运行。 */
+export interface ChatDataRun {
+  id: string
+  conversation_id: string
+  status: ChatDataRunStatus
+  turn_id: string
+  is_continuation: boolean
+  next_run_id: string | null
+  history_checkpoint?: {
+    run_id: string
+    turn_id?: string | null
+    history_sequence_no?: number
+    stream_id: string
+  } | null
+  /** 仅 waiting_user 时非空（结构同 question_requested 事件）。 */
+  pending_question?: PendingUserQuestion | null
+  create_time: string
+  update_time: string
 }
 
 // 工具事件数据

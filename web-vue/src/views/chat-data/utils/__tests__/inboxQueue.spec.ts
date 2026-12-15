@@ -133,4 +133,31 @@ describe('inboxQueue', () => {
     const plain = admitInboxMessages([queued('m2', 'consumed')], [], ['m2'])
     expect(plain.messages[0]!.fileSelections).toBeUndefined()
   })
+
+  it('tracks the owning run id through snapshots so queue edits target the right run', () => {
+    const local: InboxQueueItem = { ...queued('m1'), runId: 'run-a' }
+    const adopted = reconcileInboxSnapshot([local], [
+      {
+        message_id: 'm1',
+        run_id: 'run-b',
+        content: '内容-m1',
+        queue_type: 'next-turn',
+        status: 'claimed',
+        create_time: '2026-08-14T10:00:00',
+      },
+    ], new Set())
+    expect(adopted.queue[0]?.runId).toBe('run-b')
+
+    const fromServer = reconcileInboxSnapshot([], [
+      {
+        message_id: 'm2',
+        run_id: 'run-c',
+        content: '服务端消息',
+        queue_type: 'next-turn',
+        status: 'pending',
+        create_time: '2026-08-14T10:02:00',
+      },
+    ], new Set())
+    expect(fromServer.queue[0]?.runId).toBe('run-c')
+  })
 })

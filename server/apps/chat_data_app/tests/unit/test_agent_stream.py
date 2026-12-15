@@ -36,10 +36,9 @@ from apps.agent_app.agent_service.conversation.agent_stream import (
     _register_running_tool,
     _resolve_active_tool_call_id,
     _validate_workspace_file_selections,
-    sql_completion_handler,
+    start_chat_data_run,
 )
 from apps.agent_app.agent_service.run.agent_inbox_service import agent_inbox_service
-from apps.agent_app.agent_service.run.agent_run_event_service import agent_run_event_service
 from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime
 from apps.agent_app.agent_service.run.completion_options import normalize_enable_thinking
 from apps.agent_app.tests.unit.agent_stream_stubs import (
@@ -1463,7 +1462,7 @@ def test_generate_chat_data_stream_handles_state_lookup_failure_and_chunk_withou
     assert failure is not None  # state 查找失败属于流失败契约，异常抛给 Runtime 收口
 
 
-def test_sql_completion_handler_wraps_stream(monkeypatch):
+def test_start_chat_data_run_creates_run_without_stream(monkeypatch):
     import asyncio
 
     captured = {}
@@ -1480,20 +1479,12 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
     def fake_submit(**kwargs):
         captured["submit_kwargs"] = kwargs
 
-    async def fake_event_stream(**kwargs):
-        captured["event_stream_kwargs"] = kwargs
-        yield {
-            "stream_id": "test-1-0",
-            "payload": _format_sse("done", "[DONE]"),
-        }
-
     monkeypatch.setattr(conversation_service, "get_or_create_conversation", fake_get_or_create)
     monkeypatch.setattr(agent_inbox_service, "start_run", fake_start_run)
     monkeypatch.setattr(agent_run_runtime, "submit", fake_submit)
-    monkeypatch.setattr(agent_run_event_service, "stream", fake_event_stream)
 
-    response = asyncio.run(
-        sql_completion_handler(
+    run_id = asyncio.run(
+        start_chat_data_run(
             conversation_id="conv_sql",
             query="查订单",
             options={
@@ -1505,13 +1496,8 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
             username="测试用户",
         )
     )
-    assert response.media_type == "text/event-stream"
-    assert response.headers["X-ChatData-Run-Id"] == "run-test"
-    assert response.headers["X-Accel-Buffering"] == "no"
+    assert run_id == "run-test"
     assert captured["conversation"] == ("chat_data", "conv_sql", "u1")
-    chunks = asyncio.run(_collect_async_iter(response.body_iterator))
-    assert any("id: test-1-0" in chunk and "data: [DONE]" in chunk for chunk in chunks)
-    assert any("event: heartbeat" in chunk for chunk in chunks)
     runtime_context = captured["start_run_args"][3]
     assert captured["start_run_args"][:3] == ("conv_sql", "u1", "测试用户")
     assert "member_datasource_ids" not in runtime_context
@@ -1524,8 +1510,6 @@ def test_sql_completion_handler_wraps_stream(monkeypatch):
         "user_id": "u1",
         "operator_name": "测试用户",
     }
-    assert captured["event_stream_kwargs"]["run_id"] == "run-test"
-    assert captured["event_stream_kwargs"]["last_event_id"] == "0-0"
 
 
 # ---- 图片附件准入（vision_attachments 路径标记，base64 由 middleware 请求层装载） ----

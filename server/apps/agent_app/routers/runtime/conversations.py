@@ -77,8 +77,8 @@ class GenerateTitleRequest(BaseModel):
     model_id: str | None = None
 
 
-class CompletionRequest(BaseModel):
-    """对话请求"""
+class StartRunRequest(BaseModel):
+    """创建运行请求（提交本轮用户消息并启动执行）"""
 
     query: str = ""
     agent_id: str
@@ -94,7 +94,7 @@ class CompletionRequest(BaseModel):
 SteerQueueType = Literal["next-step", "next-turn"]
 
 
-class SteerRequest(BaseModel):
+class RunInputCreateRequest(BaseModel):
     """运行中追加消息（正文 + 随行元数据）。
 
     file_selections / file_ids / quoted_snippets 以引用形式存入 inbox 行 meta，续跑构建
@@ -117,11 +117,11 @@ class SteerRequest(BaseModel):
 _STEER_META_MAX_ITEMS = 50
 
 
-class SteerMessageUpdateRequest(BaseModel):
-    """编辑排队中的追加消息；content 和 queue_type 至少提供一个。"""
+class RunInputUpdateRequest(BaseModel):
+    """编辑排队中的运行输入；query 和 queue_type 至少提供一个。"""
 
-    # 编辑后的内容同样经 inbox 进 state/checkpoint，与 SteerRequest 同限
-    content: str | None = Field(default=None, min_length=1, max_length=4000)
+    # 编辑后的内容同样经 inbox 进 state/checkpoint，与 RunInputCreateRequest 同限
+    query: str | None = Field(default=None, min_length=1, max_length=4000)
     queue_type: SteerQueueType | None = None
 
 
@@ -137,7 +137,7 @@ def _normalize_string_list(values: list[str] | None) -> list[str]:
     return normalized
 
 
-def _normalize_steer_meta(request: SteerRequest) -> dict[str, list[Any]] | None:
+def _normalize_steer_meta(request: RunInputCreateRequest) -> dict[str, list[Any]] | None:
     """归一排队消息随行元数据；三类引用都为空时返回 None（不占列）。
 
     file_selections 复用主链路的 parse_file_selections（strip/去重/首尾斜杠
@@ -230,13 +230,13 @@ async def _completion_datasource_binding_response(
 def _build_completion_handler_kwargs(
     handler: Callable,
     conversation_id: str,
-    request: CompletionRequest,
+    request: StartRunRequest,
     options: dict[str, Any],
     req: Request,
     user_id: str,
     username: str,
 ) -> dict[str, Any]:
-    """按 handler 签名构造 completion 入参。"""
+    """按 handler 签名构造运行启动入参。"""
     sig = inspect.signature(handler)
     kwargs: dict[str, Any] = {
         "conversation_id": conversation_id,
@@ -715,8 +715,8 @@ async def toggle_conversation_favorite(conversation_id: str, req: Request) -> JS
         )
 
 
-def _validate_completion_request(conversation_id: str, request: CompletionRequest) -> JSONResponse | None:
-    """校验对话请求基础参数；非法时返回错误响应。"""
+def _validate_completion_request(conversation_id: str, request: StartRunRequest) -> JSONResponse | None:
+    """校验创建运行请求基础参数；非法时返回错误响应。"""
     if not conversation_id:
         return business_response(msg="对话ID不能为空", code=ErrorCode.CHATDATA_BAD_REQUEST, status="error")
     if not request.query and not request.queued_message_id:
@@ -737,16 +737,9 @@ async def _apply_completion_datasource_binding(
     return datasource_binding_response
 
 
-@router.post("/{conversation_id}/completion", responses=SSE_RESPONSES)
-async def completion(conversation_id: str, request: CompletionRequest, req: Request) -> Response:
-    """
-    对话（发送消息）
-
-    POST /api/chatdata/conversations/{id}/completion
-    Body: {"query": "...", "agent_id": "...", "options": {...}}
-
-    返回：StreamingResponse (SSE)
-    """
+@router.post("/{conversation_id}/runs")
+async def create_run(conversation_id: str, request: StartRunRequest, req: Request) -> JSONResponse:
+    """在会话内创建一次运行：提交本轮用户消息并启动执行，返回 run 对象。"""
     try:
         invalid_request_response = _validate_completion_request(conversation_id, request)
         if invalid_request_response:
@@ -769,10 +762,17 @@ async def completion(conversation_id: str, request: CompletionRequest, req: Requ
         if binding_response:
             return binding_response
 
-        # 调用对应的 completion 处理器
         kwargs = _build_completion_handler_kwargs(handler, conversation_id, request, options, req, user_id, username)
-
-        return await handler(**kwargs)
+        run_id = str(await handler(**kwargs) or "").strip()
+        run_view = await agent_inbox_service.get_run_view(conversation_id, user_id, run_id) if run_id else None
+        if run_view is None:
+            return business_response(
+                msg="运行不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        return business_response(data=run_view, msg="运行已创建")
     except AgentRunConflictError as e:
         return business_response(
             msg=str(e),
@@ -797,15 +797,121 @@ async def completion(conversation_id: str, request: CompletionRequest, req: Requ
     except AuthenticationError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message) from e
     except Exception as e:
-        logger.error(f"对话失败: {e}", exc_info=True)
+        logger.error(f"创建运行失败: {e}", exc_info=True)
         return business_response(
-            msg="对话失败，请稍后重试", code=ErrorCode.CHATDATA_CONVERSATION_COMPLETION_FAILED, status="error"
+            msg="创建运行失败，请稍后重试", code=ErrorCode.CHATDATA_CONVERSATION_COMPLETION_FAILED, status="error"
         )
 
 
-@router.post("/{conversation_id}/steer")
-async def steer(conversation_id: str, request: SteerRequest, req: Request) -> JSONResponse:
-    """向当前用户正在运行的 ChatData Agent 追加一条消息（正文 + 随行引用/附件元数据）。"""
+@router.get("/{conversation_id}/runs")
+async def list_runs(
+    conversation_id: str,
+    req: Request,
+    limit: int = Query(default=10, ge=1, le=50),
+) -> JSONResponse:
+    """列出会话最近的运行（最新在前），供客户端恢复与查看。"""
+    try:
+        user_id, _username = _get_current_user_identity(req)
+        if not await conversation.get_agent_id(conversation_id, user_id):
+            return business_response(
+                msg="对话不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        runs = await agent_inbox_service.list_runs(conversation_id, user_id, limit=limit)
+        return business_response(data={"runs": runs}, msg="获取成功")
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error("读取运行列表失败: conversation_id=%s", conversation_id, exc_info=True)
+        return business_response(
+            msg="读取运行列表失败，请稍后重试",
+            code=ErrorCode.CHATDATA_STEER_LIST_FAILED,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@router.get("/{conversation_id}/runs/{run_id}")
+async def get_run(conversation_id: str, run_id: str, req: Request) -> JSONResponse:
+    """读取单个运行的状态与恢复信息。"""
+    try:
+        user_id, _username = _get_current_user_identity(req)
+        run_view = await agent_inbox_service.get_run_view(conversation_id, user_id, run_id)
+        if run_view is None:
+            return business_response(
+                msg="运行不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        return business_response(data=run_view, msg="获取成功")
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error("读取运行失败: conversation_id=%s run_id=%s", conversation_id, run_id, exc_info=True)
+        return business_response(
+            msg="读取运行失败，请稍后重试",
+            code=ErrorCode.CHATDATA_CONVERSATION_DETAIL_FAILED,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@router.post("/{conversation_id}/runs/{run_id}/cancel")
+async def cancel_run(conversation_id: str, run_id: str, req: Request) -> JSONResponse:
+    """取消运行；未消费的排队输入保留给下一次运行接管。"""
+    try:
+        user_id, username = _get_current_user_identity(req)
+        expected_agent_id = get_default_agent_id() or ""
+        existing_agent_id = await _get_existing_agent_for_completion(conversation_id, expected_agent_id, user_id)
+        if not expected_agent_id or existing_agent_id != expected_agent_id:
+            return business_response(
+                msg="对话不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        run_view = await agent_inbox_service.get_run_view(conversation_id, user_id, run_id)
+        if run_view is None:
+            return business_response(
+                msg="运行不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        cancelled = await agent_run_runtime.cancel_run(
+            run_id=run_id,
+            conversation_id=conversation_id,
+            user_id=user_id,
+            operator_name=username,
+        )
+        current = await agent_inbox_service.get_run_view(conversation_id, user_id, run_id)
+        return business_response(
+            data=current or run_view,
+            msg="已停止" if cancelled else "当前没有运行中的任务",
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error("停止 Agent 运行失败: conversation_id=%s run_id=%s", conversation_id, run_id, exc_info=True)
+        return business_response(
+            msg="停止运行失败，请稍后重试",
+            code=ErrorCode.CHATDATA_AGENT_RUN_CANCEL_FAILED,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@router.post("/{conversation_id}/runs/{run_id}/inputs")
+async def create_run_input(
+    conversation_id: str,
+    run_id: str,
+    request: RunInputCreateRequest,
+    req: Request,
+) -> JSONResponse:
+    """向运行中追加一条输入（运行中追加消息/续跑指令）。"""
     content = request.query.strip()
     if not content:
         return business_response(
@@ -825,6 +931,13 @@ async def steer(conversation_id: str, request: SteerRequest, req: Request) -> JS
                 status="error",
                 http_status_code=http_status.HTTP_404_NOT_FOUND,
             )
+        if await agent_inbox_service.get_run_view(conversation_id, user_id, run_id) is None:
+            return business_response(
+                msg="运行不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
         message_id = await agent_inbox_service.enqueue_message(
             conversation_id,
             user_id,
@@ -832,8 +945,10 @@ async def steer(conversation_id: str, request: SteerRequest, req: Request) -> JS
             content,
             queue_type=request.queue_type or "next-turn",
             meta=_normalize_steer_meta(request),
+            run_id=run_id,
         )
-        return business_response(data={"message_id": message_id}, msg="消息已发送")
+        input_view = await agent_inbox_service.get_run_input(conversation_id, user_id, run_id, message_id)
+        return business_response(data=input_view, msg="消息已发送")
     except AgentRunNotActiveError as exc:
         return business_response(
             msg=str(exc),
@@ -844,7 +959,7 @@ async def steer(conversation_id: str, request: SteerRequest, req: Request) -> JS
     except AuthenticationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception:
-        logger.error("运行中追加消息失败: conversation_id=%s", conversation_id, exc_info=True)
+        logger.error("运行中追加消息失败: conversation_id=%s run_id=%s", conversation_id, run_id, exc_info=True)
         return business_response(
             msg="运行中追加消息失败，请稍后重试",
             code=ErrorCode.CHATDATA_STEER_ENQUEUE_FAILED,
@@ -853,121 +968,213 @@ async def steer(conversation_id: str, request: SteerRequest, req: Request) -> JS
         )
 
 
-@router.delete("/{conversation_id}/run")
-async def cancel_active_run(conversation_id: str, req: Request, run_id: str = Query(..., min_length=1)) -> JSONResponse:
-    """停止当前 Agent 执行；未消费的队列消息保留给下一次 completion。"""
+@router.get("/{conversation_id}/runs/{run_id}/inputs")
+async def list_run_inputs(conversation_id: str, run_id: str, req: Request) -> JSONResponse:
+    """列出某个运行排队的输入。"""
     try:
-        user_id, username = _get_current_user_identity(req)
-        expected_agent_id = get_default_agent_id() or ""
-        existing_agent_id = await _get_existing_agent_for_completion(conversation_id, expected_agent_id, user_id)
-        if not expected_agent_id or existing_agent_id != expected_agent_id:
+        user_id, _username = _get_current_user_identity(req)
+        inputs = await agent_inbox_service.list_run_inputs(conversation_id, user_id, run_id)
+        if inputs is None:
             return business_response(
-                msg="对话不存在",
+                msg="运行不存在",
                 code=ErrorCode.CHATDATA_NOT_FOUND,
                 status="error",
                 http_status_code=http_status.HTTP_404_NOT_FOUND,
             )
-        cancelled = await agent_run_runtime.cancel_run(
-            run_id=run_id,
-            conversation_id=conversation_id,
-            user_id=user_id,
-            operator_name=username,
-        )
-        return business_response(data={"cancelled": cancelled}, msg="已停止" if cancelled else "当前没有运行中的任务")
+        return business_response(data={"inputs": inputs}, msg="获取成功")
     except AuthenticationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception:
-        logger.error("停止 Agent 运行失败: conversation_id=%s", conversation_id, exc_info=True)
+        logger.error("读取运行输入失败: conversation_id=%s run_id=%s", conversation_id, run_id, exc_info=True)
         return business_response(
-            msg="停止运行失败，请稍后重试",
-            code=ErrorCode.CHATDATA_AGENT_RUN_CANCEL_FAILED,
+            msg="读取运行输入失败，请稍后重试",
+            code=ErrorCode.CHATDATA_STEER_LIST_FAILED,
             status="error",
             http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
 
-@router.get("/{conversation_id}/pending-question")
-async def get_pending_question(conversation_id: str, req: Request) -> JSONResponse:
-    """读取 checkpoint 中等待当前用户回答的问题。"""
-    try:
-        user_id, _username = _get_current_user_identity(req)
-        question = await agent_inbox_service.get_pending_question(conversation_id, user_id)
-        return business_response(data=question, msg="ok")
-    except AgentRunNotActiveError:
+@router.patch("/{conversation_id}/runs/{run_id}/inputs/{input_id}")
+async def update_run_input(
+    conversation_id: str,
+    run_id: str,
+    input_id: str,
+    request: RunInputUpdateRequest,
+    req: Request,
+) -> JSONResponse:
+    """编辑排队中的运行输入内容或队列类型。"""
+    if request.query is None and request.queue_type is None:
         return business_response(
-            msg="对话不存在",
-            code=ErrorCode.CHATDATA_NOT_FOUND,
+            msg="请提供要修改的内容或队列类型",
+            code=ErrorCode.CHATDATA_REQUIRED_FIELD,
+            status="error",
+            http_status_code=http_status.HTTP_400_BAD_REQUEST,
+        )
+    if request.query is not None and not request.query.strip():
+        return business_response(
+            msg="消息不能为空",
+            code=ErrorCode.CHATDATA_REQUIRED_FIELD,
+            status="error",
+            http_status_code=http_status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        user_id, username = _get_current_user_identity(req)
+        await agent_inbox_service.update_pending_message(
+            conversation_id,
+            user_id,
+            username,
+            input_id,
+            content=request.query,
+            queue_type=request.queue_type,
+            run_id=run_id,
+        )
+        input_view = await agent_inbox_service.get_run_input(conversation_id, user_id, run_id, input_id)
+        if input_view is None:
+            return business_response(
+                msg="队列消息不存在",
+                code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        return business_response(data=input_view, msg="消息已更新")
+    except SteerMessageNotFoundError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND,
             status="error",
             http_status_code=http_status.HTTP_404_NOT_FOUND,
         )
+    except SteerMessageNotPendingError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_PENDING,
+            status="error",
+            http_status_code=http_status.HTTP_409_CONFLICT,
+        )
+    except AgentRunNotActiveError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE,
+            status="error",
+            http_status_code=http_status.HTTP_409_CONFLICT,
+        )
     except AuthenticationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception:
-        logger.error("读取待回答问题失败: conversation_id=%s", conversation_id, exc_info=True)
+        logger.error("编辑队列消息失败: conversation_id=%s input_id=%s", conversation_id, input_id, exc_info=True)
         return business_response(
-            msg="读取待回答问题失败，请稍后重试",
-            code=ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED,
+            msg="编辑队列消息失败，请稍后重试",
+            code=ErrorCode.CHATDATA_STEER_UPDATE_FAILED,
             status="error",
             http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
 
-async def _resume_question(
+@router.delete("/{conversation_id}/runs/{run_id}/inputs/{input_id}")
+async def delete_run_input(conversation_id: str, run_id: str, input_id: str, req: Request) -> JSONResponse:
+    """删除仍在排队等待注入的运行输入。"""
+    try:
+        user_id, username = _get_current_user_identity(req)
+        await agent_inbox_service.cancel_pending_message(
+            conversation_id,
+            user_id,
+            username,
+            input_id,
+            run_id=run_id,
+        )
+        return business_response(data={"id": input_id}, msg="消息已移除")
+    except SteerMessageNotFoundError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND,
+            status="error",
+            http_status_code=http_status.HTTP_404_NOT_FOUND,
+        )
+    except SteerMessageNotPendingError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_PENDING,
+            status="error",
+            http_status_code=http_status.HTTP_409_CONFLICT,
+        )
+    except AgentRunNotActiveError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE,
+            status="error",
+            http_status_code=http_status.HTTP_409_CONFLICT,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error("删除队列消息失败: conversation_id=%s input_id=%s", conversation_id, input_id, exc_info=True)
+        return business_response(
+            msg="删除队列消息失败，请稍后重试",
+            code=ErrorCode.CHATDATA_STEER_CANCEL_FAILED,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+async def _submit_question_answer(
     conversation_id: str,
+    run_id: str,
     question_id: str,
     answer: dict[str, Any],
     req: Request,
-) -> StreamingResponse:
+) -> JSONResponse:
+    """领取待答问题、恢复原运行并返回 run 对象；事件由客户端重新订阅。"""
     user_id, username = _get_current_user_identity(req)
     expected_agent_id = get_default_agent_id() or ""
     existing_agent_id = await _get_existing_agent_for_completion(conversation_id, expected_agent_id, user_id)
     if not expected_agent_id or existing_agent_id != expected_agent_id:
         raise AgentQuestionNotFoundError("待回答问题不存在")
     pending = await agent_inbox_service.get_pending_question(conversation_id, user_id)
-    turn_id = str((pending or {}).get("turn_id") or "")
     pending_run_id = str((pending or {}).get("run_id") or "")
-    if not pending_run_id:
+    if not pending_run_id or pending_run_id != run_id:
         raise AgentQuestionNotFoundError("待回答问题不存在")
     # The interrupt status is written before question_requested/done are
     # published. Wait for the old segment's done event so a different worker
     # cannot start the resume subscription from inside the old segment.
     if not await agent_run_event_service.wait_for_done(pending_run_id):
         raise AgentQuestionNotWaitingError("当前回答仍在收口，请稍后重试")
-    last_event_id = await agent_run_event_service.latest_event_id(pending_run_id)
-    run_id, runtime_context = await agent_inbox_service.claim_question_answer(
+    resume_event_id = await agent_run_event_service.latest_event_id(pending_run_id)
+    claimed_run_id, _runtime_context = await agent_inbox_service.claim_question_answer(
         conversation_id,
         user_id,
         username,
         question_id,
         answer,
+        expected_run_id=run_id,
     )
-    # 延迟导入用于打破对话应用层 -> routers 注册链的循环依赖。
-    from apps.agent_app.agent_service.conversation.agent_stream import resume_chat_data_question_handler
-
-    return await resume_chat_data_question_handler(
+    agent_run_runtime.submit(
+        run_id=claimed_run_id,
         conversation_id=conversation_id,
         user_id=user_id,
-        username=username,
-        run_id=run_id,
-        runtime_context=runtime_context,
-        answer=answer,
-        turn_id=turn_id,
-        last_event_id=last_event_id,
-        request=req,
+        operator_name=username,
     )
+    run_view = await agent_inbox_service.get_run_view(conversation_id, user_id, claimed_run_id)
+    if run_view is None:
+        raise AgentQuestionNotFoundError("待回答问题不存在")
+    response = business_response(data=run_view, msg="问题已提交")
+    # 旧段已发布 done；客户端据此游标继续订阅同一 Run，避免重放旧段事件。
+    response.headers["X-ChatData-Resume-Event-Id"] = resume_event_id
+    return response
 
 
-@router.post("/{conversation_id}/questions/{question_id}/answer", responses=SSE_RESPONSES)
+@router.post("/{conversation_id}/runs/{run_id}/questions/{question_id}/answers")
 async def answer_question(
     conversation_id: str,
+    run_id: str,
     question_id: str,
     request: QuestionAnswerRequest,
     req: Request,
-) -> Response:
-    """原子领取待回答问题并恢复原 LangGraph 运行。"""
+) -> JSONResponse:
+    """原子领取待回答问题并恢复原运行（返回 run 对象，客户端继续订阅事件流）。"""
     try:
-        return await _resume_question(
+        return await _submit_question_answer(
             conversation_id,
+            run_id,
             question_id,
             {"answers": [item.model_dump() for item in request.answers]},
             req,
@@ -996,7 +1203,7 @@ async def answer_question(
     except AuthenticationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception:
-        logger.error("提交问题回答失败: conversation_id=%s", conversation_id, exc_info=True)
+        logger.error("提交问题回答失败: conversation_id=%s run_id=%s", conversation_id, run_id, exc_info=True)
         return business_response(
             msg="提交回答失败，请稍后重试",
             code=ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED,
@@ -1005,11 +1212,17 @@ async def answer_question(
         )
 
 
-@router.post("/{conversation_id}/questions/{question_id}/cancel", responses=SSE_RESPONSES)
-async def cancel_question(conversation_id: str, question_id: str, req: Request) -> Response:
-    """取消当前问题并让 Agent 自行决定如何收尾。"""
+@router.post("/{conversation_id}/runs/{run_id}/questions/{question_id}/cancel")
+async def cancel_question(conversation_id: str, run_id: str, question_id: str, req: Request) -> JSONResponse:
+    """取消当前问题并让 Agent 自行决定如何收尾（返回 run 对象）。"""
     try:
-        return await _resume_question(conversation_id, question_id, {"cancelled": True, "answers": []}, req)
+        return await _submit_question_answer(
+            conversation_id,
+            run_id,
+            question_id,
+            {"cancelled": True, "answers": []},
+            req,
+        )
     except AgentQuestionNotFoundError as exc:
         return business_response(
             msg=str(exc),
@@ -1027,37 +1240,10 @@ async def cancel_question(conversation_id: str, question_id: str, req: Request) 
     except AuthenticationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception:
-        logger.error("取消待回答问题失败: conversation_id=%s", conversation_id, exc_info=True)
+        logger.error("取消待回答问题失败: conversation_id=%s run_id=%s", conversation_id, run_id, exc_info=True)
         return business_response(
             msg="取消问题失败，请稍后重试",
             code=ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED,
-            status="error",
-            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
-
-
-@router.get("/{conversation_id}/run-state")
-@router.get("/{conversation_id}/steer")
-async def list_steer_messages(conversation_id: str, req: Request) -> JSONResponse:
-    """读取当前会话仍在排队的追加消息与运行状态，供前端刷新后恢复展示。"""
-    try:
-        user_id, _username = _get_current_user_identity(req)
-        queue = await agent_inbox_service.list_message_states(conversation_id, user_id)
-        return business_response(data=queue, msg="ok")
-    except AgentRunNotActiveError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE,
-            status="error",
-            http_status_code=http_status.HTTP_409_CONFLICT,
-        )
-    except AuthenticationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except Exception:
-        logger.error("读取队列状态失败: conversation_id=%s", conversation_id, exc_info=True)
-        return business_response(
-            msg="读取队列状态失败，请稍后重试",
-            code=ErrorCode.CHATDATA_STEER_LIST_FAILED,
             status="error",
             http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
@@ -1396,7 +1582,6 @@ async def stream_run_events(
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
                 "X-Accel-Buffering": "no",
-                "X-ChatData-Run-Id": run_id,
             },
         )
     except AuthenticationError as exc:
@@ -1406,117 +1591,6 @@ async def stream_run_events(
         return business_response(
             msg="订阅运行事件失败，请稍后重试",
             code=ErrorCode.CHATDATA_STEER_LIST_FAILED,
-            status="error",
-            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
-
-
-@router.put("/{conversation_id}/steer/{message_id}")
-async def update_steer_message(
-    conversation_id: str,
-    message_id: str,
-    request: SteerMessageUpdateRequest,
-    req: Request,
-) -> JSONResponse:
-    """编辑排队中的追加消息内容或切换队列类型。"""
-    if request.content is None and request.queue_type is None:
-        return business_response(
-            msg="请提供要修改的内容或队列类型",
-            code=ErrorCode.CHATDATA_REQUIRED_FIELD,
-            status="error",
-            http_status_code=http_status.HTTP_400_BAD_REQUEST,
-        )
-    if request.content is not None and not request.content.strip():
-        return business_response(
-            msg="消息不能为空",
-            code=ErrorCode.CHATDATA_REQUIRED_FIELD,
-            status="error",
-            http_status_code=http_status.HTTP_400_BAD_REQUEST,
-        )
-    try:
-        user_id, username = _get_current_user_identity(req)
-        updated = await agent_inbox_service.update_pending_message(
-            conversation_id,
-            user_id,
-            username,
-            message_id,
-            content=request.content,
-            queue_type=request.queue_type,
-        )
-        return business_response(data=updated, msg="消息已更新")
-    except SteerMessageNotFoundError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND,
-            status="error",
-            http_status_code=http_status.HTTP_404_NOT_FOUND,
-        )
-    except SteerMessageNotPendingError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_PENDING,
-            status="error",
-            http_status_code=http_status.HTTP_409_CONFLICT,
-        )
-    except AgentRunNotActiveError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE,
-            status="error",
-            http_status_code=http_status.HTTP_409_CONFLICT,
-        )
-    except AuthenticationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except Exception:
-        logger.error("编辑队列消息失败: conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
-        return business_response(
-            msg="编辑队列消息失败，请稍后重试",
-            code=ErrorCode.CHATDATA_STEER_UPDATE_FAILED,
-            status="error",
-            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
-
-
-@router.delete("/{conversation_id}/steer/{message_id}")
-async def cancel_steer_message(conversation_id: str, message_id: str, req: Request) -> JSONResponse:
-    """删除仍在排队等待注入的追加消息。"""
-    try:
-        user_id, username = _get_current_user_identity(req)
-        await agent_inbox_service.cancel_pending_message(
-            conversation_id,
-            user_id,
-            username,
-            message_id,
-        )
-        return business_response(data={"message_id": message_id}, msg="消息已移除")
-    except SteerMessageNotFoundError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND,
-            status="error",
-            http_status_code=http_status.HTTP_404_NOT_FOUND,
-        )
-    except SteerMessageNotPendingError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_STEER_MESSAGE_NOT_PENDING,
-            status="error",
-            http_status_code=http_status.HTTP_409_CONFLICT,
-        )
-    except AgentRunNotActiveError as exc:
-        return business_response(
-            msg=str(exc),
-            code=ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE,
-            status="error",
-            http_status_code=http_status.HTTP_409_CONFLICT,
-        )
-    except AuthenticationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except Exception:
-        logger.error("删除队列消息失败: conversation_id=%s message_id=%s", conversation_id, message_id, exc_info=True)
-        return business_response(
-            msg="删除队列消息失败，请稍后重试",
-            code=ErrorCode.CHATDATA_STEER_CANCEL_FAILED,
             status="error",
             http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
         )

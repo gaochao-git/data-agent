@@ -470,6 +470,8 @@ class AgentInboxService:
         operator_name: str,
         question_id: str,
         answer: dict[str, Any],
+        *,
+        expected_run_id: str | None = None,
     ) -> tuple[str, dict[str, Any]]:
         async with get_session() as session:
             now = await self._dao.now(session)
@@ -478,6 +480,8 @@ class AgentInboxService:
                 raise AgentQuestionNotFoundError("待回答问题不存在")
             run = await self._dao.get_active_run(session, conversation_id, user_id)
             if run is None:
+                raise AgentQuestionNotFoundError("待回答问题不存在")
+            if expected_run_id and run.run_id != expected_run_id:
                 raise AgentQuestionNotFoundError("待回答问题不存在")
             if run.record_status != RUN_STATUS_WAITING_USER:
                 raise AgentQuestionNotWaitingError("问题已回答或运行已恢复")
@@ -608,6 +612,7 @@ class AgentInboxService:
         content: str,
         queue_type: str = "next-turn",
         meta: dict[str, Any] | None = None,
+        run_id: str | None = None,
     ) -> str:
         if queue_type not in INBOX_QUEUE_TYPES:
             raise ValueError(f"非法队列类型: {queue_type}")
@@ -623,6 +628,8 @@ class AgentInboxService:
             run = await self._reap_expired_run(session, run, now, user_id, operator_name)
             if run is None or run.record_status not in {RUN_STATUS_PENDING, RUN_STATUS_ACTIVE}:
                 raise AgentRunNotActiveError("当前会话没有运行中的任务")
+            if run_id and run.run_id != run_id:
+                raise AgentRunNotActiveError("当前运行不在进行中")
             message_id = uuid4().hex
             session.add(
                 ChatDataAgentInbox(
@@ -867,6 +874,7 @@ class AgentInboxService:
         *,
         content: str | None = None,
         queue_type: str | None = None,
+        run_id: str | None = None,
     ) -> dict[str, str]:
         """编辑仍在等待注入的消息；Run 结束后遗留的 pending 消息也可修改。"""
         if content is not None and not content.strip():
@@ -885,6 +893,8 @@ class AgentInboxService:
                 message_id,
             )
             if message is None:
+                raise SteerMessageNotFoundError("队列消息不存在")
+            if run_id and message.run_id != run_id:
                 raise SteerMessageNotFoundError("队列消息不存在")
             if message.record_status != "pending":
                 raise SteerMessageNotPendingError("消息已进入注入流程，无法修改")
@@ -907,6 +917,8 @@ class AgentInboxService:
         user_id: str,
         operator_name: str,
         message_id: str,
+        *,
+        run_id: str | None = None,
     ) -> None:
         """删除仍在等待注入的消息；Run 结束后遗留的 pending 消息也可删除。"""
         async with get_session() as session:
@@ -922,6 +934,8 @@ class AgentInboxService:
             )
             if message is None:
                 raise SteerMessageNotFoundError("队列消息不存在")
+            if run_id and message.run_id != run_id:
+                raise SteerMessageNotFoundError("队列消息不存在")
             if message.record_status != "pending":
                 raise SteerMessageNotPendingError("消息已进入注入流程，无法删除")
             message.record_status = "cancelled"
@@ -929,54 +943,6 @@ class AgentInboxService:
             message.update_time = now
             message.update_by = user_id
             message.update_by_name = operator_name
-
-    async def list_message_states(
-        self,
-        conversation_id: str,
-        user_id: str,
-    ) -> dict[str, Any]:
-        """读取当前 active run 的完整队列状态，供刷新和断线重连恢复。"""
-        async with get_session() as session:
-            now = await self._dao.now(session)
-            thread = await self._dao.lock_thread(session, conversation_id, user_id)
-            if thread is None:
-                raise AgentRunNotActiveError("会话不存在")
-            active_run = await self._dao.get_active_run(session, conversation_id, user_id)
-            active_run = await self._reap_expired_run(
-                session,
-                active_run,
-                now,
-                user_id,
-                user_id,
-            )
-            latest_run = active_run or await self._dao.get_latest_run(session, conversation_id, user_id)
-            rows = await self._dao.list_run_messages(session, latest_run.run_id) if latest_run else []
-            latest_content = self._load_run_content(latest_run.record_content) if latest_run else {}
-            return {
-                "has_active_run": active_run is not None,
-                "run_id": latest_run.run_id if latest_run else None,
-                "run_status": latest_run.record_status if latest_run else None,
-                "next_run_id": self._next_run_id(latest_content),
-                "turn_id": str(latest_content.get("turn_id") or "") or None,
-                "is_continuation": latest_content.get("run_kind") == "continuation",
-                "history_checkpoint": self._history_checkpoint(
-                    latest_content, latest_run.run_id if latest_run else None
-                ),
-                "messages": [
-                    {
-                        "message_id": row.message_id,
-                        "content": row.record_content,
-                        "queue_type": row.queue_type,
-                        "status": row.record_status,
-                        # 随行引用/附件元数据：前端刷新恢复队列项快照用
-                        "meta": _load_inbox_meta(row.record_meta) or None,
-                        # ISO 格式：前端 new Date() 跨浏览器（含 Safari）均可解析
-                        "create_time": row.create_time.isoformat(),
-                    }
-                    for row in rows
-                    if not _load_inbox_meta(row.record_meta).get("hide_from_ui")
-                ],
-            }
 
     async def get_run_snapshot(
         self,
@@ -989,17 +955,122 @@ class AgentInboxService:
             run = await self._dao.get_run_by_id(session, run_id)
             if run is None or run.conversation_id != conversation_id or run.user_id != user_id:
                 return None
+            content = self._load_run_content(run.record_content)
             return {
                 "run_id": run.run_id,
                 "conversation_id": run.conversation_id,
                 "user_id": run.user_id,
                 "status": run.record_status,
-                "next_run_id": self._next_run_id(self._load_run_content(run.record_content)),
+                "next_run_id": self._next_run_id(content),
                 "history_checkpoint": self._history_checkpoint(
-                    self._load_run_content(run.record_content),
+                    content,
                     run.run_id,
                 ),
             }
+
+    def _run_view(self, run: ChatDataAgentInbox) -> dict[str, Any]:
+        """Run 资源对外的稳定视图；字段口径由路由层统一返回。"""
+        content = self._load_run_content(run.record_content)
+        return {
+            "id": run.run_id,
+            "conversation_id": run.conversation_id,
+            "status": run.record_status,
+            "turn_id": str(content.get("turn_id") or "") or run.run_id,
+            "is_continuation": content.get("run_kind") == "continuation",
+            "next_run_id": self._next_run_id(content),
+            "history_checkpoint": self._history_checkpoint(content, run.run_id),
+            "pending_question": (
+                self._question_response(run) if run.record_status == RUN_STATUS_WAITING_USER else None
+            ),
+            "create_time": run.create_time.strftime("%Y-%m-%d %H:%M:%S") if run.create_time else "",
+            "update_time": run.update_time.strftime("%Y-%m-%d %H:%M:%S") if run.update_time else "",
+        }
+
+    @staticmethod
+    def _input_view(row: ChatDataAgentInbox) -> dict[str, Any]:
+        """运行输入（排队消息）对外的稳定视图。"""
+        return {
+            "id": row.message_id,
+            "run_id": row.run_id,
+            "query": row.record_content,
+            "queue_type": row.queue_type or "",
+            "status": row.record_status,
+            "meta": _load_inbox_meta(row.record_meta) or None,
+            "create_time": row.create_time.isoformat() if row.create_time else "",
+        }
+
+    async def get_run_view(
+        self,
+        conversation_id: str,
+        user_id: str,
+        run_id: str,
+    ) -> dict[str, Any] | None:
+        """读取单个 Run 的资源视图；Run 必须属于当前会话与用户。"""
+        async with get_session() as session:
+            run = await self._dao.get_run_by_id(session, run_id)
+            if run is None or run.conversation_id != conversation_id or run.user_id != user_id:
+                return None
+            if run.record_status in {RUN_STATUS_ACTIVE, RUN_STATUS_CANCELLING, RUN_STATUS_INTERRUPTING}:
+                await self._reap_active_run(session, conversation_id, user_id, run_id=run_id)
+                run = await self._dao.get_run_by_id(session, run_id) or run
+            return self._run_view(run)
+
+    async def list_runs(
+        self,
+        conversation_id: str,
+        user_id: str,
+        *,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        """列出会话最近的 Run（最新在前）。"""
+        async with get_session() as session:
+            # 读取路径保留旧 run-state 的同步兜底：回收租约过期的 active Run。
+            await self._reap_active_run(session, conversation_id, user_id)
+            rows = await self._dao.list_runs(session, conversation_id, user_id, limit=limit)
+            return [self._run_view(row) for row in rows]
+
+    async def _reap_active_run(
+        self,
+        session: AsyncSession,
+        conversation_id: str,
+        user_id: str,
+        *,
+        run_id: str | None = None,
+    ) -> None:
+        """读取 Run 时同步收口租约过期的 active Run。"""
+        active_run = await self._dao.get_active_run(session, conversation_id, user_id)
+        if active_run is None or (run_id and active_run.run_id != run_id):
+            return
+        now = await self._dao.now(session)
+        await self._reap_expired_run(session, active_run, now, user_id, user_id)
+
+    async def list_run_inputs(
+        self,
+        conversation_id: str,
+        user_id: str,
+        run_id: str,
+    ) -> list[dict[str, Any]] | None:
+        """列出某个 Run 的排队输入；Run 不属于当前会话/用户时返回 None。"""
+        async with get_session() as session:
+            run = await self._dao.get_run_by_id(session, run_id)
+            if run is None or run.conversation_id != conversation_id or run.user_id != user_id:
+                return None
+            rows = await self._dao.list_run_messages(session, run_id)
+            return [self._input_view(row) for row in rows if not _load_inbox_meta(row.record_meta).get("hide_from_ui")]
+
+    async def get_run_input(
+        self,
+        conversation_id: str,
+        user_id: str,
+        run_id: str,
+        input_id: str,
+    ) -> dict[str, Any] | None:
+        """读取单条运行输入视图；必须属于指定 Run。"""
+        async with get_session() as session:
+            row = await self._dao.get_message_by_id(session, conversation_id, user_id, input_id)
+            if row is None or row.run_id != run_id:
+                return None
+            return self._input_view(row)
 
     async def _cancel_run(
         self,

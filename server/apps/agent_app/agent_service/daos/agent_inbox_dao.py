@@ -103,6 +103,26 @@ class AgentInboxDao:
         )
         return result.scalar_one_or_none()
 
+    async def list_runs(
+        self,
+        session: AsyncSession,
+        conversation_id: str,
+        user_id: str,
+        limit: int = 10,
+    ) -> list[ChatDataAgentInbox]:
+        result = await session.execute(
+            select(ChatDataAgentInbox)
+            .where(
+                ChatDataAgentInbox.conversation_id == conversation_id,
+                ChatDataAgentInbox.user_id == user_id,
+                ChatDataAgentInbox.record_type == "run",
+                ChatDataAgentInbox.delete_flag == 0,
+            )
+            .order_by(ChatDataAgentInbox.id.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
     async def claim_messages(
         self,
         session: AsyncSession,

@@ -1,4 +1,4 @@
-"""Agent 对话 completion handler 与 SSE 运行流。
+"""Agent 对话运行启动与 SSE 运行流。
 
 本模块是对话应用层的一轮执行编排入口：运行准备、SSE 事件转发、Run 生命周期
 回调与 completion 处理；业务持久化与运行编排直接调用智能体域权威服务。
@@ -14,7 +14,6 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import Request
-from fastapi.responses import StreamingResponse
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -174,7 +173,6 @@ from apps.agent_app.agent_service.run.message_compose import (
     select_vision_attachments,
 )
 from apps.agent_app.agent_service.run.run_context import RunSource, build_run_context
-from apps.agent_app.agent_service.run.sse_heartbeat import stream_sse_with_heartbeat
 from apps.agent_app.agent_service.run.user_message_suffixes import (
     document_annotations_suffix as _document_annotations_suffix,
 )
@@ -1859,20 +1857,20 @@ def _resolve_client_timestamp_ms(raw: int | None, *, now_ms: int, max_skew_ms: i
     return int(raw)
 
 
-async def sql_completion_handler(
+async def start_chat_data_run(
     conversation_id: str,
     query: str,
     options: dict[str, Any] | None = None,
     user_id: str = "system",
     username: str | None = None,
-    request: Request | None = None,
     file_ids: list[str] | None = None,
     queued_message_id: str | None = None,
     preserve_queued_messages: bool = False,
     client_timestamp_ms: int | None = None,
-) -> StreamingResponse:
-    """
-    Agent 对话 completion 处理器。
+) -> str:
+    """启动一次 ChatData 运行并返回 run_id。
+
+    只负责创建 run 并提交后台执行；事件由 ``GET .../runs/{run_id}/events`` 单独订阅。
     """
     # TTFT 观测：本函数是「HTTP 入口 → 后台 run 启动」盲区的主要耗时段
     # （start_run 的 adopt/落库 + 提交调度），此前零日志、波动 2~6s 无法归因。
@@ -1911,12 +1909,10 @@ async def sql_completion_handler(
     )
 
     logger.info(
-        "ChatData 阶段耗时: conversation_id=%s phase=completion.start_run elapsed_ms=%d total_ms=%d",
+        "ChatData 阶段耗时: conversation_id=%s phase=start_run.run_started elapsed_ms=%d",
         conversation_id,
         int((time.perf_counter() - handler_started_at) * 1000),
-        int((time.perf_counter() - handler_started_at) * 1000),
     )
-
     agent_run_runtime.submit(
         run_id=run_id,
         conversation_id=conversation_id,
@@ -1924,74 +1920,8 @@ async def sql_completion_handler(
         operator_name=username or "",
     )
     logger.info(
-        "ChatData 阶段耗时: conversation_id=%s phase=completion.handler_done elapsed_ms=%d total_ms=%d",
+        "ChatData 阶段耗时: conversation_id=%s phase=start_run.submitted elapsed_ms=%d",
         conversation_id,
         int((time.perf_counter() - handler_started_at) * 1000),
-        int((time.perf_counter() - handler_started_at) * 1000),
     )
-    return StreamingResponse(
-        _stream_run_events(run_id, request=request),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-            "X-ChatData-Run-Id": run_id,
-        },
-    )
-
-
-def _stream_run_events(
-    run_id: str,
-    last_event_id: str = "0-0",
-    request: Request | None = None,
-) -> AsyncIterator[str]:
-    return stream_sse_with_heartbeat(
-        agent_run_event_service.stream(
-            run_id=run_id,
-            last_event_id=last_event_id,
-            is_disconnected=request.is_disconnected if request else None,
-        ),
-        is_disconnected=request.is_disconnected if request else None,
-    )
-
-
-async def resume_chat_data_question_handler(
-    *,
-    conversation_id: str,
-    user_id: str,
-    username: str,
-    run_id: str,
-    runtime_context: dict[str, Any],
-    answer: dict[str, Any],
-    turn_id: str,
-    last_event_id: str,
-    request: Request | None,
-) -> StreamingResponse:
-    """Queue a checkpoint resume and subscribe to its durable Run events."""
-    _ = runtime_context, answer, turn_id
-
-    async def resumed_event_stream() -> AsyncIterator[str]:
-        agent_run_runtime.submit(
-            run_id=run_id,
-            conversation_id=conversation_id,
-            user_id=user_id,
-            operator_name=username,
-        )
-        async for event in _stream_run_events(
-            run_id,
-            last_event_id=last_event_id,
-            request=request,
-        ):
-            yield event
-
-    return StreamingResponse(
-        resumed_event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-            "X-ChatData-Run-Id": run_id,
-        },
-    )
+    return run_id

@@ -120,10 +120,12 @@ ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯�
 index.vue
   -> conversation/Conversation.vue
   -> composables/useSqlGenerator.ts
-  -> api/index.ts: streamCompletion()
-  -> POST /agents/api/chatdata/conversations/{conversation_id}/completion
-  -> apps/agent_app/routers/runtime/conversations.py: completion()
-  -> agent_app/agent_service/conversation/agent_stream.py: sql_completion_handler()
+  -> api/index.ts: startRun()
+  -> POST /agents/api/chatdata/conversations/{conversation_id}/runs
+  -> apps/agent_app/routers/runtime/conversations.py: create_run()
+  -> agent_app/agent_service/conversation/agent_stream.py: start_chat_data_run()
+  -> api/index.ts: streamRunEvents()
+  -> GET /agents/api/chatdata/conversations/{conversation_id}/runs/{run_id}/events
   -> agent_app/agent_core/data_agent.py
   -> 内置工具 semantic_query_tool（action=execute_query，项目绑定数据源组时装配）
   -> services/project_capabilities/semantic_query_tool.py
@@ -160,7 +162,7 @@ DSL 模式为默认主链路：`NL -> DSL -> semantic_query_tool(action="execute
 
 执行模式：
 
-- 前端只发起 `streamCompletion()` SSE，不拿 `task_id` 轮询。
+- 前端通过 `POST .../runs` 创建运行并订阅 `GET .../runs/{run_id}/events` SSE，不拿 `task_id` 轮询。
 - 内置工具的查询动作与遗留 MCP 的 `query_dsl` / `query_sql` 都调用同一套 query action，内部执行 `query_runtime.execute_agent_sql()`，会创建 `query_task` 和 `query_execution` 记录用于历史、审计和结果落库。
 - SQL 执行在当前工具调用内等待完成，结果通过结构化 JSON 工具结果回到智能体和 SSE 流。
 - 如果任务记录或执行明细创建失败，当前 SQL 工具调用直接失败，不再绕过任务审计降级查询；智能问数的用户交互主口径仍是“对话流内同步等待工具结果”。

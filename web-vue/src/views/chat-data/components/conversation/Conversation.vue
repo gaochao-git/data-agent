@@ -17,7 +17,7 @@ import { groupSubagentTaskSessions, isSubagentTaskActive, useSubagentTasks, type
 import { useBackgroundRunWakeup } from '../../composables/useBackgroundRunWakeup'
 import { toDocumentAnnotationRequests, useDocumentAnnotations } from '../../composables/useDocumentAnnotations'
 import { useSseReconnect } from '../../composables/useSseReconnect'
-import { answerUserQuestion, cancelConversationRun, cancelSteerMessage, cancelUserQuestion, createDashboardFromSpec, deleteUploadedFile, getConversationWorkspaceFileContent, getConversationWorkspaceFiles, getConversationWorkspaceRawFile, getPendingUserQuestion, importConversationWorkspaceSkill, getRunState, steerConversation, streamRunEvents, updateSteerMessage, uploadFile } from '../../api'
+import { answerRunQuestion, cancelRun, cancelRunQuestion, createDashboardFromSpec, createRunInput, deleteRunInput, deleteUploadedFile, getConversationWorkspaceFileContent, getConversationWorkspaceFiles, getConversationWorkspaceRawFile, importConversationWorkspaceSkill, listRunInputs, listRuns, streamRunEvents, updateRunInput, uploadFile } from '../../api'
 import type { Dashboard } from '../../api/dashboard'
 import { settleUploadedPlaceholder, type PendingFile } from '../../utils/pendingFiles'
 import QuickQueries, { type FallbackQuery } from '../QuickQueries.vue'
@@ -136,6 +136,7 @@ const steerActionBusy = ref(false)
 const hasActiveRun = ref(false)
 /** Run 活跃状态的合法取值：与 runStatusChanged emit 的契约保持一致。 */
 type RunActiveStatus = 'pending' | 'active' | 'cancelling' | 'interrupting' | 'waiting_user'
+const ACTIVE_RUN_STATUSES = new Set<RunActiveStatus>(['pending', 'active', 'cancelling', 'interrupting', 'waiting_user'])
 const activeRunStatus = ref<RunActiveStatus | null>(null)
 const activeRunTurnId = ref<string | null>(null)
 const activeRunIsContinuation = ref(false)
@@ -186,7 +187,7 @@ const admitPendingMessages = (messageIds: string[]) => {
 }
 /**
  * done 已经代表后端完成了当前 Run 的收口。这里仅同步本地 UI，不能再用
- * GET /steer 重新确认同一个终态；下一轮由 done.next_run_id 直接订阅。
+ * 运行快照重新确认同一个终态；下一轮由 done.next_run_id 直接订阅。
  */
 const applyRunDoneState = (
   conversationId: string,
@@ -227,6 +228,10 @@ const applyRunDoneState = (
   if (status === 'finished' && nextRunId) {
     hasActiveRun.value = true
     activeRunId.value = nextRunId
+    // continuation 在同一事务里接管了所有 pending 输入，队列项归属同步到新 Run。
+    pendingSteerMessages.value = pendingSteerMessages.value.map(item => (
+      item.messageId ? { ...item, runId: nextRunId } : item
+    ))
     activeRunStatus.value = 'pending'
     activeRunTurnId.value = null
     activeRunIsContinuation.value = true
@@ -278,13 +283,14 @@ const restorePendingSteerQueue = async (options?: {
   const conversationId = localConversationId.value || props.conversationId
   if (!conversationId) return
   try {
-    const response = await getRunState(conversationId)
-    const serverMessages = response.data?.messages ?? []
-    hasActiveRun.value = Boolean(response.data?.has_active_run)
-    activeRunId.value = response.data?.run_id || null
-    activeRunStatus.value = (response.data?.run_status ?? null) as RunActiveStatus | null
-    activeRunTurnId.value = response.data?.turn_id || null
-    activeRunIsContinuation.value = Boolean(response.data?.is_continuation)
+    const runsResponse = await listRuns(conversationId, 1)
+    const latestRun = runsResponse.data?.runs?.[0] || null
+    const isActive = Boolean(latestRun && ACTIVE_RUN_STATUSES.has(latestRun.status as RunActiveStatus))
+    hasActiveRun.value = isActive
+    activeRunId.value = latestRun?.id || null
+    activeRunStatus.value = (latestRun?.status ?? null) as RunActiveStatus | null
+    activeRunTurnId.value = latestRun?.turn_id || null
+    activeRunIsContinuation.value = Boolean(latestRun?.is_continuation)
     emit(
       'runStatusChanged',
       conversationId,
@@ -292,7 +298,7 @@ const restorePendingSteerQueue = async (options?: {
     )
     if (activeRunId.value) {
       if (activeRunResumeRunId.value !== activeRunId.value || !options?.preserveResumeCursor) {
-        activeRunEventId.value = response.data?.history_checkpoint?.stream_id || '0-0'
+        activeRunEventId.value = latestRun?.history_checkpoint?.stream_id || '0-0'
         activeRunResumeRunId.value = activeRunId.value
       }
       if (activeRunTurnId.value && activeRunResumeRunId.value === activeRunId.value && activeRunEventId.value === '0-0') {
@@ -306,6 +312,18 @@ const restorePendingSteerQueue = async (options?: {
       activeRunResumeRunId.value = null
       activeRunTurnId.value = null
     }
+    const inputsResponse = activeRunId.value
+      ? await listRunInputs(conversationId, activeRunId.value)
+      : null
+    const serverMessages = (inputsResponse?.data?.inputs ?? []).map(input => ({
+      message_id: input.id,
+      run_id: input.run_id,
+      content: input.query,
+      queue_type: input.queue_type,
+      status: input.status,
+      meta: input.meta,
+      create_time: input.create_time,
+    }))
     const persistedMessageIds = new Set(messages.value.filter(item => item.role === 'user').map(item => item.id))
     const reconciled = reconcileInboxSnapshot(
       pendingSteerMessages.value,
@@ -316,7 +334,7 @@ const restorePendingSteerQueue = async (options?: {
     pendingSteerMessages.value = reconciled.queue
     admitPendingMessages(reconciled.admittedMessageIds)
     reconcileOwnedRunMarker(conversationId)
-    const terminalStatus = response.data?.run_status
+    const terminalStatus = latestRun?.status
     if (
       options?.applyTerminal
       && !hasActiveRun.value
@@ -326,8 +344,8 @@ const restorePendingSteerQueue = async (options?: {
       applyRunDoneState(
         conversationId,
         terminalStatus as RunDoneStatus,
-        response.data?.next_run_id || null,
-        response.data?.run_id || null,
+        latestRun?.next_run_id || null,
+        latestRun?.id || null,
       )
     }
   } catch {
@@ -341,8 +359,8 @@ const restorePendingUserQuestion = async () => {
   const conversationId = localConversationId.value || props.conversationId
   if (!conversationId) return
   try {
-    const response = await getPendingUserQuestion(conversationId)
-    pendingUserQuestion.value = response.data || null
+    const runsResponse = await listRuns(conversationId, 1)
+    pendingUserQuestion.value = runsResponse.data?.runs?.[0]?.pending_question || null
     if (pendingUserQuestion.value && !activeAssistantMessageId.value) {
       const lastAssistant = [...messages.value].reverse().find(item => item.role === 'assistant')
       if (lastAssistant) activeAssistantMessageId.value = lastAssistant.id
@@ -368,6 +386,7 @@ const recoverInterruptedPageRun = async () => {
       appendUserMessage: false,
       preserveAssistant: !activeRunIsContinuation.value,
       elapsedSeedMs,
+      resumeRunId: runId,
     responseFactory: signal => streamRunEvents(
       conversationId,
       runId,
@@ -377,7 +396,7 @@ const recoverInterruptedPageRun = async () => {
   })
 }
 /**
- * 自动重连只做 SSE 重订阅：已有 run_id/last_event_id 时不再查 /steer，
+ * 自动重连只做 SSE 重订阅：已有 run_id/last_event_id 时不再查运行快照，
  * 避免断流期间每次重试都走恢复快照。缺少运行信息时才回退到页面恢复入口。
  */
 const resubscribeActiveRun = async () => {
@@ -394,6 +413,7 @@ const resubscribeActiveRun = async () => {
     appendUserMessage: false,
     preserveAssistant: !activeRunIsContinuation.value,
     elapsedSeedMs,
+    resumeRunId: runId,
     responseFactory: signal => streamRunEvents(conversationId, runId, activeRunEventId.value, signal),
   })
 }
@@ -452,9 +472,10 @@ const startSteerRestorePolling = () => {
     restorePendingSteerQueue({ restartPolling: false, applyTerminal: true })
   }, 5000)
 }
-const saveEditSteerMessage = async (item: { messageId?: string; content: string }) => {
+const saveEditSteerMessage = async (item: { messageId?: string; runId?: string; content: string }) => {
   const conversationId = localConversationId.value || props.conversationId
-  if (!item.messageId || !conversationId || steerActionBusy.value) return
+  const runId = item.runId || activeRunId.value
+  if (!item.messageId || !conversationId || !runId || steerActionBusy.value) return
   const draft = editingSteerDraft.value.trim()
   if (!draft) {
     ElMessage.warning('消息内容不能为空')
@@ -462,8 +483,8 @@ const saveEditSteerMessage = async (item: { messageId?: string; content: string 
   }
   steerActionBusy.value = true
   try {
-    const response = await updateSteerMessage(conversationId, item.messageId, { content: draft })
-    if (response.data?.content) item.content = response.data.content
+    const response = await updateRunInput(conversationId, runId, item.messageId, { query: draft })
+    if (response.data?.query) item.content = response.data.query
     editingSteerId.value = null
     ElMessage.success('消息已更新')
   } catch (error) {
@@ -477,13 +498,14 @@ const cancelEditSteer = () => {
   editingSteerId.value = null
   editingSteerDraft.value = ''
 }
-const toggleSteerMessageQueueType = async (item: { messageId?: string; queueType: InboxQueueType }) => {
+const toggleSteerMessageQueueType = async (item: { messageId?: string; runId?: string; queueType: InboxQueueType }) => {
   const conversationId = localConversationId.value || props.conversationId
-  if (!item.messageId || !conversationId || steerActionBusy.value) return
+  const runId = item.runId || activeRunId.value
+  if (!item.messageId || !conversationId || !runId || steerActionBusy.value) return
   const nextType = item.queueType === 'next-step' ? 'next-turn' : 'next-step'
   steerActionBusy.value = true
   try {
-    const response = await updateSteerMessage(conversationId, item.messageId, { queueType: nextType })
+    const response = await updateRunInput(conversationId, runId, item.messageId, { queueType: nextType })
     if (response.data?.queue_type) item.queueType = response.data.queue_type
     ElMessage.success(nextType === 'next-step' ? '已切换为立即插入' : '已切换为下一轮处理')
   } catch (error) {
@@ -492,16 +514,18 @@ const toggleSteerMessageQueueType = async (item: { messageId?: string; queueType
     steerActionBusy.value = false
   }
 }
-const removePendingSteerMessage = async (item: { clientId: string; messageId?: string }) => {
+const removePendingSteerMessage = async (item: { clientId: string; messageId?: string; runId?: string }) => {
   const conversationId = localConversationId.value || props.conversationId
   if (steerActionBusy.value || !conversationId) return
   if (!item.messageId) {
     pendingSteerMessages.value = pendingSteerMessages.value.filter(entry => entry.clientId !== item.clientId)
     return
   }
+  const runId = item.runId || activeRunId.value
+  if (!runId) return
   steerActionBusy.value = true
   try {
-    await cancelSteerMessage(conversationId, item.messageId)
+    await deleteRunInput(conversationId, runId, item.messageId)
     pendingSteerMessages.value = pendingSteerMessages.value.filter(entry => entry.clientId !== item.clientId)
     if (editingSteerId.value === item.messageId) cancelEditSteer()
   } catch (error) {
@@ -727,6 +751,8 @@ type AnalysisSubmitOptions = {
   /** 恢复场景的「用时」起点种子（服务端盖章的 run 点击时刻，毫秒）；未传时从本地当下起算。 */
   elapsedSeedMs?: number
   responseFactory?: (signal: AbortSignal) => Promise<Response>
+  /** 已存在运行的事件订阅（恢复/续跑/问答恢复）：让 useSqlGenerator 触发 onRunStarted，恢复重连看门狗。 */
+  resumeRunId?: string
   preserveAssistant?: boolean
   interruptedQuestion?: PendingUserQuestion
   autoResumeQueuedRun?: boolean
@@ -2420,6 +2446,7 @@ const submitAnalysisQuery = async (
           emit('runStatusChanged', resolvedConversationId, 'active')
         },
         responseFactory: options.responseFactory,
+        resumeRunId: options.resumeRunId,
         onRunEvent: (eventId) => {
           if (eventId) activeRunEventId.value = eventId
         },
@@ -2468,6 +2495,7 @@ const submitAnalysisQuery = async (
         await submitAnalysisQuery('', {
           appendUserMessage: false,
           preserveAssistant: false,
+          resumeRunId: nextRunId,
           responseFactory: signal => streamRunEvents(
             conversationIdForNextRun,
             nextRunId,
@@ -2486,20 +2514,40 @@ const resumePendingQuestion = async (answers?: UserQuestionAnswer[], cancelled =
   if (!question || !conversationId || isSubmittingQuestion.value || isGenerating.value) return
   isSubmittingQuestion.value = true
   pendingUserQuestion.value = null
-  // 恢复流不带新 run 头、不会触发 onRunStarted；先切 active，否则答完题仍被 waiting_user 拦截发送/队列
+  // 先切 active，避免答题请求返回前仍被 waiting_user 拦截；onRunStarted 由 resumeRunId 恢复。
   hasActiveRun.value = true; activeRunStatus.value = 'active'; emit('runStatusChanged', conversationId, 'active')
   const resumeAssistant = activeAssistantMessageId.value
     ? messages.value.find(item => item.id === activeAssistantMessageId.value && item.role === 'assistant')
     : [...messages.value].reverse().find(item => item.role === 'assistant')
   try {
+    let runId = question.run_id || activeRunId.value || ''
+    if (!runId) {
+      // SSE/恢复场景未带回 run_id 时先取一次服务端最新运行，避免把 turn_id 误当 run_id。
+      await restorePendingSteerQueue({ restartPolling: false, preserveResumeCursor: true })
+      runId = question.run_id || activeRunId.value || ''
+    }
+    if (runId) activeRunId.value = runId
     await submitAnalysisQuery('', {
       appendUserMessage: false,
       assistantMessageId: resumeAssistant?.id,
       preserveAssistant: true,
       interruptedQuestion: question,
-      responseFactory: signal => cancelled
-        ? cancelUserQuestion(conversationId, question.question_id, signal)
-        : answerUserQuestion(conversationId, question.question_id, answers || [], signal),
+      resumeRunId: runId || undefined,
+      responseFactory: async (signal) => {
+        // 问答恢复保持同一 run：先领取答案，再按当前游标订阅事件。
+        if (!runId) throw new Error('缺少运行 ID，无法提交回答')
+        const answerResponse = cancelled
+          ? await cancelRunQuestion(conversationId, runId, question.question_id, signal)
+          : await answerRunQuestion(conversationId, runId, question.question_id, answers || [], signal)
+        // 提交失败时交回 useSqlGenerator 统一解析错误，保持问答失败的单点提示。
+        if (!answerResponse.ok) return answerResponse
+        // 释放 JSON 响应体，后续只消费事件流。
+        await answerResponse.json().catch(() => undefined)
+        // 后端领取答案时已等待旧段 done；从它返回的游标继续订阅，避免重放旧段。
+        const resumeEventId = answerResponse.headers.get('X-ChatData-Resume-Event-Id') || activeRunEventId.value
+        activeRunEventId.value = resumeEventId
+        return streamRunEvents(conversationId, runId, resumeEventId, signal)
+      },
     })
   } finally {
     isSubmittingQuestion.value = false
@@ -2566,6 +2614,16 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
     const query = input.value.trim()
     const conversationId = localConversationId.value || props.conversationId
     if (!query || !conversationId || isSteering.value) return
+    let runId = activeRunId.value
+    if (!runId) {
+      // 运行启动响应尚未回填 activeRunId：先取服务端最新运行，避免入队到空 run。
+      await restorePendingSteerQueue({ restartPolling: false, preserveResumeCursor: true })
+      runId = activeRunId.value
+    }
+    if (!runId) {
+      ElMessage.info('当前任务正在启动，请稍后再发送')
+      return
+    }
     const temporaryId = `steer-${Date.now()}`
     // 入队瞬间捕获随行快照：执行时间点与入队时间点之间输入框状态可能已变化，
     // 引用/附件必须随消息走（服务端存引用，续跑执行时统一校验解析）。
@@ -2580,6 +2638,7 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
     const bakedQuery = buildSkillRequestText(query, queuedSkillNames)
     pendingSteerMessages.value.push({
       clientId: temporaryId,
+      runId,
       content: bakedQuery,
       queueType: 'next-turn',
       status: 'submitting',
@@ -2591,14 +2650,15 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
     input.value = ''
     isSteering.value = true
     try {
-      const response = await steerConversation(conversationId, bakedQuery, 'next-turn', {
+      const response = await createRunInput(conversationId, runId, bakedQuery, 'next-turn', {
         file_selections: mentionFileSelectionsSnapshot,
         quoted_snippets: queuedQuotedSnippets.length > 0 ? queuedQuotedSnippets : undefined,
         file_ids: queuedFileIds,
       })
       const queuedMessage = pendingSteerMessages.value.find(item => item.clientId === temporaryId)
-      if (queuedMessage && response.data?.message_id) {
-        queuedMessage.messageId = response.data.message_id
+      if (queuedMessage && response.data?.id) {
+        queuedMessage.messageId = response.data.id
+        queuedMessage.runId = response.data.run_id || runId
         queuedMessage.status = 'pending'
         if (admittedInboxMessageIds.value.has(queuedMessage.messageId)) {
           admitPendingMessages([queuedMessage.messageId])
@@ -2761,14 +2821,14 @@ const handleStop = async () => {
   }
   // 立刻断开本地 SSE：后端取消可能散落在另一个 worker，还要等心跳/工具边界，
   // 若继续等 done 事件，用户会看到 token 继续滚动，误以为停止无效。
-  // 后端状态仍以 DELETE 响应 + 服务端快照为准，本地只是先冻结画面。
+  // 后端状态仍以 cancel 接口响应 + 服务端快照为准，本地只是先冻结画面。
   stopGeneration()
   // 主动 abort 后 useSqlGenerator 的 finally 会再置一次；这里同步收掉，
-  // 避免「run header 未到 + abort 异常路径」时停止按钮一直停留。
+  // 避免「run 启动响应未到 + abort 异常路径」时停止按钮一直停留。
   isGenerating.value = false
   finishStreamingMessages()
   finalizeUnfinishedToolCalls('error', '已停止')
-  // 首包之前 run header 还没到：没有 runId 可取消，直接收回本地请求即可。
+  // 首包之前 run 启动响应还没到：没有 runId 可取消，直接收回本地请求即可。
   // 否则「点了停止但 activeRunId 为空 → 直接 return」会让按钮完全没反应。
   if (!runId) {
     applyRunDoneState(conversationId, 'cancelled', null, null)
@@ -2776,8 +2836,9 @@ const handleStop = async () => {
     return
   }
   try {
-    const response = await cancelConversationRun(conversationId, runId)
-    if (!response.data?.cancelled) {
+    const response = await cancelRun(conversationId, runId)
+    const cancelStatus = response.data?.status
+    if (cancelStatus !== 'cancelling' && cancelStatus !== 'cancelled') {
       // 后端明确说没有运行中任务：以服务端快照恢复真实状态（同时回滚乐观置位）
       await restorePendingSteerQueue({ restartPolling: false, applyTerminal: true })
       isStoppingRun.value = false

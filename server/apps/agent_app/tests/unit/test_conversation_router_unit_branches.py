@@ -44,6 +44,27 @@ def router_state(monkeypatch):
         }
     )
 
+    async def fake_run_view(conversation_id, user_id, run_id):
+        return {
+            "id": run_id,
+            "conversation_id": conversation_id,
+            "status": "pending",
+            "turn_id": run_id,
+            "is_continuation": False,
+            "next_run_id": None,
+            "history_checkpoint": None,
+            "pending_question": None,
+            "create_time": "",
+            "update_time": "",
+        }
+
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", fake_run_view)
+
+    async def fake_latest_event_id(_run_id):
+        return "7-0"
+
+    monkeypatch.setattr(conversation_router.agent_run_event_service, "latest_event_id", fake_latest_event_id)
+
     yield user
 
     conversation_router._agent_configs.clear()
@@ -309,7 +330,7 @@ async def test_conversation_crud_routes_success_and_errors(router_state, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_completion_route_validates_ownership_and_injects_supported_kwargs(router_state, monkeypatch):
+async def test_create_run_route_validates_ownership_and_injects_supported_kwargs(router_state, monkeypatch):
     request = FakeRequest()
 
     async def fake_get_agent_id(conversation_id, user_id=None):
@@ -341,55 +362,57 @@ async def test_completion_route_validates_ownership_and_injects_supported_kwargs
                 "request": request,
             }
         )
-        return {"streamed": True}
+        return "run-1"
 
     conversation_router._completion_handlers["agent_a"] = handler
-    response = await conversation_router.completion(
-        "owned",
-        conversation_router.CompletionRequest(agent_id="agent_a", query="hello", options={"x": 1}, file_ids=["f1"]),
-        request,
+    response = payload(
+        await conversation_router.create_run(
+            "owned",
+            conversation_router.StartRunRequest(agent_id="agent_a", query="hello", options={"x": 1}, file_ids=["f1"]),
+            request,
+        )
     )
-    assert response == {"streamed": True}
+    assert response["data"]["id"] == "run-1"
     assert calls[-1]["file_ids"] == ["f1"]
     assert calls[-1]["username"] == "用户一"
     assert calls[-1]["request"] is request
 
     assert (
         payload(
-            await conversation_router.completion(
-                "", conversation_router.CompletionRequest(agent_id="agent_a", query="hello"), request
+            await conversation_router.create_run(
+                "", conversation_router.StartRunRequest(agent_id="agent_a", query="hello"), request
             )
         )["code"]
         == ErrorCode.CHATDATA_BAD_REQUEST
     )
     assert (
         payload(
-            await conversation_router.completion(
-                "owned", conversation_router.CompletionRequest(agent_id="agent_a", query=""), request
+            await conversation_router.create_run(
+                "owned", conversation_router.StartRunRequest(agent_id="agent_a", query=""), request
             )
         )["code"]
         == ErrorCode.CHATDATA_REQUIRED_FIELD
     )
     assert (
         payload(
-            await conversation_router.completion(
-                "other-owned", conversation_router.CompletionRequest(agent_id="agent_a", query="hello"), request
+            await conversation_router.create_run(
+                "other-owned", conversation_router.StartRunRequest(agent_id="agent_a", query="hello"), request
             )
         )["code"]
         == ErrorCode.CHATDATA_NOT_FOUND
     )
     assert (
         payload(
-            await conversation_router.completion(
-                "unowned", conversation_router.CompletionRequest(agent_id="agent_a", query="hello"), request
+            await conversation_router.create_run(
+                "unowned", conversation_router.StartRunRequest(agent_id="agent_a", query="hello"), request
             )
         )["code"]
         == ErrorCode.CHATDATA_NOT_FOUND
     )
     assert (
         payload(
-            await conversation_router.completion(
-                "new", conversation_router.CompletionRequest(agent_id="missing", query="hello"), request
+            await conversation_router.create_run(
+                "new", conversation_router.StartRunRequest(agent_id="missing", query="hello"), request
             )
         )["code"]
         == ErrorCode.CHATDATA_UNKNOWN_AGENT
@@ -418,20 +441,22 @@ async def test_completion_route_validates_ownership_and_injects_supported_kwargs
                 "user_id": user_id,
             }
         )
-        return {"streamed": True}
+        return "run-1"
 
     conversation_router._completion_handlers["agent_a"] = queue_handler
-    response = await conversation_router.completion(
-        "owned",
-        conversation_router.CompletionRequest(
-            agent_id="agent_a",
-            query="",
-            queued_message_id="msg-1",
-            preserve_queued_messages=True,
-        ),
-        request,
+    response = payload(
+        await conversation_router.create_run(
+            "owned",
+            conversation_router.StartRunRequest(
+                agent_id="agent_a",
+                query="",
+                queued_message_id="msg-1",
+                preserve_queued_messages=True,
+            ),
+            request,
+        )
     )
-    assert response == {"streamed": True}
+    assert response["data"]["id"] == "run-1"
     assert queue_calls[-1] == {
         "conversation_id": "owned",
         "query": "",
@@ -440,9 +465,43 @@ async def test_completion_route_validates_ownership_and_injects_supported_kwargs
         "user_id": "u1",
     }
 
+    async def queue_not_found(**_kwargs):
+        raise conversation_router.SteerMessageNotFoundError("队列消息不存在")
+
+    conversation_router._completion_handlers["agent_a"] = queue_not_found
+    response = payload(
+        await conversation_router.create_run(
+            "owned",
+            conversation_router.StartRunRequest(
+                agent_id="agent_a",
+                query="",
+                queued_message_id="missing",
+            ),
+            request,
+        )
+    )
+    assert response["code"] == ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND
+
+    async def queue_not_pending(**_kwargs):
+        raise conversation_router.SteerMessageNotPendingError("消息已进入处理流程")
+
+    conversation_router._completion_handlers["agent_a"] = queue_not_pending
+    response = payload(
+        await conversation_router.create_run(
+            "owned",
+            conversation_router.StartRunRequest(
+                agent_id="agent_a",
+                query="",
+                queued_message_id="msg-2",
+            ),
+            request,
+        )
+    )
+    assert response["code"] == ErrorCode.CHATDATA_STEER_MESSAGE_NOT_PENDING
+
 
 @pytest.mark.asyncio
-async def test_completion_route_binds_datasource_and_rejects_mismatch(router_state, monkeypatch):
+async def test_create_run_binds_datasource_and_rejects_mismatch(router_state, monkeypatch):
     request = FakeRequest()
     created = []
     handler_options = []
@@ -459,34 +518,38 @@ async def test_completion_route_binds_datasource_and_rejects_mismatch(router_sta
 
     async def handler(**kwargs):
         handler_options.append(kwargs["options"])
-        return {"streamed": True}
+        return "run-1"
 
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", no_existing_conversation)
     monkeypatch.setattr(conversation_router.conversation, "get_or_create_conversation", create_conversation)
     monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
     conversation_router._completion_handlers["agent_a"] = handler
 
-    response = await conversation_router.completion(
-        "conv",
-        conversation_router.CompletionRequest(agent_id="agent_a", query="hello", options={"datasource_id": "ds_a"}),
-        request,
+    response = payload(
+        await conversation_router.create_run(
+            "conv",
+            conversation_router.StartRunRequest(agent_id="agent_a", query="hello", options={"datasource_id": "ds_a"}),
+            request,
+        )
     )
-    assert response == {"streamed": True}
+    assert response["data"]["id"] == "run-1"
     assert created == [("agent_a", "conv", "u1")]
     assert handler_options[-1]["datasource_id"] == "ds_a"
 
-    restored = await conversation_router.completion(
-        "conv",
-        conversation_router.CompletionRequest(agent_id="agent_a", query="continue"),
-        request,
+    restored = payload(
+        await conversation_router.create_run(
+            "conv",
+            conversation_router.StartRunRequest(agent_id="agent_a", query="continue"),
+            request,
+        )
     )
-    assert restored == {"streamed": True}
+    assert restored["data"]["id"] == "run-1"
     assert "datasource_id" not in handler_options[-1]
 
     rejected = payload(
-        await conversation_router.completion(
+        await conversation_router.create_run(
             "conv",
-            conversation_router.CompletionRequest(agent_id="agent_a", query="hello", options={"datasource_id": "ds_b"}),
+            conversation_router.StartRunRequest(agent_id="agent_a", query="hello", options={"datasource_id": "ds_b"}),
             request,
         )
     )
@@ -683,8 +746,8 @@ async def test_router_additional_error_branches(router_state, monkeypatch):
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent)
     assert (
         payload(
-            await conversation_router.completion(
-                "conv", conversation_router.CompletionRequest(agent_id="agent_a", query="hello"), request
+            await conversation_router.create_run(
+                "conv", conversation_router.StartRunRequest(agent_id="agent_a", query="hello"), request
             )
         )["code"]
         == ErrorCode.CHATDATA_CONVERSATION_COMPLETION_FAILED
@@ -724,18 +787,40 @@ async def test_router_conversation_routes_return_not_found_when_config_missing(r
     )
 
 
-# ============ steer 队列接口分支 ============
+# ============ 运行输入/运行查询接口分支 ============
 
 
 @pytest.fixture()
 def steer_router_state(router_state, monkeypatch):
-    """steer 接口测试环境：会话归属校验通过，inbox service 可观察。"""
+    """运行输入接口测试环境：会话归属校验通过，inbox service 可观察。"""
     calls = {}
 
     async def get_agent_id(_conversation_id, _user_id=None):
         return "chat_data"
 
-    async def enqueue(conversation_id, user_id, operator_name, content, queue_type="next-turn", meta=None):
+    async def run_view(conversation_id, user_id, run_id):
+        return {
+            "id": run_id,
+            "conversation_id": conversation_id,
+            "status": "active",
+            "turn_id": run_id,
+            "is_continuation": False,
+            "next_run_id": None,
+            "history_checkpoint": None,
+            "pending_question": None,
+            "create_time": "",
+            "update_time": "",
+        }
+
+    async def enqueue(
+        conversation_id,
+        user_id,
+        operator_name,
+        content,
+        queue_type="next-turn",
+        meta=None,
+        run_id=None,
+    ):
         calls["enqueue"] = {
             "conversation_id": conversation_id,
             "user_id": user_id,
@@ -743,37 +828,75 @@ def steer_router_state(router_state, monkeypatch):
             "content": content,
             "queue_type": queue_type,
             "meta": meta,
+            "run_id": run_id,
         }
         return "message-1"
 
-    async def update(conversation_id, user_id, operator_name, message_id, *, content=None, queue_type=None):
+    async def input_view(conversation_id, user_id, run_id, input_id):
+        calls["input_view"] = {
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "run_id": run_id,
+            "input_id": input_id,
+        }
+        return {
+            "id": input_id,
+            "run_id": run_id,
+            "query": "原内容",
+            "queue_type": "next-turn",
+            "status": "pending",
+            "meta": None,
+            "create_time": "2025-01-01T00:00:00",
+        }
+
+    async def update(
+        conversation_id,
+        user_id,
+        operator_name,
+        message_id,
+        *,
+        content=None,
+        queue_type=None,
+        run_id=None,
+    ):
         calls["update"] = {
             "conversation_id": conversation_id,
             "user_id": user_id,
+            "operator_name": operator_name,
             "message_id": message_id,
             "content": content,
             "queue_type": queue_type,
+            "run_id": run_id,
         }
         return {"message_id": message_id, "content": content or "原内容", "queue_type": queue_type or "next-step"}
 
-    async def cancel(conversation_id, user_id, operator_name, message_id):
-        calls["cancel"] = {"conversation_id": conversation_id, "message_id": message_id}
+    async def cancel(conversation_id, user_id, operator_name, message_id, *, run_id=None):
+        calls["cancel"] = {
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "operator_name": operator_name,
+            "message_id": message_id,
+            "run_id": run_id,
+        }
         return None
 
-    async def list_pending(conversation_id, user_id):
-        calls["list_pending"] = {"conversation_id": conversation_id, "user_id": user_id}
-        return {
-            "has_active_run": True,
-            "messages": [
-                {
-                    "message_id": "message-1",
-                    "content": "排队一",
-                    "queue_type": "next-turn",
-                    "status": "pending",
-                    "create_time": "2025-01-01 00:00:00",
-                },
-            ],
-        }
+    async def list_inputs(conversation_id, user_id, run_id):
+        calls["list_inputs"] = {"conversation_id": conversation_id, "user_id": user_id, "run_id": run_id}
+        return [
+            {
+                "id": "message-1",
+                "run_id": run_id,
+                "query": "排队一",
+                "queue_type": "next-turn",
+                "status": "pending",
+                "meta": None,
+                "create_time": "2025-01-01T00:00:00",
+            },
+        ]
+
+    async def list_runs(conversation_id, user_id, *, limit=10):
+        calls["list_runs"] = {"conversation_id": conversation_id, "user_id": user_id, "limit": limit}
+        return [{"id": "run-1", "status": "active"}]
 
     async def cancel_run(*, conversation_id, user_id, operator_name, run_id):
         calls["cancel_run"] = {
@@ -788,31 +911,38 @@ def steer_router_state(router_state, monkeypatch):
     monkeypatch.setattr(conversation_router.agent_inbox_service, "enqueue_message", enqueue)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "update_pending_message", update)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "cancel_pending_message", cancel)
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_message_states", list_pending)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_input", input_view)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", run_view)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_run_inputs", list_inputs)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_runs", list_runs)
     monkeypatch.setattr(conversation_router.agent_run_runtime, "cancel_run", cancel_run)
     return calls
 
 
 @pytest.mark.asyncio
-async def test_steer_enqueue_default_and_explicit_queue_type(steer_router_state):
+async def test_create_run_input_default_and_explicit_queue_type(steer_router_state):
     calls = steer_router_state
-    request = conversation_router.SteerRequest(query=" 默认下轮 ")
-    response = await conversation_router.steer("conv-1", request, FakeRequest())
-    assert payload(response)["code"] == ErrorCode.SUCCESS
+    request = conversation_router.RunInputCreateRequest(query=" 默认下轮 ")
+    response = await conversation_router.create_run_input("conv-1", "run-1", request, FakeRequest())
+    body = payload(response)
+    assert body["code"] == ErrorCode.SUCCESS
+    assert body["data"]["id"] == "message-1"
     assert calls["enqueue"]["content"] == "默认下轮"
     assert calls["enqueue"]["queue_type"] == "next-turn"
     assert calls["enqueue"]["meta"] is None
+    assert calls["enqueue"]["run_id"] == "run-1"
 
-    request = conversation_router.SteerRequest(query="立即插入", queue_type="next-step")
-    response = await conversation_router.steer("conv-1", request, FakeRequest())
+    request = conversation_router.RunInputCreateRequest(query="立即插入", queue_type="next-step")
+    response = await conversation_router.create_run_input("conv-1", "run-1", request, FakeRequest())
+    assert payload(response)["data"]["id"] == "message-1"
     assert calls["enqueue"]["queue_type"] == "next-step"
 
 
 @pytest.mark.asyncio
-async def test_steer_enqueue_normalizes_meta(steer_router_state):
+async def test_create_run_input_normalizes_meta(steer_router_state):
     """随行元数据归一：引用走 parse_file_selections（strip/去重/斜杠容错），ID 去重；全空不落 meta。"""
     calls = steer_router_state
-    request = conversation_router.SteerRequest(
+    request = conversation_router.RunInputCreateRequest(
         query="带引用",
         file_selections=[
             "uploads/a.pdf",
@@ -822,7 +952,7 @@ async def test_steer_enqueue_normalizes_meta(steer_router_state):
         ],
         file_ids=[" file-1 ", "file-2", "file-1", ""],
     )
-    response = await conversation_router.steer("conv-1", request, FakeRequest())
+    response = await conversation_router.create_run_input("conv-1", "run-1", request, FakeRequest())
     assert payload(response)["code"] == ErrorCode.SUCCESS
     assert calls["enqueue"]["meta"] == {
         "file_selections": ["uploads/a.pdf", "workspace/.system/支付领域本体/ontology/a__1.yaml"],
@@ -830,15 +960,17 @@ async def test_steer_enqueue_normalizes_meta(steer_router_state):
     }
 
     # 两类引用都为空（或全是空白）时不落 meta，与纯文本消息同形态
-    request = conversation_router.SteerRequest(query="纯文本", file_selections=[""], file_ids=[])
-    await conversation_router.steer("conv-1", request, FakeRequest())
+    request = conversation_router.RunInputCreateRequest(query="纯文本", file_selections=[""], file_ids=[])
+    await conversation_router.create_run_input("conv-1", "run-1", request, FakeRequest())
     assert calls["enqueue"]["meta"] is None
 
 
 def test_normalize_steer_meta_keeps_unvalidated_paths():
     """入口只做格式归一：穿越路径原样保留进 meta，安全性由消费端
     _validate_workspace_file_selections（WORKSPACE_PATH_POLICY）统一拦截——存引用、晚解析。"""
-    request = conversation_router.SteerRequest(query="x", file_selections=["../../etc/passwd", "uploads/a.pdf"])
+    request = conversation_router.RunInputCreateRequest(
+        query="x", file_selections=["../../etc/passwd", "uploads/a.pdf"]
+    )
     meta = conversation_router._normalize_steer_meta(request)
     assert meta == {"file_selections": ["../../etc/passwd", "uploads/a.pdf"]}
 
@@ -846,7 +978,7 @@ def test_normalize_steer_meta_keeps_unvalidated_paths():
 def test_normalize_steer_meta_stores_quoted_snippets():
     """划选引用走同一 meta 通道：strip/去重/上限截断后入 meta；无效条目过滤；三类全空不落 meta。"""
     meta = conversation_router._normalize_steer_meta(
-        conversation_router.SteerRequest(
+        conversation_router.RunInputCreateRequest(
             query="x",
             quoted_snippets=[{"text": " 片段A "}, {"text": "片段B"}, {"text": "片段A"}, {"text": ""}],
         )
@@ -856,14 +988,14 @@ def test_normalize_steer_meta_stores_quoted_snippets():
     # 只有空白片段：视为无引用，不占 meta 列
     assert (
         conversation_router._normalize_steer_meta(
-            conversation_router.SteerRequest(query="x", quoted_snippets=[{"text": "   "}])
+            conversation_router.RunInputCreateRequest(query="x", quoted_snippets=[{"text": "   "}])
         )
         is None
     )
 
     # 上限双闸：parse_quoted_snippets 自带上限 5（先于 meta 数量护栏生效），保留先入队的
     meta = conversation_router._normalize_steer_meta(
-        conversation_router.SteerRequest(
+        conversation_router.RunInputCreateRequest(
             query="x",
             quoted_snippets=[{"text": f"片段{i}"} for i in range(conversation_router._STEER_META_MAX_ITEMS + 5)],
         )
@@ -875,7 +1007,7 @@ def test_normalize_steer_meta_stores_quoted_snippets():
 def test_normalize_steer_meta_caps_item_count():
     """数量护栏：meta 列 TEXT 64KB，单类引用超上限直接截断（防异常超大 payload）。"""
     cap = conversation_router._STEER_META_MAX_ITEMS
-    request = conversation_router.SteerRequest(
+    request = conversation_router.RunInputCreateRequest(
         query="x",
         file_selections=[f"uploads/f{i}.pdf" for i in range(cap + 10)],
         file_ids=[f"file-{i}" for i in range(cap + 10)],
@@ -887,16 +1019,23 @@ def test_normalize_steer_meta_caps_item_count():
 
 
 @pytest.mark.asyncio
-async def test_steer_enqueue_rejects_blank_content(steer_router_state):
-    response = await conversation_router.steer("conv-1", conversation_router.SteerRequest(query="   "), FakeRequest())
+async def test_create_run_input_rejects_blank_content(steer_router_state):
+    response = await conversation_router.create_run_input(
+        "conv-1",
+        "run-1",
+        conversation_router.RunInputCreateRequest(query="   "),
+        FakeRequest(),
+    )
     assert payload(response)["code"] == ErrorCode.CHATDATA_REQUIRED_FIELD
 
 
 @pytest.mark.asyncio
-async def test_cancel_active_run_success(steer_router_state):
+async def test_cancel_run_success(steer_router_state):
     calls = steer_router_state
-    response = await conversation_router.cancel_active_run("conv-1", FakeRequest(), "run-1")
-    assert payload(response)["data"] == {"cancelled": True}
+    response = await conversation_router.cancel_run("conv-1", "run-1", FakeRequest())
+    body = payload(response)
+    assert body["data"]["id"] == "run-1"
+    assert body["data"]["status"] == "active"
     assert calls["cancel_run"] == {
         "conversation_id": "conv-1",
         "user_id": "u1",
@@ -906,37 +1045,42 @@ async def test_cancel_active_run_success(steer_router_state):
 
 
 @pytest.mark.asyncio
-async def test_update_steer_message_success(steer_router_state):
+async def test_update_run_input_success(steer_router_state):
     calls = steer_router_state
-    request = conversation_router.SteerMessageUpdateRequest(content="改内容", queue_type="next-turn")
-    response = await conversation_router.update_steer_message("conv-1", "message-1", request, FakeRequest())
-    assert payload(response)["code"] == ErrorCode.SUCCESS
+    request = conversation_router.RunInputUpdateRequest(query="改内容", queue_type="next-turn")
+    response = await conversation_router.update_run_input("conv-1", "run-1", "message-1", request, FakeRequest())
+    body = payload(response)
+    assert body["code"] == ErrorCode.SUCCESS
+    assert body["data"]["id"] == "message-1"
     assert calls["update"]["message_id"] == "message-1"
     assert calls["update"]["content"] == "改内容"
     assert calls["update"]["queue_type"] == "next-turn"
+    assert calls["update"]["run_id"] == "run-1"
 
 
 @pytest.mark.asyncio
-async def test_update_steer_message_requires_field(steer_router_state):
-    response = await conversation_router.update_steer_message(
+async def test_update_run_input_requires_field(steer_router_state):
+    response = await conversation_router.update_run_input(
         "conv-1",
+        "run-1",
         "message-1",
-        conversation_router.SteerMessageUpdateRequest(),
+        conversation_router.RunInputUpdateRequest(),
         FakeRequest(),
     )
     assert payload(response)["code"] == ErrorCode.CHATDATA_REQUIRED_FIELD
 
 
 @pytest.mark.asyncio
-async def test_update_steer_message_not_found_and_not_pending(steer_router_state, monkeypatch):
+async def test_update_run_input_not_found_and_not_pending(steer_router_state, monkeypatch):
     async def not_found(*_args, **_kwargs):
         raise conversation_router.SteerMessageNotFoundError("队列消息不存在")
 
     monkeypatch.setattr(conversation_router.agent_inbox_service, "update_pending_message", not_found)
-    response = await conversation_router.update_steer_message(
+    response = await conversation_router.update_run_input(
         "conv-1",
+        "run-1",
         "message-1",
-        conversation_router.SteerMessageUpdateRequest(content="x"),
+        conversation_router.RunInputUpdateRequest(query="x"),
         FakeRequest(),
     )
     assert payload(response)["code"] == ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND
@@ -945,54 +1089,70 @@ async def test_update_steer_message_not_found_and_not_pending(steer_router_state
         raise conversation_router.SteerMessageNotPendingError("消息已进入注入流程，无法修改")
 
     monkeypatch.setattr(conversation_router.agent_inbox_service, "update_pending_message", not_pending)
-    response = await conversation_router.update_steer_message(
+    response = await conversation_router.update_run_input(
         "conv-1",
+        "run-1",
         "message-1",
-        conversation_router.SteerMessageUpdateRequest(content="x"),
+        conversation_router.RunInputUpdateRequest(query="x"),
         FakeRequest(),
     )
     assert payload(response)["code"] == ErrorCode.CHATDATA_STEER_MESSAGE_NOT_PENDING
 
 
 @pytest.mark.asyncio
-async def test_cancel_steer_message_success_and_not_found(steer_router_state, monkeypatch):
+async def test_delete_run_input_success_and_not_found(steer_router_state, monkeypatch):
     calls = steer_router_state
-    response = await conversation_router.cancel_steer_message("conv-1", "message-1", FakeRequest())
-    assert payload(response)["code"] == ErrorCode.SUCCESS
+    response = await conversation_router.delete_run_input("conv-1", "run-1", "message-1", FakeRequest())
+    body = payload(response)
+    assert body["code"] == ErrorCode.SUCCESS
+    assert body["data"] == {"id": "message-1"}
     assert calls["cancel"]["message_id"] == "message-1"
+    assert calls["cancel"]["run_id"] == "run-1"
 
     async def not_found(*_args, **_kwargs):
         raise conversation_router.SteerMessageNotFoundError("队列消息不存在")
 
     monkeypatch.setattr(conversation_router.agent_inbox_service, "cancel_pending_message", not_found)
-    response = await conversation_router.cancel_steer_message("conv-1", "missing", FakeRequest())
+    response = await conversation_router.delete_run_input("conv-1", "run-1", "missing", FakeRequest())
     assert payload(response)["code"] == ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND
 
 
 @pytest.mark.asyncio
-async def test_list_steer_messages_restores_queue(steer_router_state):
+async def test_list_runs_and_inputs_routes(steer_router_state):
     calls = steer_router_state
-    response = await conversation_router.list_steer_messages("conv-1", FakeRequest())
+    response = await conversation_router.list_runs("conv-1", FakeRequest(), limit=5)
     body = payload(response)
     assert body["code"] == ErrorCode.SUCCESS
-    assert calls["list_pending"] == {"conversation_id": "conv-1", "user_id": "u1"}
-    assert body["data"]["has_active_run"] is True
-    assert [item["content"] for item in body["data"]["messages"]] == ["排队一"]
+    assert body["data"]["runs"] == [{"id": "run-1", "status": "active"}]
+    assert calls["list_runs"] == {"conversation_id": "conv-1", "user_id": "u1", "limit": 5}
+
+    response = await conversation_router.list_run_inputs("conv-1", "run-1", FakeRequest())
+    body = payload(response)
+    assert body["code"] == ErrorCode.SUCCESS
+    assert body["data"]["inputs"][0]["id"] == "message-1"
+    assert calls["list_inputs"] == {"conversation_id": "conv-1", "user_id": "u1", "run_id": "run-1"}
 
 
 @pytest.mark.asyncio
-async def test_pending_question_is_scoped_to_current_user(router_state, monkeypatch):
-    calls = {}
+async def test_get_run_route_returns_pending_question(router_state, monkeypatch):
+    async def run_view(conversation_id, user_id, run_id):
+        return {
+            "id": run_id,
+            "conversation_id": conversation_id,
+            "status": "waiting_user",
+            "pending_question": {"question_id": "q1", "questions": []},
+        }
 
-    async def pending(conversation_id, user_id):
-        calls["pending"] = (conversation_id, user_id)
-        return {"question_id": "q1", "questions": []}
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", run_view)
+    response = await conversation_router.get_run("conv-1", "run-1", FakeRequest())
+    assert payload(response)["data"]["pending_question"]["question_id"] == "q1"
 
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending)
-    response = await conversation_router.get_pending_question("conv-1", FakeRequest())
+    async def missing(*_args, **_kwargs):
+        return None
 
-    assert payload(response)["data"]["question_id"] == "q1"
-    assert calls["pending"] == ("conv-1", "u1")
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", missing)
+    response = await conversation_router.get_run("conv-1", "run-1", FakeRequest())
+    assert payload(response)["code"] == ErrorCode.CHATDATA_NOT_FOUND
 
 
 @pytest.mark.asyncio
@@ -1011,13 +1171,11 @@ async def test_answer_question_rejects_duplicate_resume(router_state, monkeypatc
     monkeypatch.setattr(
         conversation_router.agent_run_event_service, "wait_for_done", lambda _run_id: _async_value(True)
     )
-    monkeypatch.setattr(
-        conversation_router.agent_run_event_service, "latest_event_id", lambda _run_id: _async_value("old-tail-0")
-    )
     monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", duplicate)
 
     response = await conversation_router.answer_question(
         "conv-1",
+        "run-1",
         "q1",
         conversation_router.QuestionAnswerRequest(answers=[]),
         FakeRequest(),
@@ -1049,6 +1207,7 @@ async def test_answer_question_does_not_claim_before_existing_run_done(router_st
 
     response = await conversation_router.answer_question(
         "conv-1",
+        "run-1",
         "q1",
         conversation_router.QuestionAnswerRequest(answers=[]),
         FakeRequest(),
@@ -1060,7 +1219,7 @@ async def test_answer_question_does_not_claim_before_existing_run_done(router_st
 
 
 @pytest.mark.asyncio
-async def test_resume_question_leaves_claim_for_runtime_when_stream_creation_fails(router_state, monkeypatch):
+async def test_answer_question_leaves_claim_for_runtime_when_submit_fails(router_state, monkeypatch):
     calls = {}
 
     async def get_agent_id(_conversation_id, _user_id=None):
@@ -1075,33 +1234,34 @@ async def test_resume_question_leaves_claim_for_runtime_when_stream_creation_fai
     async def restore(run_id, user_id, username):
         calls["restore"] = (run_id, user_id, username)
 
-    def fail_resume(**_kwargs):
-        raise RuntimeError("stream creation failed")
+    def fail_submit(**_kwargs):
+        raise RuntimeError("submit failed")
 
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_id)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending)
     monkeypatch.setattr(
         conversation_router.agent_run_event_service, "wait_for_done", lambda _run_id: _async_value(True)
     )
-    monkeypatch.setattr(
-        conversation_router.agent_run_event_service, "latest_event_id", lambda _run_id: _async_value("old-tail-0")
-    )
     monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", claim)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "restore_question_answer", restore)
-    monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_stream.resume_chat_data_question_handler", fail_resume
-    )
+    monkeypatch.setattr(conversation_router.agent_run_runtime, "submit", fail_submit)
 
-    with pytest.raises(RuntimeError, match="stream creation failed"):
-        await conversation_router._resume_question("conv-1", "q1", {"answers": []}, FakeRequest())
+    response = await conversation_router.answer_question(
+        "conv-1",
+        "run-1",
+        "q1",
+        conversation_router.QuestionAnswerRequest(answers=[]),
+        FakeRequest(),
+    )
 
     # The HTTP request has no owner token. Runtime owns rollback/recovery after
     # it claims the pending resume, so the router must not mutate the Run here.
+    assert payload(response)["code"] == ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED
     assert calls == {}
 
 
 @pytest.mark.asyncio
-async def test_resume_question_subscribes_after_existing_question_events(router_state, monkeypatch):
+async def test_answer_question_submits_run_and_returns_run_view(router_state, monkeypatch):
     calls = {}
 
     async def get_agent_id(_conversation_id, _user_id=None):
@@ -1113,33 +1273,73 @@ async def test_resume_question_subscribes_after_existing_question_events(router_
     async def claim(*_args, **_kwargs):
         return "run-1", {"query": "查询订单"}
 
-    async def resume(**kwargs):
-        calls["resume"] = kwargs
-        return "stream"
+    def submit(**kwargs):
+        calls["submit"] = kwargs
+
+    async def run_view(conversation_id, user_id, run_id):
+        calls["run_view"] = (conversation_id, user_id, run_id)
+        return {"id": run_id, "conversation_id": conversation_id, "status": "pending"}
 
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_id)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending)
     monkeypatch.setattr(
         conversation_router.agent_run_event_service, "wait_for_done", lambda _run_id: _async_value(True)
     )
-    monkeypatch.setattr(
-        conversation_router.agent_run_event_service, "latest_event_id", lambda _run_id: _async_value("old-tail-0")
-    )
     monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", claim)
-    monkeypatch.setattr(
-        "apps.agent_app.agent_service.conversation.agent_stream.resume_chat_data_question_handler", resume
-    )
+    monkeypatch.setattr(conversation_router.agent_run_runtime, "submit", submit)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", run_view)
 
-    result = await conversation_router._resume_question(
+    response = await conversation_router.answer_question(
         "conv-1",
+        "run-1",
         "q1",
-        {"answers": []},
+        conversation_router.QuestionAnswerRequest(answers=[]),
         FakeRequest(),
     )
+    body = payload(response)
+    assert body["code"] == ErrorCode.SUCCESS
+    assert body["data"]["id"] == "run-1"
+    assert response.headers["X-ChatData-Resume-Event-Id"] == "7-0"
+    assert calls["submit"] == {
+        "run_id": "run-1",
+        "conversation_id": "conv-1",
+        "user_id": "u1",
+        "operator_name": "用户一",
+    }
+    assert calls["run_view"] == ("conv-1", "u1", "run-1")
 
-    assert result == "stream"
-    assert calls["resume"]["run_id"] == "run-1"
-    assert calls["resume"]["last_event_id"] == "old-tail-0"
+
+@pytest.mark.asyncio
+async def test_cancel_question_route_returns_run_view(router_state, monkeypatch):
+    calls = {}
+
+    async def get_agent_id(_conversation_id, _user_id=None):
+        return "chat_data"
+
+    async def pending(_conversation_id, _user_id):
+        return {"run_id": "run-1", "question_id": "q1", "turn_id": "turn-1", "questions": []}
+
+    async def claim(*args, **kwargs):
+        calls["claim"] = {"args": args, "kwargs": kwargs}
+        return "run-1", {"query": "查询订单"}
+
+    async def run_view(conversation_id, user_id, run_id):
+        return {"id": run_id, "conversation_id": conversation_id, "status": "pending"}
+
+    monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_id)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending)
+    monkeypatch.setattr(
+        conversation_router.agent_run_event_service, "wait_for_done", lambda _run_id: _async_value(True)
+    )
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", claim)
+    monkeypatch.setattr(conversation_router.agent_run_runtime, "submit", lambda **_kwargs: None)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", run_view)
+
+    response = await conversation_router.cancel_question("conv-1", "run-1", "q1", FakeRequest())
+    body = payload(response)
+    assert body["code"] == ErrorCode.SUCCESS
+    assert body["data"]["id"] == "run-1"
+    assert calls["claim"]["args"][4] == {"cancelled": True, "answers": []}
 
 
 # ============ 入口长度防线（防止超长输入进 checkpoint 膨胀） ============
@@ -1149,15 +1349,15 @@ from pydantic import ValidationError
 
 def test_steer_request_rejects_overlong_query():
     with pytest.raises(ValidationError):
-        conversation_router.SteerRequest(query="x" * 4001)
+        conversation_router.RunInputCreateRequest(query="x" * 4001)
     # 边界值合法
-    request = conversation_router.SteerRequest(query="x" * 4000)
+    request = conversation_router.RunInputCreateRequest(query="x" * 4000)
     assert len(request.query) == 4000
 
 
-def test_steer_message_update_request_rejects_overlong_content():
+def test_run_input_update_request_rejects_overlong_query():
     with pytest.raises(ValidationError):
-        conversation_router.SteerMessageUpdateRequest(content="x" * 4001)
-    assert conversation_router.SteerMessageUpdateRequest(content="x" * 4000).content == "x" * 4000
+        conversation_router.RunInputUpdateRequest(query="x" * 4001)
+    assert conversation_router.RunInputUpdateRequest(query="x" * 4000).query == "x" * 4000
     # 可选字段缺省不受影响
-    assert conversation_router.SteerMessageUpdateRequest().content is None
+    assert conversation_router.RunInputUpdateRequest().query is None

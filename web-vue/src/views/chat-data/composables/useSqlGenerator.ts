@@ -4,7 +4,7 @@
  */
 
 import { ref } from 'vue'
-import { streamCompletion } from '../api'
+import { startRun, streamRunEvents } from '../api'
 import { parseSseChunk } from '../utils/sse'
 import { isAbortError } from '../utils/abort'
 
@@ -20,6 +20,33 @@ const STRUCTURED_DONE_STATUSES = new Set<RunDoneStatus>([
   'interrupted',
   'waiting_user',
 ])
+
+class BusinessResponseError extends Error {}
+
+/** 解析 POST /runs 的 JSON 响应并取出 run_id；非成功响应抛出可识别的业务错误。 */
+async function readStartedRunId(response: Response): Promise<string> {
+  if (!response.ok) {
+    let errorMsg = `HTTP ${response.status}`
+    try {
+      const errorData = await response.json()
+      errorMsg = errorData.message || errorData.msg || errorData.detail || errorMsg
+    } catch {
+      // 忽略解析错误
+    }
+    throw new BusinessResponseError(errorMsg)
+  }
+  let payload: { status?: string; msg?: string; data?: { id?: string } }
+  try {
+    payload = await response.json()
+  } catch {
+    throw new BusinessResponseError('无法解析运行创建响应')
+  }
+  const runId = payload?.data?.id
+  if (payload?.status !== 'success' || !runId) {
+    throw new BusinessResponseError(payload?.msg || '创建运行失败')
+  }
+  return runId
+}
 
 import type {
   NL2SQLResult,
@@ -149,6 +176,8 @@ export function useSqlGenerator() {
       onSubagentTaskUpdated?: (task: SubagentTaskRecord) => void
       onRunStarted?: (runId: string) => void
       responseFactory?: (signal: AbortSignal) => Promise<Response>
+      /** 恢复/续跑/问答恢复的事件订阅：由调用方提供已有 run id，让重连看门狗与旧响应头行为一致。 */
+      resumeRunId?: string
       onRunEvent?: (eventId: string) => void
       onFirstEvent?: () => void
       onStreamActivity?: () => void
@@ -187,6 +216,7 @@ export function useSqlGenerator() {
       onSubagentTaskUpdated,
       onRunStarted,
       responseFactory,
+      resumeRunId,
       onRunEvent,
       onFirstEvent,
       onStreamActivity,
@@ -245,17 +275,34 @@ export function useSqlGenerator() {
         options.skill_names = skillNames
       }
 
-      const response = responseFactory ? await responseFactory(currentController.signal) : await streamCompletion(conversationId, {
-        query,
-        agent_id: agentId,
-        options,
-        file_ids: fileIds,
-        queued_message_id: queuedMessageId || undefined,
-        preserve_queued_messages: preserveQueuedMessages || undefined,
-        // 用户点击发送的客户端时刻（epoch 毫秒）：harness 首 token/总耗时与用户
-        // 气泡时间同锚「点击时刻」，服务端校验钟偏后覆盖接收章，非法回退。
-        client_timestamp_ms: Date.now(),
-      }, currentController.signal)
+      let response: Response
+      if (responseFactory) {
+        response = await responseFactory(currentController.signal)
+        if (response.ok && resumeRunId) onRunStarted?.(resumeRunId)
+      } else {
+        let runId: string
+        try {
+          const startResponse = await startRun(conversationId, {
+            query,
+            agent_id: agentId,
+            options,
+            file_ids: fileIds,
+            queued_message_id: queuedMessageId || undefined,
+            preserve_queued_messages: preserveQueuedMessages || undefined,
+            // 用户点击发送的客户端时刻（epoch 毫秒）：harness 首 token/总耗时与用户
+            // 气泡时间同锚「点击时刻」，服务端校验钟偏后覆盖接收章，非法回退。
+            client_timestamp_ms: Date.now(),
+          }, currentController.signal)
+          runId = await readStartedRunId(startResponse)
+        } catch (startError) {
+          // 明确的业务错误（HTTP 响应或统一错误包）才由调用方回滚用户气泡；
+          // 网络错误下 Run 可能已经创建，保留气泡等待恢复。
+          if (startError instanceof BusinessResponseError) businessResponseError = true
+          throw startError
+        }
+        onRunStarted?.(runId)
+        response = await streamRunEvents(conversationId, runId, '0-0', currentController.signal)
+      }
 
       if (!response.ok) {
         // 尝试解析错误响应以获取更详细的错误信息
@@ -271,9 +318,6 @@ export function useSqlGenerator() {
         businessError.isBusinessResponseError = true
         throw businessError
       }
-
-      const responseRunId = response.headers.get('X-ChatData-Run-Id')
-      if (responseRunId) onRunStarted?.(responseRunId)
 
       const reader = response.body?.getReader()
       if (!reader) {

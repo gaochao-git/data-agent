@@ -935,79 +935,6 @@
         "title": "CompileSemanticBuilderSqlRequest",
         "type": "object"
       },
-      "CompletionRequest": {
-        "description": "对话请求",
-        "properties": {
-          "agent_id": {
-            "title": "Agent Id",
-            "type": "string"
-          },
-          "client_timestamp_ms": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Timestamp Ms"
-          },
-          "file_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Ids"
-          },
-          "options": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Options"
-          },
-          "preserve_queued_messages": {
-            "default": false,
-            "title": "Preserve Queued Messages",
-            "type": "boolean"
-          },
-          "query": {
-            "default": "",
-            "title": "Query",
-            "type": "string"
-          },
-          "queued_message_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queued Message Id"
-          }
-        },
-        "required": [
-          "agent_id"
-        ],
-        "title": "CompletionRequest",
-        "type": "object"
-      },
       "ConversationWorkspaceFileSaveRequest": {
         "description": "会话工作区文本文件保存请求。",
         "properties": {
@@ -3657,6 +3584,117 @@
         "title": "QuestionAnswerRequest",
         "type": "object"
       },
+      "RunInputCreateRequest": {
+        "description": "运行中追加消息（正文 + 随行元数据）。\n\nfile_selections / file_ids / quoted_snippets 以引用形式存入 inbox 行 meta，续跑构建\nHumanMessage 时还原进 additional_kwargs，由 agent_stream 采纳点统一\n校验解析（白名单 + 引用短句 + 划选标记块 + 附件占位/视觉装载）——排队消息与\n普通发送路径共享同一条「存引用、晚解析」语义。",
+        "properties": {
+          "file_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Ids"
+          },
+          "file_selections": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Selections"
+          },
+          "query": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "queue_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "next-step",
+                  "next-turn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Type"
+          },
+          "quoted_snippets": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quoted Snippets"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "RunInputCreateRequest",
+        "type": "object"
+      },
+      "RunInputUpdateRequest": {
+        "description": "编辑排队中的运行输入；query 和 queue_type 至少提供一个。",
+        "properties": {
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "queue_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "next-step",
+                  "next-turn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Type"
+          }
+        },
+        "title": "RunInputUpdateRequest",
+        "type": "object"
+      },
       "SemanticConfigBatchToggleRequest": {
         "description": "批量切换语义配置启用状态请求",
         "properties": {
@@ -4573,44 +4611,25 @@
         "title": "SkillUpdateRequest",
         "type": "object"
       },
-      "SteerMessageUpdateRequest": {
-        "description": "编辑排队中的追加消息；content 和 queue_type 至少提供一个。",
+      "StartRunRequest": {
+        "description": "创建运行请求（提交本轮用户消息并启动执行）",
         "properties": {
-          "content": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
           },
-          "queue_type": {
+          "client_timestamp_ms": {
             "anyOf": [
               {
-                "enum": [
-                  "next-step",
-                  "next-turn"
-                ],
-                "type": "string"
+                "minimum": 0.0,
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Queue Type"
-          }
-        },
-        "title": "SteerMessageUpdateRequest",
-        "type": "object"
-      },
-      "SteerRequest": {
-        "description": "运行中追加消息（正文 + 随行元数据）。\n\nfile_selections / file_ids / quoted_snippets 以引用形式存入 inbox 行 meta，续跑构建\nHumanMessage 时还原进 additional_kwargs，由 agent_stream 采纳点统一\n校验解析（白名单 + 引用短句 + 划选标记块 + 附件占位/视觉装载）——排队消息与\n普通发送路径共享同一条「存引用、晚解析」语义。",
-        "properties": {
+            "title": "Client Timestamp Ms"
+          },
           "file_ids": {
             "anyOf": [
               {
@@ -4625,63 +4644,44 @@
             ],
             "title": "File Ids"
           },
-          "file_selections": {
+          "options": {
             "anyOf": [
               {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
+                "additionalProperties": true,
+                "type": "object"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "File Selections"
+            "title": "Options"
+          },
+          "preserve_queued_messages": {
+            "default": false,
+            "title": "Preserve Queued Messages",
+            "type": "boolean"
           },
           "query": {
-            "maxLength": 4000,
-            "minLength": 1,
+            "default": "",
             "title": "Query",
             "type": "string"
           },
-          "queue_type": {
+          "queued_message_id": {
             "anyOf": [
               {
-                "enum": [
-                  "next-step",
-                  "next-turn"
-                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Queue Type"
-          },
-          "quoted_snippets": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quoted Snippets"
+            "title": "Queued Message Id"
           }
         },
         "required": [
-          "query"
+          "agent_id"
         ],
-        "title": "SteerRequest",
+        "title": "StartRunRequest",
         "type": "object"
       },
       "TableIndexItem": {
@@ -12563,67 +12563,6 @@
         ]
       }
     },
-    "/api/chatdata/conversations/{conversation_id}/completion": {
-      "post": {
-        "description": "对话（发送消息）\n\nPOST /api/chatdata/conversations/{id}/completion\nBody: {\"query\": \"...\", \"agent_id\": \"...\", \"options\": {...}}\n\n返回：StreamingResponse (SSE)",
-        "operationId": "completion_api_chatdata_conversations__conversation_id__completion_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "conversation_id",
-            "required": true,
-            "schema": {
-              "title": "Conversation Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompletionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              },
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent event stream"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Completion",
-        "tags": [
-          "ChatData 会话"
-        ]
-      }
-    },
     "/api/chatdata/conversations/{conversation_id}/context": {
       "get": {
         "description": "读取历史会话的轻量上下文。",
@@ -12720,54 +12659,6 @@
         ]
       }
     },
-    "/api/chatdata/conversations/{conversation_id}/pending-question": {
-      "get": {
-        "description": "读取 checkpoint 中等待当前用户回答的问题。",
-        "operationId": "get_pending_question_api_chatdata_conversations__conversation_id__pending_question_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "conversation_id",
-            "required": true,
-            "schema": {
-              "title": "Conversation Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Get Pending Question",
-        "tags": [
-          "ChatData 会话"
-        ]
-      }
-    },
     "/api/chatdata/conversations/{conversation_id}/query-results/{result_id}": {
       "get": {
         "description": "读取当前用户会话内卸载的大查询结果。",
@@ -12825,140 +12716,10 @@
         ]
       }
     },
-    "/api/chatdata/conversations/{conversation_id}/questions/{question_id}/answer": {
-      "post": {
-        "description": "原子领取待回答问题并恢复原 LangGraph 运行。",
-        "operationId": "answer_question_api_chatdata_conversations__conversation_id__questions__question_id__answer_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "conversation_id",
-            "required": true,
-            "schema": {
-              "title": "Conversation Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "question_id",
-            "required": true,
-            "schema": {
-              "title": "Question Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QuestionAnswerRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              },
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent event stream"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Answer Question",
-        "tags": [
-          "ChatData 会话"
-        ]
-      }
-    },
-    "/api/chatdata/conversations/{conversation_id}/questions/{question_id}/cancel": {
-      "post": {
-        "description": "取消当前问题并让 Agent 自行决定如何收尾。",
-        "operationId": "cancel_question_api_chatdata_conversations__conversation_id__questions__question_id__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "conversation_id",
-            "required": true,
-            "schema": {
-              "title": "Conversation Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "question_id",
-            "required": true,
-            "schema": {
-              "title": "Question Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              },
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent event stream"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "ServiceToken": []
-          }
-        ],
-        "summary": "Cancel Question",
-        "tags": [
-          "ChatData 会话"
-        ]
-      }
-    },
-    "/api/chatdata/conversations/{conversation_id}/run": {
-      "delete": {
-        "description": "停止当前 Agent 执行；未消费的队列消息保留给下一次 completion。",
-        "operationId": "cancel_active_run_api_chatdata_conversations__conversation_id__run_delete",
+    "/api/chatdata/conversations/{conversation_id}/runs": {
+      "get": {
+        "description": "列出会话最近的运行（最新在前），供客户端恢复与查看。",
+        "operationId": "list_runs_api_chatdata_conversations__conversation_id__runs_get",
         "parameters": [
           {
             "in": "path",
@@ -12971,10 +12732,125 @@
           },
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "List Runs",
+        "tags": [
+          "ChatData 会话"
+        ]
+      },
+      "post": {
+        "description": "在会话内创建一次运行：提交本轮用户消息并启动执行，返回 run 对象。",
+        "operationId": "create_run_api_chatdata_conversations__conversation_id__runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Create Run",
+        "tags": [
+          "ChatData 会话"
+        ]
+      }
+    },
+    "/api/chatdata/conversations/{conversation_id}/runs/{run_id}": {
+      "get": {
+        "description": "读取单个运行的状态与恢复信息。",
+        "operationId": "get_run_api_chatdata_conversations__conversation_id__runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
             "name": "run_id",
             "required": true,
             "schema": {
-              "minLength": 1,
               "title": "Run Id",
               "type": "string"
             }
@@ -13007,16 +12883,16 @@
             "ServiceToken": []
           }
         ],
-        "summary": "Cancel Active Run",
+        "summary": "Get Run",
         "tags": [
           "ChatData 会话"
         ]
       }
     },
-    "/api/chatdata/conversations/{conversation_id}/run-state": {
-      "get": {
-        "description": "读取当前会话仍在排队的追加消息与运行状态，供前端刷新后恢复展示。",
-        "operationId": "list_steer_messages_api_chatdata_conversations__conversation_id__run_state_get",
+    "/api/chatdata/conversations/{conversation_id}/runs/{run_id}/cancel": {
+      "post": {
+        "description": "取消运行；未消费的排队输入保留给下一次运行接管。",
+        "operationId": "cancel_run_api_chatdata_conversations__conversation_id__runs__run_id__cancel_post",
         "parameters": [
           {
             "in": "path",
@@ -13024,6 +12900,15 @@
             "required": true,
             "schema": {
               "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
               "type": "string"
             }
           }
@@ -13055,7 +12940,7 @@
             "ServiceToken": []
           }
         ],
-        "summary": "List Steer Messages",
+        "summary": "Cancel Run",
         "tags": [
           "ChatData 会话"
         ]
@@ -13121,10 +13006,10 @@
         ]
       }
     },
-    "/api/chatdata/conversations/{conversation_id}/steer": {
+    "/api/chatdata/conversations/{conversation_id}/runs/{run_id}/inputs": {
       "get": {
-        "description": "读取当前会话仍在排队的追加消息与运行状态，供前端刷新后恢复展示。",
-        "operationId": "list_steer_messages_api_chatdata_conversations__conversation_id__steer_get",
+        "description": "列出某个运行排队的输入。",
+        "operationId": "list_run_inputs_api_chatdata_conversations__conversation_id__runs__run_id__inputs_get",
         "parameters": [
           {
             "in": "path",
@@ -13132,6 +13017,15 @@
             "required": true,
             "schema": {
               "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
               "type": "string"
             }
           }
@@ -13163,14 +13057,14 @@
             "ServiceToken": []
           }
         ],
-        "summary": "List Steer Messages",
+        "summary": "List Run Inputs",
         "tags": [
           "ChatData 会话"
         ]
       },
       "post": {
-        "description": "向当前用户正在运行的 ChatData Agent 追加一条消息（正文 + 随行引用/附件元数据）。",
-        "operationId": "steer_api_chatdata_conversations__conversation_id__steer_post",
+        "description": "向运行中追加一条输入（运行中追加消息/续跑指令）。",
+        "operationId": "create_run_input_api_chatdata_conversations__conversation_id__runs__run_id__inputs_post",
         "parameters": [
           {
             "in": "path",
@@ -13180,13 +13074,22 @@
               "title": "Conversation Id",
               "type": "string"
             }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SteerRequest"
+                "$ref": "#/components/schemas/RunInputCreateRequest"
               }
             }
           },
@@ -13219,16 +13122,16 @@
             "ServiceToken": []
           }
         ],
-        "summary": "Steer",
+        "summary": "Create Run Input",
         "tags": [
           "ChatData 会话"
         ]
       }
     },
-    "/api/chatdata/conversations/{conversation_id}/steer/{message_id}": {
+    "/api/chatdata/conversations/{conversation_id}/runs/{run_id}/inputs/{input_id}": {
       "delete": {
-        "description": "删除仍在排队等待注入的追加消息。",
-        "operationId": "cancel_steer_message_api_chatdata_conversations__conversation_id__steer__message_id__delete",
+        "description": "删除仍在排队等待注入的运行输入。",
+        "operationId": "delete_run_input_api_chatdata_conversations__conversation_id__runs__run_id__inputs__input_id__delete",
         "parameters": [
           {
             "in": "path",
@@ -13241,10 +13144,19 @@
           },
           {
             "in": "path",
-            "name": "message_id",
+            "name": "run_id",
             "required": true,
             "schema": {
-              "title": "Message Id",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "title": "Input Id",
               "type": "string"
             }
           }
@@ -13276,14 +13188,14 @@
             "ServiceToken": []
           }
         ],
-        "summary": "Cancel Steer Message",
+        "summary": "Delete Run Input",
         "tags": [
           "ChatData 会话"
         ]
       },
-      "put": {
-        "description": "编辑排队中的追加消息内容或切换队列类型。",
-        "operationId": "update_steer_message_api_chatdata_conversations__conversation_id__steer__message_id__put",
+      "patch": {
+        "description": "编辑排队中的运行输入内容或队列类型。",
+        "operationId": "update_run_input_api_chatdata_conversations__conversation_id__runs__run_id__inputs__input_id__patch",
         "parameters": [
           {
             "in": "path",
@@ -13296,10 +13208,19 @@
           },
           {
             "in": "path",
-            "name": "message_id",
+            "name": "run_id",
             "required": true,
             "schema": {
-              "title": "Message Id",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "title": "Input Id",
               "type": "string"
             }
           }
@@ -13308,7 +13229,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SteerMessageUpdateRequest"
+                "$ref": "#/components/schemas/RunInputUpdateRequest"
               }
             }
           },
@@ -13341,7 +13262,149 @@
             "ServiceToken": []
           }
         ],
-        "summary": "Update Steer Message",
+        "summary": "Update Run Input",
+        "tags": [
+          "ChatData 会话"
+        ]
+      }
+    },
+    "/api/chatdata/conversations/{conversation_id}/runs/{run_id}/questions/{question_id}/answers": {
+      "post": {
+        "description": "原子领取待回答问题并恢复原运行（返回 run 对象，客户端继续订阅事件流）。",
+        "operationId": "answer_question_api_chatdata_conversations__conversation_id__runs__run_id__questions__question_id__answers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Answer Question",
+        "tags": [
+          "ChatData 会话"
+        ]
+      }
+    },
+    "/api/chatdata/conversations/{conversation_id}/runs/{run_id}/questions/{question_id}/cancel": {
+      "post": {
+        "description": "取消当前问题并让 Agent 自行决定如何收尾（返回 run 对象）。",
+        "operationId": "cancel_question_api_chatdata_conversations__conversation_id__runs__run_id__questions__question_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Cancel Question",
         "tags": [
           "ChatData 会话"
         ]

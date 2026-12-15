@@ -15,7 +15,7 @@ from apps.agent_app.agent_core.contracts.subagent_task import register_subagent_
 from apps.agent_app.agent_core.mcp_identity import register_mcp_identity
 from apps.agent_app.agent_core.memory_runtime import register_memory_runtime
 from apps.agent_app.agent_core.project_access import register_project_access
-from apps.agent_app.agent_service.conversation.agent_stream import _generate_chat_data_stream, sql_completion_handler
+from apps.agent_app.agent_service.conversation.agent_stream import _generate_chat_data_stream, start_chat_data_run
 from apps.agent_app.agent_service.memory.runtime_impl import AgentMemoryRuntime
 from apps.agent_app.agent_service.registry import register_agent, register_completion_handler
 from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime
@@ -52,6 +52,6 @@ def initialize_chat_data_app() -> APIRouter:
         get_graph=lambda checkpointer=None: create_default_agent(agent_id=AGENT_ID, checkpointer=checkpointer),
         default=True,
     )
-    register_completion_handler(AGENT_ID, sql_completion_handler)
+    register_completion_handler(AGENT_ID, start_chat_data_run)
     init_agent_schedule_runtime(AGENT_ID)
     return router

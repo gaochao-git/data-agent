@@ -103,6 +103,33 @@ def _stub_conversation_event_writes(monkeypatch):
     monkeypatch.setattr(agent_run_runtime, "submit", submit)
     monkeypatch.setattr(agent_run_event_service, "stream", stream)
 
+    async def fake_run_view(conversation_id, user_id, run_id):
+        return {
+            "id": run_id,
+            "conversation_id": conversation_id,
+            "status": "pending",
+            "turn_id": run_id,
+            "is_continuation": False,
+            "next_run_id": None,
+            "history_checkpoint": None,
+            "pending_question": None,
+            "create_time": "",
+            "update_time": "",
+        }
+
+    async def fake_run_snapshot(conversation_id, user_id, run_id):
+        return {
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "status": "pending",
+            "next_run_id": None,
+            "history_checkpoint": None,
+        }
+
+    monkeypatch.setattr(agent_inbox_service, "get_run_view", fake_run_view)
+    monkeypatch.setattr(agent_inbox_service, "get_run_snapshot", fake_run_snapshot)
+
 
 def FakeMessageChunk(
     *,
@@ -169,13 +196,22 @@ def _patch_completion_dependencies(monkeypatch, graph):
 
 
 def _post_completion(client, auth_headers, conversation_id, query, options=None):
-    return client.post(
-        f"/api/chatdata/conversations/{conversation_id}/completion",
+    """旧 completion 调用改为「创建 run → 订阅 events」，返回事件流响应。"""
+    run_response = client.post(
+        f"/api/chatdata/conversations/{conversation_id}/runs",
         json={
             "agent_id": "chat_data",
             "query": query,
             "options": options or {"mode": "query", "datasource_id": "ds_a"},
         },
+        headers=auth_headers,
+    )
+    assert run_response.status_code == 200, run_response.text
+    payload = run_response.json()
+    assert payload["status"] == "success", payload
+    run_id = payload["data"]["id"]
+    return client.get(
+        f"/api/chatdata/conversations/{conversation_id}/runs/{run_id}/events",
         headers=auth_headers,
     )
 

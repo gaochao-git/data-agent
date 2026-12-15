@@ -151,7 +151,7 @@ app.add_middleware(
         "Mcp-Name",
         "Mcp-Session-Id",
     ],
-    expose_headers=["X-ChatData-Run-Id"],
+    expose_headers=["X-ChatData-Resume-Event-Id"],
 )
 app.include_router(chat_data_router)
 mount_mcp_servers(app)

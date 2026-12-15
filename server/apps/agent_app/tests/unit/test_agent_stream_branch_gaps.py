@@ -1334,7 +1334,7 @@ async def test_finish_without_timestamp_persist_keeps_agent_state():
 
 
 # --------------------------------------------------------------------------- #
-# sql_completion_handler：skill_names 归一化（1702-1707）
+# start_chat_data_run：skill_names 归一化（1702-1707）
 # --------------------------------------------------------------------------- #
 
 
@@ -1375,8 +1375,8 @@ def _stub_completion_runtime(monkeypatch):
         (None, []),
     ],
 )
-async def test_sql_completion_handler_normalizes_skill_names(_stub_completion_runtime, raw, expected):
-    await agent_stream.sql_completion_handler(
+async def test_start_chat_data_run_normalizes_skill_names(_stub_completion_runtime, raw, expected):
+    await agent_stream.start_chat_data_run(
         conversation_id="conv-1",
         query="查订单",
         options={"datasource_id": "ds_a", "skill_names": raw},

@@ -1,6 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useSqlGenerator } from '../useSqlGenerator'
+
+const apiMocks = vi.hoisted(() => ({
+  startRun: vi.fn(),
+  streamRunEvents: vi.fn(),
+}))
+vi.mock('../../api', () => apiMocks)
 
 const conversationId = 'conversation-1'
 
@@ -217,5 +223,115 @@ describe('useSqlGenerator HTTP errors', () => {
     })
 
     expect(onError).toHaveBeenCalledWith('业务校验失败', { isBusinessResponseError: true })
+  })
+})
+
+describe('useSqlGenerator run creation', () => {
+  beforeEach(() => {
+    apiMocks.startRun.mockReset()
+    apiMocks.streamRunEvents.mockReset()
+  })
+
+  it('creates a run, publishes its id, then streams its events', async () => {
+    const onRunStarted = vi.fn()
+    const onMessage = vi.fn()
+    const onResult = vi.fn()
+    apiMocks.startRun.mockResolvedValue(new Response(JSON.stringify({
+      status: 'success',
+      msg: 'ok',
+      code: 2000,
+      data: { id: 'run-1' },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    apiMocks.streamRunEvents.mockResolvedValue(streamResponse([
+      'event: message\ndata: {"content":"2"}\n\n',
+      'event: done\ndata: {"status":"finished"}\n\n',
+    ]))
+
+    const { generateSqlStream } = useSqlGenerator()
+    await generateSqlStream('1+1', true, null, conversationId, {
+      mode: 'query',
+      agentId: 'chat_data',
+      onRunStarted,
+      onMessage,
+      onResult,
+    })
+
+    expect(apiMocks.startRun).toHaveBeenCalledWith(conversationId, expect.objectContaining({
+      query: '1+1',
+      agent_id: 'chat_data',
+      options: expect.objectContaining({ mode: 'query' }),
+    }), expect.any(AbortSignal))
+    expect(apiMocks.streamRunEvents).toHaveBeenCalledWith(
+      conversationId,
+      'run-1',
+      '0-0',
+      expect.any(AbortSignal),
+    )
+    expect(onRunStarted).toHaveBeenCalledWith('run-1')
+    expect(onMessage).toHaveBeenCalledWith({ content: '2' })
+    expect(onResult).toHaveBeenCalledOnce()
+  })
+
+  it('marks a business run-creation failure so callers can roll back the bubble', async () => {
+    apiMocks.startRun.mockResolvedValue(new Response(
+      JSON.stringify({ msg: '当前会话已有运行中的任务' }),
+      { status: 409, headers: { 'Content-Type': 'application/json' } },
+    ))
+
+    const onError = vi.fn()
+    const { generateSqlStream } = useSqlGenerator()
+    await generateSqlStream('1+1', true, null, conversationId, { mode: 'query', onError })
+
+    expect(apiMocks.streamRunEvents).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith('当前会话已有运行中的任务', { isBusinessResponseError: true })
+  })
+
+  it('treats a 200 error envelope from POST /runs as a business error', async () => {
+    apiMocks.startRun.mockResolvedValue(new Response(JSON.stringify({
+      status: 'error',
+      code: 40002,
+      msg: '消息不能为空',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+
+    const onError = vi.fn()
+    const { generateSqlStream } = useSqlGenerator()
+    await generateSqlStream('', true, null, conversationId, { mode: 'query', onError })
+
+    expect(apiMocks.streamRunEvents).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith('消息不能为空', { isBusinessResponseError: true })
+  })
+
+  it('publishes an existing run id when subscribing via responseFactory', async () => {
+    const onRunStarted = vi.fn()
+    const { generateSqlStream } = useSqlGenerator()
+    await generateSqlStream('1+1', true, null, conversationId, {
+      mode: 'query',
+      resumeRunId: 'run-9',
+      onRunStarted,
+      responseFactory: async () => streamResponse([
+        'event: done\ndata: {"status":"finished"}\n\n',
+      ]),
+    })
+
+    expect(onRunStarted).toHaveBeenCalledWith('run-9')
+  })
+
+  it('does not publish resumeRunId when the resumed stream is rejected', async () => {
+    const onRunStarted = vi.fn()
+    const onError = vi.fn()
+    const { generateSqlStream } = useSqlGenerator()
+    await generateSqlStream('1+1', true, null, conversationId, {
+      mode: 'query',
+      resumeRunId: 'run-9',
+      onRunStarted,
+      onError,
+      responseFactory: async () => new Response(JSON.stringify({ msg: '运行不存在' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    })
+
+    expect(onRunStarted).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith('运行不存在', { isBusinessResponseError: true })
   })
 })

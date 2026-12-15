@@ -1,6 +1,6 @@
 """SQL completion 链路的运行参数解析（自 HTTP 入口层归位到 agent_app/run）。
 
-供 sql_completion_handler 与 agent_schedule_runtime 派发链路共用，
+供 start_chat_data_run 与 agent_schedule_runtime 派发链路共用，
 保证两条入口的 options 字段解析口径一致；模块仅依赖标准库，
 避免派发链路反向依赖入口层的重装配。
 """
@@ -11,7 +11,7 @@ from typing import Any
 
 @dataclass
 class CompletionRunOptions:
-    """sql_completion_handler 从 options 中解析出的本轮运行参数。"""
+    """start_chat_data_run 从 options 中解析出的本轮运行参数。"""
 
     model_id: Any
     enable_thinking: Any

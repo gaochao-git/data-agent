@@ -23,7 +23,6 @@ from apps.agent_app.agent_service.conversation import agent_run_support, agent_s
 from apps.agent_app.agent_service.conversation.agent_stream import AgentRunStreamFailedError
 from apps.agent_app.agent_service.run.agent_inbox_service import agent_inbox_service
 from apps.agent_app.agent_service.run.agent_run_event_service import agent_run_event_service
-from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime
 from apps.agent_app.agent_service.run.agent_stream_request import AgentStreamRequest
 
 
@@ -249,54 +248,6 @@ def test_emit_first_token_timeout_alarm_once(monkeypatch):
     assert len(alarms) == 1
     assert alarms[0]["ext1"]["thread_id"] == "t1"
     assert alarms[0]["ext1"]["debug_label"] == "AI Content from model"
-
-
-# ---------------------------------------------------------------------------
-# 断线续传 handler
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_resume_handler_submits_and_streams_run_events(monkeypatch):
-    submitted = []
-    monkeypatch.setattr(
-        agent_run_runtime,
-        "submit",
-        lambda **kwargs: submitted.append(kwargs),
-    )
-
-    async def fake_stream(*, run_id, last_event_id, is_disconnected=None):
-        assert run_id == "run-9" and last_event_id == "3-0"
-        yield {"stream_id": "3-1", "payload": "data: chunk-a\n\n"}
-        yield {"stream_id": "3-2", "payload": "data: chunk-b\n\n"}
-
-    monkeypatch.setattr(agent_run_event_service, "stream", fake_stream)
-
-    response = await agent_stream.resume_chat_data_question_handler(
-        conversation_id="conv-1",
-        user_id="u1",
-        username="张三",
-        run_id="run-9",
-        runtime_context={},
-        answer={"a": 1},
-        turn_id="turn-1",
-        last_event_id="3-0",
-        request=None,
-    )
-    assert response.headers["X-ChatData-Run-Id"] == "run-9"
-    assert response.media_type == "text/event-stream"
-
-    body = [chunk async for chunk in response.body_iterator]
-    assert any("id: 3-1" in chunk and "data: chunk-a" in chunk for chunk in body)
-    assert any("id: 3-2" in chunk and "data: chunk-b" in chunk for chunk in body)
-    assert submitted == [
-        {
-            "run_id": "run-9",
-            "conversation_id": "conv-1",
-            "user_id": "u1",
-            "operator_name": "张三",
-        }
-    ]
 
 
 # ---------------------------------------------------------------------------

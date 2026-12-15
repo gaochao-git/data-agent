@@ -1278,44 +1278,6 @@ async def test_agent_inbox_completion_claims_all_next_step_and_one_next_turn(inb
 
 
 @pytest.mark.asyncio
-async def test_agent_inbox_lists_claimed_message_for_refresh_restore(inbox_service):
-    service, create_thread, _get_session, owners = inbox_service
-    await create_thread()
-    run_id, _adopted = await service.start_run("conv-1", "user-1", "用户一")
-    await service.enqueue_message("conv-1", "user-1", "用户一", "排队一")
-    claimed_id = await service.enqueue_message("conv-1", "user-1", "用户一", "排队二", queue_type="next-step")
-
-    queue = await service.list_message_states("conv-1", "user-1")
-
-    assert queue["has_active_run"] is True
-    assert queue["run_id"] == run_id
-    assert queue["run_status"] == "active"
-    assert [item["content"] for item in queue["messages"]] == ["排队一", "排队二"]
-    assert [item["queue_type"] for item in queue["messages"]] == ["next-turn", "next-step"]
-    assert all(item["message_id"] for item in queue["messages"])
-
-    await service.claim_pending_messages(run_id, queue_type="next-step", owner_token=owners[run_id])
-    queue = await service.list_message_states("conv-1", "user-1")
-    state = next(item for item in queue["messages"] if item["message_id"] == claimed_id)
-    assert state["status"] == "claimed"
-
-    await service.finish_run(run_id, "cancelled", "user-1", "用户一", owners[run_id])
-    queue = await service.list_message_states("conv-1", "user-1")
-    assert queue["has_active_run"] is False
-    assert queue["run_id"] == run_id
-    assert queue["run_status"] == "cancelled"
-
-
-@pytest.mark.asyncio
-async def test_agent_inbox_list_message_states_rejects_unowned(inbox_service):
-    service, create_thread, _get_session, owners = inbox_service
-    await create_thread()
-
-    with pytest.raises(AgentRunNotActiveError):
-        await service.list_message_states("conv-1", "other-user")
-
-
-@pytest.mark.asyncio
 async def test_record_terminal_event_persists_cursor_without_owner(inbox_service):
     """done 发布后 owner 可能已被 mark_waiting_for_user 清空，落游标不做 owner 断言。"""
     import json
@@ -1500,28 +1462,6 @@ async def test_agent_inbox_meta_roundtrip_to_human_message(inbox_service):
     without_meta_msg = by_content["纯文本"]
     assert "file_selections" not in without_meta_msg.additional_kwargs
     assert "file_ids" not in without_meta_msg.additional_kwargs
-
-
-@pytest.mark.asyncio
-async def test_agent_inbox_list_message_states_returns_meta(inbox_service):
-    """刷新恢复接口透传随行元数据；无 meta 的项返回 None。"""
-    service, create_thread, _get_session, _owners = inbox_service
-    await create_thread()
-    await service.start_run("conv-1", "user-1", "用户一")
-    await service.enqueue_message(
-        "conv-1",
-        "user-1",
-        "用户一",
-        "带附件",
-        queue_type="next-turn",
-        meta={"file_ids": ["file-9"]},
-    )
-    await service.enqueue_message("conv-1", "user-1", "用户一", "纯文本")
-
-    queue = await service.list_message_states("conv-1", "user-1")
-    states = {item["content"]: item for item in queue["messages"]}
-    assert states["带附件"]["meta"] == {"file_ids": ["file-9"]}
-    assert states["纯文本"]["meta"] is None
 
 
 def test_load_inbox_meta_tolerates_bad_data():

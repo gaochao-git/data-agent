@@ -577,3 +577,124 @@ async def test_get_run_snapshot_scoped_to_conversation_and_user():
     assert snapshot["status"] == "active"
     assert snapshot["next_run_id"] is None
     assert snapshot["history_checkpoint"] is None
+
+
+# --------------------------------------------------------------------------
+# Run 资源视图与运行输入（runs / inputs 接口）
+# --------------------------------------------------------------------------
+
+
+def _input_row(**overrides):
+    base = {
+        "message_id": "m1",
+        "run_id": "r1",
+        "record_type": "message",
+        "record_status": "pending",
+        "record_content": "追加输入",
+        "record_meta": "{}",
+        "queue_type": "next-turn",
+        "create_time": NOW,
+    }
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def _run_with_time(**overrides):
+    return _run(create_time=NOW, update_time=NOW, **overrides)
+
+
+@pytest.mark.asyncio
+async def test_run_views_list_and_scope():
+    run = _run_with_time(
+        record_status="waiting_user",
+        record_content=json.dumps(
+            {
+                "turn_id": "turn-1",
+                "run_kind": "continuation",
+                "next_run_id": "r-next",
+                "pending_question": {"question_id": "q1", "questions": []},
+                "terminal_event": {"stream_id": "9-0"},
+            }
+        ),
+    )
+    service = _service(get_run_by_id=run, list_runs=[run])
+    view = await service.get_run_view("conv-1", "user-1", "r1")
+    assert view["id"] == "r1"
+    assert view["turn_id"] == "turn-1"
+    assert view["is_continuation"] is True
+    assert view["next_run_id"] == "r-next"
+    assert view["pending_question"]["question_id"] == "q1"
+    assert view["create_time"] == "2026-01-01 12:00:00"
+
+    views = await service.list_runs("conv-1", "user-1", limit=5)
+    assert [item["id"] for item in views] == ["r1"]
+
+    foreign = _service(get_run_by_id=_run_with_time(conversation_id="other"))
+    assert await foreign.get_run_view("conv-1", "user-1", "r1") is None
+
+
+@pytest.mark.asyncio
+async def test_run_inputs_listing_and_scope():
+    visible = _input_row(record_meta=json.dumps({"file_ids": ["f1"]}))
+    hidden = _input_row(message_id="m2", record_meta=json.dumps({"hide_from_ui": True}))
+    run = _run_with_time()
+    service = _service(get_run_by_id=run, list_run_messages=[visible, hidden], get_message_by_id=visible)
+    inputs = await service.list_run_inputs("conv-1", "user-1", "r1")
+    assert [item["id"] for item in inputs] == ["m1"]
+    assert inputs[0]["query"] == "追加输入"
+    assert inputs[0]["meta"] == {"file_ids": ["f1"]}
+
+    missing = await _service(get_run_by_id=None).list_run_inputs("conv-1", "user-1", "r1")
+    assert missing is None
+
+    view = await service.get_run_input("conv-1", "user-1", "r1", "m1")
+    assert view["run_id"] == "r1"
+    assert await service.get_run_input("conv-1", "user-1", "r2", "m1") is None
+
+
+@pytest.mark.asyncio
+async def test_enqueue_message_scoped_to_run():
+    run = _run(run_id="r1", record_status="active")
+    with pytest.raises(AgentRunNotActiveError):
+        await _service(lock_thread=SimpleNamespace(), get_active_run=run).enqueue_message(
+            "conv-1", "user-1", "用户一", "hi", run_id="r2"
+        )
+
+
+@pytest.mark.asyncio
+async def test_pending_message_mutations_scoped_to_run():
+    message = SimpleNamespace(
+        message_id="m1",
+        run_id="r1",
+        record_status="pending",
+        record_content="原文",
+        queue_type="next-turn",
+    )
+    with pytest.raises(SteerMessageNotFoundError):
+        await _service(lock_thread=SimpleNamespace(), get_message_by_id=message).update_pending_message(
+            "conv-1", "user-1", "用户一", "m1", content="新内容", run_id="r2"
+        )
+    with pytest.raises(SteerMessageNotFoundError):
+        await _service(lock_thread=SimpleNamespace(), get_message_by_id=message).cancel_pending_message(
+            "conv-1", "user-1", "用户一", "m1", run_id="r2"
+        )
+
+
+@pytest.mark.asyncio
+async def test_run_reads_reap_expired_active_run(monkeypatch):
+    """读取 Run 资源时同步收口租约过期的 active Run（旧 run-state 兜底）。"""
+    run = _run_with_time(record_status="active")
+    service = _service(get_run_by_id=run, get_active_run=run, list_runs=[run])
+    calls = []
+
+    async def fake_reap(session, active_run, now, user_id, operator_name):
+        calls.append((active_run.run_id, user_id, operator_name))
+
+    monkeypatch.setattr(service, "_reap_expired_run", fake_reap)
+    await service.list_runs("conv-1", "user-1")
+    assert calls == [("r1", "user-1", "user-1")]
+
+    calls.clear()
+    view = await service.get_run_view("conv-1", "user-1", "r1")
+    assert view["id"] == "r1"
+    assert calls == [("r1", "user-1", "user-1")]

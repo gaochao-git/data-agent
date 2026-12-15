@@ -36,7 +36,8 @@ import type {
   SqlHistoryItem,
   DashboardSpecPayload,
   DatasourceTableIndexItem,
-  PendingUserQuestion,
+  ChatDataRun,
+  ChatDataRunInput,
   UserQuestionAnswer,
   AgentScheduleItem,
   AgentScheduleOverview,
@@ -1762,8 +1763,8 @@ export function deleteQueryFavorite(id: number | string): Promise<ApiResponse<{ 
 
 // ============ 流式 API (SSE) ============
 
-/** 流式对话补全 */
-export function streamCompletion(conversationId: string, data: {
+/** 在会话内创建一次运行（提交本轮用户消息并启动执行）。 */
+export function startRun(conversationId: string, data: {
   query: string
   agent_id: string
   options?: Record<string, unknown>
@@ -1774,22 +1775,23 @@ export function streamCompletion(conversationId: string, data: {
   client_timestamp_ms?: number
 }, signal?: AbortSignal): Promise<Response> {
   return requestStream({
-    url: `/agents/api/chatdata/conversations/${conversationId}/completion`,
-    method: 'POST',
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs`,
+    method: 'post',
     data,
     signal
   })
 }
 
-/** 向运行中的智能体追加纯文本消息。 */
-export function steerConversation(
+/** 向运行中的智能体追加一条输入。 */
+export function createRunInput(
   conversationId: string,
+  runId: string,
   query: string,
   queueType?: 'next-step' | 'next-turn',
   meta?: { file_selections?: string[]; quoted_snippets?: Array<{ text: string }>; file_ids?: string[] },
-): Promise<ApiResponse<{ message_id: string }>> {
+): Promise<ApiResponse<ChatDataRunInput>> {
   return request({
-    url: `/agents/api/chatdata/conversations/${conversationId}/steer`,
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/inputs`,
     method: 'post',
     data: {
       query,
@@ -1802,73 +1804,76 @@ export function steerConversation(
   })
 }
 
-/** 显式停止当前 Agent 运行，未消费的队列消息由下一次 completion 接管。 */
-export function cancelConversationRun(
+/** 取消当前运行；未消费的排队输入由下一次运行接管。 */
+export function cancelRun(
   conversationId: string,
   runId: string,
-): Promise<ApiResponse<{ cancelled: boolean }>> {
+): Promise<ApiResponse<ChatDataRun>> {
   return request({
-    url: `/agents/api/chatdata/conversations/${conversationId}/run`,
-    method: 'delete',
-    params: { run_id: runId },
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/cancel`,
+    method: 'post',
   })
 }
 
-/** 编辑排队中的追加消息内容或切换队列类型。 */
-export function updateSteerMessage(
+/** 编辑排队中的运行输入内容或切换队列类型。 */
+export function updateRunInput(
   conversationId: string,
-  messageId: string,
-  payload: { content?: string; queueType?: 'next-step' | 'next-turn' },
-): Promise<ApiResponse<{ message_id: string; content: string; queue_type: 'next-step' | 'next-turn' }>> {
+  runId: string,
+  inputId: string,
+  payload: { query?: string; queueType?: 'next-step' | 'next-turn' },
+): Promise<ApiResponse<ChatDataRunInput>> {
   return request({
-    url: `/agents/api/chatdata/conversations/${conversationId}/steer/${messageId}`,
-    method: 'put',
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/inputs/${inputId}`,
+    method: 'patch',
     data: {
-      ...(payload.content !== undefined ? { content: payload.content } : {}),
+      ...(payload.query !== undefined ? { query: payload.query } : {}),
       ...(payload.queueType ? { queue_type: payload.queueType } : {}),
     },
   })
 }
 
-/** 删除仍在排队等待注入的追加消息。 */
-export function cancelSteerMessage(
+/** 删除仍在排队等待注入的运行输入。 */
+export function deleteRunInput(
   conversationId: string,
-  messageId: string,
-): Promise<ApiResponse<{ message_id: string }>> {
+  runId: string,
+  inputId: string,
+): Promise<ApiResponse<{ id: string }>> {
   return request({
-    url: `/agents/api/chatdata/conversations/${conversationId}/steer/${messageId}`,
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/inputs/${inputId}`,
     method: 'delete',
   })
 }
 
-/** 读取仍排队的追加消息与运行状态，供页面刷新后恢复展示。 */
-export function getRunState(
+/** 列出会话最近的运行（最新在前），供页面刷新后恢复。 */
+export function listRuns(
   conversationId: string,
-): Promise<ApiResponse<{
-  has_active_run: boolean
-  run_id?: string | null
-  run_status?: 'pending' | 'active' | 'cancelling' | 'interrupting' | 'waiting_user' | 'finished' | 'failed' | 'cancelled' | 'interrupted' | null
-  next_run_id?: string | null
-  turn_id?: string | null
-  is_continuation?: boolean
-  history_checkpoint?: {
-    run_id: string
-    turn_id?: string | null
-    history_sequence_no?: number
-    stream_id: string
-  } | null
-  messages: Array<{
-    message_id: string
-    content: string
-    queue_type: 'next-step' | 'next-turn'
-    status: 'pending' | 'claimed' | 'consumed' | 'cancelled'
-    /** 服务端随行元数据（file_selections/quoted_snippets/file_ids）；旧数据或纯文本消息为 null。 */
-    meta?: { file_selections?: string[]; quoted_snippets?: Array<{ text: string }>; file_ids?: string[] } | null
-    create_time: string
-  }>
-}>> {
+  limit = 10,
+): Promise<ApiResponse<{ runs: ChatDataRun[] }>> {
   return request({
-    url: `/agents/api/chatdata/conversations/${conversationId}/run-state`,
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs`,
+    method: 'get',
+    params: { limit },
+  })
+}
+
+/** 读取单个运行的当前状态与恢复信息。 */
+export function getRun(
+  conversationId: string,
+  runId: string,
+): Promise<ApiResponse<ChatDataRun>> {
+  return request({
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}`,
+    method: 'get',
+  })
+}
+
+/** 列出某个运行排队的输入。 */
+export function listRunInputs(
+  conversationId: string,
+  runId: string,
+): Promise<ApiResponse<{ inputs: ChatDataRunInput[] }>> {
+  return request({
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/inputs`,
     method: 'get',
   })
 }
@@ -1962,17 +1967,6 @@ export function streamSubagentTaskEvents(
 }
 
 
-/** @deprecated 使用 getRunState；保留旧名避免调用方断裂。 */
-export const listSteerMessages = getRunState
-export function getPendingUserQuestion(
-  conversationId: string,
-): Promise<ApiResponse<PendingUserQuestion | null>> {
-  return request({
-    url: `/agents/api/chatdata/conversations/${conversationId}/pending-question`,
-    method: 'get',
-  })
-}
-
 /** 订阅后台 Run 的持久化 SSE 事件，支持按序号断线续传。 */
 export function streamRunEvents(
   conversationId: string,
@@ -1988,28 +1982,30 @@ export function streamRunEvents(
   })
 }
 
-export function answerUserQuestion(
+export function answerRunQuestion(
   conversationId: string,
+  runId: string,
   questionId: string,
   answers: UserQuestionAnswer[],
   signal?: AbortSignal,
 ): Promise<Response> {
   return requestStream({
-    url: `/agents/api/chatdata/conversations/${conversationId}/questions/${questionId}/answer`,
-    method: 'POST',
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/questions/${questionId}/answers`,
+    method: 'post',
     data: { answers },
     signal,
   })
 }
 
-export function cancelUserQuestion(
+export function cancelRunQuestion(
   conversationId: string,
+  runId: string,
   questionId: string,
   signal?: AbortSignal,
 ): Promise<Response> {
   return requestStream({
-    url: `/agents/api/chatdata/conversations/${conversationId}/questions/${questionId}/cancel`,
-    method: 'POST',
+    url: `/agents/api/chatdata/conversations/${conversationId}/runs/${runId}/questions/${questionId}/cancel`,
+    method: 'post',
     signal,
   })
 }

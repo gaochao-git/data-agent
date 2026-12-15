@@ -45,6 +45,16 @@ def router_state(monkeypatch):
             },
         }
     )
+
+    async def fake_run_view(conversation_id, user_id, run_id):
+        return {"id": run_id, "conversation_id": conversation_id, "status": "pending"}
+
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", fake_run_view)
+
+    async def fake_latest_event_id(_run_id):
+        return "7-0"
+
+    monkeypatch.setattr(conversation_router.agent_run_event_service, "latest_event_id", fake_latest_event_id)
     yield user
 
     conversation_router._agent_configs.clear()
@@ -306,8 +316,8 @@ async def test_toggle_favorite_all_branches(router_state, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_steer_cancel_pending_question_error_paths(router_state, monkeypatch):
-    request = conversation_router.SteerRequest(query="继续")
+async def test_run_input_and_cancel_error_paths(router_state, monkeypatch):
+    request = conversation_router.RunInputCreateRequest(query="继续")
 
     async def existing_ok(conversation_id, agent_id, user_id):
         return AGENT_ID
@@ -321,68 +331,50 @@ async def test_steer_cancel_pending_question_error_paths(router_state, monkeypat
     async def enqueue_boom(*_args, **_kwargs):
         raise RuntimeError("boom")
 
+    async def input_view(conversation_id, user_id, run_id, input_id):
+        return {"id": input_id, "run_id": run_id}
+
     monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
     monkeypatch.setattr(conversation_router, "_get_existing_agent_for_completion", existing_ok)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "enqueue_message", enqueue_ok)
-    response = await conversation_router.steer("conv_1", request, FakeRequest())
-    assert payload(response)["data"]["message_id"] == "message-1"
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_input", input_view)
+    response = await conversation_router.create_run_input("conv_1", "run_1", request, FakeRequest())
+    assert payload(response)["data"]["id"] == "message-1"
 
     monkeypatch.setattr(conversation_router.agent_inbox_service, "enqueue_message", enqueue_not_active)
-    response = await conversation_router.steer("conv_1", request, FakeRequest())
+    response = await conversation_router.create_run_input("conv_1", "run_1", request, FakeRequest())
     assert payload(response)["code"] == ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE
 
     monkeypatch.setattr(conversation_router.agent_inbox_service, "enqueue_message", enqueue_boom)
-    response = await conversation_router.steer("conv_1", request, FakeRequest())
+    response = await conversation_router.create_run_input("conv_1", "run_1", request, FakeRequest())
     assert payload(response)["code"] == ErrorCode.CHATDATA_STEER_ENQUEUE_FAILED
 
     async def cancel_ok(**_kwargs):
         return True
 
-    async def cancel_not_found(**_kwargs):
-        raise LookupError("对话不存在")
-
     async def cancel_boom(**_kwargs):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(conversation_router.agent_run_runtime, "cancel_run", cancel_ok)
-    response = await conversation_router.cancel_active_run("conv_1", FakeRequest(), run_id="run_1")
-    assert payload(response)["data"]["cancelled"] is True
+    response = await conversation_router.cancel_run("conv_1", "run_1", FakeRequest())
+    assert payload(response)["data"]["id"] == "run_1"
 
     monkeypatch.setattr(conversation_router.agent_run_runtime, "cancel_run", cancel_boom)
-    response = await conversation_router.cancel_active_run("conv_1", FakeRequest(), run_id="run_1")
+    response = await conversation_router.cancel_run("conv_1", "run_1", FakeRequest())
     assert payload(response)["code"] == ErrorCode.CHATDATA_AGENT_RUN_CANCEL_FAILED
-
-    async def pending_ok(conversation_id, user_id):
-        return {"question": "Q?"}
-
-    async def pending_not_active(conversation_id, user_id):
-        raise conversation_router.AgentRunNotActiveError("nope")
-
-    async def pending_boom(conversation_id, user_id):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending_ok)
-    response = await conversation_router.get_pending_question("conv_1", FakeRequest())
-    assert payload(response)["data"] == {"question": "Q?"}
-
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending_not_active)
-    response = await conversation_router.get_pending_question("conv_1", FakeRequest())
-    assert payload(response)["code"] == ErrorCode.CHATDATA_NOT_FOUND
-
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending_boom)
-    response = await conversation_router.get_pending_question("conv_1", FakeRequest())
-    assert payload(response)["code"] == ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED
 
     async def existing_bad(conversation_id, agent_id, user_id):
         return ""
 
     monkeypatch.setattr(conversation_router, "_get_existing_agent_for_completion", existing_bad)
-    body = payload(await conversation_router.cancel_active_run("conv_1", FakeRequest(), run_id="run_1"))
+    body = payload(await conversation_router.create_run_input("conv_1", "run_1", request, FakeRequest()))
+    assert body["msg"] == "对话不存在"
+    body = payload(await conversation_router.cancel_run("conv_1", "run_1", FakeRequest()))
     assert body["msg"] == "对话不存在"
 
 
 @pytest.mark.asyncio
-async def test_resume_question_full_flow_and_errors(router_state, monkeypatch):
+async def test_submit_question_answer_full_flow_and_errors(router_state, monkeypatch):
     calls = {}
 
     async def existing_ok(conversation_id, agent_id, user_id):
@@ -401,58 +393,59 @@ async def test_resume_question_full_flow_and_errors(router_state, monkeypatch):
     async def wait_not_done(run_id):
         return False
 
-    async def latest_event_id(run_id):
-        return "7-0"
+    async def claim(*args, **kwargs):
+        calls["claim"] = (args, kwargs)
+        return "run_1", {"resume": True}
 
-    async def claim(*args):
-        calls["claim"] = args
-        return "run_2", {"resume": True}
+    async def run_view(conversation_id, user_id, run_id):
+        calls["run_view"] = (conversation_id, user_id, run_id)
+        return {"id": run_id, "conversation_id": conversation_id, "status": "pending"}
 
-    resume_calls = {}
-
-    async def resume_handler(**kwargs):
-        resume_calls.update(kwargs)
-        return SimpleNamespace(status_code=200)
+    def submit(**kwargs):
+        calls["submit"] = kwargs
 
     monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
     monkeypatch.setattr(conversation_router, "_get_existing_agent_for_completion", existing_ok)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending_ok)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "claim_question_answer", claim)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", run_view)
+    monkeypatch.setattr(conversation_router.agent_run_runtime, "submit", submit)
     monkeypatch.setattr(conversation_router.agent_run_event_service, "wait_for_done", wait_done)
-    monkeypatch.setattr(conversation_router.agent_run_event_service, "latest_event_id", latest_event_id)
 
-    import apps.agent_app.agent_service.conversation.agent_stream as handlers_mod
-
-    monkeypatch.setattr(handlers_mod, "resume_chat_data_question_handler", resume_handler)
-
-    result = await conversation_router._resume_question(
-        "conv_1",
-        "q_1",
-        {"answers": []},
-        FakeRequest(),
+    response = await conversation_router._submit_question_answer(
+        "conv_1", "run_1", "q_1", {"answers": []}, FakeRequest()
     )
-    assert result.status_code == 200
+    assert response.status_code == 200
+    assert response.headers["X-ChatData-Resume-Event-Id"] == "7-0"
     assert calls["wait_for_done"] == "run_1"
-    assert resume_calls["turn_id"] == "turn_1"
-    assert resume_calls["last_event_id"] == "7-0"
-    assert resume_calls["runtime_context"] == {"resume": True}
+    assert calls["claim"][0][:4] == ("conv_1", "u1", "用户一", "q_1")
+    assert calls["claim"][1] == {"expected_run_id": "run_1"}
+    assert calls["submit"] == {
+        "run_id": "run_1",
+        "conversation_id": "conv_1",
+        "user_id": "u1",
+        "operator_name": "用户一",
+    }
 
     async def existing_bad(conversation_id, agent_id, user_id):
         return ""
 
     monkeypatch.setattr(conversation_router, "_get_existing_agent_for_completion", existing_bad)
     with pytest.raises(conversation_router.AgentQuestionNotFoundError):
-        await conversation_router._resume_question("conv_1", "q_1", {}, FakeRequest())
+        await conversation_router._submit_question_answer("conv_1", "run_1", "q_1", {}, FakeRequest())
 
     monkeypatch.setattr(conversation_router, "_get_existing_agent_for_completion", existing_ok)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending_none)
     with pytest.raises(conversation_router.AgentQuestionNotFoundError):
-        await conversation_router._resume_question("conv_1", "q_1", {}, FakeRequest())
+        await conversation_router._submit_question_answer("conv_1", "run_1", "q_1", {}, FakeRequest())
 
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_pending_question", pending_ok)
+    with pytest.raises(conversation_router.AgentQuestionNotFoundError):
+        await conversation_router._submit_question_answer("conv_1", "run_other", "q_1", {}, FakeRequest())
+
     monkeypatch.setattr(conversation_router.agent_run_event_service, "wait_for_done", wait_not_done)
     with pytest.raises(conversation_router.AgentQuestionNotWaitingError):
-        await conversation_router._resume_question("conv_1", "q_1", {}, FakeRequest())
+        await conversation_router._submit_question_answer("conv_1", "run_1", "q_1", {}, FakeRequest())
 
 
 @pytest.mark.asyncio
@@ -461,93 +454,112 @@ async def test_answer_and_cancel_question_routes(router_state, monkeypatch):
         answers=[conversation_router.QuestionAnswerItem(id="opt_1", selected=["a"])],
     )
 
-    async def resume_ok(conversation_id, question_id, answer, req):
+    async def submit_ok(conversation_id, run_id, question_id, answer, req):
         assert answer["answers"][0]["id"] == "opt_1"
+        assert (conversation_id, run_id, question_id) == ("conv_1", "run_1", "q_1")
         return SimpleNamespace(status_code=200)
 
-    async def resume_value_error(*_args, **_kwargs):
+    async def submit_value_error(*_args, **_kwargs):
         raise ValueError("bad input")
 
-    async def resume_not_found(*_args, **_kwargs):
+    async def submit_not_found(*_args, **_kwargs):
         raise conversation_router.AgentQuestionNotFoundError("不存在")
 
-    async def resume_not_waiting(*_args, **_kwargs):
+    async def submit_not_waiting(*_args, **_kwargs):
         raise conversation_router.AgentQuestionNotWaitingError("收口中")
 
-    def resume_auth_error(*_args, **_kwargs):
+    def submit_auth_error(*_args, **_kwargs):
         raise AuthenticationError(401, "unauthorized")
 
-    async def resume_boom(*_args, **_kwargs):
+    async def submit_boom(*_args, **_kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_ok)
-    response = await conversation_router.answer_question("conv_1", "q_1", answer_request, FakeRequest())
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_ok)
+    response = await conversation_router.answer_question("conv_1", "run_1", "q_1", answer_request, FakeRequest())
     assert response.status_code == 200
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_value_error)
-    body = payload(await conversation_router.answer_question("conv_1", "q_1", answer_request, FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_value_error)
+    body = payload(await conversation_router.answer_question("conv_1", "run_1", "q_1", answer_request, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_BAD_REQUEST
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_not_found)
-    body = payload(await conversation_router.answer_question("conv_1", "q_1", answer_request, FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_not_found)
+    body = payload(await conversation_router.answer_question("conv_1", "run_1", "q_1", answer_request, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_QUESTION_NOT_FOUND
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_not_waiting)
-    body = payload(await conversation_router.answer_question("conv_1", "q_1", answer_request, FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_not_waiting)
+    body = payload(await conversation_router.answer_question("conv_1", "run_1", "q_1", answer_request, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_QUESTION_NOT_WAITING
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_auth_error)
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_auth_error)
     with pytest.raises(HTTPException):
-        await conversation_router.answer_question("conv_1", "q_1", answer_request, FakeRequest())
+        await conversation_router.answer_question("conv_1", "run_1", "q_1", answer_request, FakeRequest())
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_boom)
-    body = payload(await conversation_router.answer_question("conv_1", "q_1", answer_request, FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_boom)
+    body = payload(await conversation_router.answer_question("conv_1", "run_1", "q_1", answer_request, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED
 
-    async def cancel_ok(conversation_id, question_id, answer, req):
+    async def submit_cancel(conversation_id, run_id, question_id, answer, req):
         assert answer["cancelled"] is True
         return SimpleNamespace(status_code=200)
 
-    monkeypatch.setattr(conversation_router, "_resume_question", cancel_ok)
-    response = await conversation_router.cancel_question("conv_1", "q_1", FakeRequest())
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_cancel)
+    response = await conversation_router.cancel_question("conv_1", "run_1", "q_1", FakeRequest())
     assert response.status_code == 200
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_not_found)
-    body = payload(await conversation_router.cancel_question("conv_1", "q_1", FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_not_found)
+    body = payload(await conversation_router.cancel_question("conv_1", "run_1", "q_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_QUESTION_NOT_FOUND
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_not_waiting)
-    body = payload(await conversation_router.cancel_question("conv_1", "q_1", FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_not_waiting)
+    body = payload(await conversation_router.cancel_question("conv_1", "run_1", "q_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_QUESTION_NOT_WAITING
 
-    monkeypatch.setattr(conversation_router, "_resume_question", resume_boom)
-    body = payload(await conversation_router.cancel_question("conv_1", "q_1", FakeRequest()))
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit_boom)
+    body = payload(await conversation_router.cancel_question("conv_1", "run_1", "q_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_QUESTION_ANSWER_FAILED
 
 
 @pytest.mark.asyncio
-async def test_list_steer_messages_and_stream_events(router_state, monkeypatch):
-    async def queue_ok(conversation_id, user_id):
-        return {"has_active_run": True, "messages": []}
+async def test_runs_list_and_stream_events(router_state, monkeypatch):
+    async def list_ok(conversation_id, user_id, *, limit=10):
+        return [{"id": "run_1", "status": "active"}]
 
-    async def queue_not_active(conversation_id, user_id):
-        raise conversation_router.AgentRunNotActiveError("no active run")
-
-    async def queue_boom(conversation_id, user_id):
+    async def list_boom(*_args, **_kwargs):
         raise RuntimeError("boom")
 
+    async def get_agent_ok(conversation_id, user_id=None):
+        return AGENT_ID
+
     monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_message_states", queue_ok)
-    response = await conversation_router.list_steer_messages("conv_1", FakeRequest())
-    assert payload(response)["data"]["has_active_run"] is True
+    monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_ok)
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_runs", list_ok)
+    response = await conversation_router.list_runs("conv_1", FakeRequest(), limit=5)
+    assert payload(response)["data"]["runs"][0]["id"] == "run_1"
 
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_message_states", queue_not_active)
-    body = payload(await conversation_router.list_steer_messages("conv_1", FakeRequest()))
-    assert body["code"] == ErrorCode.CHATDATA_AGENT_RUN_NOT_ACTIVE
-
-    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_message_states", queue_boom)
-    body = payload(await conversation_router.list_steer_messages("conv_1", FakeRequest()))
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_runs", list_boom)
+    body = payload(await conversation_router.list_runs("conv_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_STEER_LIST_FAILED
+
+    async def no_agent(conversation_id, user_id=None):
+        return None
+
+    monkeypatch.setattr(conversation_router.conversation, "get_agent_id", no_agent)
+    body = payload(await conversation_router.list_runs("conv_1", FakeRequest()))
+    assert body["code"] == ErrorCode.CHATDATA_NOT_FOUND
+
+    async def inputs_ok(conversation_id, user_id, run_id):
+        return [{"id": "m1"}]
+
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_run_inputs", inputs_ok)
+    response = await conversation_router.list_run_inputs("conv_1", "run_1", FakeRequest())
+    assert payload(response)["data"]["inputs"][0]["id"] == "m1"
+
+    async def inputs_missing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(conversation_router.agent_inbox_service, "list_run_inputs", inputs_missing)
+    body = payload(await conversation_router.list_run_inputs("conv_1", "run_1", FakeRequest()))
+    assert body["code"] == ErrorCode.CHATDATA_NOT_FOUND
 
     async def snapshot_none(conversation_id, user_id, run_id):
         return None
@@ -573,7 +585,7 @@ async def test_list_steer_messages_and_stream_events(router_state, monkeypatch):
         FakeRequest(headers={"Last-Event-ID": "3-0"}),
     )
     assert response.media_type == "text/event-stream"
-    assert response.headers["x-chatdata-run-id"] == "run_1"
+    assert "x-chatdata-run-id" not in response.headers
     chunks = [chunk async for chunk in response.body_iterator]
     assert any("id: 1-0" in chunk for chunk in chunks)
 
@@ -581,33 +593,41 @@ async def test_list_steer_messages_and_stream_events(router_state, monkeypatch):
     body = payload(await conversation_router.stream_run_events("conv_1", "run_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_STEER_LIST_FAILED
 
-    monkeypatch.setattr(conversation_router, "_get_current_user_identity", None)
     monkeypatch.setattr(
         conversation_router,
         "_get_current_user_identity",
         lambda *_a: (_ for _ in ()).throw(AuthenticationError(401, "unauthorized")),
     )
     with pytest.raises(HTTPException):
-        await conversation_router.list_steer_messages("conv_1", FakeRequest())
+        await conversation_router.list_runs("conv_1", FakeRequest())
 
 
 @pytest.mark.asyncio
-async def test_update_cancel_steer_message_error_matrix(router_state, monkeypatch):
-    update_request = conversation_router.SteerMessageUpdateRequest(content="改后的消息")
+async def test_update_delete_run_input_error_matrix(router_state, monkeypatch):
+    update_request = conversation_router.RunInputUpdateRequest(query="改后的消息")
 
     errors = {}
     inbox = conversation_router.agent_inbox_service
 
-    async def update_ok(conversation_id, user_id, operator_name, message_id, *, content=None, queue_type=None):
-        return {"message_id": message_id}
+    async def input_ok(conversation_id, user_id, run_id, input_id):
+        return {"id": input_id, "run_id": run_id}
 
-    async def update_err(conversation_id, user_id, operator_name, message_id, *, content=None, queue_type=None):
+    async def update_err(
+        conversation_id,
+        user_id,
+        operator_name,
+        message_id,
+        *,
+        content=None,
+        queue_type=None,
+        run_id=None,
+    ):
         err = errors.get("update")
         if err:
             raise err
         return {"message_id": message_id}
 
-    async def cancel_err(conversation_id, user_id, operator_name, message_id):
+    async def cancel_err(conversation_id, user_id, operator_name, message_id, *, run_id=None):
         err = errors.get("cancel")
         if err:
             raise err
@@ -616,6 +636,7 @@ async def test_update_cancel_steer_message_error_matrix(router_state, monkeypatc
     monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
     monkeypatch.setattr(inbox, "update_pending_message", update_err)
     monkeypatch.setattr(inbox, "cancel_pending_message", cancel_err)
+    monkeypatch.setattr(inbox, "get_run_input", input_ok)
 
     error_codes = [
         (conversation_router.SteerMessageNotFoundError("missing"), ErrorCode.CHATDATA_STEER_MESSAGE_NOT_FOUND),
@@ -625,36 +646,37 @@ async def test_update_cancel_steer_message_error_matrix(router_state, monkeypatc
 
     for exc, expected_code in error_codes:
         errors["update"] = exc
-        body = payload(await conversation_router.update_steer_message("conv_1", "m_1", update_request, FakeRequest()))
+        body = payload(
+            await conversation_router.update_run_input("conv_1", "run_1", "m_1", update_request, FakeRequest())
+        )
         assert body["code"] == expected_code
 
         errors["cancel"] = exc
-        body = payload(await conversation_router.cancel_steer_message("conv_1", "m_1", FakeRequest()))
+        body = payload(await conversation_router.delete_run_input("conv_1", "run_1", "m_1", FakeRequest()))
         assert body["code"] == expected_code
 
     errors["update"] = RuntimeError("boom")
-    body = payload(await conversation_router.update_steer_message("conv_1", "m_1", update_request, FakeRequest()))
+    body = payload(await conversation_router.update_run_input("conv_1", "run_1", "m_1", update_request, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_STEER_UPDATE_FAILED
 
     errors["update"] = AuthenticationError(401, "unauthorized")
     with pytest.raises(HTTPException):
-        await conversation_router.update_steer_message("conv_1", "m_1", update_request, FakeRequest())
+        await conversation_router.update_run_input("conv_1", "run_1", "m_1", update_request, FakeRequest())
 
     errors["cancel"] = RuntimeError("boom")
-    body = payload(await conversation_router.cancel_steer_message("conv_1", "m_1", FakeRequest()))
+    body = payload(await conversation_router.delete_run_input("conv_1", "run_1", "m_1", FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_STEER_CANCEL_FAILED
 
     errors.clear()
-    monkeypatch.setattr(inbox, "update_pending_message", update_ok)
-    response = await conversation_router.update_steer_message("conv_1", "m_1", update_request, FakeRequest())
-    assert payload(response)["data"]["message_id"] == "m_1"
+    response = await conversation_router.update_run_input("conv_1", "run_1", "m_1", update_request, FakeRequest())
+    assert payload(response)["data"]["id"] == "m_1"
 
-    empty_update = conversation_router.SteerMessageUpdateRequest()
-    body = payload(await conversation_router.update_steer_message("conv_1", "m_1", empty_update, FakeRequest()))
+    empty_update = conversation_router.RunInputUpdateRequest()
+    body = payload(await conversation_router.update_run_input("conv_1", "run_1", "m_1", empty_update, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_REQUIRED_FIELD
 
-    blank_update = conversation_router.SteerMessageUpdateRequest(content="   ")
-    body = payload(await conversation_router.update_steer_message("conv_1", "m_1", blank_update, FakeRequest()))
+    blank_update = conversation_router.RunInputUpdateRequest(query="   ")
+    body = payload(await conversation_router.update_run_input("conv_1", "run_1", "m_1", blank_update, FakeRequest()))
     assert body["code"] == ErrorCode.CHATDATA_REQUIRED_FIELD
 
 
