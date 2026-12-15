@@ -1,8 +1,8 @@
 # Agent App
 
-通用 Agent 内核及 ChatData 装配：装配、工具、中间件、提示词、工作区文件系统、
-技能加载与通用运行时契约。业务持久化、插件管理、Run 账本和具体端口实现位于
-`chat_data_app`。
+智能体域：通用 Agent 内核、ChatData 装配与智能体平台能力（会话、Run、定时任务、
+工作区、项目、大模型、技能、插件、评测）。数据查询业务位于 `chat_data_app`，
+两端生产代码通过 Port/Protocol 与组合根协作，互不 import。
 
 装配为声明式规格驱动：`AgentAssemblySpec`（`data_agent.py`）声明 agent 名、system prompt
 与工具选择（include/exclude），`create_agent_from_spec(spec, ...)` 按规格装配；
@@ -11,6 +11,15 @@
 资源型扩展（技能包/MCP server）走 `plugins/`，动态安装。
 
 ## 目录结构
+
+| 目录 | 职责 |
+|---|---|
+| `agent_core/` | 通用 Agent 内核：装配、工具、中间件、提示词、工作区、技能加载、MCP、上下文与跨层契约 |
+| `agent_service/` | 运行态服务：会话、Run（协议/上下文/执行准入/Redis 事件总线/恢复）、定时任务、工作区、记忆、上传文件与 DAO |
+| `agent_admin/` | 智能体平台管理：项目、大模型、技能、插件、评测及其适配器/DAO |
+| `routers/` | 智能体域 HTTP 入口（`runtime/`、`admin/`） |
+
+### `agent_core/` 子包
 
 | 子包/文件 | 职责 |
 |---|---|
@@ -23,11 +32,11 @@
 | `middleware/` | create_agent 中间件（上下文压缩、工具结果卸载、图片注入等） |
 | `prompts/` | 提示词包；`agent_prompt.py` 为 system prompt 构建 |
 | `workspace/` | 会话工作区虚拟文件系统（见 `workspace/README.md`，重点） |
-| `run/` | 通用 Run 协议、上下文构造、执行准入、Redis 事件总线和恢复契约 |
-| `skills/` | SKILL.md 加载、元数据解析与提示词格式化；技能 CRUD 在 `chat_data_app/services/skill_service.py` |
+| `skills/` | SKILL.md 加载、元数据解析与提示词格式化；技能 CRUD 在 `agent_admin/services/skill_service.py` |
 | `context/` | 上下文预算估算 |
 | `mcp/` | 宿主内置 MCP client：工具枚举缓存/调用/健康检查 + 检索目录（两级加载，见 `mcp/README.md`） |
-| `plugins/` | 插件 manifest、模板与通用校验；安装、启停和权限在 `chat_data_app/services/plugin_*.py` |
+| `plugins/` | 插件 manifest、模板与通用校验；安装、启停和权限在 `agent_admin/services/plugin_*.py` |
+| `contracts/` | 跨层 Port/Protocol 与纯类型（见下文「跨层契约」） |
 
 ## 扩展边界
 
@@ -35,18 +44,18 @@
 - **MCP 工具**：当前由插件 `plugin.json` 声明（独立挂载/管理页面后续提供），agent 装配时动态枚举
   （完整工具名由 MCP server 定义，形如 `mcp_<server>_<tool>`），主智能体可用，`general` 子智能体继承实体工具，
   `explore` 仍按只读白名单隔离；MCP 工具固定按需检索（目录 + 检索网关），见 `mcp/README.md`；
-- **插件技能**：插件 `skills/` 声明经 `chat_data_app.services.skill_service.list_runtime_skill_sources_async`
-  进入会话技能快照（与系统/用户技能同名时跳过）。
+- **插件技能**：插件 `skills/` 声明经 `agent_admin` 的插件技能源进入会话技能快照
+  （见 `agent_admin/services/plugin_loader.py`、`agent_admin/services/skill_service.py`；与系统/用户技能同名时跳过）。
 - **项目专属工具与技能**：项目绑定业务资源（如数据源组）时，由业务端口
   `ProjectToolPort` / `ProjectSkillPort` 追加 `semantic_query_tool` 与 `semantic-query` 技能；
-  未绑定的项目两者都不出现，内核只保留槽位、不出现业务词汇。
+  ChatData 的业务实现在 `chat_data_app/services/project_capabilities/`；未绑定的项目两者都不出现，
+  内核只保留槽位、不出现业务词汇。
 
 ## 依赖方向约定
 
-- `agent_app` 不得导入任何 `chat_data_app` 实现，边界测试按 AST 直接断言为零。
-- 模型、运行时配置、项目权限、会话记忆、技能来源、MCP 来源和子智能体任务的业务实现，
-  由 `chat_data_app/bootstrap.py` 在 composition root 注册到 `agent_app/contracts`。
-- `chat_data_app` 可以依赖 Agent 的通用契约与机制；禁止把业务 DAO、数据库模型或路由反向塞回 Agent。
+- 两端（`agent_app` / `chat_data_app`）生产代码不得互相 import，边界测试（`tests/unit/test_agent_boundary.py`）按 AST 断言为零。
+- 跨层 Port/Protocol 由组合根 `server/bootstrap.py` 注册实现：Agent 通用契约在 `agent_core/contracts/`；与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产）。
+- 实现按归属分布：项目、大模型、技能、插件、评测等平台能力在 `agent_app`；数据查询业务在 `chat_data_app`。业务侧用结构化实现满足端口契约或提供纯数据，但不 import Agent 内核；`server/utils/` 也不反向依赖任一 app。
 
 ## 运行选项与安全形态
 
@@ -54,12 +63,12 @@
 - `workspace_backend=sandbox`：OpenSandbox 容器执行，强隔离形态。
 - `bash_run.enabled=True` 且 `workspace_backend=local` 是最危险组合（宿主机裸执行），开启前必须确认部署环境可信。
 
-## 跨层契约（contracts/）
+## 跨层契约（`agent_core/contracts/` 与 `utils` 端口）
 
-`agent_app/contracts/` 只放 `Protocol` 与纯类型，供上层依赖、由装配层注入实现；目前
-`InboxPort`、`ModelRuntimePort`、`RuntimeSettingsPort`、`ProjectAccessPort`、
-`MemoryRuntimePort`、`SkillSourcePort`、`McpServerSourcePort`、`ProjectToolPort` /
-`ProjectSkillPort` 等断开 Agent 与业务实现。新增跨层 Port 前先确认确实存在可变业务实现或反向依赖；普通工具函数不抽 Port。
+`agent_core/contracts/` 只放 `Protocol` 与纯类型，由 Agent 侧声明、组合根注入实现；业务包提供结构化实现或纯数据，不 import 这些类型。目前
+`InboxPort`、`ProjectAccessPort`、`MemoryRuntimePort`、`SkillSourcePort`、`McpServerSourcePort`、`ProjectToolPort` /
+`ProjectSkillPort` 等断开 Agent 与业务实现。`ModelRuntimePort`、`RuntimeSettingsPort`、`ProjectAssetPort` 位于
+`server/utils/`，同样不反向依赖任一 app。新增跨层 Port 前先确认确实存在可变业务实现或反向依赖；普通工具函数不抽 Port。
 
 ## 装配诊断
 

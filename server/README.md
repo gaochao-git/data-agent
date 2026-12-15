@@ -4,8 +4,8 @@
 
 当前后端只挂载智能问数相关模块：
 
-- `apps/chat_data_app`（业务域，含 `routers/`）
-- `apps/agent_app`（智能体域，含 `routers/`）
+- `apps/chat_data_app`（数据查询业务域，含 `routers/`）
+- `apps/agent_app`（智能体域：内核、运行态服务与平台管理，含 `routers/`）
 - `utils/` 提供底层能力，不直接挂载 HTTP 路由
 
 ## 目录概览
@@ -13,22 +13,23 @@
 ```text
 server/
 ├── main.py                         # FastAPI 入口
-├── bootstrap.py                    # 应用装配：注册 Agent 端口与 Agent 图
+├── bootstrap.py                    # 应用装配：注册各层端口与 Agent 图
 ├── routes.py                       # /api/chatdata/** 路由聚合
 ├── requirements.txt                # Python 依赖
 ├── conf/                           # 机房环境配置、示例和 IP 映射
 ├── apps/chat_data_app/             # 智能问数业务模块
-├── apps/agent_app/                 # 智能体域：内核、会话/Run 服务、管理后台
+├── apps/agent_app/                 # 智能体域：内核、会话/Run/定时任务、平台管理与 HTTP 入口
 ├── utils/                          # 日志、响应、数据库、LLM、会话、artifact、文件基础服务
 └── middleware/                     # API 日志等中间件
 ```
 
-### 应用装配与依赖方向
+### 应用装配、依赖方向与能力归属
 
 `bootstrap.py` 与 `routes.py` 是组合根，只做启动装配，不承载业务规则：
 
-- 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app`，以及两个 app → `utils`。
-- 两个 app 不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；需要共享的端口契约放在 `server/utils/`，由组合根注册实现。
+- 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app`，以及两个 app → `utils`；`utils` 不反向依赖 app。
+- 两个 app 的生产代码不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；跨层 Port/Protocol 由组合根注册：Agent 通用契约在 `apps/agent_app/agent_core/contracts/`，与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产）。
+- 能力归属：`apps/agent_app` 拥有会话、Run、定时任务、工作区、项目、大模型、技能、插件、评测等智能体平台能力；`apps/chat_data_app` 拥有数据源、语义、看板、SQL、查询历史/收藏、枚举、本体等数据查询业务。
 - Agent 域 HTTP 入口统一放在 `apps/agent_app/routers/`（`runtime/` 运行时 API、`admin/` 后台管理 API），只允许 `routers -> agent_service / agent_admin`；纯业务路由留在 `apps/chat_data_app/routers/`。
 
 ## 本地运行
