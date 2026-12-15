@@ -1070,7 +1070,7 @@ class ChatDataAgentSchedule(Base):
             "enabled_flag": self.enabled_flag,
             "next_trigger_time": self.next_trigger_time.isoformat() if self.next_trigger_time else None,
             "last_trigger_time": self.last_trigger_time.isoformat() if self.last_trigger_time else None,
-            "datasource_id": self._options().get("datasource_id"),
+            "project_id": self._options().get("project_id"),
             "options": self._options(),
             "create_time": self.create_time.isoformat() if self.create_time else None,
             "update_time": self.update_time.isoformat() if self.update_time else None,

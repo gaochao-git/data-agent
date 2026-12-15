@@ -724,9 +724,8 @@ async def test_fixed_mode_dispatch_prefers_job_conversation_over_stale_snapshot(
 
 
 @pytest.mark.asyncio
-async def test_new_each_run_binds_job_datasource_to_fresh_conversation(harness):
-    # 每次新建会话模式下新会话没有数据源绑定，agent 查询拿不到执行对象：
-    # 派发时必须按任务选项把数据源写进新会话
+async def test_new_each_run_binds_job_project_to_fresh_conversation(harness, monkeypatch):
+    # 每次新建会话模式下新会话必须带上任务项目，运行时才能解析项目上下文
     now = datetime(2026, 9, 12, 9, 0)
     await harness.seed_job(next_trigger_time=now + timedelta(minutes=10))
     runtime = harness.make_runtime()
@@ -735,7 +734,7 @@ async def test_new_each_run_binds_job_datasource_to_fresh_conversation(harness):
         job = (await session.execute(select(ChatDataAgentSchedule))).scalar_one()
         job.conversation_mode = "new_each_run"
         job.conversation_id = ""
-        job.options_json = '{"datasource_id": "ds-1"}'
+        job.options_json = '{"project_id": "project-1"}'
         session.add(
             ChatDataAgentScheduleRun(
                 job_id="job-1",
@@ -749,38 +748,88 @@ async def test_new_each_run_binds_job_datasource_to_fresh_conversation(harness):
         )
 
     created: list[dict] = []
-    bound: list[dict] = []
+    resolved_projects: list[tuple[str, str]] = []
     original_create = runtime_module.bound_conversation_dao.create_thread
-    original_bind = runtime_module.bound_conversation_dao.resolve_datasource_binding
 
     async def fake_create_thread(**kwargs):
         created.append(kwargs)
 
-    async def fake_bind(**kwargs):
-        bound.append(kwargs)
+    async def fake_resolve_project(project_id, *, user_name):
+        resolved_projects.append((project_id, user_name))
+        return project_id
 
+    monkeypatch.setattr(
+        runtime_module.project_service,
+        "resolve_project_for_conversation",
+        fake_resolve_project,
+    )
     runtime_module.bound_conversation_dao.create_thread = fake_create_thread
-    runtime_module.bound_conversation_dao.resolve_datasource_binding = fake_bind
     try:
         await runtime.tick(now=now)
     finally:
         runtime_module.bound_conversation_dao.create_thread = original_create
-        runtime_module.bound_conversation_dao.resolve_datasource_binding = original_bind
 
     assert len(created) == 1
     new_conversation_id = created[0]["thread_id"]
     assert new_conversation_id != CONVERSATION_ID
-    assert bound == [
-        {
-            "conversation_id": new_conversation_id,
-            "user_id": USER_ID,
-            "requested_datasource_id": "ds-1",
-        }
-    ]
+    assert created[0]["project_id"] == "project-1"
+    assert resolved_projects == [("project-1", "用户一")]
     assert harness.started[0][0] == new_conversation_id
     async with harness.session_factory() as session:
         row = (await session.execute(select(ChatDataAgentScheduleRun))).scalar_one()
     assert row.conversation_id == new_conversation_id
+
+
+@pytest.mark.asyncio
+async def test_new_each_run_project_error_marks_trigger_failed(harness, monkeypatch):
+    """项目不存在或成员权限失效属永久错误：不建会话、不重试，触发实例置 failed。"""
+    now = datetime(2026, 9, 12, 9, 0)
+    await harness.seed_job(next_trigger_time=now + timedelta(minutes=10))
+    runtime = harness.make_runtime()
+
+    async with harness.session_factory() as session:
+        job = (await session.execute(select(ChatDataAgentSchedule))).scalar_one()
+        job.conversation_mode = "new_each_run"
+        job.conversation_id = ""
+        job.options_json = '{"project_id": "project-1"}'
+        session.add(
+            ChatDataAgentScheduleRun(
+                job_id="job-1",
+                user_id=USER_ID,
+                conversation_id="",
+                plan_time=now - timedelta(minutes=1),
+                trigger_status="pending",
+                delete_flag=0,
+                create_time=now,
+            )
+        )
+
+    async def deny_project(*_args, **_kwargs):
+        raise runtime_module.project_service.ProjectPermissionError("无项目权限")
+
+    monkeypatch.setattr(
+        runtime_module.project_service,
+        "resolve_project_for_conversation",
+        deny_project,
+    )
+    created: list[dict] = []
+    original_create = runtime_module.bound_conversation_dao.create_thread
+
+    async def fake_create_thread(**kwargs):
+        created.append(kwargs)
+
+    runtime_module.bound_conversation_dao.create_thread = fake_create_thread
+    try:
+        await runtime.tick(now=now)
+    finally:
+        runtime_module.bound_conversation_dao.create_thread = original_create
+
+    assert created == []
+    assert harness.started == []
+    async with harness.session_factory() as session:
+        row = (await session.execute(select(ChatDataAgentScheduleRun))).scalar_one()
+    assert row.trigger_status == "failed"
+    assert "无项目权限" in row.error_message
 
 
 @pytest.mark.asyncio
@@ -873,7 +922,7 @@ def test_build_runtime_context_reuses_completion_options_parsing():
     context = runtime._build_runtime_context(
         {
             "job_prompt": "汇总昨日数据",
-            "options_json": '{"model_id": "m1", "datasource_id": "ds-1", "skill_names": "officecli"}',
+            "options_json": '{"model_id": "m1", "project_id": "project-1", "skill_names": "officecli"}',
             "create_by_name": "用户一",
         }
     )

@@ -1220,7 +1220,7 @@ export interface AgentScheduleItem {
   enabled_flag: number
   next_trigger_time: string | null
   last_trigger_time: string | null
-  datasource_id?: string | null
+  project_id?: string | null
   options?: Record<string, unknown> | null
   create_time: string | null
   update_time: string | null
@@ -1280,7 +1280,7 @@ export interface AgentSchedulePayload {
   cron_expr?: string
   plan_time?: string | null
   effective_end_time?: string | null
-  datasource_id?: string | null
+  project_id?: string | null
   options?: Record<string, unknown>
 }
 

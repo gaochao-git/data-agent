@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from apps.agent_app.agent_admin.schema import AgentScheduleCreateRequest, AgentScheduleUpdateRequest
+from apps.agent_app.agent_admin.services import project_service
 from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_runtime
 from apps.agent_app.agent_service.schedule.schedule_service import (
     AgentScheduleConversationInvalidError,
@@ -66,7 +67,7 @@ async def create_agent_schedule(payload: AgentScheduleCreateRequest, request: Re
             cron_expr=payload.cron_expr,
             plan_time=payload.plan_time,
             effective_end_time=payload.effective_end_time,
-            datasource_id=payload.datasource_id,
+            project_id=payload.project_id,
             options=payload.options,
             user_id=str(current_user.user_id),
             username=str(current_user.username or ""),
@@ -76,6 +77,12 @@ async def create_agent_schedule(payload: AgentScheduleCreateRequest, request: Re
         return business_response(msg=str(e), code=ErrorCode.CHATDATA_SCHEDULE_CONVERSATION_INVALID, status="error")
     except AgentScheduleValidationError as e:
         return business_response(msg=str(e), code=ErrorCode.CHATDATA_SCHEDULE_INVALID, status="error")
+    except project_service.ProjectPermissionError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PERMISSION_DENIED, status="error")
+    except project_service.ProjectNotFoundError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PROJECT_NOT_FOUND, status="error")
+    except project_service.ProjectValidationError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PROJECT_INVALID, status="error")
     except AgentScheduleLimitExceededError as e:
         return business_response(msg=str(e), code=ErrorCode.CHATDATA_SCHEDULE_LIMIT_EXCEEDED, status="error")
     except HTTPException:
@@ -110,7 +117,7 @@ async def update_agent_schedule(job_id: str, payload: AgentScheduleUpdateRequest
                 ),
             ),
             enabled_flag=payload.enabled_flag,
-            datasource_id=payload.datasource_id,
+            project_id=payload.project_id,
             options=payload.options,
             operator=UpdateOperator(
                 user_id=str(current_user.user_id),
@@ -122,6 +129,12 @@ async def update_agent_schedule(job_id: str, payload: AgentScheduleUpdateRequest
         return business_response(msg=str(e), code=ErrorCode.CHATDATA_SCHEDULE_NOT_FOUND, status="error")
     except AgentScheduleValidationError as e:
         return business_response(msg=str(e), code=ErrorCode.CHATDATA_SCHEDULE_INVALID, status="error")
+    except project_service.ProjectPermissionError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PERMISSION_DENIED, status="error")
+    except project_service.ProjectNotFoundError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PROJECT_NOT_FOUND, status="error")
+    except project_service.ProjectValidationError as e:
+        return business_response(msg=str(e), code=ErrorCode.CHATDATA_PROJECT_INVALID, status="error")
     except HTTPException:
         raise
     except Exception as e:

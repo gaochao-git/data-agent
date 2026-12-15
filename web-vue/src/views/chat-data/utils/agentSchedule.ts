@@ -237,7 +237,7 @@ export const buildThinkingKeys = (
 
 /**
  * 运行配置补丁：只下发与基线不同的键；值为 null 表示清除该键（回退系统默认）。
- * 表单掌管数据源组/模型/推理等级三类键，其余键由后端保留原值。
+ * 表单掌管项目/模型/推理等级三类键，其余键由后端保留原值。
  */
 export const buildRuntimeOptionsPatch = (
   current: Record<string, unknown>,

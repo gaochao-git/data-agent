@@ -913,7 +913,7 @@ defineExpose({
     <AgentScheduleManager
       v-model="showAgentScheduleModal"
       :conversation-id="currentConversationId || ''"
-      :datasource-id="selectedDatasourceId || ''"
+      :project-id="selectedProjectId || ''"
       @open-conversation="handleOpenScheduledConversation"
     />
 

@@ -47,6 +47,15 @@ def harness(monkeypatch):
 
     monkeypatch.setattr(service_module, "get_session", get_test_session)
 
+    async def fake_resolve_project(project_id, *, user_name):
+        return project_id
+
+    monkeypatch.setattr(
+        service_module.project_service,
+        "resolve_project_for_conversation",
+        fake_resolve_project,
+    )
+
     async def create_conversation(conversation_id="conv-1", user_id="user-1"):
         async with get_test_session() as session:
             session.add(
@@ -72,7 +81,7 @@ def harness(monkeypatch):
             "cron_expr": "0 9 * * *",
             "plan_time": None,
             "effective_end_time": None,
-            "datasource_id": "ds-1",
+            "project_id": "project-1",
             "options": {"model_id": "m1"},
             "user_id": "user-1",
             "username": "用户一",
@@ -90,20 +99,57 @@ def _create_kwargs(payload):
 
 
 @pytest.mark.asyncio
-async def test_create_job_computes_next_trigger_and_merges_datasource(harness):
+async def test_create_job_computes_next_trigger_and_merges_project(harness):
     service, create_conversation, create_payload, get_session = harness
     await create_conversation()
-    job = await service.create_job(**_create_kwargs(create_payload()))
+    job = await service.create_job(
+        **_create_kwargs(create_payload(conversation_mode="new_each_run", conversation_id=""))
+    )
     json.dumps(job)
     assert job["schedule_type"] == "cron"
     assert job["next_trigger_time"] is not None
-    assert job["datasource_id"] == "ds-1"
+    assert job["project_id"] == "project-1"
 
     async with get_session() as session:
         row = (await session.execute(select(ChatDataAgentSchedule))).scalar_one()
     assert row.cron_expr == "0 9 * * *"
     assert row.enabled_flag == 1
     assert row.next_trigger_time == datetime.fromisoformat(job["next_trigger_time"])
+
+
+@pytest.mark.asyncio
+async def test_create_job_fixed_mode_drops_project(harness):
+    """fixed 模式以会话绑定为准，任务不保存项目；前端也不展示项目选择。"""
+    service, create_conversation, create_payload, _session = harness
+    await create_conversation()
+    job = await service.create_job(**_create_kwargs(create_payload()))
+    assert job["project_id"] is None
+    assert "project_id" not in job["options"]
+
+
+@pytest.mark.asyncio
+async def test_create_job_new_each_run_validates_project_access(harness, monkeypatch):
+    service, create_conversation, create_payload, _session = harness
+    await create_conversation()
+    calls: list[tuple[str, str]] = []
+
+    async def fake_resolve(project_id, *, user_name):
+        calls.append((project_id, user_name))
+        return project_id
+
+    monkeypatch.setattr(service_module.project_service, "resolve_project_for_conversation", fake_resolve)
+    job = await service.create_job(
+        **_create_kwargs(create_payload(conversation_mode="new_each_run", conversation_id=""))
+    )
+    assert calls == [("project-1", "用户一")]
+    assert job["project_id"] == "project-1"
+
+    async def deny(*_args, **_kwargs):
+        raise service_module.project_service.ProjectPermissionError("无项目权限")
+
+    monkeypatch.setattr(service_module.project_service, "resolve_project_for_conversation", deny)
+    with pytest.raises(service_module.project_service.ProjectPermissionError):
+        await service.create_job(**_create_kwargs(create_payload(conversation_mode="new_each_run", conversation_id="")))
 
 
 @pytest.mark.asyncio
@@ -177,7 +223,7 @@ async def test_update_job_rearms_next_trigger(harness):
         title=None,
         prompt="改一下指令",
         enabled_flag=None,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -211,7 +257,7 @@ async def test_update_job_toggle_enable_recomputes(harness):
         title=None,
         prompt=None,
         enabled_flag=0,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -231,7 +277,7 @@ async def test_update_job_toggle_enable_recomputes(harness):
         title=None,
         prompt=None,
         enabled_flag=1,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -259,7 +305,7 @@ async def test_update_job_requires_owner(harness):
             title=None,
             prompt=None,
             enabled_flag=0,
-            datasource_id=None,
+            project_id=None,
             options=None,
             schedule=ScheduleFieldsUpdate(
                 schedule_type=None,
@@ -322,7 +368,7 @@ async def test_update_switch_conversation_mode(harness):
         title=None,
         prompt=None,
         enabled_flag=None,
-        datasource_id=None,
+        project_id=None,
         options=None,
         conversation_mode="new_each_run",
         schedule=ScheduleFieldsUpdate(
@@ -346,7 +392,7 @@ async def test_update_switch_conversation_mode(harness):
             title=None,
             prompt=None,
             enabled_flag=None,
-            datasource_id=None,
+            project_id=None,
             options=None,
             conversation_mode="fixed",
             schedule=ScheduleFieldsUpdate(
@@ -368,7 +414,7 @@ async def test_update_switch_conversation_mode(harness):
         title=None,
         prompt=None,
         enabled_flag=None,
-        datasource_id=None,
+        project_id=None,
         options=None,
         conversation_mode="fixed",
         conversation_id="conv-2",
@@ -412,7 +458,7 @@ async def test_disable_job_cancels_pending_triggers(harness):
         title=None,
         prompt=None,
         enabled_flag=0,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -567,7 +613,7 @@ async def test_trigger_now_requires_enabled_and_owner(harness):
         title=None,
         prompt=None,
         enabled_flag=0,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -592,6 +638,8 @@ async def test_update_job_treats_options_as_patch(harness):
     job = await service.create_job(
         **_create_kwargs(
             create_payload(
+                conversation_mode="new_each_run",
+                conversation_id="",
                 options={"model_id": "m1", "semantic_config_id": "sc-1", "skill_names": ["a"]},
             )
         )
@@ -602,8 +650,8 @@ async def test_update_job_treats_options_as_patch(harness):
         title="改标题",
         prompt=None,
         enabled_flag=None,
-        datasource_id=None,
-        options={"model_id": "m2", "datasource_id": None},
+        project_id=None,
+        options={"model_id": "m2", "project_id": None},
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
             cron_expr=None,
@@ -621,8 +669,8 @@ async def test_update_job_treats_options_as_patch(harness):
     assert updated["options"]["semantic_config_id"] == "sc-1"
     assert updated["options"]["skill_names"] == ["a"]
     # 补丁里的 null 清除该键（回退系统默认）
-    assert "datasource_id" not in updated["options"]
-    assert updated["datasource_id"] is None
+    assert "project_id" not in updated["options"]
+    assert updated["project_id"] is None
 
 
 @pytest.mark.asyncio
@@ -633,7 +681,7 @@ async def test_create_job_drops_null_options(harness):
     job = await service.create_job(
         **_create_kwargs(
             create_payload(
-                datasource_id=None,
+                project_id=None,
                 options={"model_id": None, "enable_thinking": False},
             )
         )
@@ -666,7 +714,7 @@ async def test_update_expired_once_job_allows_title_edit(harness):
         title="改个标题",
         prompt=None,
         enabled_flag=None,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -703,7 +751,7 @@ async def test_update_job_clears_effective_end_time(harness):
         title=None,
         prompt=None,
         enabled_flag=None,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             schedule_type=None,
@@ -731,7 +779,7 @@ async def test_update_job_clears_effective_end_time(harness):
 def test_validate_options_normalizes_and_rejects_non_dict():
     """options 序列化口径：None 直接透传、null 值剔除、非对象拒绝。"""
     assert service_module._validate_options(None) is None
-    assert json.loads(service_module._validate_options({"model_id": "m1", "datasource_id": None})) == {"model_id": "m1"}
+    assert json.loads(service_module._validate_options({"model_id": "m1", "project_id": None})) == {"model_id": "m1"}
     with pytest.raises(AgentScheduleValidationError):
         service_module._validate_options("不是对象")
 
@@ -848,7 +896,7 @@ async def test_update_job_rejects_invalid_mode_and_schedule_type(harness):
             prompt=None,
             conversation_mode="bound",
             enabled_flag=None,
-            datasource_id=None,
+            project_id=None,
             options=None,
             schedule=ScheduleFieldsUpdate(
                 cron_expr=None,
@@ -866,7 +914,7 @@ async def test_update_job_rejects_invalid_mode_and_schedule_type(harness):
             title=None,
             prompt=None,
             enabled_flag=None,
-            datasource_id=None,
+            project_id=None,
             options=None,
             schedule=ScheduleFieldsUpdate(
                 schedule_type="daily",
@@ -909,7 +957,7 @@ async def test_update_job_rejects_switching_to_foreign_conversation(harness):
             prompt=None,
             conversation_id="conv-of-user-2",
             enabled_flag=None,
-            datasource_id=None,
+            project_id=None,
             options=None,
             schedule=ScheduleFieldsUpdate(
                 cron_expr=None,
@@ -924,18 +972,20 @@ async def test_update_job_rejects_switching_to_foreign_conversation(harness):
 
 
 @pytest.mark.asyncio
-async def test_update_job_accepts_datasource_id_without_options_patch(harness):
-    """只传 datasource_id 时也要写进 options_json（表单数据源组字段）。"""
+async def test_update_job_accepts_project_id_without_options_patch(harness):
+    """只传 project_id 时也要写进 options_json（表单项目字段）。"""
     service, create_conversation, create_payload, _session = harness
     await create_conversation()
-    job = await service.create_job(**_create_kwargs(create_payload()))
+    job = await service.create_job(
+        **_create_kwargs(create_payload(conversation_mode="new_each_run", conversation_id=""))
+    )
 
     updated = await service.update_job(
         job_id=job["job_id"],
         title=None,
         prompt=None,
         enabled_flag=None,
-        datasource_id="ds-2",
+        project_id="project-2",
         options=None,
         schedule=ScheduleFieldsUpdate(
             cron_expr=None,
@@ -948,7 +998,7 @@ async def test_update_job_accepts_datasource_id_without_options_patch(harness):
         ),
     )
 
-    assert updated["datasource_id"] == "ds-2"
+    assert updated["project_id"] == "project-2"
     # 表单未掌管的键仍保留（补丁语义）
     assert updated["options"]["model_id"] == "m1"
 
@@ -968,7 +1018,7 @@ async def test_update_job_degrades_on_corrupt_options_json(harness):
         title=None,
         prompt=None,
         enabled_flag=None,
-        datasource_id=None,
+        project_id=None,
         options={"model_id": "m2"},
         schedule=ScheduleFieldsUpdate(
             cron_expr=None,
@@ -996,7 +1046,7 @@ async def test_update_job_reenable_keeps_recomputed_cursor(harness):
         title=None,
         prompt=None,
         enabled_flag=0,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             cron_expr=None,
@@ -1013,7 +1063,7 @@ async def test_update_job_reenable_keeps_recomputed_cursor(harness):
         title=None,
         prompt=None,
         enabled_flag=1,
-        datasource_id=None,
+        project_id=None,
         options=None,
         schedule=ScheduleFieldsUpdate(
             cron_expr="0 10 * * *",

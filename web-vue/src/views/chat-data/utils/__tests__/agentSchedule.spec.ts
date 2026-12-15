@@ -31,7 +31,7 @@ describe('buildThinkingKeys', () => {
 
 describe('buildRuntimeOptionsPatch', () => {
   const baseline = {
-    datasource_id: 'ds-1',
+    project_id: 'project-1',
     model_id: null,
     enable_thinking: true,
     thinking_effort: null
@@ -41,9 +41,9 @@ describe('buildRuntimeOptionsPatch', () => {
     expect(buildRuntimeOptionsPatch({ ...baseline }, baseline)).toEqual({})
   })
 
-  it('清空数据源用 null 表达清除', () => {
-    expect(buildRuntimeOptionsPatch({ ...baseline, datasource_id: null }, baseline))
-      .toEqual({ datasource_id: null })
+  it('清空项目用 null 表达清除', () => {
+    expect(buildRuntimeOptionsPatch({ ...baseline, project_id: null }, baseline))
+      .toEqual({ project_id: null })
   })
 
   it('只下发改动过的键', () => {
@@ -53,9 +53,9 @@ describe('buildRuntimeOptionsPatch', () => {
 
   it('新建（空基线）只下发有值的键，不写空键', () => {
     expect(buildRuntimeOptionsPatch(
-      { datasource_id: 'ds-1', model_id: null, enable_thinking: false, thinking_effort: null },
+      { project_id: 'project-1', model_id: null, enable_thinking: false, thinking_effort: null },
       {}
-    )).toEqual({ datasource_id: 'ds-1', enable_thinking: false })
+    )).toEqual({ project_id: 'project-1', enable_thinking: false })
   })
 })
 

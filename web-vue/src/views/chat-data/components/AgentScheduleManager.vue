@@ -12,12 +12,13 @@ import {
   getAgentScheduleRuns,
   getAgentSchedules,
   getConversations,
-  getDatasources,
+  listProjects,
   triggerAgentScheduleNow,
   updateAgentSchedule
 } from '../api'
 import { useModelOptions } from '../composables'
-import type { AgentScheduleItem, AgentSchedulePayload, AgentScheduleRunItem, ConversationItem, DataSource } from '../types'
+import type { AgentScheduleItem, AgentSchedulePayload, AgentScheduleRunItem, ConversationItem } from '../types'
+import type { ChatDataProject } from '../types/project'
 import { formatDateTimeValue } from '../utils'
 import AgentScheduleRunsTable from './AgentScheduleRunsTable.vue'
 import ChatInputBox from './ChatInputBox.vue'
@@ -39,8 +40,8 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   /** 新建任务时默认绑定的会话；为空时不允许创建 */
   conversationId: { type: String, default: '' },
-  /** 当前会话绑定的数据源，创建任务时随运行选项带上 */
-  datasourceId: { type: String, default: '' }
+  /** 当前会话绑定的项目，new_each_run 创建任务时默认带入 */
+  projectId: { type: String, default: '' }
 })
 
 const emit = defineEmits<{
@@ -105,9 +106,9 @@ const editingConversationTitle = ref('')
 // 立即执行防连点：同一时刻只允许一个在途触发请求，避免堆积多个手动实例
 const triggeringJobId = ref('')
 
-// 数据源组下拉：创建时选定任务执行用的数据源（新会话模式会绑定到新建会话）
-const datasourceOptions = ref<DataSource[]>([])
-const selectedDatasourceId = ref(props.datasourceId || '')
+// 项目下拉：new_each_run 新建会话时绑定到新会话
+const projectOptions = ref<ChatDataProject[]>([])
+const selectedProjectId = ref(props.projectId || '')
 
 // 指定会话模式的下拉选项：首次打开编辑/新建时拉取最近会话
 const conversationOptions = ref<ConversationItem[]>([])
@@ -128,17 +129,16 @@ const loadConversationOptions = async (force = false) => {
   }
 }
 
-// 数据源组下拉：任务执行时选定的数据源（新会话模式会绑定到新建会话）。
-// 打开弹窗时用 force 强制刷新，保证新加的数据源组能立即选到；缓存只服务于同一次弹窗
-const loadDatasourceOptions = async (force = false) => {
-  if (datasourceOptions.value.length && !force) return
+// 项目下拉：打开弹窗时用 force 强制刷新，保证新加的项目能立即选到；缓存只服务于同一次弹窗
+const loadProjectOptions = async (force = false) => {
+  if (projectOptions.value.length && !force) return
   try {
-    const res = await getDatasources({ include_tables: false })
+    const res = await listProjects()
     if (res.status === 'success') {
-      datasourceOptions.value = res.data.datasources || []
+      projectOptions.value = res.data.projects || []
     }
   } catch (err) {
-    console.error('加载数据源列表失败:', err)
+    console.error('加载项目列表失败:', err)
   }
 }
 
@@ -240,13 +240,13 @@ const resetForm = () => {
     planTime: '',
     effectiveEndTime: ''
   }
-  // 数据源默认取当前会话绑定的数据源：上次编辑残留的值不能带到新建表单
-  selectedDatasourceId.value = props.datasourceId || ''
+  // 项目默认取当前会话绑定的项目：上次编辑残留的值不能带到新建表单
+  selectedProjectId.value = props.projectId || ''
 }
 
 // 表单掌管的运行配置键：空值用 null 表达「清除该键、回退系统默认」
 const currentRuntimeOptions = (): Record<string, unknown> => ({
-  datasource_id: selectedDatasourceId.value || null,
+  project_id: form.value.conversationMode === 'new_each_run' ? (selectedProjectId.value || null) : null,
   model_id: form.value.modelId || null,
   ...buildThinkingKeys(form.value.enableThinking, form.value.thinkingEffort)
 })
@@ -258,7 +258,7 @@ const openCreate = () => {
   // 新建没有基线：调度与运行配置全量下发
   editorBaseline.value = createScheduleBaseline()
   void loadConversationOptions(true)
-  void loadDatasourceOptions(true)
+  void loadProjectOptions(true)
   void loadModelOptions(true)
   editorVisible.value = true
 }
@@ -300,7 +300,7 @@ const applyJobToForm = (job: AgentScheduleItem) => {
     planTime: job.plan_time || '',
     effectiveEndTime: job.effective_end_time || ''
   }
-  selectedDatasourceId.value = job.datasource_id || ''
+  selectedProjectId.value = job.project_id || ''
   const jobOptions = (job.options || {}) as Record<string, unknown>
   const thinkingState = resolveThinkingState(jobOptions)
   form.value.modelId = String(jobOptions.model_id || '')
@@ -311,7 +311,7 @@ const applyJobToForm = (job: AgentScheduleItem) => {
 /** 编辑基线：取「表单当前值的规范化结果」，保证未改动的键不会因格式差异被下发 */
 const buildBaselineFromJob = (job: AgentScheduleItem): ScheduleFormBaseline => ({
   options: {
-    datasource_id: selectedDatasourceId.value || null,
+    project_id: form.value.conversationMode === 'new_each_run' ? (selectedProjectId.value || null) : null,
     model_id: form.value.modelId || null,
     ...buildThinkingKeys(form.value.enableThinking, form.value.thinkingEffort)
   },
@@ -327,7 +327,7 @@ const openEdit = (job: AgentScheduleItem) => {
   applyJobToForm(job)
   editorBaseline.value = buildBaselineFromJob(job)
   void loadConversationOptions(true)
-  void loadDatasourceOptions(true)
+  void loadProjectOptions(true)
   void loadModelOptions(true)
   editorVisible.value = true
 }
@@ -691,21 +691,21 @@ defineExpose({ ensureLoaded })
           <label class="mb-1 block text-xs font-medium text-slate-600">任务标题</label>
           <el-input v-model="form.title" maxlength="100" placeholder="例如：每日销售日报" />
         </div>
-        <div>
-          <label class="mb-1 block text-xs font-medium text-slate-600">数据源组<span class="ml-1 font-normal text-slate-400">（任务执行时查询数据所用；纯对话任务可清空）</span></label>
+        <div v-if="form.conversationMode === 'new_each_run'">
+          <label class="mb-1 block text-xs font-medium text-slate-600">项目<span class="ml-1 font-normal text-slate-400">（新建会话时绑定的项目；纯对话任务可清空）</span></label>
           <el-select
-            v-model="selectedDatasourceId"
+            v-model="selectedProjectId"
             filterable
             clearable
-            placeholder="选择数据源组"
+            placeholder="选择项目"
             size="small"
             class="!w-full"
           >
             <el-option
-              v-for="ds in datasourceOptions"
-              :key="ds.id"
-              :label="ds.group_name"
-              :value="ds.id"
+              v-for="project in projectOptions"
+              :key="project.project_id"
+              :label="project.project_name"
+              :value="project.project_id"
             />
           </el-select>
         </div>

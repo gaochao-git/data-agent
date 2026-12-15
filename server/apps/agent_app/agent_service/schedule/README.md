@@ -24,13 +24,13 @@
 用户侧（归属校验：只能看到/操作自己的任务）：
 
 - `GET /api/chatdata/agent-schedules`：当前用户的任务列表
-- `POST /api/chatdata/agent-schedules`：创建（title/prompt/conversation_mode/conversation_id/schedule_type/cron_expr|plan_time/effective_end_time/datasource_id/options）。`conversation_mode=fixed` 绑定指定历史会话（conversation_id 必填），`new_each_run` 每次执行新建独立会话（标题为「【定时】任务名」，不传 conversation_id）
+- `POST /api/chatdata/agent-schedules`：创建（title/prompt/conversation_mode/conversation_id/schedule_type/cron_expr|plan_time/effective_end_time/project_id/options）。`conversation_mode=fixed` 绑定指定历史会话（conversation_id 必填，执行时使用会话自身的项目绑定）；`new_each_run` 每次执行新建独立会话（标题为「【定时】任务名」，不传 conversation_id），并按任务 `project_id` 绑定项目（纯对话任务可留空）
 - `PUT /api/chatdata/agent-schedules/{job_id}`：更新（支持切换绑定方式）；调度字段变更后按服务端时钟重算 `next_trigger_time`
 - `DELETE /api/chatdata/agent-schedules/{job_id}`：软删除并停止调度
 - `POST /api/chatdata/agent-schedules/{job_id}/trigger-now`：立即执行（仅归属用户；创建 `manual` 触发实例并同步派发，会话正忙转后台队列自动重试，便于用户验证任务）
 - `GET /api/chatdata/agent-schedules/{job_id}/runs`：执行历史（附关联 Agent Run 状态）
 
-后台管理（service token 保护，与数据源管理模式一致；管理员不能替用户执行任务，无立即执行接口）：
+后台管理（service token 保护，与其他后台管理接口一致；管理员不能替用户执行任务，无立即执行接口）：
 
 - `GET /api/chatdata/admin/agent-schedules/overview`：全局概览（暂停状态、任务总数、执行统计）
 - `PUT /api/chatdata/admin/agent-schedules/pause`：全局一键暂停/恢复调度（不影响在途 Run 的状态收口）
@@ -47,6 +47,7 @@
 - **停用/删除清退**：任务停用或删除时，其 pending/claimed 触发实例批量置为 cancelled，不产生僵尸。
 - **并发闸门**：派发前按用户检查在途（dispatched 未收口）数量，超过 `CHAT_DATA_SCHEDULE_USER_MAX_CONCURRENCY` 释放回 pending 排队；派发批次受 `CHAT_DATA_SCHEDULE_DISPATCH_BATCH_SIZE` 限制；执行侧并发由 agent_run_runtime 的信号量统一约束。
 - **可重试错误**：会话已有运行中任务（AgentRunConflictError）释放回 pending 重试，`CHAT_DATA_SCHEDULE_MAX_DISPATCH_ATTEMPTS` 次耗尽置 `skipped`；会话不存在等永久错误直接置 `failed`。
+- **项目绑定**：任务级 `project_id` 仅对 `new_each_run` 生效；创建/更新时校验项目访问权限，派发新建会话前再次校验，项目不存在或成员权限失效属永久错误置 `failed`。`fixed` 模式不保存任务级项目，运行以会话绑定为准。
 - **终态收口**：dispatched 状态的触发实例随 Agent Run 终态映射（finished→finished、failed→failed、cancelled→cancelled、interrupted→interrupted）；定时任务设置 `disable_user_interaction=True`，不会进入 `waiting_user`。历史 `succeeded` 不回填，业务层读取时统一映射为 `finished`；历史 `dispatched + interrupted` 由调度器 finalize 自动收口。
 
 ## 触发实例状态机

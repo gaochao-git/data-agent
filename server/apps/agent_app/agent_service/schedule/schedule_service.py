@@ -12,6 +12,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.agent_app.agent_admin.services import project_service
 from apps.agent_app.agent_service.daos.agent_schedule_dao import (
     SCHEDULE_RUN_STATUS_CANCELLED,
     SCHEDULE_RUN_STATUS_CLAIMED,
@@ -119,6 +120,24 @@ def _validate_options(options: dict[str, Any] | None) -> str | None:
         raise AgentScheduleValidationError("运行选项包含不可序列化的内容") from exc
 
 
+async def _normalize_project_binding(
+    options: dict[str, Any],
+    *,
+    mode: str,
+    username: str,
+) -> dict[str, Any]:
+    """项目绑定只对 new_each_run 生效；校验访问权限并清除不生效/空值。"""
+    if mode != CONVERSATION_MODE_NEW_EACH_RUN:
+        options.pop("project_id", None)
+        return options
+    project_id = str(options.get("project_id") or "").strip()
+    if not project_id:
+        options.pop("project_id", None)
+        return options
+    options["project_id"] = await project_service.resolve_project_for_conversation(project_id, user_name=username)
+    return options
+
+
 def _resolve_schedule_fields(
     *,
     schedule_type: str | None,
@@ -185,7 +204,7 @@ class AgentScheduleService:
         cron_expr: str | None,
         plan_time: datetime | None,
         effective_end_time: datetime | None,
-        datasource_id: str | None,
+        project_id: str | None,
         options: dict[str, Any] | None,
         user_id: str,
         username: str,
@@ -202,10 +221,11 @@ class AgentScheduleService:
             # 每次执行新建会话：不绑定具体会话，conversation_id 置空
             conversation_key = ""
         options_json = _validate_options(options)
-        if datasource_id:
-            merged = json.loads(options_json) if options_json else {}
-            merged["datasource_id"] = str(datasource_id).strip()
-            options_json = json.dumps(merged, ensure_ascii=False)
+        options_payload = json.loads(options_json) if options_json else {}
+        if project_id:
+            options_payload["project_id"] = str(project_id).strip()
+        options_payload = await _normalize_project_binding(options_payload, mode=resolved_mode, username=username)
+        options_json = json.dumps(options_payload, ensure_ascii=False) if options_payload else options_json
 
         async with get_session() as session:
             now = await self._dao.now(session)
@@ -273,7 +293,7 @@ class AgentScheduleService:
         conversation_id: str | None = None,
         schedule: ScheduleFieldsUpdate | None = None,
         enabled_flag: int | None,
-        datasource_id: str | None,
+        project_id: str | None,
         options: dict[str, Any] | None,
         operator: UpdateOperator,
     ) -> dict:
@@ -306,10 +326,12 @@ class AgentScheduleService:
                 job.job_title = normalize_title(title)
             if prompt is not None:
                 job.job_prompt = normalize_prompt(prompt)
-            self._apply_options_patch(
+            await self._apply_options_patch(
                 job,
                 options=options,
-                datasource_id=datasource_id,
+                project_id=project_id,
+                mode=resolved_mode,
+                username=operator.username,
             )
             self._apply_conversation_binding(job, resolved_mode, conversation_key)
             self._apply_schedule_fields(job, resolved)
@@ -388,26 +410,29 @@ class AgentScheduleService:
         )
         return resolved, True
 
-    def _apply_options_patch(
+    async def _apply_options_patch(
         self,
         job: ChatDataAgentSchedule,
         *,
         options: dict[str, Any] | None,
-        datasource_id: str | None,
+        project_id: str | None,
+        mode: str,
+        username: str,
     ) -> None:
         """按补丁语义收敛运行选项：未提交的键原样保留、``null`` 表示清除该键。
 
         ``options`` 是补丁而非整份配置，编辑表单掌管的键之外的配置
         （semantic_config_id / skill_names 等）不由前端掌管，必须保留原值。
         """
-        if options is None and datasource_id is None:
+        if options is None and project_id is None and mode != CONVERSATION_MODE_FIXED:
             return
         merged = self._merge_options_patch(
             self._load_options(job),
             options if isinstance(options, dict) else {},
         )
-        if datasource_id:
-            merged["datasource_id"] = str(datasource_id).strip()
+        if project_id:
+            merged["project_id"] = str(project_id).strip()
+        merged = await _normalize_project_binding(merged, mode=mode, username=username)
         job.options_json = json.dumps(merged, ensure_ascii=False)
 
     @staticmethod

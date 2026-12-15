@@ -25,6 +25,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.agent_app.agent_admin.services import project_service
 from apps.agent_app.agent_core.runtime_config import read_bool_env, read_positive_int_env
 from apps.agent_app.agent_service.conversation.conversation_service import conversation_dao as bound_conversation_dao
 from apps.agent_app.agent_service.daos.agent_schedule_dao import (
@@ -329,7 +330,7 @@ class AgentScheduleRuntime:
             await self._release(snapshot["id"], SCHEDULE_RUN_STATUS_SKIPPED, "任务已删除或停用")
             result["status"] = SCHEDULE_RUN_STATUS_SKIPPED
             return result
-        # 会话准备与派发同处一个 try：new_each_run 的建会话/绑数据源失败也要
+        # 会话准备与派发同处一个 try：new_each_run 的建会话/项目校验失败也要
         # 走统一的释放回 pending，否则异常会冒到 _dispatch_pending 的派发循环
         # （无 try），实例悬挂在 claimed 直到超时回收才重试。
         try:
@@ -346,6 +347,11 @@ class AgentScheduleRuntime:
             await self._release(snapshot["id"], SCHEDULE_RUN_STATUS_PENDING, "")
             return result
         except AgentRunNotActiveError as exc:
+            await self._release(snapshot["id"], SCHEDULE_RUN_STATUS_FAILED, str(exc))
+            result["status"] = SCHEDULE_RUN_STATUS_FAILED
+            return result
+        except project_service.ProjectError as exc:
+            # 项目不存在或成员权限已失效属于永久错误，重试无意义。
             await self._release(snapshot["id"], SCHEDULE_RUN_STATUS_FAILED, str(exc))
             result["status"] = SCHEDULE_RUN_STATUS_FAILED
             return result
@@ -372,26 +378,25 @@ class AgentScheduleRuntime:
         fixed 模式以任务当前绑定会话为准（而非触发实例快照）：用户可能在实例
         排队期间把任务从 new_each_run 切回 fixed，快照里的空串会让 start_run
         报「会话不存在」，排队实例成批假失败。new_each_run 模式则新建独立会话，
-        并按任务选项绑定数据源（与聊天链路的首次绑定同一入口），否则新会话
-        无绑定，agent 查询时拿不到任何执行对象。
+        并按任务选项绑定项目（校验访问权限后写入项目绑定），否则新会话无项目
+        上下文。
         """
         if job["conversation_mode"] != _CONVERSATION_MODE_NEW_EACH_RUN:
             return job["conversation_id"] or snapshot["conversation_id"]
+        job_project_id = str(job_options(job["options_json"]).get("project_id") or "").strip()
+        if job_project_id:
+            job_project_id = await project_service.resolve_project_for_conversation(
+                job_project_id, user_name=job["create_by_name"] or ""
+            )
         conversation_id = uuid4().hex
         await bound_conversation_dao.create_thread(
             user_id=snapshot["user_id"],
             thread_id=conversation_id,
             agent_id=self._agent_id,
             title=f"【定时】{job['job_title']}",
+            project_id=job_project_id,
             now=datetime.now(),
         )
-        job_datasource_id = str(job_options(job["options_json"]).get("datasource_id") or "").strip()
-        if job_datasource_id:
-            await bound_conversation_dao.resolve_datasource_binding(
-                conversation_id=conversation_id,
-                user_id=snapshot["user_id"],
-                requested_datasource_id=job_datasource_id,
-            )
         return conversation_id
 
     async def _user_has_slot(self, user_id: str) -> bool:

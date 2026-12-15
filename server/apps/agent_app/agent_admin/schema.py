@@ -305,8 +305,10 @@ class AgentScheduleCreateRequest(BaseModel):
     )
     plan_time: datetime | None = Field(default=None, description="单次任务的执行时间，必须晚于当前时间")
     effective_end_time: datetime | None = Field(default=None, description="有效期结束时间，空表示长期有效")
-    datasource_id: str | None = Field(
-        default=None, max_length=128, description="执行数据源ID（创建时的便捷字段，等价于 options.datasource_id）"
+    project_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="执行项目ID（创建时的便捷字段，等价于 options.project_id；仅 new_each_run 生效）",
     )
     options: dict[str, Any] | None = Field(
         default=None, description="运行选项（与智能问数 options 口径一致）；值为 null 的键视为未设置"
@@ -329,10 +331,10 @@ class AgentScheduleUpdateRequest(BaseModel):
         default=None, description="有效期结束时间；显式传 null 表示清除有效期，不传则保持不变"
     )
     enabled_flag: int | None = Field(default=None, ge=0, le=1, description="启用状态：1-启用，0-停用")
-    datasource_id: str | None = Field(
+    project_id: str | None = Field(
         default=None,
         max_length=128,
-        description="执行数据源ID（便捷字段，等价于 options.datasource_id；清除请用 options 补丁传 null）",
+        description="执行项目ID（便捷字段，等价于 options.project_id；清除请用 options 补丁传 null；仅 new_each_run 生效）",
     )
     options: dict[str, Any] | None = Field(
         default=None, description="运行选项补丁：只提交要改的键，值为 null 表示清除该键，未提交的键保持不变"

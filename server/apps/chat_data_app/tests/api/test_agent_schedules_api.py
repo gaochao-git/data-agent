@@ -118,6 +118,7 @@ def test_create_agent_schedule_contract(client, auth_headers, fake_service):
         "title": "每日汇总",
         "prompt": "汇总昨日 GMV",
         "conversation_id": "conv_1",
+        "project_id": "proj_1",
         "schedule_type": "cron",
         "cron_expr": "0 8 * * *",
     }
@@ -131,6 +132,7 @@ def test_create_agent_schedule_contract(client, auth_headers, fake_service):
     kwargs = fake_service.calls["create_job"]
     assert kwargs["title"] == "每日汇总"
     assert kwargs["conversation_id"] == "conv_1"
+    assert kwargs["project_id"] == "proj_1"
     assert kwargs["user_id"] == "user_a"
     assert kwargs["username"] == "测试用户"
 
@@ -145,6 +147,30 @@ def test_create_agent_schedule_maps_service_errors(client, auth_headers, fake_se
         (schedule_routes.AgentScheduleLimitExceededError("超出配额"), ErrorCode.CHATDATA_SCHEDULE_LIMIT_EXCEEDED),
     ]
     body = {"title": "t", "prompt": "p"}
+    for error, code in cases:
+        fake_service.errors["create_job"] = error
+        response = client.post("/api/chatdata/agent-schedules", json=body, headers=auth_headers)
+        payload = response.json()
+        assert payload["status"] == "error"
+        assert payload["code"] == code
+
+
+def test_create_agent_schedule_maps_project_errors(client, auth_headers, fake_service):
+    cases = [
+        (
+            schedule_routes.project_service.ProjectPermissionError("无项目权限"),
+            ErrorCode.CHATDATA_PERMISSION_DENIED,
+        ),
+        (
+            schedule_routes.project_service.ProjectNotFoundError("项目不存在"),
+            ErrorCode.CHATDATA_PROJECT_NOT_FOUND,
+        ),
+        (
+            schedule_routes.project_service.ProjectValidationError("项目无效"),
+            ErrorCode.CHATDATA_PROJECT_INVALID,
+        ),
+    ]
+    body = {"title": "t", "prompt": "p", "project_id": "proj_1"}
     for error, code in cases:
         fake_service.errors["create_job"] = error
         response = client.post("/api/chatdata/agent-schedules", json=body, headers=auth_headers)
