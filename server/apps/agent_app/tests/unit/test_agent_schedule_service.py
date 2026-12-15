@@ -1004,6 +1004,77 @@ async def test_update_job_accepts_project_id_without_options_patch(harness):
 
 
 @pytest.mark.asyncio
+async def test_update_switch_to_fixed_clears_project(harness):
+    """new_each_run -> fixed 后任务级项目不再生效，必须清掉。"""
+    service, create_conversation, create_payload, _session = harness
+    await create_conversation()
+    job = await service.create_job(
+        **_create_kwargs(create_payload(conversation_mode="new_each_run", conversation_id=""))
+    )
+    assert job["project_id"] == "project-1"
+
+    updated = await service.update_job(
+        job_id=job["job_id"],
+        title=None,
+        prompt=None,
+        enabled_flag=None,
+        project_id=None,
+        options=None,
+        conversation_mode="fixed",
+        conversation_id="conv-1",
+        schedule=ScheduleFieldsUpdate(
+            schedule_type=None,
+            cron_expr=None,
+            plan_time=None,
+            effective_end_time=None,
+        ),
+        operator=UpdateOperator(
+            user_id="user-1",
+            username="用户一",
+        ),
+    )
+
+    assert updated["conversation_mode"] == "fixed"
+    assert updated["conversation_id"] == "conv-1"
+    assert updated["project_id"] is None
+    assert "project_id" not in updated["options"]
+
+
+@pytest.mark.asyncio
+async def test_update_job_new_each_run_validates_project_access(harness, monkeypatch):
+    """更新任务提交的项目同样要经过访问校验。"""
+    service, create_conversation, create_payload, _session = harness
+    await create_conversation()
+    job = await service.create_job(
+        **_create_kwargs(create_payload(conversation_mode="new_each_run", conversation_id=""))
+    )
+
+    async def deny(*_args, **_kwargs):
+        raise service_module.project_service.ProjectPermissionError("无项目权限")
+
+    monkeypatch.setattr(service_module.project_service, "resolve_project_for_conversation", deny)
+    with pytest.raises(service_module.project_service.ProjectPermissionError):
+        await service.update_job(
+            job_id=job["job_id"],
+            title=None,
+            prompt=None,
+            enabled_flag=None,
+            project_id="project-2",
+            options=None,
+            schedule=ScheduleFieldsUpdate(
+                schedule_type=None,
+                cron_expr=None,
+                plan_time=None,
+                effective_end_time=None,
+            ),
+            operator=UpdateOperator(
+                user_id="user-1",
+                username="用户一",
+            ),
+        )
+
+
+@pytest.mark.asyncio
 async def test_update_job_degrades_on_corrupt_options_json(harness):
     """既有 options_json 损坏时按空配置继续，不因脏数据阻断编辑。"""
     service, create_conversation, create_payload, get_session = harness

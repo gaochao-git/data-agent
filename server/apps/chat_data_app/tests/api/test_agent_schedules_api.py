@@ -208,6 +208,33 @@ def test_update_agent_schedule_not_found(client, auth_headers, fake_service):
     assert payload["code"] == ErrorCode.CHATDATA_SCHEDULE_NOT_FOUND
 
 
+def test_update_agent_schedule_maps_project_errors(client, auth_headers, fake_service):
+    cases = [
+        (
+            schedule_routes.project_service.ProjectPermissionError("无项目权限"),
+            ErrorCode.CHATDATA_PERMISSION_DENIED,
+        ),
+        (
+            schedule_routes.project_service.ProjectNotFoundError("项目不存在"),
+            ErrorCode.CHATDATA_PROJECT_NOT_FOUND,
+        ),
+        (
+            schedule_routes.project_service.ProjectValidationError("项目无效"),
+            ErrorCode.CHATDATA_PROJECT_INVALID,
+        ),
+    ]
+    for error, code in cases:
+        fake_service.errors["update_job"] = error
+        response = client.put(
+            "/api/chatdata/agent-schedules/job_a",
+            json={"project_id": "proj_1"},
+            headers=auth_headers,
+        )
+        payload = response.json()
+        assert payload["status"] == "error"
+        assert payload["code"] == code
+
+
 def test_delete_agent_schedule_contract(client, auth_headers, fake_service):
     response = client.delete("/api/chatdata/agent-schedules/job_a", headers=auth_headers)
 
