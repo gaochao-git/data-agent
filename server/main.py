@@ -25,7 +25,7 @@ merge_no_proxy()
 from apps.agent_app.agent_core.context.context_budget import validate_context_budget_startup_config  # noqa: E402
 from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime  # noqa: E402
 from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_runtime  # noqa: E402
-from apps.chat_data_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
+from apps.ontology_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
 from bootstrap import initialize_chat_data_app  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware
 from middleware.body_limit import OntologyModelingBodyLimitMiddleware

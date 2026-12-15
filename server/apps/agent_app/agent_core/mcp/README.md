@@ -121,7 +121,7 @@ transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不�
   JWT，`sub` 是唯一权限身份，`user_name` 只用于展示和审计，`aud` 为 server `id`。
 - 必填 `MCP_IDENTITY_KEY_ID` 会写入 JWT header 的 `kid`，需与公钥目录中的
   `<kid>.pem` 文件名一致，让验签方精确选钥；配套 `MCP_IDENTITY_PUBLIC_KEY_DIR`
-  见 `chat_data_app/mcp/README.md`，支持不停机轮换公钥。
+  见 `ontology_app/mcp/README.md`，支持不停机轮换公钥。
 - 插件不能配置静态 `Authorization` header。
 - MCP server 侧的 `MCP_IDENTITY_AUDIENCE` 必须等于该 server 在插件中的 `id`。
 - MCP server 必须只从验签后的 claims 读取身份；`_meta` 不再承载

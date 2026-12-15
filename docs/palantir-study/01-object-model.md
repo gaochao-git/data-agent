@@ -15,7 +15,7 @@ URL 映射取自 `docs/palantir-ontology/_index.md`（例如 `:639` 映射 core-
 | `interfaces/interface-overview.md`、`interfaces/create-interface.md` | `/docs/foundry/interfaces/interface-overview`、`/docs/foundry/interfaces/create-interface` |
 | `ontology-manager/overview.md`、`save-changes.md`、`export-import.md` | `/docs/foundry/ontology-manager/...`（同名） |
 
-对照用的项目文件：`server/apps/chat_data_app/services/ontology/README.md`（下称 README）、`docs/ontology-capability-audit.md`（下称 audit）。
+对照用的项目文件：`server/apps/ontology_app/services/ontology/README.md`（下称 README）、`docs/ontology-capability-audit.md`（下称 audit）。
 
 ## 1. 概念定义
 

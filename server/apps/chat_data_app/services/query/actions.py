@@ -382,7 +382,7 @@ async def dispatch_query_action(
     if action == "ontology_query":
         # 延迟导入：本体 action 复用本模块的 QueryActionContext/list_execution_targets，
         # 模块级互相 import 会形成环，这里在已知本模块加载完成后再取。
-        from ..ontology.query_actions import dispatch_ontology_query
+        from apps.ontology_app.services.ontology.query_actions import dispatch_ontology_query
 
         outcome = await dispatch_ontology_query(
             operation=payload.operation,

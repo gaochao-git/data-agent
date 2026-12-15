@@ -5,7 +5,7 @@
 - 引用口径（两套基准，勿混）：① Palantir 副本内的引用一律写成 `action-types/xxx.md:行号` 或 `functions/xxx.md:行号`，基准是 `docs/palantir-ontology/`（抓取 2026-10-17，版权属 Palantir），行号是**本地文件行号**，每个副本前 6 行是抓取头、正文从第 8 行起；② 本项目引用写成 `services/ontology/README.md:行号` / `docs/ontology-capability-audit.md:行号`，基准是**仓库根**。行号连续引用时省略文件名（如 `（:18`）沿用上一条的同文件。
 - 已精读（本体侧）：`action-types/` 下 overview、getting-started、explore-action-types、rules、submission-criteria、parameter-overview、parameters-default-value、parameters-filter、parameters-override、parameter-performance-considerations、use-actions、side-effects-overview、webhooks、notifications、trigger-schedule-build、action-log、action-reverts、consistency-guarantees、permissions、read-write-authorizations、branching-action-types、function-actions-overview/-getting-started/-batched-execution、actions-on-interfaces、actions-on-structs、inline-edits、upload-attachments、upload-media、scale-property-limits、test-run。
 - 已精读（函数侧）：`functions/` 下 edits-overview、api-ontology-edits、python-ontology-edits、typescript-v2-ontology-edits、edits-generate-id、python-staged-writes。
-- 对照侧只读：`server/apps/chat_data_app/services/ontology/README.md` 的 Action 段（11、86、98-113、191-202 行）、`docs/ontology-capability-audit.md` 的 Action 段（22、38、54、58、61、94-95、110 行）。
+- 对照侧只读：`server/apps/ontology_app/services/ontology/README.md` 的 Action 段（11、86、98-113、191-202 行）、`docs/ontology-capability-audit.md` 的 Action 段（22、38、54、58、61、94-95、110 行）。
 - 副本质量提示（不影响结论，但引用时须知）：`action-types/read-write-authorizations.md` 是把「Permissions」与「Read and write authorizations」两页拼接后又重复了一遍（1-114 行与 116-168 行同文）；`action-types/consistency-guarantees.md:8` 首行是上一页残留句；`action-types/action-reverts.md:34-36` 只剩 "Edits applied / Edits reverted" 图注。
 
 ## 1. Action Type 是什么（定义、组成、生命周期、与 object type/function 的关系）
@@ -183,7 +183,7 @@
 
 ## 9. 与本项目对照
 
-本项目现状（`server/apps/chat_data_app/services/ontology/README.md:11`）：「**Action Type**：参数 + `set_property` 编辑契约，experimental/certified 可执行（写属性覆盖层 + 审计，不改源库）」；细节见 `services/ontology/README.md:100-111`：参数 `{name, type, required, description}`、编辑仅 `set_property`、标识属性禁改、`POST .../test-run` 只校验参数且 `executed=false`、`execute` 写 `chat_data_ontology_object_edit` + `chat_data_ontology_action_execution`、agent 侧只有 `list_action_types`/`execute_action`，并自认「回滚、撤销、副作用/Webhook、Action UI 尚未实现」。审计口径为 **L1**（`docs/ontology-capability-audit.md:22`：「无 create/link/edit、审批、副作用、回滚」），P0 要求补「Action L2：多属性编辑、状态机、执行前预览、审批占位」（`docs/ontology-capability-audit.md:94-95`）。
+本项目现状（`server/apps/ontology_app/services/ontology/README.md:11`）：「**Action Type**：参数 + `set_property` 编辑契约，experimental/certified 可执行（写属性覆盖层 + 审计，不改源库）」；细节见 `services/ontology/README.md:100-111`：参数 `{name, type, required, description}`、编辑仅 `set_property`、标识属性禁改、`POST .../test-run` 只校验参数且 `executed=false`、`execute` 写 `chat_data_ontology_object_edit` + `chat_data_ontology_action_execution`、agent 侧只有 `list_action_types`/`execute_action`，并自认「回滚、撤销、副作用/Webhook、Action UI 尚未实现」。审计口径为 **L1**（`docs/ontology-capability-audit.md:22`：「无 create/link/edit、审批、副作用、回滚」），P0 要求补「Action L2：多属性编辑、状态机、执行前预览、审批占位」（`docs/ontology-capability-audit.md:94-95`）。
 
 差距与官方明确要求（逐条对位）：
 

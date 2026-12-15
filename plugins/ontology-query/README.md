@@ -16,7 +16,7 @@ MCP 只负责执行对象查询。
 - 数据源组由调用时传入的 `datasource_id` 指定（取 `_catalog.yaml` 的
   `datasource_group_id`），服务端按当前用户校验访问权限，同一实例可服务多个数据源组。
 
-该端点由主进程内置 MCP 提供（`server/apps/chat_data_app/mcp`），JWT audience 为 `ontology`；
+该端点由主进程内置 MCP 提供（`server/apps/ontology_app/mcp`），JWT audience 为 `ontology`；
 工具直接调用 ChatData service，不经过独立 MCP 进程。
 
 ## 项目文件
