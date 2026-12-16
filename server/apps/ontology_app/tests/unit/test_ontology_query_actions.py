@@ -7,8 +7,7 @@ from typing import Any, Literal
 
 import pytest
 
-from apps.chat_data_app.schema import validate_query_action_payload
-from apps.chat_data_app.services.query.actions import QueryActionContext, QueryActionResult
+from apps.ontology_app.schema import validate_ontology_query_action_payload
 from apps.ontology_app.services.ontology import query_actions
 from apps.ontology_app.services.ontology.query_models import (
     ONTOLOGY_HELP_DOC_ROOT,
@@ -19,6 +18,7 @@ from apps.ontology_app.services.ontology.query_models import (
     validate_dsl_mode,
     validate_query_params,
 )
+from utils.query_contract import QueryActionContext, QueryActionResult
 
 CONTEXT = QueryActionContext(datasource_id="ds_a", user_id="u_1", operator_name="测试用户")
 
@@ -129,7 +129,7 @@ def test_metric_for_projection_only_keeps_relation_for_relation_metric():
 
 
 def test_schema_registers_ontology_query_action():
-    payload = validate_query_action_payload("ontology_query", {"operation": "targets", "params": {}})
+    payload = validate_ontology_query_action_payload({"operation": "targets", "params": {}})
 
     assert payload.operation == "targets"
     assert payload.intent == ""
@@ -137,7 +137,7 @@ def test_schema_registers_ontology_query_action():
 
 def test_schema_rejects_unknown_ontology_operation():
     with pytest.raises(ValueError, match="action_payload 校验失败"):
-        validate_query_action_payload("ontology_query", {"operation": "drop_table"})
+        validate_ontology_query_action_payload({"operation": "drop_table"})
 
 
 # ============ operation 分派 ============

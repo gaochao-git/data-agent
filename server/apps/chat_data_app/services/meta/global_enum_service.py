@@ -18,9 +18,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from utils.enum_ref import split_enum_ref as _split_enum_ref
 from utils.logger import get_logger
 
-from ...daos.meta_global_enum_dao import MetaGlobalEnumDao, _split_enum_ref
+from ...daos.meta_global_enum_dao import MetaGlobalEnumDao
 
 logger = get_logger(__name__)
 

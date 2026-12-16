@@ -38,10 +38,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from apps.chat_data_app.services.datasource.table_catalog import get_group_table_catalog_async
 from utils.logger import get_logger
 
 from ...daos.ontology_dao import OntologyDao
+from ..datasource.table_catalog import get_group_table_catalog_async
 
 logger = get_logger(__name__)
 

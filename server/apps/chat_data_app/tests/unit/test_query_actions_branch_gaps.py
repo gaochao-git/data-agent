@@ -13,7 +13,6 @@ from apps.chat_data_app.services.query.actions import (
     QueryActionResult,
     _prepare_query_request,
 )
-from apps.ontology_app.services.ontology import query_actions as ontology_query_actions
 
 
 def _context() -> QueryActionContext:
@@ -280,7 +279,7 @@ class _FakeManager:
 
 
 def test_list_execution_targets_builds_entries_and_dialect(monkeypatch):
-    monkeypatch.setattr(qa, "get_datasource_manager", lambda: _FakeManager())
+    monkeypatch.setattr("utils.query_access.get_datasource_manager", lambda: _FakeManager())
 
     result = asyncio.run(qa.list_execution_targets(context=_context()))
 
@@ -297,7 +296,7 @@ def test_list_execution_targets_tolerates_missing_meta(monkeypatch):
         async def get_datasource_meta_async(self, _datasource_id):
             return None
 
-    monkeypatch.setattr(qa, "get_datasource_manager", lambda: _Manager())
+    monkeypatch.setattr("utils.query_access.get_datasource_manager", lambda: _Manager())
 
     result = asyncio.run(qa.list_execution_targets(context=_context()))
 
@@ -357,27 +356,6 @@ def test_dispatch_routes_each_action(monkeypatch):
     assert asyncio.run(
         qa.dispatch_query_action(action="list_execution_targets", action_payload={}, context=context)
     ).payload == {"count": 0}
-
-
-def test_dispatch_ontology_query_wraps_outcome(monkeypatch):
-    monkeypatch.setattr(
-        qa,
-        "validate_query_action_payload",
-        lambda _action, _payload: _stub_payload(operation="object_detail", params={"object_type": "Order"}),
-    )
-
-    async def fake_dispatch(*, operation, params, context):
-        assert operation == "object_detail"
-        assert params == {"object_type": "Order"}
-        return SimpleNamespace(payload={"object_key": "K"}, query_mode="find")
-
-    monkeypatch.setattr(ontology_query_actions, "dispatch_ontology_query", fake_dispatch)
-
-    result = asyncio.run(qa.dispatch_query_action(action="ontology_query", action_payload={}, context=_context()))
-
-    assert result.action == "ontology_query"
-    assert result.payload == {"object_key": "K"}
-    assert result.query_mode == "find"
 
 
 def test_dispatch_rejects_unsupported_action(monkeypatch):

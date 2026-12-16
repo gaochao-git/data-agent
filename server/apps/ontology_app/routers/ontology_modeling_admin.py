@@ -5,11 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from apps.chat_data_app.routers import JSON_API_RESPONSES
-from apps.chat_data_app.routers.dependencies import _get_current_user
+from auth import get_current_user as _get_current_user
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
-from utils.response import business_response
+from utils.response import JSON_API_RESPONSES, business_response
 
 from ..services.ontology.modeling_bundle_zip import extract_modeling_bundle
 from ..services.ontology.modeling_import_service import modeling_import_service

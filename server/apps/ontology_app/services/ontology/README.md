@@ -106,11 +106,11 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
 - 参数契约在 `query_models.py`（operation + params，`operation="help"` 现算字段上限）；
 - 分派在 `query_actions.py`：object_detail / object_dsl / targets / help；
   MCP 不注册 `catalog`、`relations` 工具，对象类型、属性与关系只从项目本体文件读取；
-- 对象视图无法覆盖时，本体 MCP 另有 `query_sql` 工具，经 `execute_sql` 执行单条只读 SQL，
+- 对象视图无法覆盖时，本体 MCP 另有 `query_sql` 工具，经本地 `services/query/execution.py` 的 `execute_readonly_sql` 执行单条只读 SQL，
   成员范围同样收敛到当前用户授权集合；
 - `object_dsl` 明细与聚合分别返回 `query_mode=ontology_find_objects` /
   `ontology_aggregate_objects`，由 Query MCP 包装成统一 `query_result` 信封；
-- `targets` 复用 `services/query/actions.list_execution_targets`，成员范围最终由数据源组授权决定；
+- `targets` 复用 `services/query/access.py` 的 `list_execution_targets`，成员范围最终由数据源组授权决定；
 - 显式只读 action 不依赖部署级 `CHAT_DATA_QUERY_MODE`，按数据源组是否有活跃本体对象类型工作；
   未命中时返回“对象类型不存在”等业务错误，不回退语义查询；
 - 对象类型/属性/关系/表结构由本体查询项目物化到项目根下的本体文件，MCP 不再返回对象目录与关系清单。
@@ -230,7 +230,7 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
   `tables/<table>.yaml` 是当前数据源组全部物理表/View 的唯一字段详情，无论是否绑定对象类型。
   `properties[].source` 是属性→物理列映射；`properties[].dictionary` 是从该物理列数据字典继承的
   只读快照（`enum_ref` / 已解析 `enum_values` / `unit` / `storage_format`）。全局枚举通过
-  `global_enum_service.resolve_column_dicts_async` 统一解析，SQL 过滤必须使用
+  `services/meta/global_enum_service.py` 的 `resolve_column_dicts_async` 统一解析，SQL 过滤必须使用
   `enum_values[].value`，不能使用展示标签 `label`。派生属性和未映射属性不继承字典。
   管理端对象类型详情接口同样返回 `properties[].dictionary`；只在 source binding
   指向当前数据源组和物理表时注入。同时返回

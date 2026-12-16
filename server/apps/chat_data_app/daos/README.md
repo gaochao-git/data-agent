@@ -9,3 +9,5 @@
 - DAO 不编排业务流程，不拼前端展示文案。
 - DAO 不主动 `commit()` / `rollback()`，事务由 service 编排，提交回滚机制由 `database.get_session()` 承担。
 - 新增数据访问能力优先放入对应 `*_dao.py`，避免在 routers 中直接写查询。
+
+`dao_session.py` 为兼容重导出，公共会话与事务作用域实现在 `utils.session`。

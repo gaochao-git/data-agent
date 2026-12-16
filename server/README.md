@@ -5,7 +5,7 @@
 当前后端只挂载智能问数相关模块：
 
 - `apps/chat_data_app`（数据查询业务域，含 `routers/`）
-- `apps/ontology_app`（本体业务域，含 `daos/`、`routers/`、`services/ontology/`、`mcp/`、`tests/`）
+- `apps/ontology_app`（本体业务域，含 `daos/`、`routers/`、`services/ontology/`、本地 `services/{datasource,meta,query,sql_run}/`、`mcp/`、`tests/`，独立入口 `main.py`）
 - `apps/agent_app`（智能体域：内核、运行态服务与平台管理，含 `routers/`）
 - `utils/` 提供底层能力，不直接挂载 HTTP 路由
 
@@ -30,8 +30,8 @@ server/
 `bootstrap.py` 与 `routes.py` 是组合根，只做启动装配，不承载业务规则：
 
 - 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app` + `apps/ontology_app`，以及各 app → `utils`。
-- `agent_app` 与 `chat_data_app` 不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；跨层 Port/Protocol 由组合根注册：Agent 通用契约在 `apps/agent_app/agent_core/contracts/`，与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产）；`utils` 不反向依赖 app。
-- `ontology_app` 处于从 `chat_data_app` 迁出的过渡期，当前仍复用 `chat_data_app` 的公共能力，且 `chat_data_app.services.query.actions` 延迟调用本体 action；后续需拆公共层后移除双向依赖，详见 `apps/ontology_app/README.md`。
+- 各 app 生产代码不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；跨层 Port/Protocol 由组合根注册：Agent 通用契约在 `apps/agent_app/agent_core/contracts/`，与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产、数据源平台、全局枚举、查询执行）；`utils` 不反向依赖 app。
+- `ontology_app` 生产代码不 import `chat_data_app` / `agent_app`；为支持独立运行，数据源、全局枚举与查询运行时在 `ontology_app` 内保留本地实现（允许与 `chat_data_app` 冗余），不再依赖组合根注册到 `utils` 的数据源/枚举/查询执行全局端口。`chat_data_app` 与 `agent_app` 仍使用对应的 `utils` 端口，互不影响。本体独立入口为 `apps.ontology_app.main:app`，详见 `apps/ontology_app/README.md`。
 - 能力归属：`apps/agent_app` 拥有会话、Run、定时任务、工作区、项目、大模型、技能、插件、评测等智能体平台能力；`apps/chat_data_app` 拥有数据源、语义、看板、SQL、查询历史/收藏、枚举等数据查询业务；`apps/ontology_app` 拥有本体建模、治理、对象投影查询与本体内置 MCP。
 - Agent 域 HTTP 入口统一放在 `apps/agent_app/routers/`（`runtime/` 运行时 API、`admin/` 后台管理 API），只允许 `routers -> agent_service / agent_admin`；纯业务路由留在 `apps/chat_data_app/routers/` 与 `apps/ontology_app/routers/`。
 
@@ -55,6 +55,26 @@ PORT=5002 python server/main.py
 ```bash
 uvicorn main:app --app-dir server --host 0.0.0.0 --port 5001 --timeout-graceful-shutdown 5
 ```
+
+### 本体独立服务入口
+
+本体业务域可脱离主组合根单独启动；入口不加载 `agent_app` / `chat_data_app`，也不注册
+`utils` 中的数据源、全局枚举与查询执行全局端口：
+
+```bash
+cd server
+PORT=5002 python -m apps.ontology_app.main
+```
+
+独立入口的生产运行：
+
+```bash
+cd server
+PORT=5002 gunicorn apps.ontology_app.main:app -c gunicorn.conf.py
+```
+
+独立入口只包含本体 API 与 `/mcp/ontology`、`/mcp/ontology-modeling`；
+数据源后台管理接口、查询历史/收藏等管理能力仍在第二阶段迁移。
 
 ## 生产运行
 

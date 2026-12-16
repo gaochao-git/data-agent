@@ -1,7 +1,7 @@
-"""本体 API 契约测试复用 ChatData 的共享应用夹具。
+"""本体 API 契约测试当前复用 ChatData 的共享应用夹具。
 
-API 测试需要与 ChatData 相同的服务 token、认证头、测试用 FastAPI app 与
-外部边界打桩；直接复用共享 conftest，避免复制一份 600 多行的夹具。
+API 测试需要同类服务 token、认证头、测试用 FastAPI app 与外部边界打桩；
+运行时代码不依赖 chat_data_app，这里的复用仅限测试夹具，后续再独立拆分。
 """
 
 from apps.chat_data_app.tests.api.conftest import (  # noqa: F401

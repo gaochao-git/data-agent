@@ -6,19 +6,22 @@
 
 当前模块范围：
 - 后端应用：`server/apps/chat_data_app/`
-- 本体业务域：`server/apps/ontology_app/`（本体建模、治理、对象投影查询与本体内置 MCP；含 `daos/`、`routers/`、`services/ontology/`、`mcp/`、`tests/`）
+- 本体业务域：`server/apps/ontology_app/`（本体建模、治理、对象投影查询与本体内置 MCP；含 `main.py`、`daos/`、`routers/`、`services/ontology/`、本地 `services/{datasource,meta,query,sql_run}/`、`mcp/`、`tests/`）
 - 智能体核心域：`server/apps/agent_app/`（data_agent 装配、tools/ 工具、middleware/ 中间件、workspace/ 会话工作区、prompts/ 提示词、run/ 运行时服务、skills/ 技能、context/ 上下文预算；各子包带 README）
 - 对话与 LLM/LangGraph 通用能力：`server/utils/`（`llm.py` 模型创建、`llm_json.py` 模型输出 JSON 解析、`conversation.py` 会话管理、`checkpoint.py` 检查点）
 - 上传文件服务：`server/apps/chat_data_app/services/agent_run/uploaded_file_service.py`
 - 前端页面：`web-vue/src/views/chat-data/`
 - 前端路由入口：`web-vue/src/router/index.ts`
 
+各 app 的生产代码不得互相 import；跨 app 公共能力由 `server/utils/` 公共端口提供并由组合根注册（数据源、全局枚举、查询执行、模型运行时、运行配置、项目资产等）。
+例外：为支持 `ontology_app` 脱离 `chat_data_app` 独立运行，`ontology_app` 内保留数据源、全局枚举与查询运行时的本地副本（允许与 `chat_data_app` 冗余）；这些副本不得反向依赖 `chat_data_app` 或其端口注册，详见 `server/apps/ontology_app/README.md`。
+
 如需新增 Agent 或业务模块，需先明确边界，再补充对应 README、路由挂载与环境变量示例。
 
 ## 2. 环境搭建
 
 ### 2.1 后端
-- 入口：`server/main.py`
+- 入口：`server/main.py`（主应用）；`server/apps/ontology_app/main.py`（本体独立入口）
 - 依赖：`server/requirements.txt`
 - 环境变量示例：`server/.env.example`
 

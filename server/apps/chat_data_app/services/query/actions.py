@@ -6,13 +6,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from apps.chat_data_app.schema import validate_query_action_payload
-from apps.chat_data_app.services.datasource.manager import get_datasource_manager
-from apps.chat_data_app.services.datasource.target_context import (
-    get_execution_target_member_id,
-    get_execution_target_name,
-    get_execution_target_org_code,
-    source_type_to_dialect,
-)
 from apps.chat_data_app.services.runtime_config import SEMANTIC_MODEL_DISCOVERY_HINT
 from apps.chat_data_app.services.semantic.run.semantic_model_repository import (
     load_runtime_semantic_config,
@@ -28,46 +21,10 @@ from apps.chat_data_app.services.semantic.run.semantic_query_service import (
 from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.json_payload import normalize_json_like_payload
 from utils.logger import get_logger
+from utils.query_access import list_execution_targets
+from utils.query_contract import QueryActionContext, QueryActionResult
 
 logger = get_logger(__name__)
-
-
-@dataclass(frozen=True)
-class QueryActionContext:
-    """Trusted request context. Callers must not source these fields from model arguments."""
-
-    datasource_id: str
-    user_id: str
-    operator_name: str | None = None
-    conversation_id: str | None = None
-    query_text: str = ""
-
-    @property
-    def normalized_datasource_id(self) -> str:
-        value = str(self.datasource_id or "").strip()
-        if not value:
-            raise ValueError("当前会话未绑定数据源")
-        return value
-
-    @property
-    def normalized_user_id(self) -> str:
-        return str(self.user_id or "system").strip() or "system"
-
-
-@dataclass(frozen=True)
-class QueryActionResult:
-    """Normalized result returned by the internal query API."""
-
-    action: str
-    payload: dict[str, Any]
-    query_mode: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "action": self.action,
-            "payload": self.payload,
-            "query_mode": self.query_mode,
-        }
 
 
 @dataclass(frozen=True)
@@ -318,37 +275,6 @@ async def validate_dsl(
     return QueryActionResult(action="validate_dsl", payload=result)
 
 
-def _execution_target_entry(target: dict[str, Any], index: int) -> dict[str, Any]:
-    return {
-        "member_name": get_execution_target_name(target, index),
-        "member_datasource_id": get_execution_target_member_id(target),
-        "org_code": get_execution_target_org_code(target),
-    }
-
-
-async def list_execution_targets(*, context: QueryActionContext) -> QueryActionResult:
-    """List execution members authorized for the current user and datasource group."""
-    datasource_id = context.normalized_datasource_id
-    manager = get_datasource_manager()
-    targets = await manager.list_authorized_execution_targets_async(
-        datasource_id,
-        user_id=context.normalized_user_id,
-        username=context.operator_name,
-    )
-    meta = await manager.get_datasource_meta_async(datasource_id) or {}
-    source_type = str(meta.get("source_type") or "").strip().lower()
-    entries = [_execution_target_entry(target, index) for index, target in enumerate(targets, start=1)]
-    payload = {
-        "success": True,
-        "source_type": source_type,
-        "dialect": source_type_to_dialect(source_type),
-        "query_context": str(meta.get("query_context") or "").strip(),
-        "count": len(entries),
-        "execution_targets": entries,
-    }
-    return QueryActionResult(action="list_execution_targets", payload=payload)
-
-
 async def dispatch_query_action(
     *,
     action: str,
@@ -379,21 +305,6 @@ async def dispatch_query_action(
         )
     if action == "list_execution_targets":
         return await list_execution_targets(context=context)
-    if action == "ontology_query":
-        # 延迟导入：本体 action 复用本模块的 QueryActionContext/list_execution_targets，
-        # 模块级互相 import 会形成环，这里在已知本模块加载完成后再取。
-        from apps.ontology_app.services.ontology.query_actions import dispatch_ontology_query
-
-        outcome = await dispatch_ontology_query(
-            operation=payload.operation,
-            params=payload.params,
-            context=context,
-        )
-        return QueryActionResult(
-            action="ontology_query",
-            payload=outcome.payload,
-            query_mode=outcome.query_mode,
-        )
     raise ValueError(f"不支持的 action: {action}")
 
 

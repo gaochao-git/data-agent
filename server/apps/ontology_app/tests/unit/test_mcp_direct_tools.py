@@ -18,9 +18,6 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.routing import Mount
 
-from apps.chat_data_app.services.query import access as access_module
-from apps.chat_data_app.services.query import member_scope as member_scope_module
-from apps.chat_data_app.services.query.actions import QueryActionContext, QueryActionResult
 from apps.ontology_app.mcp import auth as auth_module
 from apps.ontology_app.mcp import caller as caller_module
 from apps.ontology_app.mcp import tools as tools_module
@@ -28,7 +25,10 @@ from apps.ontology_app.mcp.auth import JwtAccessTokenVerifier, build_bearer_auth
 from apps.ontology_app.mcp.caller import CallerContext, read_caller_context
 from apps.ontology_app.mcp.mount import MCP_MOUNTS, mcp_lifespan, mount_mcp_servers
 from apps.ontology_app.mcp.result import query_result
+from apps.ontology_app.services.ontology.query_actions import OntologyQueryOutcome
+from apps.ontology_app.services.query import access as query_access_module
 from utils import storage_paths as storage_paths_module
+from utils.query_contract import QueryActionContext
 
 
 def _action_context() -> QueryActionContext:
@@ -60,7 +60,7 @@ def test_require_datasource_access_validates_user_permission(monkeypatch: pytest
         async def can_access_datasource_async(self, datasource_id, *, user_id, username):
             return datasource_id == "ds_allowed" and user_id == "u1"
 
-    monkeypatch.setattr(access_module, "get_datasource_manager", lambda: _Manager())
+    monkeypatch.setattr(query_access_module, "get_datasource_manager", lambda: _Manager())
     monkeypatch.setattr(
         tools_module,
         "read_caller_context",
@@ -105,14 +105,14 @@ def test_authorized_member_ids_accepts_and_rejects(monkeypatch: pytest.MonkeyPat
             assert user_id == "u1"
             return _targets("m1", "m2")
 
-    monkeypatch.setattr(member_scope_module, "get_datasource_manager", lambda: _Manager())
-    accepted = asyncio.run(member_scope_module.authorized_member_ids(_action_context(), ["m1", "m1"]))
+    monkeypatch.setattr(query_access_module, "get_datasource_manager", lambda: _Manager())
+    accepted = asyncio.run(query_access_module.authorized_member_ids(_action_context(), ["m1", "m1"]))
     assert accepted == ["m1"]
     with pytest.raises(ValueError):
-        asyncio.run(member_scope_module.authorized_member_ids(_action_context(), ["m3"]))
+        asyncio.run(query_access_module.authorized_member_ids(_action_context(), ["m3"]))
     # 显式空列表不能被当成“全部授权成员”，直接拒绝
     with pytest.raises(ValueError):
-        asyncio.run(member_scope_module.authorized_member_ids(_action_context(), []))
+        asyncio.run(query_access_module.authorized_member_ids(_action_context(), []))
 
 
 def test_apply_member_scope_covers_ontology_params(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,13 +120,13 @@ def test_apply_member_scope_covers_ontology_params(monkeypatch: pytest.MonkeyPat
         async def list_authorized_execution_targets_async(self, datasource_id, *, user_id, username):
             return _targets("m1")
 
-    monkeypatch.setattr(member_scope_module, "get_datasource_manager", lambda: _Manager())
+    monkeypatch.setattr(query_access_module, "get_datasource_manager", lambda: _Manager())
     payload = {"params": {"member_datasource_ids": ["m1"], "member_datasource_id": "m1"}}
-    asyncio.run(member_scope_module.apply_member_scope(_action_context(), payload))
+    asyncio.run(query_access_module.apply_member_scope(_action_context(), payload))
     assert payload["params"]["member_datasource_ids"] == ["m1"]
     with pytest.raises(ValueError):
         asyncio.run(
-            member_scope_module.apply_member_scope(
+            query_access_module.apply_member_scope(
                 _action_context(),
                 {"params": {"member_datasource_id": "m9"}},
             )
@@ -425,11 +425,11 @@ def test_verifier_rejects_no_kid_when_multiple_keys() -> None:
 def test_ontology_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict] = []
 
-    async def _fake_dispatch(*, action, action_payload, context):
-        calls.append({"action": action, "payload": action_payload, "context": context})
-        return QueryActionResult(action=action, payload={"status": "succeeded"}, query_mode="ontology")
+    async def _fake_dispatch(*, operation, params, context):
+        calls.append({"operation": operation, "params": params, "context": context})
+        return OntologyQueryOutcome(payload={"status": "succeeded"}, query_mode="ontology")
 
-    monkeypatch.setattr(tools_module, "dispatch_query_action", _fake_dispatch)
+    monkeypatch.setattr(tools_module, "dispatch_ontology_query", _fake_dispatch)
 
     async def _access(ctx, datasource_id):
         return _action_context()
@@ -443,10 +443,33 @@ def test_ontology_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPat
     ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}))
     result = asyncio.run(tools_module.ontology_query_dsl(ctx, "ds_1", "sales_order", {"filters": []}))
     assert len(calls) == 1
-    assert calls[0]["action"] == "ontology_query"
-    assert calls[0]["payload"]["operation"] == "object_dsl"
-    assert calls[0]["payload"]["params"]["object_type"] == "sales_order"
+    assert calls[0]["operation"] == "object_dsl"
+    assert calls[0]["params"]["object_type"] == "sales_order"
     assert calls[0]["context"].datasource_id == "ds_1"
+    assert '"status": "succeeded"' in result
+
+
+def test_ontology_query_sql_uses_public_execution_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict] = []
+
+    async def _fake_execute(*, sql, member_datasource_ids, context):
+        calls.append({"sql": sql, "member_datasource_ids": member_datasource_ids, "context": context})
+        return SimpleNamespace(payload={"status": "succeeded", "results": []}, query_mode="sql")
+
+    async def _access(ctx, datasource_id):
+        return _action_context()
+
+    monkeypatch.setattr(tools_module, "_require_datasource_access", _access)
+    monkeypatch.setattr(tools_module, "execute_readonly_sql", _fake_execute)
+    ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}))
+    result = asyncio.run(tools_module.ontology_query_sql(ctx, "ds_1", "SELECT 1", None))
+    assert calls == [
+        {
+            "sql": "SELECT 1",
+            "member_datasource_ids": None,
+            "context": _action_context(),
+        }
+    ]
     assert '"status": "succeeded"' in result
 
 

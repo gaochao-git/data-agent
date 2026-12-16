@@ -1,4 +1,4 @@
-"""项目内置 MCP 工具实现：直接调用 ChatData service，不走内部 HTTP。"""
+"""本体 MCP 工具实现：直接调用 ontology_app 本地服务，不走内部 HTTP。"""
 
 from __future__ import annotations
 
@@ -8,22 +8,20 @@ from typing import Any
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from apps.chat_data_app.services.datasource.manager import get_datasource_manager
-from apps.chat_data_app.services.datasource.target_context import source_type_to_dialect
-from apps.chat_data_app.services.query.access import build_query_action_context
-from apps.chat_data_app.services.query.actions import (
-    QueryActionContext,
-    QueryActionResult,
-    dispatch_query_action,
-)
-from apps.chat_data_app.services.query.member_scope import apply_member_scope
+from apps.ontology_app.schema import validate_ontology_query_action_payload
+from apps.ontology_app.services.datasource.manager import get_datasource_manager
 from apps.ontology_app.services.ontology.modeling_import_schema import (
     MAX_OBJECT_FILES,
     ModelingImportError,
     OntologyModelingDocument,
     parse_modeling_document,
 )
+from apps.ontology_app.services.ontology.query_actions import dispatch_ontology_query
+from apps.ontology_app.services.query.access import apply_member_scope, build_query_action_context
+from apps.ontology_app.services.query.execution import execute_readonly_sql
+from utils.execution_target import source_type_to_dialect
 from utils.logger import get_logger
+from utils.query_contract import QueryActionContext
 from utils.storage_paths import assert_workspace_root, find_conversation_thread_dir
 
 from .auth import build_bearer_auth
@@ -55,31 +53,6 @@ async def _require_datasource_access(ctx: Context, datasource_id: str) -> QueryA
         raise ToolError(str(exc)) from exc
 
 
-async def _call_action(
-    ctx: Context,
-    *,
-    action: str,
-    action_payload: dict[str, Any],
-    datasource_id: str,
-) -> QueryActionResult:
-    context = await _require_datasource_access(ctx, datasource_id)
-    payload = dict(action_payload)
-    try:
-        await apply_member_scope(context, payload)
-        return await dispatch_query_action(action=action, action_payload=payload, context=context)
-    except ToolError:
-        raise
-    except ValueError as exc:
-        raise ToolError(str(exc)) from exc
-    except Exception as exc:
-        logger.exception("MCP 工具执行失败: action=%s datasource_id=%s", action, context.datasource_id)
-        raise ToolError(f"{action} 执行失败，请稍后重试") from exc
-
-
-def _envelope(result: QueryActionResult) -> str:
-    return tool_result({"payload": result.payload, "query_mode": result.query_mode})
-
-
 # ---------------- 本体查询 ----------------
 
 
@@ -90,13 +63,24 @@ async def _ontology_query(
     operation: str,
     params: dict[str, Any] | None = None,
 ) -> str:
-    result = await _call_action(
-        ctx,
-        action="ontology_query",
-        action_payload={"operation": operation, "params": params or {}},
-        datasource_id=datasource_id,
-    )
-    return _envelope(result)
+    context = await _require_datasource_access(ctx, datasource_id)
+    action_payload: dict[str, Any] = {"operation": operation, "params": params or {}}
+    try:
+        await apply_member_scope(context, action_payload)
+        validated = validate_ontology_query_action_payload(action_payload)
+        outcome = await dispatch_ontology_query(
+            operation=validated.operation,
+            params=validated.params,
+            context=context,
+        )
+    except ToolError:
+        raise
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    except Exception as exc:
+        logger.exception("MCP 工具执行失败: action=ontology_query datasource_id=%s", context.datasource_id)
+        raise ToolError("ontology_query 执行失败，请稍后重试") from exc
+    return tool_result({"payload": outcome.payload, "query_mode": outcome.query_mode})
 
 
 async def ontology_list_targets(ctx: Context, datasource_id: str) -> str:
@@ -125,12 +109,22 @@ async def ontology_query_sql(
     member_datasource_ids: list[str] | None = None,
 ) -> str:
     """Execute one read-only SQL fallback query against authorized members."""
-    result = await _call_action(
-        ctx,
-        action="execute_sql",
-        action_payload={"sql": sql, "member_datasource_ids": member_datasource_ids},
-        datasource_id=datasource_id,
-    )
+    context = await _require_datasource_access(ctx, datasource_id)
+    action_payload: dict[str, Any] = {"sql": sql, "member_datasource_ids": member_datasource_ids}
+    try:
+        await apply_member_scope(context, action_payload)
+        result = await execute_readonly_sql(
+            sql=str(action_payload.get("sql") or ""),
+            member_datasource_ids=action_payload.get("member_datasource_ids"),
+            context=context,
+        )
+    except ToolError:
+        raise
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    except Exception as exc:
+        logger.exception("MCP 工具执行失败: action=execute_sql datasource_id=%s", context.datasource_id)
+        raise ToolError("execute_sql 执行失败，请稍后重试") from exc
     return query_result({"payload": result.payload, "query_mode": result.query_mode})
 
 

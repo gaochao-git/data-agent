@@ -13,8 +13,8 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from apps.chat_data_app.daos.dao_session import transaction_scope
 from utils.logger import get_logger
+from utils.session import transaction_scope
 
 from .modeling_import_schema import (
     ImportObject,

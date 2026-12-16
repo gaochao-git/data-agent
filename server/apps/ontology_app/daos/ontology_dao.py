@@ -13,7 +13,6 @@ from typing import Any
 
 from sqlalchemy import func, or_, select, update
 
-from apps.chat_data_app.daos.dao_session import session_scope
 from utils.logger import get_logger
 from utils.models import (
     ChatDataOntology,
@@ -22,6 +21,7 @@ from utils.models import (
     ChatDataOntologyRelationType,
     ChatDataOntologySourceBinding,
 )
+from utils.session import session_scope
 
 logger = get_logger(__name__)
 

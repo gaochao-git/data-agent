@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import utils.database as database
-from apps.chat_data_app.daos import dao_session
+from utils import session as dao_session
 
 
 class FakeSession:

@@ -13,9 +13,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
-from apps.chat_data_app.routers import JSON_API_RESPONSES
-from apps.chat_data_app.routers.dependencies import _get_current_user
-from apps.chat_data_app.schema import (
+from apps.ontology_app.schema import (
     OntologyObjectSearchRequest,
     OntologyObjectTypeOntologyRequest,
     OntologyObjectTypeStatusRequest,
@@ -25,12 +23,13 @@ from apps.chat_data_app.schema import (
     OntologySourceBindingRequest,
     OntologyUpsertRequest,
 )
-from apps.chat_data_app.services.datasource.table_catalog import get_group_table_async
+from auth import get_current_user as _get_current_user
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
-from utils.response import business_response
+from utils.response import JSON_API_RESPONSES, business_response
 
 from ..daos.ontology_dao import OntologyDao
+from ..services.datasource.table_catalog import get_group_table_async
 from ..services.ontology import (
     OntologyAlreadyExistsError,
     OntologyInvalidError,

@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import or_, select, update
 
+from utils.enum_ref import split_enum_ref as _split_enum_ref
 from utils.logger import get_logger
 from utils.models import ChatDataMetaGlobalEnum, DatasourceColumnDict, DatasourceGroup
 
@@ -290,20 +291,6 @@ class MetaGlobalEnumDao:
             if ref in target_set:
                 counts[ref] += 1
         return counts
-
-
-def _split_enum_ref(enum_ref: str) -> tuple[str, str]:
-    """拆分 enum_ref 为 (business_domain, enum_name)。
-
-    格式：通用域 "enum_name"；业务域 "business_domain:enum_name"。
-    enum_name 仅允许 [A-Za-z0-9_]，":" 分隔符无歧义；取最后一个冒号分段，
-    未含冒号视为通用域。
-    """
-    text = str(enum_ref or "").strip()
-    if ":" in text:
-        domain, _, name = text.rpartition(":")
-        return domain.strip(), name.strip()
-    return "", text
 
 
 def _build_enum_content(enum_desc: str, enum_items: list[dict[str, str]]) -> dict[str, str]:

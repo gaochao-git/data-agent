@@ -14,7 +14,6 @@ from contextlib import asynccontextmanager
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from apps.chat_data_app.daos import dao_session
 from apps.ontology_app.daos.ontology_dao import OntologyDao
 from apps.ontology_app.services.ontology import (
     OntologyAlreadyExistsError,
@@ -24,6 +23,7 @@ from apps.ontology_app.services.ontology import (
     OntologyStateInvalidError,
     ontology_service,
 )
+from utils import session as dao_session
 from utils.models import Base
 
 # 包 __init__ 导出的单例与模块同名，必须用 importlib 拿 service 模块本体（打桩用）
@@ -146,7 +146,7 @@ def deps_ok(monkeypatch):
     async def fake_get_enum(enum_name, business_domain=""):
         return {"business_domain": business_domain, "enum_name": enum_name}
 
-    monkeypatch.setattr(ontology_service_module, "global_enum_service", _stub_enum_service(fake_get_enum))
+    monkeypatch.setattr(ontology_service_module.global_enum_service, "get_enum_async", fake_get_enum)
 
     async def allow_certify(_self, object_type_name, **_kwargs):
         return None
@@ -511,7 +511,7 @@ def test_enum_ref_must_exist(harness, monkeypatch):
     async def missing_enum(enum_name, business_domain=""):
         return None
 
-    monkeypatch.setattr(ontology_service_module, "global_enum_service", _stub_enum_service(missing_enum))
+    monkeypatch.setattr(ontology_service_module.global_enum_service, "get_enum_async", missing_enum)
     with pytest.raises(OntologyInvalidError, match="全局枚举不存在"):
         asyncio.run(
             ontology_service.upsert_object_type_async(

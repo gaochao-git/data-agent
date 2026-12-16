@@ -28,16 +28,14 @@ from typing import Any
 
 from pymysql.converters import escape_string
 
-from apps.chat_data_app.services.datasource.manager import get_datasource_manager
-from apps.chat_data_app.services.datasource.table_catalog import get_group_table_async
-from apps.chat_data_app.services.datasource.target_context import (
-    get_execution_target_member_id,
-    get_execution_target_name,
-)
-from apps.chat_data_app.services.query import QueryOrchestrator, QuerySource, QuerySpec
+from utils.execution_target import get_execution_target_member_id, get_execution_target_name
 from utils.logger import get_logger
+from utils.query_contract import QuerySource, QuerySpec
 from utils.query_result import build_query_result_payload
 
+from ..datasource.manager import get_datasource_manager
+from ..datasource.table_catalog import get_group_table_async
+from ..query.execution import execute_member_raw_async
 from . import ontology_service
 from .access_context import OntologyAccessContext
 from .derivation_expression import DerivationExpressionError, compile_derivation_expression
@@ -322,7 +320,7 @@ async def _query_rows(
         username=username or "",
         query_mode="ontology",
     )
-    result = await QueryOrchestrator().execute_member_raw_async(spec, targets[0])
+    result = await execute_member_raw_async(spec, targets[0])
     if result.get("status") != "succeeded":
         raise ObjectProjectionError(f"对象查询失败: {result.get('error') or '未知错误'}")
     return [row for row in result.get("data") or [] if isinstance(row, dict)]

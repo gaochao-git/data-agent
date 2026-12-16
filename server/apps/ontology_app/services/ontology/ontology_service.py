@@ -14,15 +14,14 @@ from typing import Any, cast
 
 from sqlalchemy.exc import IntegrityError
 
-from apps.chat_data_app.daos.dao_session import transaction_scope
-from apps.chat_data_app.daos.meta_global_enum_dao import _split_enum_ref
-from apps.chat_data_app.daos.semantic_config_dao import SemanticConfigDao
-from apps.chat_data_app.services.datasource.manager import get_datasource_manager
-from apps.chat_data_app.services.datasource.table_catalog import get_group_table_async
-from apps.chat_data_app.services.meta.global_enum_service import MetaGlobalEnumNotFoundError, global_enum_service
+from utils.enum_ref import split_enum_ref
 from utils.logger import get_logger
+from utils.session import transaction_scope
 
 from ...daos.ontology_dao import OntologyDao
+from ..datasource.manager import get_datasource_manager
+from ..datasource.table_catalog import get_group_table_async
+from ..meta.global_enum_service import global_enum_service
 from . import ontology_validator as validator
 from .derivation_expression import (
     DerivationExpressionError,
@@ -38,9 +37,6 @@ from .errors import (
 from .property_dictionary import property_dictionary_snapshot, property_source_payload
 
 logger = get_logger(__name__)
-
-# 映射存在性/维度校验用（模块级单例，测试经 monkeypatch 打桩，同 global_enum_service 模式）
-semantic_config_dao = SemanticConfigDao()
 
 STATUS_ORDER = {"draft": 0, "experimental": 1, "certified": 2}
 
@@ -1346,11 +1342,8 @@ class OntologyService:
             enum_ref = _text(item.get("enum_ref"))
             if not enum_ref:
                 continue
-            try:
-                domain, name = _split_enum_ref(enum_ref)
-                found = await global_enum_service.get_enum_async(name, domain)
-            except MetaGlobalEnumNotFoundError:
-                found = None
+            domain, name = split_enum_ref(enum_ref)
+            found = await global_enum_service.get_enum_async(name, domain)
             if found is None:
                 raise OntologyInvalidError(f"属性 {item['property_name']} 引用的全局枚举不存在: {enum_ref}")
 

@@ -1,7 +1,8 @@
 """Agent 内核边界约束。
 
 - ``agent_app`` 不得依赖任何 ``chat_data_app`` 实现，也不得依赖 server 组合根（``bootstrap`` / ``routes``）。
-- ``chat_data_app`` 生产代码不得依赖 ``agent_app``（两侧应用不得互相调用），也不得反向依赖组合根。
+- ``chat_data_app`` 生产代码不得依赖 ``agent_app`` 或 ``ontology_app``，也不得反向依赖组合根。
+- ``ontology_app`` 生产代码不得依赖 ``agent_app`` 或 ``chat_data_app``。
 - ``agent_app/context`` 不得依赖业务面（semantic/sql_run/dashboard/datasource/daos）。
 - 公共目录 ``server/utils`` 不得反向依赖任一 app 层（两端共享能力只放公共目录）。
 """
@@ -13,6 +14,7 @@ from pathlib import Path
 APPS_DIR = Path(__file__).resolve().parents[3]
 AGENT_DIR = APPS_DIR / "agent_app"
 CHAT_DATA_DIR = APPS_DIR / "chat_data_app"
+ONTOLOGY_DIR = APPS_DIR / "ontology_app"
 CONTEXT_DIR = AGENT_DIR / "agent_core" / "context"
 UTILS_DIR = APPS_DIR.parent / "utils"
 
@@ -76,6 +78,21 @@ def test_agent_app_has_no_chat_data_app_dependencies():
     assert violations == [], f"agent_app 不得依赖 chat_data_app: {violations}"
 
 
+def test_ontology_app_production_code_has_no_chat_data_app_dependencies():
+    violations = _import_violations(ONTOLOGY_DIR, "chat_data_app", skip_tests=True)
+    assert violations == [], f"ontology_app 生产代码不得依赖 chat_data_app: {violations}"
+
+
+def test_ontology_app_production_code_has_no_agent_app_dependencies():
+    violations = _import_violations(ONTOLOGY_DIR, "agent_app", skip_tests=True)
+    assert violations == [], f"ontology_app 生产代码不得依赖 agent_app: {violations}"
+
+
+def test_chat_data_app_production_code_has_no_ontology_app_dependencies():
+    violations = _import_violations(CHAT_DATA_DIR, "ontology_app", skip_tests=True)
+    assert violations == [], f"chat_data_app 生产代码不得依赖 ontology_app: {violations}"
+
+
 def test_chat_data_app_production_code_has_no_agent_app_dependencies():
     """两侧应用不得互相调用：业务域生产代码只依赖公共层与组合根，不 import agent_app。
 
@@ -113,6 +130,11 @@ def test_chat_data_app_production_code_does_not_depend_on_server_composition_roo
     """组合根单向依赖两侧；业务域生产代码不得反向 import 组合根（测试夹具除外）。"""
     violations = _composition_root_violations(CHAT_DATA_DIR, skip_tests=True)
     assert violations == [], f"chat_data_app 生产代码不得依赖组合根 bootstrap/routes: {violations}"
+
+
+def test_ontology_app_production_code_does_not_depend_on_server_composition_root():
+    violations = _composition_root_violations(ONTOLOGY_DIR, skip_tests=True)
+    assert violations == [], f"ontology_app 生产代码不得依赖组合根 bootstrap/routes: {violations}"
 
 
 def test_boundary_rule_detects_apps_prefixed_imports():

@@ -885,7 +885,7 @@ def test_validate_enum_refs(monkeypatch):
     asyncio.run(service._validate_enum_refs([{"property_name": "p"}]))
 
     async def missing(_name, _domain):
-        raise service_module.MetaGlobalEnumNotFoundError("missing")
+        return None
 
     monkeypatch.setattr(service_module.global_enum_service, "get_enum_async", missing)
     with pytest.raises(OntologyInvalidError, match="全局枚举不存在"):

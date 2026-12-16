@@ -12,8 +12,8 @@ os.environ.setdefault("FXCJG_DB_HOST", "127.0.0.1:3306")
 os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
-from apps.chat_data_app.daos import dao_session
 from apps.chat_data_app.daos.semantic_config_dao import SemanticConfigDao
+from utils import session as dao_session
 from utils.models import Base, SemanticConfig
 
 

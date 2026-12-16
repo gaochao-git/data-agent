@@ -267,7 +267,7 @@ def _patch_store_session(monkeypatch, rows_by_table=None, executed=None):
     async def fake_get_session():
         yield session
 
-    monkeypatch.setattr("apps.chat_data_app.daos.dao_session.get_session", fake_get_session)
+    monkeypatch.setattr("utils.session.get_session", fake_get_session)
     return session
 
 

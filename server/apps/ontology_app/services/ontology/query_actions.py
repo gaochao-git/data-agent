@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from apps.chat_data_app.services.query.actions import QueryActionContext, list_execution_targets
 from apps.ontology_app.services.ontology import ontology_service
 from apps.ontology_app.services.ontology.access_context import OntologyAccessContext
 from apps.ontology_app.services.ontology.object_projection import (
@@ -29,6 +28,8 @@ from apps.ontology_app.services.ontology.query_models import (
     validate_dsl_mode,
     validate_query_params,
 )
+from apps.ontology_app.services.query.access import list_execution_targets
+from utils.query_contract import QueryActionContext
 
 ONTOLOGY_FIND_QUERY_MODE = "ontology_find_objects"
 ONTOLOGY_AGGREGATE_QUERY_MODE = "ontology_aggregate_objects"
