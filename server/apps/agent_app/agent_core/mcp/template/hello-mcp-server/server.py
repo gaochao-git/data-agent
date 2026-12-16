@@ -61,7 +61,7 @@ def caller_context(ctx: Context) -> dict[str, str | bool]:
 def main() -> None:
     validate_auth_configuration()
     host = os.getenv("MCP_HOST", "0.0.0.0")
-    port = int(os.getenv("MCP_PORT", "8091"))
+    port = int(os.getenv("MCP_PORT", "8099"))
     mcp.run(
         transport="streamable-http",
         host=host,

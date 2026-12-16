@@ -37,8 +37,8 @@ CHAT_DATA_HOME/plugins/<name>/
       "transport": "streamable_http",
       "url": "https://mcp.example.com/mcp",
       "tools": {
-        "read_data": {"label": "读取数据", "approval": "allow", "timeout_ms": 10000},
-        "write_data": {"label": "写入数据", "approval": "ask"}
+        "mcp_demo_http_read_data": {"label": "读取数据", "approval": "allow", "timeout_ms": 10000},
+        "mcp_demo_http_write_data": {"label": "写入数据", "approval": "ask"}
       }
     }
   ]

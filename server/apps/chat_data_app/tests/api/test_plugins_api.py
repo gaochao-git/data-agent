@@ -355,11 +355,17 @@ def test_plugin_template_download_returns_installable_zip(client, auth_headers):
         assert "example-plugin/skills/example-skill/assets/README.md" in names
         assert not any("__pycache__" in name or name.endswith(".pyc") for name in names)
         manifest = parse_plugin_manifest(json.loads(archive.read("example-plugin/plugin.json")))
+        readme = archive.read("example-plugin/README.md").decode()
     assert manifest.name == "example-plugin"
     assert manifest.skills == ("example-skill",)
     assert len(manifest.mcp_servers) == 1
     assert manifest.mcp_servers[0]["transport"] == "streamable_http"
     assert manifest.mcp_servers[0]["enabled"] is True
+    tools = manifest.mcp_servers[0]["tools"]
+    assert set(tools) == {"mcp_demo_http_read_data", "mcp_demo_http_write_data"}
+    assert tools["mcp_demo_http_read_data"]["approval"] == "allow"
+    assert tools["mcp_demo_http_write_data"]["approval"] == "ask"
+    assert "MCP 2026-07-28" in readme
 
 
 def test_plugin_install_rejects_nonstandard_skill_directory(client, auth_headers, plugin_root):
@@ -426,8 +432,18 @@ def test_probe_plugin_mcp_tools(client, auth_headers, plugin_root: Path, monkeyp
             "server_id": "demo-http",
             "count": 2,
             "tools": [
-                {"name": "read_data", "description": "读取数据", "parameters": [], "approval": "allow"},
-                {"name": "write_data", "description": "写入数据", "parameters": [], "approval": "ask"},
+                {
+                    "name": "mcp_demo_http_read_data",
+                    "description": "读取数据",
+                    "parameters": [],
+                    "approval": "allow",
+                },
+                {
+                    "name": "mcp_demo_http_write_data",
+                    "description": "写入数据",
+                    "parameters": [],
+                    "approval": "ask",
+                },
             ],
         }
 
@@ -440,7 +456,7 @@ def test_probe_plugin_mcp_tools(client, auth_headers, plugin_root: Path, monkeyp
     data = response.json()["data"]
     assert data["server_id"] == "demo-http"
     assert data["count"] == 2
-    assert [tool["name"] for tool in data["tools"]] == ["read_data", "write_data"]
+    assert [tool["name"] for tool in data["tools"]] == ["mcp_demo_http_read_data", "mcp_demo_http_write_data"]
     assert data["tools"][0]["approval"] == "allow"
     assert data["tools"][1]["approval"] == "ask"
 
@@ -464,9 +480,11 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
         auth_source = archive.read("hello-mcp-server/mcp_auth.py").decode()
         env_example = archive.read("hello-mcp-server/.env.example").decode()
         requirements = archive.read("hello-mcp-server/requirements.txt").decode()
+        readme = archive.read("hello-mcp-server/README.md").decode()
     assert "MCPServer" in server_source
     assert 'transport="streamable-http"' in server_source
     assert 'streamable_http_path="/mcp"' in server_source
+    assert 'MCP_PORT", "8099"' in server_source
     assert "build_bearer_auth" in server_source
     assert "request_context.meta" in server_source
     assert "get_access_token" in server_source
@@ -483,4 +501,5 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
     assert "def add" in server_source
     assert "mcp>=2.2.0" in requirements
     assert "PyJWT" in requirements
+    assert "MCP 2026-07-28" in readme
     assert "uvicorn" not in requirements
