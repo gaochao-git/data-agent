@@ -34,11 +34,8 @@ from apps.chat_data_app.services.semantic.run import semantic_config_service
 
 
 def test_semantic_permission_helpers():
-    own = {"id": "cfg_a", "create_by": "user_a", "scope_type": "private"}
     public = {"id": "cfg_b", "create_by": "admin"}
 
-    assert semantic_config._can_manage_semantic_config(own, "user_a") is True
-    assert semantic_config._can_manage_semantic_config(own, "user_b") is False
     assert semantic_config._with_semantic_config_permissions(public, "user_a")["scope_type"] == "public"
     assert semantic_config._with_semantic_config_permissions(public, "user_a")["can_manage"] is False
     assert semantic_config._with_semantic_config_permissions(public, "user_a", admin_manage=True)["can_manage"] is True
@@ -177,9 +174,9 @@ def test_semantic_config_update_delete_toggle_error_edges(monkeypatch):
 
     missing_ds = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config(
+            semantic_config.update_admin_semantic_config(
                 "missing",
-                "cfg_a",
+                "cfg_public",
                 SemanticConfigUpdateRequest(name="x"),
                 object(),
             )
@@ -187,9 +184,9 @@ def test_semantic_config_update_delete_toggle_error_edges(monkeypatch):
     )
     invalid_update = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config(
+            semantic_config.update_admin_semantic_config(
                 "ds_a",
-                "cfg_a",
+                "cfg_public",
                 SemanticConfigUpdateRequest(
                     metrics=[{"name": "坏指标", "table": "orders", "expression": "SUM(missing_col)"}]
                 ),
@@ -206,16 +203,16 @@ def test_semantic_config_update_delete_toggle_error_edges(monkeypatch):
     manager.update_async = update_missing_after_validate
     vanished_update = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config(
+            semantic_config.update_admin_semantic_config(
                 "ds_a",
-                "cfg_a",
+                "cfg_public",
                 SemanticConfigUpdateRequest(name="x"),
                 object(),
             )
         )
     )
     vanished_toggle = _response_payload(
-        asyncio.run(semantic_config.toggle_semantic_config("ds_a", "cfg_a", True, object()))
+        asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "cfg_public", True, object()))
     )
 
     manager.update_async = original_update
@@ -224,7 +221,9 @@ def test_semantic_config_update_delete_toggle_error_edges(monkeypatch):
         return False
 
     manager.delete_async = delete_returns_false
-    vanished_delete = _response_payload(asyncio.run(semantic_config.delete_semantic_config("ds_a", "cfg_a", object())))
+    vanished_delete = _response_payload(
+        asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "cfg_public", object()))
+    )
 
     assert missing_ds["code"] == ErrorCode.CHATDATA_NOT_FOUND
     assert invalid_update["code"] == ErrorCode.CHATDATA_VALIDATION_FAILED
@@ -352,7 +351,6 @@ def test_semantic_config_list_create_update_delete_toggle_routes(monkeypatch):
     manager = _patch_semantic_route_user_and_manager(monkeypatch)
 
     list_payload = _response_payload(asyncio.run(semantic_config.list_semantic_configs("ds_a", object())))
-    my_list_payload = _response_payload(asyncio.run(semantic_config.list_my_semantic_configs("ds_a", object())))
     admin_list_payload = _response_payload(asyncio.run(semantic_config.list_admin_semantic_configs("ds_a", object())))
     missing_list = _response_payload(asyncio.run(semantic_config.list_semantic_configs("missing", object())))
     create_payload = SemanticConfigCreateRequest(
@@ -364,7 +362,7 @@ def test_semantic_config_list_create_update_delete_toggle_routes(monkeypatch):
         relationships=[],
     )
     create_response = _response_payload(
-        asyncio.run(semantic_config.create_semantic_config("ds_a", create_payload, object()))
+        asyncio.run(semantic_config.create_admin_semantic_config("ds_a", create_payload, object()))
     )
     admin_create_response = _response_payload(
         asyncio.run(semantic_config.create_admin_semantic_config("ds_a", create_payload, object()))
@@ -376,40 +374,41 @@ def test_semantic_config_list_create_update_delete_toggle_routes(monkeypatch):
         relationships=[],
     )
     update_response = _response_payload(
-        asyncio.run(semantic_config.update_semantic_config("ds_a", "cfg_a", update_payload, object()))
+        asyncio.run(semantic_config.update_admin_semantic_config("ds_a", "cfg_public", update_payload, object()))
     )
     admin_update_response = _response_payload(
         asyncio.run(semantic_config.update_admin_semantic_config("ds_a", "cfg_public", update_payload, object()))
     )
     toggle_response = _response_payload(
-        asyncio.run(semantic_config.toggle_semantic_config("ds_a", "cfg_a", False, object()))
+        asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "cfg_public", False, object()))
     )
     admin_toggle_response = _response_payload(
         asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "cfg_public", False, object()))
     )
-    delete_response = _response_payload(asyncio.run(semantic_config.delete_semantic_config("ds_a", "cfg_a", object())))
+    delete_response = _response_payload(
+        asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "cfg_public", object()))
+    )
     admin_delete_response = _response_payload(
         asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "cfg_public", object()))
     )
 
     assert [item["id"] for item in list_payload["data"]["configs"]] == ["cfg_public", "cfg_a"]
     assert [item["can_manage"] for item in list_payload["data"]["configs"]] == [False, True]
-    assert [item["id"] for item in my_list_payload["data"]["configs"]] == ["cfg_a"]
     assert [item["id"] for item in admin_list_payload["data"]["configs"]] == ["cfg_public"]
     assert admin_list_payload["data"]["configs"][0]["can_manage"] is True
     assert missing_list["code"] == ErrorCode.CHATDATA_NOT_FOUND
     assert create_response["data"]["name"] == "新指标集"
-    assert create_response["data"]["scope_type"] == "private"
+    assert create_response["data"]["scope_type"] == "public"
     assert admin_create_response["data"]["scope_type"] == "public"
     assert manager.created_kwargs["scope_type"] == "public"
     assert update_response["data"]["name"] == "订单分析V2"
     assert admin_update_response["data"]["can_manage"] is True
     assert manager.updated_kwargs["update_by"] == "user_a"
-    assert toggle_response["data"]["id"] == "cfg_a"
+    assert toggle_response["data"]["id"] == "cfg_public"
     assert toggle_response["data"]["enabled"] is False
     assert admin_toggle_response["data"]["id"] == "cfg_public"
     assert admin_toggle_response["data"]["enabled"] is False
-    assert delete_response["data"]["config_id"] == "cfg_a"
+    assert delete_response["data"]["config_id"] == "cfg_public"
     assert admin_delete_response["data"]["config_id"] == "cfg_public"
     assert manager.deleted == ("ds_a", "cfg_public")
 
@@ -418,7 +417,7 @@ def test_semantic_config_route_error_mappings(monkeypatch):
     manager = _patch_semantic_route_user_and_manager(monkeypatch, user_id="other_user")
     other_user_update = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config(
+            semantic_config.update_admin_semantic_config(
                 "ds_a",
                 "cfg_a",
                 SemanticConfigUpdateRequest(name="其他管理员可维护"),
@@ -427,16 +426,16 @@ def test_semantic_config_route_error_mappings(monkeypatch):
         )
     )
     other_user_delete = _response_payload(
-        asyncio.run(semantic_config.delete_semantic_config("ds_a", "cfg_a", object()))
+        asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "cfg_a", object()))
     )
     other_user_toggle = _response_payload(
-        asyncio.run(semantic_config.toggle_semantic_config("ds_a", "cfg_a", True, object()))
+        asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "cfg_a", True, object()))
     )
 
     _patch_semantic_route_user_and_manager(monkeypatch, manager=manager, user_id="user_a")
     invalid_create = _response_payload(
         asyncio.run(
-            semantic_config.create_semantic_config(
+            semantic_config.create_admin_semantic_config(
                 "ds_a",
                 SemanticConfigCreateRequest(
                     name="坏指标集",
@@ -450,7 +449,9 @@ def test_semantic_config_route_error_mappings(monkeypatch):
     )
     missing_update = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config("ds_a", "missing", SemanticConfigUpdateRequest(name="x"), object())
+            semantic_config.update_admin_semantic_config(
+                "ds_a", "missing", SemanticConfigUpdateRequest(name="x"), object()
+            )
         )
     )
 
@@ -530,7 +531,7 @@ def test_semantic_config_route_failure_branches(monkeypatch):
 
     missing_create_ds = _response_payload(
         asyncio.run(
-            semantic_config.create_semantic_config(
+            semantic_config.create_admin_semantic_config(
                 "missing",
                 SemanticConfigCreateRequest(name="x", metrics=[], dimensions=[], relationships=[]),
                 object(),
@@ -539,7 +540,7 @@ def test_semantic_config_route_failure_branches(monkeypatch):
     )
     create_failed = _response_payload(
         asyncio.run(
-            semantic_config.create_semantic_config(
+            semantic_config.create_admin_semantic_config(
                 "ds_a",
                 SemanticConfigCreateRequest(name="x", metrics=[], dimensions=[], relationships=[]),
                 object(),
@@ -548,17 +549,19 @@ def test_semantic_config_route_failure_branches(monkeypatch):
     )
     update_failed = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config(
+            semantic_config.update_admin_semantic_config(
                 "ds_a",
-                "cfg_a",
+                "cfg_public",
                 SemanticConfigUpdateRequest(name="x"),
                 object(),
             )
         )
     )
-    delete_failed = _response_payload(asyncio.run(semantic_config.delete_semantic_config("ds_a", "cfg_a", object())))
+    delete_failed = _response_payload(
+        asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "cfg_public", object()))
+    )
     toggle_failed = _response_payload(
-        asyncio.run(semantic_config.toggle_semantic_config("ds_a", "cfg_a", True, object()))
+        asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "cfg_public", True, object()))
     )
 
     assert missing_create_ds["code"] == ErrorCode.CHATDATA_NOT_FOUND
@@ -582,7 +585,7 @@ def test_semantic_route_exception_branches(monkeypatch):
     list_error = _response_payload(asyncio.run(semantic_config.list_semantic_configs("ds_a", object())))
     create_error = _response_payload(
         asyncio.run(
-            semantic_config.create_semantic_config(
+            semantic_config.create_admin_semantic_config(
                 "ds_a",
                 SemanticConfigCreateRequest(name="x", metrics=[], dimensions=[], relationships=[]),
                 object(),
@@ -591,7 +594,9 @@ def test_semantic_route_exception_branches(monkeypatch):
     )
     update_error = _response_payload(
         asyncio.run(
-            semantic_config.update_semantic_config("ds_a", "cfg_a", SemanticConfigUpdateRequest(name="x"), object())
+            semantic_config.update_admin_semantic_config(
+                "ds_a", "cfg_public", SemanticConfigUpdateRequest(name="x"), object()
+            )
         )
     )
     assert list_error["code"] == ErrorCode.CHATDATA_SERVICE_ERROR
@@ -606,9 +611,11 @@ def test_semantic_route_exception_branches(monkeypatch):
             raise RuntimeError("toggle failed")
 
     _patch_semantic_route_user_and_manager(monkeypatch, RaisingMutationManager())
-    delete_error = _response_payload(asyncio.run(semantic_config.delete_semantic_config("ds_a", "cfg_a", object())))
+    delete_error = _response_payload(
+        asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "cfg_public", object()))
+    )
     toggle_error = _response_payload(
-        asyncio.run(semantic_config.toggle_semantic_config("ds_a", "cfg_a", True, object()))
+        asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "cfg_public", True, object()))
     )
     assert delete_error["code"] == ErrorCode.CHATDATA_SERVICE_ERROR
     assert toggle_error["code"] == ErrorCode.CHATDATA_SERVICE_ERROR
@@ -635,7 +642,9 @@ def test_semantic_config_route_optional_update_and_missing_current_branches(monk
             }
         ],
     )
-    updated = _response_payload(asyncio.run(semantic_config.update_semantic_config("ds_a", "cfg_a", payload, object())))
+    updated = _response_payload(
+        asyncio.run(semantic_config.update_admin_semantic_config("ds_a", "cfg_public", payload, object()))
+    )
 
     assert updated["status"] == "success"
     assert manager.updated_kwargs["description"] == "新描述"
@@ -648,9 +657,11 @@ def test_semantic_config_route_optional_update_and_missing_current_branches(monk
             return None
 
     _patch_semantic_route_user_and_manager(monkeypatch, MissingConfigManager())
-    delete_missing = _response_payload(asyncio.run(semantic_config.delete_semantic_config("ds_a", "missing", object())))
+    delete_missing = _response_payload(
+        asyncio.run(semantic_config.delete_admin_semantic_config("ds_a", "missing", object()))
+    )
     toggle_missing = _response_payload(
-        asyncio.run(semantic_config.toggle_semantic_config("ds_a", "missing", True, object()))
+        asyncio.run(semantic_config.toggle_admin_semantic_config("ds_a", "missing", True, object()))
     )
     assert delete_missing["code"] == ErrorCode.CHATDATA_NOT_FOUND
     assert toggle_missing["code"] == ErrorCode.CHATDATA_NOT_FOUND
@@ -675,7 +686,7 @@ def test_semantic_config_batch_toggle_routes(monkeypatch):
 
     ok_payload = _response_payload(
         asyncio.run(
-            semantic_config.batch_toggle_semantic_configs(
+            semantic_config.batch_toggle_admin_semantic_configs(
                 "ds_a",
                 SemanticConfigBatchToggleRequest(config_ids=["cfg_a", "cfg_public", "missing"], enabled=False),
                 object(),
@@ -694,7 +705,7 @@ def test_semantic_config_batch_toggle_routes(monkeypatch):
     admin_kwargs = dict(manager.batch_toggle_kwargs)
     empty_payload = _response_payload(
         asyncio.run(
-            semantic_config.batch_toggle_semantic_configs(
+            semantic_config.batch_toggle_admin_semantic_configs(
                 "ds_a",
                 SemanticConfigBatchToggleRequest(config_ids=[], enabled=True),
                 object(),
@@ -703,7 +714,7 @@ def test_semantic_config_batch_toggle_routes(monkeypatch):
     )
     blank_payload = _response_payload(
         asyncio.run(
-            semantic_config.batch_toggle_semantic_configs(
+            semantic_config.batch_toggle_admin_semantic_configs(
                 "ds_a",
                 SemanticConfigBatchToggleRequest(config_ids=["  ", "cfg_a", "cfg_a"], enabled=True),
                 object(),
@@ -712,7 +723,7 @@ def test_semantic_config_batch_toggle_routes(monkeypatch):
     )
     overflow_payload = _response_payload(
         asyncio.run(
-            semantic_config.batch_toggle_semantic_configs(
+            semantic_config.batch_toggle_admin_semantic_configs(
                 "ds_a",
                 SemanticConfigBatchToggleRequest(
                     config_ids=[f"cfg_{index}" for index in range(semantic_config.SEMANTIC_BATCH_TOGGLE_MAX_IDS + 1)],
@@ -742,7 +753,7 @@ def test_semantic_config_batch_toggle_routes(monkeypatch):
     }
     none_payload = _response_payload(
         asyncio.run(
-            semantic_config.batch_toggle_semantic_configs(
+            semantic_config.batch_toggle_admin_semantic_configs(
                 "ds_a",
                 SemanticConfigBatchToggleRequest(config_ids=["cfg_public"], enabled=True),
                 object(),
@@ -754,7 +765,7 @@ def test_semantic_config_batch_toggle_routes(monkeypatch):
     manager.batch_toggle_error = RuntimeError("batch failed")
     error_payload = _response_payload(
         asyncio.run(
-            semantic_config.batch_toggle_semantic_configs(
+            semantic_config.batch_toggle_admin_semantic_configs(
                 "ds_a",
                 SemanticConfigBatchToggleRequest(config_ids=["cfg_a"], enabled=True),
                 object(),
@@ -776,14 +787,18 @@ def test_semantic_config_validate_route(monkeypatch):
         relationships=[],
     )
     ok = _response_payload(
-        asyncio.run(semantic_config.validate_semantic_config("ds_a", payload, object(), exclude_config_id="cfg_a"))
+        asyncio.run(
+            semantic_config.validate_admin_semantic_config("ds_a", payload, object(), exclude_config_id="cfg_a")
+        )
     )
     admin_ok = _response_payload(
         asyncio.run(
             semantic_config.validate_admin_semantic_config("ds_a", payload, object(), exclude_config_id="cfg_a")
         )
     )
-    missing_ds = _response_payload(asyncio.run(semantic_config.validate_semantic_config("missing", payload, object())))
+    missing_ds = _response_payload(
+        asyncio.run(semantic_config.validate_admin_semantic_config("missing", payload, object()))
+    )
     bad = SemanticConfigCreateRequest(
         name="坏模型",
         enabled=True,
@@ -791,7 +806,9 @@ def test_semantic_config_validate_route(monkeypatch):
         dimensions=[],
         relationships=[],
     )
-    structure_failed = _response_payload(asyncio.run(semantic_config.validate_semantic_config("ds_a", bad, object())))
+    structure_failed = _response_payload(
+        asyncio.run(semantic_config.validate_admin_semantic_config("ds_a", bad, object()))
+    )
 
     assert ok["data"]["structure_error"] == ""
     assert "CON_CROSS_MODEL_METRIC_DUPLICATE" in {item["code"] for item in ok["data"]["quality_findings"]}

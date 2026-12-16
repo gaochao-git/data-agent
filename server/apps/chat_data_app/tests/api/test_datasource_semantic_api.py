@@ -76,19 +76,6 @@ def test_list_semantic_configs_api_contract(client, auth_headers, fake_datasourc
     assert "tables" not in public_config
 
 
-def test_list_my_semantic_configs_api_contract(client, auth_headers, fake_datasource_manager, patch_datasource_manager):
-    patch_datasource_manager(fake_datasource_manager)
-
-    response = client.get("/api/chatdata/datasources/ds_a/my-semantic-configs", headers=auth_headers)
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "success"
-    assert [item["id"] for item in payload["data"]["configs"]] == ["cfg_a"]
-    assert payload["data"]["configs"][0]["can_manage"] is True
-    assert "tables" not in payload["data"]["configs"][0]
-
-
 def test_list_admin_semantic_configs_api_contract(
     client, auth_headers, fake_datasource_manager, patch_datasource_manager
 ):
@@ -102,33 +89,6 @@ def test_list_admin_semantic_configs_api_contract(
     assert [item["id"] for item in payload["data"]["configs"]] == ["cfg_public"]
     assert payload["data"]["configs"][0]["can_manage"] is True
     assert "tables" not in payload["data"]["configs"][0]
-
-
-def test_create_semantic_config_sets_private_scope_and_creator(
-    client, auth_headers, fake_datasource_manager, patch_datasource_manager
-):
-    semantic_service = patch_datasource_manager(fake_datasource_manager)
-    body = {
-        "name": "个人订单分析",
-        "description": "个人指标集",
-        "scope_type": "public",
-        "enabled": True,
-        "metrics": [{"name": "销售额", "expression": "SUM(amount)", "table": "orders"}],
-        "dimensions": [{"name": "城市", "column": "city", "table": "orders", "logical_type": "text"}],
-        "relationships": [],
-    }
-
-    response = client.post("/api/chatdata/datasources/ds_a/semantic-configs", json=body, headers=auth_headers)
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "success"
-    assert payload["data"]["id"] == "cfg_new"
-    assert payload["data"]["scope_type"] == "private"
-    assert payload["data"]["create_by"] == "user_a"
-    assert payload["data"]["can_manage"] is True
-    assert semantic_service.created_kwargs["scope_type"] == "private"
-    assert semantic_service.created_kwargs["create_by"] == "user_a"
 
 
 def test_admin_create_semantic_config_sets_public_scope(
@@ -195,50 +155,6 @@ def test_admin_generate_basic_semantic_configs_hides_internal_error(
     assert "password" not in payload["msg"]
 
 
-def test_generate_basic_semantic_configs_has_no_user_route(client, auth_headers):
-    response = client.post(
-        "/api/chatdata/datasources/ds_a/semantic-configs/generate-basic",
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 405
-
-
-def test_update_semantic_config_allows_private_owner(
-    client, auth_headers, fake_datasource_manager, patch_datasource_manager
-):
-    semantic_service = patch_datasource_manager(fake_datasource_manager)
-
-    response = client.put(
-        "/api/chatdata/datasources/ds_a/semantic-configs/cfg_a",
-        json={"name": "个人订单分析V2"},
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "success"
-    assert payload["data"]["name"] == "个人订单分析V2"
-    assert semantic_service.updated_kwargs["update_by"] == "user_a"
-
-
-def test_update_semantic_config_denies_public_in_normal_endpoint(
-    client, auth_headers, fake_datasource_manager, patch_datasource_manager
-):
-    patch_datasource_manager(fake_datasource_manager)
-
-    response = client.put(
-        "/api/chatdata/datasources/ds_a/semantic-configs/cfg_public",
-        json={"name": "不允许"},
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "error"
-    assert payload["code"] == ErrorCode.CHATDATA_SEMANTIC_CONFIG_PERMISSION_DENIED
-
-
 def test_admin_update_semantic_config_allows_public(
     client, auth_headers, fake_datasource_manager, patch_datasource_manager
 ):
@@ -255,29 +171,6 @@ def test_admin_update_semantic_config_allows_public(
     assert payload["status"] == "success"
     assert payload["data"]["name"] == "公共指标V2"
     assert payload["data"]["can_manage"] is True
-
-
-def test_delete_semantic_config_allows_private_owner_only(
-    client, auth_headers, fake_datasource_manager, patch_datasource_manager
-):
-    semantic_service = patch_datasource_manager(fake_datasource_manager)
-
-    denied_public = client.delete(
-        "/api/chatdata/datasources/ds_a/semantic-configs/cfg_public",
-        headers=auth_headers,
-    )
-    allowed = client.delete(
-        "/api/chatdata/datasources/ds_a/semantic-configs/cfg_a",
-        headers=auth_headers,
-    )
-
-    assert denied_public.status_code == 200
-    assert denied_public.json()["status"] == "error"
-    assert denied_public.json()["code"] == ErrorCode.CHATDATA_SEMANTIC_CONFIG_PERMISSION_DENIED
-    assert allowed.status_code == 200
-    assert allowed.json()["status"] == "success"
-    assert allowed.json()["data"]["config_id"] == "cfg_a"
-    assert semantic_service.deleted_config_id == "cfg_a"
 
 
 def test_admin_semantic_quality_check_api_contract(

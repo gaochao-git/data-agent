@@ -29,9 +29,7 @@ import ChatDataConversation from '../components/conversation/ChatDataConversatio
 import BuilderWorkspace from '../components/workspace/BuilderWorkspace.vue'
 import EditorWorkspace from '../components/workspace/EditorWorkspace.vue'
 import DashboardWorkspace from '../components/workspace/DashboardWorkspace.vue'
-import MetricConfigWorkspace from '../components/workspace/MetricConfigWorkspace.vue'
 import DatasourceContextDialog from '../components/workspace/DatasourceContextDialog.vue'
-import { useModelOptions } from '../composables/useModelOptions'
 import { provideChatDataWorkspace } from '../composables/useChatDataWorkspace'
 import { isResizingSidebar } from '../composables/useSidebarLayout'
 import ModeTabs from './ModeTabs.vue'
@@ -48,7 +46,6 @@ const DEFAULT_MODE_LABELS: Record<ViewMode, string> = {
   builder: '可视化查询',
   editor: 'SQL查询',
   dashboard: '数据看板',
-  metricConfig: '语义模型配置',
   admin: '后台管理',
 }
 
@@ -66,7 +63,6 @@ const resolveModeLabels = (): Record<ViewMode, string> => {
     builder: labels.builder.trim(),
     editor: labels.editor.trim(),
     dashboard: labels.dashboard.trim(),
-    metricConfig: labels.metricConfig?.trim() || DEFAULT_MODE_LABELS.metricConfig,
     admin: labels.admin?.trim() || DEFAULT_MODE_LABELS.admin,
   }
 }
@@ -91,10 +87,6 @@ const openDatasourceManager = () => {
 // isNoDatasourceEmptyPage 条件与空态块随之还原，无需其他改动）。
 const SHOW_NO_DATASOURCE_EMPTY_PAGE = false
 
-// 功能开关（终端用户语义模型入口）必须在 visibleModes 之前取到：
-// resolveInitialMode() 在 setup 期就会求值 visibleModes，晚声明会踩 TDZ。
-const { load: loadModelOptions, userSemanticModelEnabled: canCreateUserSemanticModel } = useModelOptions()
-
 // 模式列表
 const allModes = computed(() => {
   const modes = [
@@ -107,13 +99,12 @@ const allModes = computed(() => {
   if (canManageAdmin.value) {
     modes.push({ key: 'admin' as ViewMode, label: modeLabels.value.admin })
   }
-  modes.push({ key: 'metricConfig' as ViewMode, label: modeLabels.value.metricConfig })
   return modes
 })
 
-// 过滤隐藏模式：宿主 hideTabs + 语义模型入口开关（关闭时整页签隐藏）
+// 过滤隐藏模式：宿主 hideTabs
 const visibleModes = computed(() =>
-  resolveVisibleModes(allModes.value, props.options?.hideTabs, canCreateUserSemanticModel.value)
+  resolveVisibleModes(allModes.value, props.options?.hideTabs)
 )
 
 const resolveInitialMode = (): ViewMode => {
@@ -128,7 +119,6 @@ const viewMode = ref<ViewMode>(resolveInitialMode())
 const builderMounted = ref(viewMode.value === 'builder')
 const editorMounted = ref(viewMode.value === 'editor')
 const dashboardMounted = ref(viewMode.value === 'dashboard')
-const metricConfigMounted = ref(viewMode.value === 'metricConfig')
 const adminMounted = ref(viewMode.value === 'admin')
 
 // 页面级共享状态（数据源组 / 表结构 / 语义模型 / 执行对象 / 看板），向下 provide 给各工作区
@@ -169,8 +159,6 @@ watch(viewMode, (mode) => {
     editorMounted.value = true
   } else if (mode === 'dashboard') {
     dashboardMounted.value = true
-  } else if (mode === 'metricConfig') {
-    metricConfigMounted.value = true
   }
   if (mode === 'dashboard') {
     void workspace.ensureDefaultDashboard()
@@ -222,9 +210,6 @@ const cleanupLegacyStorageKeys = () => {
 
 onMounted(async () => {
   cleanupLegacyStorageKeys()
-  // 功能开关随 /config 下发；页签可见性依赖它，故不等待会话视图挂载就主动拉一次
-  // （进入页面直接停在 SQL/看板时，Conversation 可能一直不挂载，开关值会永远缺失）。
-  void loadModelOptions()
   // 确保主系统用户信息已加载，后端统一从主系统认证中解析当前用户。
   let userId = String(currentUser.value.id || '').trim()
   let userName = String(currentUser.value.name || '').trim()
@@ -274,16 +259,6 @@ onMounted(async () => {
       :active="viewMode"
       @select="changeMode"
     />
-
-    <!-- 语义模型配置：全宽内容区，不占用左侧栏空间 -->
-    <div
-      v-if="!isNoDatasourceEmptyPage && metricConfigMounted"
-      v-show="viewMode === 'metricConfig'"
-      class="chatdata-tab-panel overflow-hidden"
-      style="height: calc(100vh - 130px)"
-    >
-      <MetricConfigWorkspace @close="viewMode = 'conversation'" />
-    </div>
 
     <!-- 后台管理：独立页签承载，正文占满整页宽度（原侧栏小弹窗空间不足）。
          与其它页签同口径：通栏贴边，不加页边距、不做卡片，四边留白保持一致 -->

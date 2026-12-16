@@ -139,7 +139,6 @@ class _TestRuntimeSettings:
         "CHAT_DATA_SCHEDULE_MAX_JOBS_PER_USER": 20,
         "CHAT_DATA_TOOL_CALL_RATE_ALERT_THRESHOLD": 100,
         "CHAT_DATA_TOOL_CALL_RATE_ALERT_WINDOW_SECONDS": 60,
-        "CHAT_DATA_USER_SEMANTIC_MODEL_ENABLED": False,
     }
 
     async def get_runtime_setting(self, key: str, default: Any = None) -> Any:

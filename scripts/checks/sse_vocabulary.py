@@ -27,7 +27,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ROOT = REPO_ROOT / "server"
-FRONTEND_TYPES = REPO_ROOT / "web-vue" / "src" / "views" / "chat-data" / "types" / "index.ts"
+FRONTEND_TYPES_DIR = REPO_ROOT / "web-vue" / "src" / "views" / "chat-data" / "types"
 PROTOCOL_MODULE = BACKEND_ROOT / "apps" / "agent_app" / "agent_core" / "streaming" / "sse_protocol.py"
 
 # 允许的动态帧名实参：子智能体 custom 流传入的 event_type
@@ -95,10 +95,11 @@ def _rel(path: Path) -> str:
 
 
 def _frontend_event_names() -> set[str]:
-    match = FRONTEND_UNION_RE.search(FRONTEND_TYPES.read_text(encoding="utf-8"))
-    if not match:
-        raise SystemExit(f"无法在 {_rel(FRONTEND_TYPES)} 解析 SSEEventType，门禁失效")
-    return set(UNION_MEMBER_RE.findall(match.group(1)))
+    for path in sorted(FRONTEND_TYPES_DIR.rglob("*.ts")):
+        match = FRONTEND_UNION_RE.search(path.read_text(encoding="utf-8"))
+        if match:
+            return set(UNION_MEMBER_RE.findall(match.group(1)))
+    raise SystemExit(f"无法在 {_rel(FRONTEND_TYPES_DIR)} 下解析 SSEEventType，门禁失效")
 
 
 def _check_registry(catalog: dict[str, str]) -> list[str]:

@@ -26,7 +26,6 @@ from ..services.semantic.run.semantic_config_service import (
     can_mutate_semantic_config,
     dedupe_semantic_config_ids,
     get_semantic_config_service,
-    is_private_semantic_config_owner,
     is_public_semantic_config,
     persist_ossie_imports_in_transaction,
     prepare_ossie_import_models,
@@ -53,11 +52,6 @@ router = APIRouter(tags=["ChatData 语义模型"], responses=JSON_API_RESPONSES)
 SEMANTIC_BATCH_TOGGLE_MAX_IDS = 200
 
 
-def _can_manage_semantic_config(config: dict[str, Any], user_id: str) -> bool:
-    """普通用户只能管理自己创建的个人指标集。"""
-    return is_private_semantic_config_owner(config, user_id)
-
-
 def _with_semantic_config_permissions(
     config: dict[str, Any], user_id: str, username: str = "", admin_manage: bool = False
 ) -> dict[str, Any]:
@@ -75,19 +69,6 @@ async def _get_semantic_configs_for_user(
     # HTTP 列表不带表结构：前端表结构走独立 /schema 接口，避免同一份 ds_tables 按模型数展开 N 份
     configs = await semantic_service.get_configs_async(datasource_id, user_id, include_tables=False)
     return [_with_semantic_config_permissions(config, user_id, username) for config in (configs or [])]
-
-
-async def _get_my_semantic_configs(
-    semantic_service: Any, datasource_id: str, user_id: str, username: str = ""
-) -> list[dict[str, Any]]:
-    """读取普通维护页可维护的个人指标集。"""
-    # 同 _get_semantic_configs_for_user：HTTP 列表不注入数据源表结构
-    configs = await semantic_service.get_configs_async(datasource_id, user_id, include_tables=False)
-    return [
-        _with_semantic_config_permissions(config, user_id, username)
-        for config in (configs or [])
-        if is_private_semantic_config_owner(config, user_id)
-    ]
 
 
 async def _get_admin_semantic_configs(
@@ -120,26 +101,6 @@ async def list_semantic_configs(datasource_id: str, request: Request) -> JSONRes
         return business_response(data={"configs": configs, "total": len(configs)}, msg="获取成功")
     except Exception as e:
         logger.error(f"获取语义配置列表失败: {str(e)}", exc_info=True)
-        return error_response(e, fallback="获取失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
-
-
-@router.get("/datasources/{datasource_id}/my-semantic-configs")
-async def list_my_semantic_configs(datasource_id: str, request: Request) -> JSONResponse:
-    """获取普通维护页可维护的个人指标集。"""
-    try:
-        current_user = _get_current_user(request)
-        user_id = str(current_user.user_id)
-        username = str(getattr(current_user, "username", "") or "")
-        ds_manager = get_datasource_manager()
-        if not await ds_manager.has_datasource_async(datasource_id):
-            return business_response(
-                msg=f"数据源不存在: {datasource_id}", code=ErrorCode.CHATDATA_NOT_FOUND, status="error"
-            )
-
-        configs = await _get_my_semantic_configs(get_semantic_config_service(), datasource_id, user_id, username)
-        return business_response(data={"configs": configs, "total": len(configs)}, msg="获取成功")
-    except Exception as e:
-        logger.error(f"获取个人语义配置列表失败: {str(e)}", exc_info=True)
         return error_response(e, fallback="获取失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
 
 
@@ -220,14 +181,6 @@ async def _create_semantic_config_with_scope(
     except Exception as e:
         logger.error(f"创建语义配置失败: {str(e)}", exc_info=True)
         return error_response(e, fallback="创建失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
-
-
-@router.post("/datasources/{datasource_id}/semantic-configs")
-async def create_semantic_config(
-    datasource_id: str, payload: SemanticConfigCreateRequest, request: Request
-) -> JSONResponse:
-    """创建个人指标集。"""
-    return await _create_semantic_config_with_scope(datasource_id, payload, request, scope_type="private")
 
 
 @router.post("/admin/datasources/{datasource_id}/semantic-configs")
@@ -678,19 +631,6 @@ async def _validate_semantic_config_with_scope(
         return error_response(e, fallback="校验失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
 
 
-@router.post("/datasources/{datasource_id}/semantic-configs/validate")
-async def validate_semantic_config(
-    datasource_id: str,
-    payload: SemanticConfigCreateRequest,
-    request: Request,
-    exclude_config_id: str = "",
-) -> JSONResponse:
-    """个人指标集保存前校验（dry-run，不落库）。"""
-    return await _validate_semantic_config_with_scope(
-        datasource_id, payload, request, exclude_config_id=exclude_config_id
-    )
-
-
 @router.post("/admin/datasources/{datasource_id}/semantic-configs/validate")
 async def validate_admin_semantic_config(
     datasource_id: str,
@@ -778,17 +718,6 @@ async def _toggle_semantic_config(
         return error_response(e, fallback="操作失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
 
 
-@router.put("/datasources/{datasource_id}/semantic-configs/{config_id}")
-async def update_semantic_config(
-    datasource_id: str,
-    config_id: str,
-    payload: SemanticConfigUpdateRequest,
-    request: Request,
-) -> JSONResponse:
-    """更新个人指标集。"""
-    return await _update_semantic_config(datasource_id, config_id, payload, request, admin_manage=False)
-
-
 @router.put("/admin/datasources/{datasource_id}/semantic-configs/{config_id}")
 async def update_admin_semantic_config(
     datasource_id: str,
@@ -799,12 +728,6 @@ async def update_admin_semantic_config(
     """后台更新公共指标集。"""
     _get_current_user(request)
     return await _update_semantic_config(datasource_id, config_id, payload, request, admin_manage=True)
-
-
-@router.delete("/datasources/{datasource_id}/semantic-configs/{config_id}")
-async def delete_semantic_config(datasource_id: str, config_id: str, request: Request) -> JSONResponse:
-    """删除个人指标集。"""
-    return await _delete_semantic_config(datasource_id, config_id, request, admin_manage=False)
 
 
 @router.delete("/admin/datasources/{datasource_id}/semantic-configs/{config_id}")
@@ -869,12 +792,6 @@ async def _batch_toggle_semantic_configs(
         return error_response(e, fallback="操作失败", code=ErrorCode.CHATDATA_SERVICE_ERROR)
 
 
-@router.patch("/datasources/{datasource_id}/semantic-configs/{config_id}/toggle")
-async def toggle_semantic_config(datasource_id: str, config_id: str, enabled: bool, request: Request) -> JSONResponse:
-    """切换个人指标集启用状态。"""
-    return await _toggle_semantic_config(datasource_id, config_id, enabled, request, admin_manage=False)
-
-
 @router.patch("/admin/datasources/{datasource_id}/semantic-configs/{config_id}/toggle")
 async def toggle_admin_semantic_config(
     datasource_id: str, config_id: str, enabled: bool, request: Request
@@ -882,14 +799,6 @@ async def toggle_admin_semantic_config(
     """后台切换公共指标集启用状态。"""
     _get_current_user(request)
     return await _toggle_semantic_config(datasource_id, config_id, enabled, request, admin_manage=True)
-
-
-@router.patch("/datasources/{datasource_id}/semantic-configs/batch-toggle")
-async def batch_toggle_semantic_configs(
-    datasource_id: str, payload: SemanticConfigBatchToggleRequest, request: Request
-) -> JSONResponse:
-    """批量切换个人指标集启用状态。"""
-    return await _batch_toggle_semantic_configs(datasource_id, payload, request, admin_manage=False)
 
 
 @router.patch("/admin/datasources/{datasource_id}/semantic-configs/batch-toggle")

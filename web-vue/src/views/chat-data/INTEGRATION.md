@@ -396,13 +396,39 @@ location /prod-api/agents/ {
 
 | 目录 | 说明 |
 |------|------|
-| `api/` | 接口定义（数据源、会话、看板） |
+| `api/` | 接口定义（兼容桶 `index.ts`；按域拆分 `agent.ts` / `chatdata.ts`） |
 | `assets/` | 图片资源（按钮 SVG、看板背景、地图 JSON） |
 | `components/` | 业务组件（会话、编辑器、看板、数据源管理等） |
 | `composables/` | Vue 组合式函数 |
 | `styles/` | 样式文件 |
-| `types/` | TypeScript 类型定义 |
+| `types/` | 类型定义（兼容桶 `index.ts`；按域拆分 `agent.ts` / `chatdata.ts` / `shared.ts`） |
 | `utils/` | 业务工具（模块认证、SQL 格式化、地图注册、内容解析） |
 | `pages/index.vue` | 模块入口页面 |
+
+## 八、公开导出与内部边界
+
+宿主与外部页面只应依赖以下稳定入口，不要直接 import 内部组件或实现文件：
+
+- `@/views/chat-data` 的公开导出（`index.ts`）：`chatDataRoutes`、`ChatDataDialog`、`ChatDataFloat`、`DataAgentPage`，以及既有 `api` / `types` / `composables` / `utils` 导出；
+- 路由/嵌入页面：`pages/index.vue`、`pages/ChatDataDialog.vue`、`pages/ChatDataFloat.vue`；
+- 兼容导出桶：`api/index.ts`、`types/index.ts` 的既有导入路径继续可用。
+
+上述导出名称、`ChatDataDialog` / `ChatDataFloat` 的 props/事件以及 `options` 字段属于接入契约，改动需同步评估宿主兼容。
+
+> 2026-12：用户自定义语义模型功能已下线；`metricConfig` 主模式、用户自助语义模型 API 与对应功能开关不再提供，后台语义建模和查询用只读语义模型选择保留，历史数据保留、不自动删除。
+
+内部按域拆分（当前阶段，宿主无感知）：
+
+| 文件 | 归属 |
+|---|---|
+| `api/agent.ts`、`types/agent.ts` | 智能体平台：会话/Run/工作区/文件、项目、模型、技能、插件、评测、定时任务、运行配置 |
+| `api/chatdata.ts`、`types/chatdata.ts` | ChatData 数据查询业务：数据源、语义、看板、SQL 历史/收藏、全局枚举、本体、宿主集成配置 |
+| `types/shared.ts` | 两侧共享的 HTTP 响应与会话/业务结果载荷类型 |
+
+依赖规则：
+
+- `api/agent.ts`、`types/agent.ts` 只能依赖共享/Agent 类型（`types/shared.ts`、`types/project.ts` 等）与通用请求封装，不得 import `api/chatdata.ts`、`types/chatdata.ts` 或数据查询业务组件；
+- `api/chatdata.ts`、`types/chatdata.ts` 可依赖 `types/shared.ts` 与 Agent 公共类型，不得被 Agent 域反向 import；
+- 兼容桶保留；组件按迁移进度逐步改用领域入口（当前会话壳已使用 `api/agent` / `types/agent` 等域入口），不影响宿主接入。
 
 ---

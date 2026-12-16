@@ -7,13 +7,11 @@
  */
 import { computed, inject, provide, ref, watch, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import useUserStore from '@/store/modules/user'
 import {
-  createSemanticConfig,
   getDatasourceSchema,
   getDatasources,
-  getMySemanticConfigs,
   getSemanticConfigs,
 } from '../api'
 import { listDashboards, type Dashboard } from '../api/dashboard'
@@ -28,7 +26,6 @@ import type {
 import type { BuilderConfig } from '../components/QuickQueries.vue'
 import { normalizeTableInfoList } from '../utils/datasourceSchema'
 import { buildExecutionTargets, isSameStringArray } from '../utils/executionTargets'
-import { useModelOptions } from './useModelOptions'
 
 export interface ChatDataWorkspace {
   /** 宿主嵌入配置（工作区子组件直接读取 onSqlChange 等回调） */
@@ -48,23 +45,13 @@ export interface ChatDataWorkspace {
   loadDatasourceSchema: (datasourceId: string, force?: boolean) => Promise<boolean>
   /** 后台改过表分组/字段字典后，强制刷新当前数据源表结构 */
   reloadDatasourceSchemaAfterAdminChange: () => Promise<void>
-  // ---- 语义模型（可视化查询 / 语义模型配置页签） ----
+  // ---- 语义模型（可视化查询） ----
   selectedSemanticConfigId: Ref<string | null>
   enabledSemanticConfigs: ComputedRef<SemanticConfigItem[]>
   currentSemanticConfig: ComputedRef<SemanticConfigItem | null>
   loadingSemanticConfigs: Ref<boolean>
   loadSemanticConfigs: () => Promise<void>
   selectSemanticConfig: (configId: string) => void
-  metricSemanticConfigs: Ref<SemanticConfigItem[]>
-  metricSelectedSemanticConfigId: Ref<string | null>
-  currentMetricSemanticConfig: ComputedRef<SemanticConfigItem | null>
-  loadingMetricSemanticConfigs: Ref<boolean>
-  creatingMetricConfig: Ref<boolean>
-  metricConfigPanelKey: Ref<number>
-  metricConfigDatasource: ComputedRef<DataSource | null>
-  canCreateUserSemanticModel: ComputedRef<boolean>
-  loadMetricSemanticConfigs: () => Promise<void>
-  createMetricConfig: () => Promise<void>
   // ---- 执行对象 / 底部上下文 ----
   executionTargets: ComputedRef<ExecutionTargetOption[]>
   selectedMemberDatasourceIds: Ref<string[]>
@@ -99,7 +86,6 @@ const createChatDataWorkspace = (
 ): ChatDataWorkspace => {
   const route = useRoute()
   const userStore = useUserStore()
-  const { userSemanticModelEnabled: canCreateUserSemanticModel } = useModelOptions()
   // 宿主可能在运行期替换 options（如切换嵌入配置），统一走 getter 读取，避免捕获首帧快照
   const options = computed(() => getOptions())
 
@@ -203,14 +189,6 @@ const createChatDataWorkspace = (
     withCachedTables(datasources.value.find(ds => ds.id === selectedDatasourceId.value) || null)
   ))
 
-  const metricConfigDatasource = computed(() => {
-    const datasourceId = selectedDatasourceId.value
-    const datasource = allDatasources.value.find(ds => ds.id === datasourceId)
-      || datasources.value.find(ds => ds.id === datasourceId)
-      || null
-    return withCachedTables(datasource)
-  })
-
   // 表结构 schema (用于 SQL 编辑器自动补全)
   const tableSchema = computed(() => {
     if (!currentDatasource.value?.ds_tables) return {}
@@ -275,100 +253,7 @@ const createChatDataWorkspace = (
     selectedSemanticConfigId.value = normalizedId
   }
 
-  // ---------------- 语义模型配置页签（个人语义模型） ----------------
-  const metricSemanticConfigs = ref<SemanticConfigItem[]>([])
-  const metricSelectedSemanticConfigId = ref<string | null>(null)
-  const loadingMetricSemanticConfigs = ref(false)
-  const creatingMetricConfig = ref(false)
-  const metricConfigPanelKey = ref(0)
-
-  const enabledMetricSemanticConfigs = computed(() => metricSemanticConfigs.value.filter(cfg => cfg.enabled))
-  const currentMetricSemanticConfig = computed(() => {
-    if (!metricSelectedSemanticConfigId.value) return null
-    return metricSemanticConfigs.value.find(cfg => cfg.id === metricSelectedSemanticConfigId.value) || null
-  })
-
-  const loadMetricSemanticConfigs = async () => {
-    if (!selectedDatasourceId.value) {
-      metricSemanticConfigs.value = []
-      metricSelectedSemanticConfigId.value = null
-      return
-    }
-    loadingMetricSemanticConfigs.value = true
-    try {
-      const res = await getMySemanticConfigs(selectedDatasourceId.value)
-      if (res.status === 'success') {
-        metricSemanticConfigs.value = res.data?.configs || []
-        if (metricSelectedSemanticConfigId.value && !metricSemanticConfigs.value.some(c => c.id === metricSelectedSemanticConfigId.value)) {
-          metricSelectedSemanticConfigId.value = null
-        }
-      }
-    } catch (err) {
-      console.error('加载个人指标集失败:', err)
-      metricSemanticConfigs.value = []
-      metricSelectedSemanticConfigId.value = null
-    } finally {
-      loadingMetricSemanticConfigs.value = false
-    }
-  }
-
-  // B 端策略：语义模型由管理员统一维护，默认不向终端用户开放「自定义语义模型」入口。
-  // 开关走后台变量 CHAT_DATA_USER_SEMANTIC_MODEL_ENABLED（「运行配置 → 功能开关」）：
-  // 默认关闭；需要存量迁移或临时自助建模时打开即可，创建逻辑与后端接口一直保留。
-  // 判定口径（严格 true / fail-closed）在 useModelOptions 内单点实现并可单测。
-  const createMetricConfig = async () => {
-    if (!selectedDatasourceId.value || creatingMetricConfig.value) return
-    let datasetName = ''
-    try {
-      const { value } = await ElMessageBox.prompt('请输入语义模型名称', '新建语义模型', {
-        confirmButtonText: '创建',
-        cancelButtonText: '取消',
-        inputValue: '',
-        inputPlaceholder: '请输入语义模型名称',
-        inputPattern: /\S+/,
-        inputErrorMessage: '名称不能为空',
-        customClass: 'chatdata-message-box',
-        modalClass: 'chatdata-message-box-overlay',
-      })
-      datasetName = String(value || '').trim()
-    } catch {
-      return
-    }
-    if (!datasetName) return
-    creatingMetricConfig.value = true
-    try {
-      const res = await createSemanticConfig(selectedDatasourceId.value, {
-        name: datasetName,
-        enabled: true,
-        metrics: [],
-        dimensions: [],
-        relationships: [],
-      })
-      if (res.status === 'success' && res.data) {
-        metricSemanticConfigs.value = [...metricSemanticConfigs.value, res.data]
-        semanticConfigs.value = [...semanticConfigs.value, res.data]
-        metricSelectedSemanticConfigId.value = res.data.id
-        metricConfigPanelKey.value += 1
-        ElMessage.success('创建成功')
-      } else {
-        ElMessage.error(res.msg || '创建失败')
-      }
-    } catch {
-      ElMessage.error('创建失败')
-    } finally {
-      creatingMetricConfig.value = false
-    }
-  }
-
   const ensureStructuredViewSemanticConfig = () => {
-    if (viewMode.value === 'metricConfig') {
-      if (metricSelectedSemanticConfigId.value
-        && metricSemanticConfigs.value.some(cfg => cfg.id === metricSelectedSemanticConfigId.value)) return
-      metricSelectedSemanticConfigId.value = enabledMetricSemanticConfigs.value[0]?.id
-        || metricSemanticConfigs.value[0]?.id
-        || null
-      return
-    }
     if (viewMode.value !== 'builder') return
     if (selectedSemanticConfigId.value
       && enabledSemanticConfigs.value.some(cfg => cfg.id === selectedSemanticConfigId.value)) return
@@ -563,25 +448,13 @@ const createChatDataWorkspace = (
 
   // ---------------- 页面级联动 ----------------
   watch(selectedDatasourceId, () => {
-    metricSelectedSemanticConfigId.value = null
-    metricSemanticConfigs.value = []
     void loadSemanticConfigs()
-    if (viewMode.value === 'metricConfig') {
-      void loadMetricSemanticConfigs()
-    }
   }, { immediate: true })
-
-  watch(viewMode, (mode) => {
-    if (mode === 'metricConfig') {
-      void loadMetricSemanticConfigs()
-    }
-  })
 
   watch(
     [
       viewMode,
       () => semanticConfigs.value.map(cfg => `${cfg.id}:${Number(cfg.enabled)}`).join('|'),
-      () => metricSemanticConfigs.value.map(cfg => cfg.id).join('|'),
     ],
     ensureStructuredViewSemanticConfig,
     { immediate: true },
@@ -592,7 +465,7 @@ const createChatDataWorkspace = (
     ([datasourceId, mode]) => {
       if (!datasourceId) return
       // conversation 模式下语义模型面板也要用表结构，切换页签后不能省掉 schema 加载
-      if (mode === 'builder' || mode === 'editor' || mode === 'metricConfig' || mode === 'conversation') {
+      if (mode === 'builder' || mode === 'editor' || mode === 'conversation') {
         void loadDatasourceSchema(datasourceId)
       }
     },
@@ -620,16 +493,6 @@ const createChatDataWorkspace = (
     loadingSemanticConfigs,
     loadSemanticConfigs,
     selectSemanticConfig,
-    metricSemanticConfigs,
-    metricSelectedSemanticConfigId,
-    currentMetricSemanticConfig,
-    loadingMetricSemanticConfigs,
-    creatingMetricConfig,
-    metricConfigPanelKey,
-    metricConfigDatasource,
-    canCreateUserSemanticModel,
-    loadMetricSemanticConfigs,
-    createMetricConfig,
     executionTargets,
     selectedMemberDatasourceIds,
     showContextBar,

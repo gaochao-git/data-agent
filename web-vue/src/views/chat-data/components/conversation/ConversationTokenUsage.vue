@@ -185,7 +185,7 @@ const closePanel = () => {
 }
 
 // 点击面板和触发按钮之外的区域时收起面板：
-// 打开后台管理、语义模型配置等其他弹窗前必然先点击页面，面板会随之自动收起
+// 打开后台管理等其他弹窗前必然先点击页面，面板会随之自动收起
 const handleDocumentPointerDown = (event: PointerEvent) => {
   if (!panelOpen.value) return
   const target = event.target as Node | null

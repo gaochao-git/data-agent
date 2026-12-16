@@ -5,11 +5,29 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { ChatDataContextCompressionEvent, ChatDataTokenUsage, DashboardSpecPayload, DataSource, DocumentAnnotation, ExecutionTargetOption, LangGraphMessage, Message, MessageAttachment, PendingUserQuestion, SemanticYamlFile, SkillInfo, SubagentCompaction, SubagentContextUsage, SubagentTaskRecord, SubagentTaskStatus, SubagentTrailItem, ThinkingSegment, ToolCallInfo, ToolLifecycleEventData, UserQuestionAnswer } from '../../types'
+import type {
+  ChatDataContextCompressionEvent,
+  ChatDataTokenUsage,
+  DocumentAnnotation,
+  LangGraphMessage,
+  Message,
+  MessageAttachment,
+  PendingUserQuestion,
+  SkillInfo,
+  SubagentContextUsage,
+  SubagentTaskRecord,
+  SubagentTaskStatus,
+  SubagentTrailItem,
+  ThinkingSegment,
+  ToolCallInfo,
+  ToolLifecycleEventData,
+  UserQuestionAnswer,
+} from '../../types/agent'
+import type { DataSource, ExecutionTargetOption, SemanticYamlFile } from '../../types/chatdata'
+import type { DashboardSpecPayload } from '../../types/shared'
 import { useSqlGenerator, type RunDoneStatus } from '../../composables/useSqlGenerator'
 import { useConversationHistory } from '../../composables/useConversationHistory'
 import { useModelOptions } from '../../composables/useModelOptions'
-import { useSaveToPanel } from '../../composables/useSaveToPanel'
 import { useSkillCommandMenu } from '../../composables/useSkillCommandMenu'
 import { useWorkspaceFileMention, type WorkspaceFilePick } from '../../composables/useWorkspaceFileMention'
 import { useQuotedSnippets } from '../../composables/useQuotedSnippets'
@@ -17,7 +35,24 @@ import { groupSubagentTaskSessions, isSubagentTaskActive, useSubagentTasks, type
 import { useBackgroundRunWakeup } from '../../composables/useBackgroundRunWakeup'
 import { toDocumentAnnotationRequests, useDocumentAnnotations } from '../../composables/useDocumentAnnotations'
 import { useSseReconnect } from '../../composables/useSseReconnect'
-import { answerRunQuestion, cancelRun, cancelRunQuestion, createDashboardFromSpec, createRunInput, deleteRunInput, deleteUploadedFile, getConversationWorkspaceFileContent, getConversationWorkspaceFiles, getConversationWorkspaceRawFile, importConversationWorkspaceSkill, listRunInputs, listRuns, streamRunEvents, updateRunInput, uploadFile } from '../../api'
+import {
+  answerRunQuestion,
+  cancelRun,
+  cancelRunQuestion,
+  createRunInput,
+  deleteRunInput,
+  deleteUploadedFile,
+  getConversationWorkspaceFileContent,
+  getConversationWorkspaceFiles,
+  getConversationWorkspaceRawFile,
+  importConversationWorkspaceSkill,
+  listRunInputs,
+  listRuns,
+  streamRunEvents,
+  updateRunInput,
+  uploadFile,
+} from '../../api/agent'
+import { createDashboardFromSpec } from '../../api/chatdata'
 import type { Dashboard } from '../../api/dashboard'
 import { settleUploadedPlaceholder, type PendingFile } from '../../utils/pendingFiles'
 import QuickQueries, { type FallbackQuery } from '../QuickQueries.vue'
@@ -31,7 +66,6 @@ import ConversationTurnNavigator from './ConversationTurnNavigator.vue'
 import SkillCommandMenu from './SkillCommandMenu.vue'
 import WorkspaceFileMentionMenu from './WorkspaceFileMentionMenu.vue'
 import PresentedFileArtifacts from './PresentedFileArtifacts.vue'
-import SaveToPanelModal from '../SaveToPanelModal.vue'
 import { useConversationReplay } from '../../composables/useConversationReplay'
 import { parseDateTimeValue, formatLocalDateTime, toGenerationStats } from '../../utils'
 import { normalizeToolCallForDisplay, shouldInlineRenderQueryResult } from '../../utils/semanticTool'
@@ -103,6 +137,13 @@ const emit = defineEmits<{
   /** 用户手选模型（不含历史/运行中回填），页面据此更新新会话的默认选择。 */
   modelPicked: [value: string]
   dashboardCreated: [dashboard: Dashboard]
+  saveToDashboard: [payload: {
+    sql: string
+    chartType: string
+    memberDatasourceId?: string
+    memberDatasourceIds?: string[]
+    conversationId?: string | null
+  }]
   /** 控制台面板可见性广播：页面右上角的控制台开关按钮据此切换图标与提示。 */
   consoleVisibilityChanged: [visible: boolean]
   /** 工作区 yaml 一键导入：由页面层直接打开 Ossie 导入弹窗并预置文件 */
@@ -934,15 +975,21 @@ const getDashboardPreviewTools = (message: Message) =>
   getDashboardPreviewToolsBase(message, presentedArtifactContents.value, dashboardSpecContext.value)
 const getChartPreviewTools = (message: Message) =>
   getChartPreviewToolsBase(message, presentedArtifactContents.value)
-// 保存到看板：共享弹窗状态与打开逻辑（chartType 为空时回退 'table'）
-const {
-  showSaveModal,
-  saveSql,
-  saveChartType,
-  saveMemberDatasourceId,
-  saveMemberDatasourceIds,
-  handleSaveToDashboard,
-} = useSaveToPanel({ getFallbackChartType: () => 'table' })
+// 保存到看板：通用会话壳只发出保存意图，业务弹窗由 ChatData 适配层打开
+const handleSaveToDashboard = (
+  sql: string,
+  chartType: string,
+  memberDatasourceId?: string,
+  memberDatasourceIds?: string[],
+) => {
+  emit('saveToDashboard', {
+    sql,
+    chartType,
+    memberDatasourceId,
+    memberDatasourceIds,
+    conversationId: localConversationId.value || props.conversationId || null,
+  })
+}
 // 历史消息回放（演示模式）的接线收敛在 useConversationReplay composable（纯 view 层，不写会话状态）；
 // 实例化在 useConversationHistory 解构之后（依赖其 isLoadingHistory/hasMoreHistory/loadEarlierHistory）
 const recommendationPage = ref(0)
@@ -3370,17 +3417,6 @@ const handleKeyDown = (event: KeyboardEvent) => {
         <SkillManager :initial-skill-id="importedSkillIdForManager" @create-with-assistant="startSkillCreation" />
       </div>
     </el-dialog>
-
-    <SaveToPanelModal
-      v-model:visible="showSaveModal"
-      :sql="saveSql"
-      :chart-type="saveChartType"
-      :source-thread-id="localConversationId || undefined"
-      :datasource-id="selectedDatasource"
-      :member-datasource-id="saveMemberDatasourceId"
-      :member-datasource-ids="saveMemberDatasourceIds"
-      :execution-targets="props.executionTargets"
-    />
 
   </div>
 </template>

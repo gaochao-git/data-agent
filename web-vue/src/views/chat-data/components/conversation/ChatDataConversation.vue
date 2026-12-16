@@ -30,11 +30,13 @@ import {
 } from '../../utils/conversationContext'
 import { useConversationHistoryBrowser } from '../../composables/useConversationHistoryBrowser'
 import { useModelOptions } from '../../composables/useModelOptions'
+import { useSaveToPanel } from '../../composables/useSaveToPanel'
 import Conversation from './Conversation.vue'
 import ConversationSidebar from '../sidebars/ConversationSidebar.vue'
 import ChatDataSidebarShell from '../layout/ChatDataSidebarShell.vue'
 import AgentScheduleManager from '../AgentScheduleManager.vue'
 import OssieImportDialog from '../semantic/OssieImportDialog.vue'
+import SaveToPanelModal from '../SaveToPanelModal.vue'
 
 /**
  * 运行时 props 声明：ChatData 目录会被拷贝到未安装 typescript 的内网宿主，
@@ -596,6 +598,27 @@ const conversationExecutionTargets = computed<ExecutionTargetOption[]>(() => (
   buildExecutionTargets({ datasource: resolvedCurrentDatasource.value, fallbackId: resolvedCurrentDatasource.value?.id })
 ))
 
+// 保存到看板：业务弹窗留在 ChatData 适配层，Conversation 只发出保存意图
+const {
+  showSaveModal,
+  saveSql,
+  saveChartType,
+  saveMemberDatasourceId,
+  saveMemberDatasourceIds,
+  handleSaveToDashboard,
+} = useSaveToPanel({ getFallbackChartType: () => 'table' })
+const saveSourceConversationId = ref<string | undefined>(undefined)
+const handleConversationSaveToDashboard = (payload: {
+  sql: string
+  chartType: string
+  memberDatasourceId?: string
+  memberDatasourceIds?: string[]
+  conversationId?: string | null
+}) => {
+  saveSourceConversationId.value = payload.conversationId || currentConversationId.value || undefined
+  handleSaveToDashboard(payload.sql, payload.chartType, payload.memberDatasourceId, payload.memberDatasourceIds)
+}
+
 const resolveSelectedExecutionTargetIds = (
   targets: ExecutionTargetOption[],
   currentIds: string[],
@@ -872,6 +895,7 @@ defineExpose({
           @console-visibility-changed="conversationConsoleVisible = $event"
           @update:selected-member-datasource-ids="conversationMemberDatasourceIds = $event"
           @dashboard-created="handleDashboardCreated"
+          @save-to-dashboard="handleConversationSaveToDashboard"
         />
 
         <button
@@ -921,6 +945,17 @@ defineExpose({
       ref="conversationOssieImportDialogRef"
       v-model:visible="conversationOssieImportVisible"
       :datasource-id="conversationOssieImportDatasourceId"
+    />
+
+    <SaveToPanelModal
+      v-model:visible="showSaveModal"
+      :sql="saveSql"
+      :chart-type="saveChartType"
+      :source-thread-id="saveSourceConversationId"
+      :datasource-id="selectedDatasourceId || resolvedCurrentDatasource?.id || ''"
+      :member-datasource-id="saveMemberDatasourceId"
+      :member-datasource-ids="saveMemberDatasourceIds"
+      :execution-targets="conversationExecutionTargets"
     />
   </div>
 </template>

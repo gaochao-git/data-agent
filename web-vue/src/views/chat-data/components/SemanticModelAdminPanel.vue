@@ -168,7 +168,6 @@ const handleCreateConfig = () => {
         :datasource-type="resolveDatasourceType(selectedDatasource())"
         :tables="tablesCache[selectedDatasourceId] || []"
         :selected-config-id="selectedConfigId || null"
-        admin-mode
         embedded
         @config-list-change="configOptions = $event"
         @update:selected-config-id="selectedConfigId = $event || ''"

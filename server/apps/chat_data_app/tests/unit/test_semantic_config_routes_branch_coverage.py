@@ -40,7 +40,6 @@ def _patch_user(monkeypatch):
 @pytest.mark.parametrize(
     "route",
     [
-        semantic_config.list_my_semantic_configs,
         semantic_config.list_admin_semantic_configs,
     ],
 )

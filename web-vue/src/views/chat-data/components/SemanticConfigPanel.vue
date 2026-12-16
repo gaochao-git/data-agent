@@ -7,34 +7,25 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { confirmSaveQualityFindings } from './semantic/qualityFindings'
 import {
-  getMySemanticConfigs,
   getAdminSemanticConfigs,
   createAdminSemanticConfig,
-  createSemanticConfig,
   generateAdminBasicSemanticConfigs,
   updateAdminSemanticConfig,
-  updateSemanticConfig,
   deleteAdminSemanticConfig,
-  deleteSemanticConfig,
   toggleAdminSemanticConfig,
-  toggleSemanticConfig,
   batchToggleAdminSemanticConfig,
-  batchToggleSemanticConfig,
-  getDatasourceTableColumnDicts,
   getAdminDatasourceTableColumnDicts,
   getAdminDatasourceSemanticHealth,
   validateAdminSemanticConfig,
-  validateSemanticConfig,
 } from '../api'
 import {
   buildMetricExpression,
   quoteIdentifier,
-  formatSemanticConfigOptionLabel,
   getRelationshipConditions,
   normalizeSemanticRelationship,
   syncRelationshipColumnsFromConditions,
 } from '../utils'
-import type { DatasourceColumnDictPayload, DatasourceSemanticHealthResult } from '../api'
+import type { DatasourceSemanticHealthResult } from '../api'
 import SemanticHealthModal from './semantic/SemanticHealthModal.vue'
 import BusinessNotesDialog from './semantic/BusinessNotesDialog.vue'
 import ColumnDictEditDialog from './semantic/ColumnDictEditDialog.vue'
@@ -112,16 +103,9 @@ interface Props {
   tables: TableInfo[]
   embedded?: boolean
   selectedConfigId?: string | null
-  hideDatasetSelector?: boolean
-  adminMode?: boolean
-  /** 终端用户是否可自助创建模型（后台功能开关下发；关闭时空态文案引导联系管理员） */
-  allowCreate?: boolean
 }
 
-const props = withDefaults(defineProps<Props>(), {
-  adminMode: false,
-  allowCreate: false,
-})
+const props = defineProps<Props>()
 const emit = defineEmits<{
   close: []
   configChange: []
@@ -153,11 +137,7 @@ const sourceTablePanelCollapsed = ref(false)
 const resizingSourcePanel = ref(false)
 let resizeStartX = 0
 let resizeStartWidth = 0
-// 空态引导：管理员=自助建模型；用户侧按后台功能开关决定「引导建模型」还是「联系管理员」
-const emptyStateHint = computed(() => {
-  if (props.adminMode) return '手动创建模型，或根据物理表一键初始化基础模型'
-  return props.allowCreate ? '点击上方加号创建第一个语义模型' : '暂无语义模型，请联系管理员创建'
-})
+const emptyStateHint = '手动创建模型，或根据物理表一键初始化基础模型'
 const filteredSourceTables = computed(() => {
   const keyword = tableSearchKeyword.value.trim().toLowerCase()
   if (!keyword) return props.tables
@@ -217,13 +197,6 @@ const handleCheckSemanticHealth = async () => {
     checkingHealth.value = false
   }
 }
-
-const semanticConfigListApi = computed(() => props.adminMode ? getAdminSemanticConfigs : getMySemanticConfigs)
-const semanticConfigUpdateApi = computed(() => props.adminMode ? updateAdminSemanticConfig : updateSemanticConfig)
-const semanticConfigDeleteApi = computed(() => props.adminMode ? deleteAdminSemanticConfig : deleteSemanticConfig)
-const semanticConfigToggleApi = computed(() => props.adminMode ? toggleAdminSemanticConfig : toggleSemanticConfig)
-const semanticConfigBatchToggleApi = computed(() => props.adminMode ? batchToggleAdminSemanticConfig : batchToggleSemanticConfig)
-const columnDictListApi = computed(() => props.adminMode ? getAdminDatasourceTableColumnDicts : getDatasourceTableColumnDicts)
 
 const getConfigIndex = (config: SemanticConfigItem) => {
   return configs.value.findIndex(item => item.id === config.id)
@@ -344,7 +317,7 @@ const fetchConfigs = async () => {
   if (!props.datasourceId) return
   loading.value = true
   try {
-    const res = await semanticConfigListApi.value(props.datasourceId)
+    const res = await getAdminSemanticConfigs(props.datasourceId)
     if (res.status === 'success') {
       configs.value = (res.data?.configs || []).map(config => ({
         ...config,
@@ -408,8 +381,7 @@ const createConfig = async () => {
   if (!datasetName) return
   creatingConfig.value = true
   try {
-    const createApi = props.adminMode ? createAdminSemanticConfig : createSemanticConfig
-    const res = await createApi(props.datasourceId, {
+    const res = await createAdminSemanticConfig(props.datasourceId, {
       name: datasetName,
       enabled: true,
       metrics: [],
@@ -438,7 +410,7 @@ const createConfig = async () => {
 }
 
 const generateBasicConfigs = async () => {
-  if (!props.adminMode || generatingBasicConfigs.value || !props.datasourceId) return
+  if (generatingBasicConfigs.value || !props.datasourceId) return
   try {
     await ElMessageBox.confirm(
       `将根据当前 ${props.tables.length} 张物理表生成尚未存在的基础单表模型。新模型默认启用，可直接在会话中引用；生成结果只有字段骨架，建议复核后补充指标。已有模型不会被覆盖。`,
@@ -484,8 +456,7 @@ const saveConfig = async (config: SemanticConfigItem) => {
   savingId.value = config.id
   try {
     // 1. 保存前校验：结构错误直接拦截；质量提示弹窗列出，由用户决定是否仍要保存
-    const validateApi = props.adminMode ? validateAdminSemanticConfig : validateSemanticConfig
-    const vres = await validateApi(props.datasourceId, config, config.id)
+    const vres = await validateAdminSemanticConfig(props.datasourceId, config, config.id)
     if (vres.status !== 'success' || !vres.data) {
       ElMessage.error(vres.msg || '保存前校验失败')
       return
@@ -500,7 +471,7 @@ const saveConfig = async (config: SemanticConfigItem) => {
       return
     }
     // 2. 真正保存
-    const res = await semanticConfigUpdateApi.value(props.datasourceId, config.id, config)
+    const res = await updateAdminSemanticConfig(props.datasourceId, config.id, config)
     if (res.status === 'success' && res.data) {
       configs.value = configs.value.map(c => c.id === config.id ? res.data! : c)
       emit('configChange')
@@ -523,7 +494,7 @@ const saveConfig = async (config: SemanticConfigItem) => {
 const handleDeleteConfig = async (configId: string, configName: string) => {
   if (!(await ElMessageBox.confirm(`确定要删除"${configName}"吗？`, '提示', { type: 'warning' }).catch(() => false))) return
   try {
-    const res = await semanticConfigDeleteApi.value(props.datasourceId, configId)
+    const res = await deleteAdminSemanticConfig(props.datasourceId, configId)
     if (res.status !== 'success') {
       ElMessage.error(res.msg || '删除失败')
       return
@@ -552,7 +523,7 @@ const handleToggleEnabled = async (config: SemanticConfigItem) => {
   if (togglingEnabledId.value) return
   togglingEnabledId.value = config.id
   try {
-    const res = await semanticConfigToggleApi.value(props.datasourceId, config.id, !config.enabled)
+    const res = await toggleAdminSemanticConfig(props.datasourceId, config.id, !config.enabled)
     if (res.status !== 'success' || !res.data) {
       ElMessage.error(res.msg || '操作失败')
       return
@@ -581,7 +552,7 @@ const applyBatchToggle = async (configIds: string[], enabled: boolean) => {
   if (batchToggling.value || !props.datasourceId || configIds.length === 0) return
   batchToggling.value = true
   try {
-    const res = await semanticConfigBatchToggleApi.value(props.datasourceId, configIds, enabled)
+    const res = await batchToggleAdminSemanticConfig(props.datasourceId, configIds, enabled)
     if (res.status !== 'success' || !res.data) {
       ElMessage.error(res.msg || '批量操作失败')
       return
@@ -1739,7 +1710,7 @@ const refreshFieldColumnDictVisibleMap = async () => {
   })
   const entries = await Promise.all(Array.from(tableTargets.entries()).map(async ([tableName, columnNames]) => {
     try {
-      const res = await columnDictListApi.value(datasourceId, tableName)
+      const res = await getAdminDatasourceTableColumnDicts(datasourceId, tableName)
       const dicts = res.status === 'success' ? (res.data?.dicts || {}) : {}
       return Array.from(columnNames).map(columnName => {
         const dict = dicts[columnName]
@@ -1998,7 +1969,6 @@ defineExpose({
         <p class="text-sm text-gray-500 m-0 mb-1">暂无语义模型</p>
         <span class="text-xs text-gray-400">{{ emptyStateHint }}</span>
         <button
-          v-if="props.adminMode"
           class="mt-4 h-9 flex items-center gap-2 border border-blue-200 rounded-md bg-blue-50 px-4 text-[13px] text-blue-600 hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed"
           :disabled="generatingBasicConfigs || props.tables.length === 0"
           @click="generateBasicConfigs"
@@ -2036,7 +2006,6 @@ defineExpose({
               </button>
               <div class="flex flex-wrap items-center gap-2 ml-auto shrink-0">
                 <button
-                  v-if="props.adminMode"
                   class="px-3 py-1.5 rounded-md text-xs whitespace-nowrap border border-gray-200 bg-white text-gray-600 transition-all duration-150 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   :disabled="checkingHealth"
                   title="校验语义模型（缓存表结构漂移 + 模型引用完整性）"
@@ -2468,12 +2437,10 @@ defineExpose({
                               :disabled="row.isMissingPhysical || !row.table || !getFieldPhysicalColumn(row)"
                               :title="row.isMissingPhysical
                                 ? '物理字段不存在'
-                                : props.adminMode
-                                  ? (hasFieldColumnDict(row) ? `编辑 ${row.table}.${getFieldPhysicalColumn(row)} 的字段字典` : `为 ${row.table}.${getFieldPhysicalColumn(row)} 新增字段字典`)
-                                  : `查看 ${row.table}.${getFieldPhysicalColumn(row)} 的字段字典`"
+                                : (hasFieldColumnDict(row) ? `编辑 ${row.table}.${getFieldPhysicalColumn(row)} 的字段字典` : `为 ${row.table}.${getFieldPhysicalColumn(row)} 新增字段字典`)"
                               @click="openColumnDict(row)"
                             >
-                              {{ props.adminMode ? (hasFieldColumnDict(row) ? '编辑' : '新增字典') : '查看' }}
+                              {{ hasFieldColumnDict(row) ? '编辑' : '新增字典' }}
                             </button>
                             <span v-else class="text-gray-300">-</span>
                           </td>
@@ -2674,7 +2641,7 @@ defineExpose({
       :datasource-id="props.datasourceId"
       :table-name="columnDictTarget.tableName"
       :column-name="columnDictTarget.columnName"
-      :admin-mode="props.adminMode"
+      admin-mode
       @saved="handleColumnDictSaved"
     />
 

@@ -1,0 +1,944 @@
+/**
+ * 智能体平台类型：会话、Run、消息、工具、子智能体、技能、模型、定时任务、插件与运行配置。
+ * 只依赖 ./shared；不得依赖 ChatData 数据查询业务类型。
+ */
+import type { DashboardSpecPayload, SemanticParams, VisualizationConfig } from './shared'
+
+export interface SkillInfo {
+  skill_id?: string
+  name: string
+  title?: string
+  description?: string
+  domain?: string
+  category?: string
+  output_type?: string
+  input_schema?: Record<string, unknown>
+  source?: 'system' | 'user' | 'plugin' | 'project'
+  visibility_type?: 'private' | 'global'
+  publish_status?: 'draft' | 'published' | 'disabled'
+  current_version_no?: number
+  draft_version_no?: number
+  has_draft?: boolean
+  owner_user_id?: string
+  creator_id?: string
+  creator_name?: string
+  create_by_name?: string
+  can_manage?: boolean
+  favorite?: boolean
+  enabled?: boolean
+  create_time?: string
+  update_time?: string
+  references?: string[]
+  assets?: string[]
+}
+
+export interface SkillVersionInfo {
+  skill_id: string
+  skill_version_no: number
+  version_publish_status: 'draft' | 'published' | 'disabled'
+  current?: boolean
+  content?: string
+  create_by?: string
+  create_by_name?: string
+  update_by?: string
+  update_by_name?: string
+  create_time?: string
+  update_time?: string
+}
+
+/** 模型思考能力声明（来自服务端模型注册表，经 /config 或管理端 params 下发）。 */
+export interface ChatDataModelThinking {
+  mode: 'none' | 'optional' | 'forced'
+  /** 协议方言（管理端可配；/config 下发的运行期形状不含） */
+  dialect?: string
+  efforts: string[]
+  default_on: boolean
+  default_effort: string | null
+}
+
+/** 管理端档位项：value 缺省 = 发档位名本身；参数值支持 string/bool/number。 */
+export interface ChatDataEffortLevel {
+  level: string
+  value?: string | number | boolean
+}
+
+/** 管理端 thinking 形状：efforts 兼容旧 string[]（编辑存量数据时出现）与新对象数组。 */
+export interface ChatDataModelThinkingAdmin {
+  mode: 'none' | 'optional' | 'forced'
+  dialect?: string
+  efforts?: Array<string | ChatDataEffortLevel>
+  default_effort?: string | null
+  default_on?: boolean
+}
+
+export interface ChatDataModelOption {
+  id: string
+  label: string
+  /** 提供商（下拉展示为 provider/label，区分同名模型） */
+  provider?: string
+  /** 是否接受图片视觉输入（/config 下发；true 时选择弹窗标注「视觉」） */
+  vlm?: boolean
+  /** 上下文窗口（tokens，/config 下发；用于悬浮能力卡展示） */
+  context_window?: number
+  value: string
+  is_default?: boolean
+  thinking?: ChatDataModelThinking
+}
+
+// LangGraph 消息
+export interface ChatDataTokenUsage {
+  used: number
+  total: number
+  percentage?: number
+  remaining?: number
+  input_tokens?: number
+  current_input_tokens?: number
+  max_input_tokens?: number
+  cumulative_input_tokens?: number
+  current_cached_input_tokens?: number
+  current_actual_input_tokens?: number
+  actual_input_calls?: number
+  cumulative_cached_input_tokens?: number
+  cumulative_actual_input_tokens?: number
+  input_tokens_source?: 'actual' | 'estimated'
+  current_cache_hit_rate?: number
+  cumulative_cache_hit_rate?: number
+  output_tokens?: number
+  total_tokens?: number
+  context_window?: number
+  max_output_tokens?: number
+  hard_input_limit_tokens?: number
+  hard_input_guard_ratio?: number
+  hard_input_guard_tokens?: number
+  compression_trigger_tokens?: number
+  compression_trigger_ratio?: number
+  compression_target_tokens?: number
+  estimated?: boolean
+  context_compression?: ChatDataContextCompressionInfo | null
+  breakdown?: ChatDataTokenUsageBreakdown[]
+}
+
+export interface ChatDataContextCompressionInfo {
+  enabled?: boolean
+  triggered?: boolean
+  estimated_tokens_before?: number
+  estimated_tokens_after?: number
+  estimated_cleared_tokens?: number
+  threshold_tokens?: number
+  trigger_ratio?: number
+  hard_input_limit_tokens?: number
+  hard_input_guard_ratio?: number
+  hard_input_guard_tokens?: number
+  compression_target_tokens?: number
+  static_input_tokens?: number
+  compressed_messages?: number
+  summary_chars?: number
+  hard_limit_enforced?: boolean
+  hard_limit_dropped_messages?: number
+  hard_limit_summary_dropped?: boolean
+  hard_limit_user_message_truncated?: boolean
+  compression_skipped_reason?: string
+  legacy_summary_migrated?: boolean
+}
+
+export interface ChatDataContextCompressionEvent {
+  id: string
+  phase?: 'started' | 'completed'
+  compressing?: boolean
+  turn_id?: string
+  anchor_message_id?: string
+  timestamp?: string
+  estimated_tokens_before?: number
+  estimated_tokens_after?: number
+  estimated_cleared_tokens?: number
+  compressed_messages?: number
+}
+
+export interface ChatDataMessageEndPayload {
+  usage?: ChatDataTokenUsage | null
+  timestamp?: string
+  /** 后端服务端口径生成统计（snake_case 原始结构，经 toGenerationStats 校验后挂 message.generationStats） */
+  generation_stats?: unknown
+}
+
+export interface ChatDataTokenUsageBreakdown {
+  key: string
+  label: string
+  tokens: number
+  estimated_tokens?: number
+  role?: string
+  round?: number
+  message_index?: number
+  /** 后端消息 id，前端凭它从已加载的会话消息中取正文（payload 不再携带 content） */
+  message_id?: string | null
+  /** ToolMessage 对应的 tool_call_id，用于在 assistant.toolCalls 中反查工具结果 */
+  tool_call_id?: string | null
+  /** 执行开始/结束时间（epoch 毫秒）：AI 行为模型调用、工具行为工具执行，其余行无值；耗时由两者相减得出 */
+  started_at_ms?: number | null
+  ended_at_ms?: number | null
+  estimated?: boolean
+  content?: string
+  description?: string
+  redacted?: boolean
+  children?: ChatDataTokenUsageBreakdown[]
+}
+
+export interface LangGraphMessage {
+  id?: string
+  type: string
+  content?: string
+  additional_kwargs?: Record<string, unknown>
+  response_metadata?: Record<string, unknown>
+  status?: ToolCallInfo['status']
+  tool_calls?: Array<{
+    id: string
+    name: string
+    // 用户可见展示名（MCP 工具由后端下发；内置工具为空串）
+    display_name?: string
+    args: Record<string, unknown>
+  }>
+  tool_call_id?: string
+  tool_name?: string
+  // 用户可见展示名（MCP 工具由后端下发；内置工具为空串）
+  display_name?: string
+  // 后端在流式模式下累积的完整工具参数
+  accumulated_args?: Record<string, unknown>
+  timestamp?: string
+  // 工具消息的执行起止时间（epoch 毫秒，build_tool_message_payload 提升为顶层字段）
+  started_at_ms?: number | null
+  ended_at_ms?: number | null
+}
+
+export interface ThinkingSegment {
+  id: string
+  content: string
+  toolCallCount: number
+  reasoningTurnId?: string
+}
+
+// 会话项
+export interface ConversationItem {
+  id: string
+  title: string
+  create_time: string
+  updated_at?: string
+  agent_id?: string
+  datasource_id?: string
+  project_id?: string
+  is_favorited?: boolean
+  run_status?: 'pending' | 'active' | 'cancelling' | 'interrupting' | 'waiting_user' | 'finished' | 'failed' | 'cancelled' | 'interrupted' | null
+  /** 最近一次成功完成时间（ISO 8601，带服务端时区偏移）；未读判断由浏览器本地记录，不落库。 */
+  last_finished_at?: string | null
+  /** 前端根据 last_finished_at 与本地已读时间计算，不来自后端。 */
+  has_unread_completion?: boolean
+}
+
+export interface ConversationGroupPage {
+  key: string
+  datasource_id?: string | null
+  conversations: ConversationItem[]
+  page: number
+  page_size: number
+  has_more: boolean
+  next_cursor?: string | null
+}
+
+export interface ConversationGroupView {
+  key: string
+  label: string
+  items: ConversationItem[]
+  page?: number
+  has_more?: boolean
+  next_cursor?: string | null
+  is_loading_more?: boolean
+}
+
+/** 文档标注：Office 预览里划选后引用，携带 OfficeCLI 文档内定位与问题/要求。 */
+export interface DocumentAnnotation {
+  id: string
+  /** 会话工作区相对路径（uploads/、workspace/、outputs/ 三根之一）。 */
+  filePath: string
+  /** OfficeCLI 文档内定位，如 /body/p[4]、/slide[1]、/Sheet1/A1。 */
+  docPath: string
+  quote?: string
+  comment: string
+}
+
+/** 文档标注的请求体形状（snake_case 对齐后端 options.annotations）。 */
+export interface DocumentAnnotationRequest {
+  file_path: string
+  doc_path: string
+  quote?: string
+  comment: string
+}
+
+// 消息
+export interface Message {
+  id: string
+  role: 'user' | 'assistant' | 'tool' | 'context_compression'
+  content: string
+  timestamp?: Date
+  result?: unknown
+  toolCalls?: ToolCallInfo[]
+  thinkingSegments?: ThinkingSegment[]
+  segments?: MessageSegment[]
+  error?: string
+  isStreaming?: boolean
+  /** 压缩分隔卡切开的中间段助手消息：全部内容进工作过程折叠，不把末段文本当最终回答 */
+  forceWorkProcess?: boolean
+  turnId?: string
+  dashboardSpec?: DashboardSpecPayload
+  /** 用户消息 @ 引用的会话工作区文件清单（相对路径，本地发送与历史回放共用）。 */
+  fileSelections?: string[]
+  /** 用户消息划选引用的助手回复片段（id 供前端 key，本地发送与历史回放共用）。 */
+  quotedSnippets?: Array<{ id: string; text: string }>
+  /** 用户消息附带的文档选中内容（Office 预览划选后添加）。 */
+  documentAnnotations?: DocumentAnnotation[]
+  skills?: Array<Pick<SkillInfo, 'name' | 'title' | 'description'>>
+  // 用户消息附带的文件信息（上传文件或超长输入转文件）
+  attachments?: MessageAttachment[]
+  // tool 消息专用字段
+  toolCallId?: string
+  toolName?: string
+  contextCompression?: ChatDataContextCompressionEvent
+  // 助手气泡生成统计（首 token / 输出 tokens / 纯模型生成时长 / 速度）：
+  // 后端 finish 时服务端口径计算，随 message_end 下发（本轮）与 AI 消息持久化（历史回放）
+  generationStats?: MessageGenerationStats
+}
+
+// 助手气泡生成统计：速率分母 ≈ 首 token → 流结束墙钟 − 工具执行时间（服务端计算）
+export interface MessageGenerationStats {
+  /** 输出 token 总数（后端按模型返回的 usage 累加，非估算；usage 缺失时省略） */
+  outputTokens?: number
+  /** 输入 token 总数（本轮全部模型调用输入累计；usage 未提供时省略） */
+  inputTokens?: number
+  /** 缓存命中的输入 token 总数（本轮全部模型调用累计；模型未上报缓存信息时省略） */
+  cachedInputTokens?: number
+  /** 缓存命中率（百分比，缓存输入 / 实际输入；模型未上报或输入不可报时省略） */
+  cacheHitRate?: number
+  /** 模型名（本轮最后一次模型调用的模型标识；usage 未提供时省略） */
+  model?: string
+  /** 估算的纯模型生成时长（毫秒；解码窗口缺失时省略） */
+  durationMs?: number
+  /** 生成速度（tokens/s；usage 缺失时省略） */
+  tokensPerSecond?: number
+  /** harness 首 token 耗时（毫秒，请求到达 → 首个可见 payload，服务端口径） */
+  firstTokenMs?: number
+  /** harness 总耗时（毫秒，请求到达 → 流结束的完整墙钟，含工具执行；后端锚点缺失时省略） */
+  totalDurationMs?: number
+  /** llm 首 token 耗时（毫秒，覆盖首 token 的模型调用起点 → 首个可见 payload；缺失时省略） */
+  modelFirstTokenMs?: number
+  /** 本轮图推进次数（每次 run 从 0 起；与 recursion_limit 同一口径） */
+  supersteps?: number
+  /** 本轮递归上限（运行期配置值；缺失时只显示步数） */
+  recursionLimit?: number
+}
+
+// 用户消息附件（文件卡片展示用）
+export interface MessageAttachment {
+  file_id: string
+  filename: string
+  file_type?: string
+  file_size?: number
+  // 已链接到工作区后的可访问路径（用于点击查看）
+  parsed_path?: string
+  original_path?: string
+}
+
+// 工具状态：主对话工具卡、子智能体过程条目与后端工具事件共用同一口径
+export type ToolStatus = 'generating' | 'running' | 'completed' | 'error' | 'cancelled'
+
+// 工具调用信息
+export interface ToolCallInfo {
+  tool_call_id: string
+  tool_name: string
+  // 用户可见展示名（MCP 工具由后端按 plugin.json tools.<name>.label 下发；内置工具走前端映射表）
+  display_name?: string
+  args: Record<string, unknown>
+  result?: string
+  progressMessage?: string
+  progress?: number
+  // file_write / file_edit 流式生成时的实时行数（工具执行中由 tool_progress 事件推送）
+  contentLines?: number
+  // file_edit 整段替换口径下的被移除行数（old_content，由 tool_progress 事件推送）
+  removedLines?: number
+  // 流式提取的调用意图（args 未解析前由 tool_progress 事件提前推送，长耗时工具执行中即可展示）
+  streamingIntent?: string
+  status: ToolStatus
+  // 工具参数生成过程的原始 JSON 增量（tool_args_delta），仅在 argsStreaming=true 时展示
+  argsText?: string
+  // 是否正在生成参数：结束后切回 args 的结构化展示
+  argsStreaming?: boolean
+  // 预览是否因长度上限被截断（后端最多下发 8000 字符）
+  argsTruncated?: boolean
+  // 关联的渲染内容
+  renderId?: string
+  renderType?: 'queryResult' | 'chart'
+  // 图表推荐
+  visualization?: VisualizationConfig
+  // 语义参数（从关联的查询工具获取）
+  semanticParams?: SemanticParams
+  // 原始查询 DSL（语义 DSL 或本体对象 DSL），用于查询详情弹窗原样展示
+  queryDsl?: Record<string, unknown>
+  // 工具执行起止时间（epoch 毫秒，后端 ToolTimingMiddleware 盖章）：耗时由两者相减得出
+  started_at_ms?: number | null
+  ended_at_ms?: number | null
+  // 子智能体内部过程（subagent 卡片下方独立区域，按真实发生顺序交错展示）
+  subagentTrail?: SubagentTrailItem[]
+  // 子智能体上下文用量快照（subagent_context_usage 事件实时更新，最终值随
+  // subagent 结果持久化、历史回放还原）：subagent 卡片标题行显示「上下文 N%」徽标
+  subagentContextUsage?: SubagentContextUsage
+  // 子智能体 token 用量（billing 口径，主对话统计不含它）：随 subagent 结果持久化
+  subagentTokenUsage?: SubagentTokenUsage
+  /** 子智能体运行中的实时滑窗速率（与主对话同算法） */
+  subagentLiveSpeed?: number
+  /** 子智能体运行中已推进的图步数（每次派发从 0 起） */
+  subagentLiveSteps?: number
+  /** 子智能体本次派发的图推进次数（完成后随结果持久化） */
+  subagentSupersteps?: number
+  /** 子智能体本次派发的递归上限（与主图同一配置） */
+  subagentRecursionLimit?: number
+  // 子图上下文压缩事件（静默压缩的可视化记录）
+  subagentCompactions?: SubagentCompaction[]
+  // 子智能体任务错误（后台任务账本的 task.error；主对话助手气泡同款错误行）
+  subagentError?: string
+  // 子图上下文计量明细（cache/breakdown，与主对话 token_usage 同结构）
+  subagentTokenUsageDetail?: ChatDataTokenUsage
+}
+
+/**
+ * 子智能体上下文用量快照。
+ * - `percent`：占**模型上下文窗口**比例，与主对话「上下文 N%」同口径；
+ * - `budget_percent`：占**压缩触发阈值**（窗口 × 压缩触发比例）比例；
+ * - 旧会话快照没有窗口字段，只有 `percent`（当时是预算口径）→ 回放时归一到 `budget_percent`。
+ */
+export interface SubagentContextUsage {
+  used_tokens: number
+  threshold_tokens: number
+  context_window?: number
+  percent?: number
+  budget_percent?: number
+}
+
+/**
+ * 子智能体 token 用量（billing 口径，按子图每次模型调用累加）。
+ * 主对话的 token 统计只算主图模型调用，这是一份独立的子智能体消耗汇总。
+ */
+export interface SubagentTokenUsage {
+  /** 最后一次子图模型调用的模型名（后端 usage 记录提取） */
+  model?: string
+  input_tokens?: number
+  output_tokens?: number
+  total_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
+  reasoning_tokens?: number
+  /** 输出 token ÷ 子图模型调用时长；模型未盖章起止时间时省略 */
+  tokens_per_second?: number
+}
+
+/** 子图上下文压缩记录（每条一次完成的压缩）。 */
+export interface SubagentCompaction {
+  id: string
+  timestamp?: string
+  anchor_message_id?: string
+  estimated_tokens_before?: number
+  estimated_tokens_after?: number
+  estimated_cleared_tokens?: number
+  compressed_messages?: number
+}
+
+/** 子智能体内部过程条目：工具调用与中间文本输出按发生顺序混排。 */
+export interface SubagentTrailItem {
+  kind: 'tool' | 'message' | 'compaction'
+  /** tool：tool_call_id；message：message_id */
+  id: string
+  // 工具条目
+  tool_name?: string
+  args?: Record<string, unknown>
+  result?: string
+  status?: ToolStatus
+  // tool：参数生成过程的原始 JSON 增量（tool_args_delta 拼接）
+  argsText?: string
+  argsStreaming?: boolean
+  argsTruncated?: boolean
+  // file_write / file_edit：流式参数统计的写入/移除行数（与主对话工具卡同口径）
+  contentLines?: number
+  removedLines?: number
+  // 参数生成期间提前推送的工具意图，args 尚未解析完成时用于展示
+  streamingIntent?: string
+  // 文本条目
+  content?: string
+  truncated?: boolean
+  // 思考过程（流式增量拼接；默认收起，仅流式进行中露尾部预览）
+  thinking?: string
+  thinkingTruncated?: boolean
+  // 内层工具执行起止时间（epoch 毫秒）：后端 ToolTimingMiddleware 盖章，随事件下发并持久化
+  started_at_ms?: number | null
+  ended_at_ms?: number | null
+  // compaction 条目：子图压缩分隔卡（与主对话同款 CompactionMessage）
+  // compressing=true 表示「压缩中」占位：只存在于实时流，不写入历史/结果快照
+  compressing?: boolean
+  timestamp?: string
+  estimated_tokens_before?: number
+  estimated_tokens_after?: number
+  estimated_cleared_tokens?: number
+  compressed_messages?: number
+}
+
+export type SubagentTaskStatus =
+  | 'pending'
+  | 'running'
+  | 'cancelling'
+  | 'waiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'timeout'
+  | 'interrupted'
+  | 'lost'
+
+export interface SubagentTaskProgress {
+  phase?: string
+  tool_calls?: number
+  running_tools?: number
+  message_count?: number
+  last_tool?: string
+  /** 运行期「正在压缩上下文」标记：started 已到、completed 未到才为 true。 */
+  compressing?: boolean
+  /** 运行期已完成压缩次数；终态以记录上的 compaction_count 为准。 */
+  compaction_count?: number
+  /** 当前派发已推进的图步数（每次派发归零）；终态以 result_meta 同名字段为准。 */
+  supersteps?: number
+  recursion_limit?: number
+  /** 运行期上下文快照；列表接口不返回 result_meta，卡片用它展示实时占比。 */
+  context_usage?: SubagentContextUsage
+  updated_at?: string
+  finished_at?: string
+}
+
+export interface SubagentTaskResultMeta {
+  tool_status?: string
+  trail_items?: number
+  subagent_trail?: SubagentTrailItem[]
+  subagent_context_usage?: SubagentContextUsage
+  subagent_token_usage?: SubagentTokenUsage
+  subagent_token_usage_detail?: ChatDataTokenUsage
+  subagent_compactions?: SubagentCompaction[]
+  subagent_supersteps?: number
+  subagent_recursion_limit?: number
+  [key: string]: unknown
+}
+
+/** 子智能体任务账本（列表接口不含 report/result_meta，详情接口返回完整字段）。 */
+export interface SubagentTaskRecord {
+  task_id: string
+  conversation_id: string
+  parent_run_id: string
+  parent_tool_call_id: string
+  /** 上一轮任务 ID；空表示子会话首轮。 */
+  parent_task_id?: string | null
+  /** 兼容字段：子会话 ID（等于首轮 task_id）；新代码优先用 agent_session_id。 */
+  root_task_id?: string
+  /** 智能体树节点 ID；当前扁平模型下与子会话同 ID。 */
+  agent_id?: string
+  /** 子智能体记忆容器 ID，同一智能体的所有追问共享。 */
+  agent_session_id?: string
+  /** 派生该智能体的父节点；空表示由主智能体直接派生。 */
+  parent_agent_id?: string | null
+  /** 所在智能体树的根节点 ID。 */
+  root_agent_id?: string
+  /** 智能体树深度；主智能体直接派生的子智能体为 1。 */
+  depth?: number
+  /** 第几轮对话，首轮为 1。 */
+  turn_index?: number
+  subagent_type: string
+  label: string
+  description: string
+  status: SubagentTaskStatus
+  status_label: string
+  /** 子智能体逻辑会话状态：closed 后历史仍可查看，但不能继续追问。 */
+  session_status?: 'open' | 'closed'
+  session_closed_at?: string | null
+  /** sync=当前轮同步等待；background=后台独立执行。旧接口缺省按后台处理。 */
+  execution_mode?: 'sync' | 'background'
+  /** 本任务已完成的上下文压缩次数（列表接口摘要字段，不含完整 result_meta）。 */
+  compaction_count?: number
+  pending_interrupt?: Record<string, unknown> | null
+  progress: SubagentTaskProgress
+  created_at: string | null
+  updated_at: string | null
+  started_at: string | null
+  finished_at: string | null
+  notified_at: string | null
+  timeout_seconds: number
+  report?: string
+  report_path?: string
+  error?: string
+  result_meta?: SubagentTaskResultMeta
+}
+
+// 消息内容片段（用于按顺序渲染文本和工具调用）
+export type MessageSegment =
+  | { type: 'text'; content: string }
+  | { type: 'thinkingSegment'; thinkingSegmentId: string }
+  | { type: 'toolCall'; toolCallId: string }
+
+// SSE 事件类型
+export type SSEEventType = 'message' | 'message_end' | 'heartbeat' | 'token_usage' | 'generation_speed' | 'run_steps' | 'context_compression' | 'conversation_title_updated' | 'thinking' | 'tool' | 'tool_started' | 'tool_args_delta' | 'tool_progress' | 'tool_completed' | 'tool_failed' | 'subagent_message' | 'subagent_message_delta' | 'subagent_thinking_delta' | 'subagent_generation_speed' | 'subagent_steps' | 'subagent_context_usage' | 'subagent_context_compression' | 'subagent_task_updated' | 'inbox_admitted' | 'question_requested' | 'error' | 'done' | 'dashboard_spec'
+
+export interface UserQuestionOption {
+  label: string
+  description?: string
+}
+
+export interface UserQuestionItem {
+  id: string
+  question: string
+  header?: string
+  options: UserQuestionOption[]
+  multi_select: boolean
+}
+
+// 批量审批：一轮内每个待确认操作的展示信息（与 questions 一一对应）
+export interface ApprovalItem {
+  call_id: string
+  tool_name: string
+  label?: string
+  /** 模型对本次操作的自述（如"删除第一个测试文件"），辅助用户判断 */
+  intent?: string
+  args_summary?: Record<string, string>
+}
+
+export interface PendingUserQuestion {
+  question_id: string
+  turn_id?: string
+  /** 该问题所属 Run（由运行对象/待答问题接口补充）。 */
+  run_id?: string
+  /** approval = 工具审批（批量时逐条选择允许/拒绝） */
+  kind?: string
+  /** 审批载荷生成时间（epoch 毫秒），用于展示弹窗触发时间 */
+  asked_at_ms?: number
+  approval_items?: ApprovalItem[]
+  questions: UserQuestionItem[]
+}
+
+export interface UserQuestionAnswer {
+  id: string
+  selected: string[]
+  custom: string
+  skipped?: boolean
+}
+
+export type ChatDataRunStatus =
+  | 'pending'
+  | 'active'
+  | 'cancelling'
+  | 'interrupting'
+  | 'interrupted'
+  | 'waiting_user'
+  | 'finished'
+  | 'failed'
+  | 'cancelled'
+
+/** Run 的排队输入（原 steer 消息）。 */
+export interface ChatDataRunInput {
+  id: string
+  run_id: string
+  query: string
+  queue_type: 'next-step' | 'next-turn'
+  status: 'pending' | 'claimed' | 'consumed' | 'cancelled'
+  /** 服务端随行元数据（file_selections/quoted_snippets/file_ids）；旧数据或纯文本消息为 null。 */
+  meta?: { file_selections?: string[]; quoted_snippets?: Array<{ text: string }>; file_ids?: string[] } | null
+  create_time: string
+}
+
+/** 会话内一次 Agent 运行。 */
+export interface ChatDataRun {
+  id: string
+  conversation_id: string
+  status: ChatDataRunStatus
+  turn_id: string
+  is_continuation: boolean
+  next_run_id: string | null
+  history_checkpoint?: {
+    run_id: string
+    turn_id?: string | null
+    history_sequence_no?: number
+    stream_id: string
+  } | null
+  /** 仅 waiting_user 时非空（结构同 question_requested 事件）。 */
+  pending_question?: PendingUserQuestion | null
+  create_time: string
+  update_time: string
+}
+
+// 工具事件数据
+export interface ToolEventData {
+  tool_name: string
+  // 用户可见展示名（MCP 工具由后端下发，内置工具为空串）
+  display_name?: string
+  tool_call_id: string | null
+  status: ToolStatus
+  args?: Record<string, unknown>
+  result?: string
+  message?: string
+  timestamp?: string
+  // 执行起止时间（epoch 毫秒）：tool_started 只带 started_at_ms，结果事件两者都带
+  started_at_ms?: number | null
+  ended_at_ms?: number | null
+}
+
+export interface ToolLifecycleEventData extends ToolEventData {
+  type: 'tool_started' | 'tool_args_delta' | 'tool_progress' | 'tool_completed' | 'tool_failed' | 'subagent_message' | 'subagent_message_delta' | 'subagent_thinking_delta' | 'subagent_generation_speed' | 'subagent_steps' | 'subagent_context_usage' | 'subagent_context_compression'
+  progress?: number
+  accumulated_args?: Record<string, unknown>
+  content?: string
+  // 子智能体内部过程事件：所属 subagent 工具调用的 ID（前端据此嵌套展示）
+  parent_tool_call_id?: string
+  // 子智能体中间文本输出的稳定 ID（message 条目去重）
+  message_id?: string
+  // 内层结果超长截断标记
+  truncated?: boolean
+  // 流式增量（subagent_message_delta / subagent_thinking_delta）
+  delta?: string
+  // tool_args_delta：参数生成结束的轻量收口标记（无 delta，不重复下发完整参数）
+  done?: boolean
+  // 完整消息已通过增量流出：收敛时前端按「更长者优先」补齐，截断预览不覆盖更长全文
+  streamed?: boolean
+  // 完整消息事件携带的思考全文：晚加入的订阅者没收到增量时用来补齐 thinking
+  thinking?: string
+  thinking_truncated?: boolean
+  // tool_progress：file_write/file_edit 流式生成时的实时行数
+  content_lines?: number
+  // tool_progress：file_edit 整段替换口径下的被移除行数（old_content）
+  removed_lines?: number
+  // tool_progress：流式提取的调用意图（args 未解析前提前推送，长耗时工具执行中即可展示）
+  intent?: string
+  // tool_progress / 子图 tool_started：args 是最终调用参数的完整快照，前端整份替换而不是合并
+  replace_args?: boolean
+  /** subagent_context_compression：压缩记录 id（去重） */
+  id?: string
+  /** subagent_context_compression：started=压缩中占位，completed=完成分隔卡 */
+  phase?: 'started' | 'completed'
+  // subagent_context_usage：子图上下文用量快照（每个节点更新后推送一次，最终值随 subagent 结果持久化）
+  used_tokens?: number
+  threshold_tokens?: number
+  /** subagent 完成事件：子图 token 用量（billing 口径） */
+  subagent_token_usage?: SubagentTokenUsage
+  /** subagent 完成事件：本次派发的图推进次数与递归上限 */
+  subagent_supersteps?: number
+  subagent_recursion_limit?: number
+  /** subagent_generation_speed：与主对话同口径的实时滑窗速率 */
+  tokens_per_second?: number
+  /** subagent_steps：当前派发已推进的图步数（每次派发从 0 起） */
+  supersteps?: number
+  recursion_limit?: number
+  window_ms?: number
+  /** subagent_context_usage：子图上下文计量明细（与主对话 token_usage 同结构） */
+  token_usage_detail?: ChatDataTokenUsage
+  /** subagent_context_compression：一次完成的子图压缩记录 */
+  estimated_tokens_before?: number
+  estimated_tokens_after?: number
+  estimated_cleared_tokens?: number
+  compressed_messages?: number
+  context_window?: number
+  /** 占模型上下文窗口比例（与主对话同口径） */
+  percent?: number
+  /** 占压缩触发阈值比例 */
+  budget_percent?: number
+}
+
+// ============ 智能体定时任务 ============
+
+// 定时任务定义（用户侧 / 后台通用）
+export interface AgentScheduleItem {
+  job_id: string
+  user_id: string
+  create_by_name?: string
+  conversation_id: string
+  conversation_mode: 'fixed' | 'new_each_run'
+  conversation_title?: string | null
+  title: string
+  prompt: string
+  schedule_type: 'cron' | 'once'
+  cron_expr: string
+  plan_time: string | null
+  effective_end_time: string | null
+  enabled_flag: number
+  next_trigger_time: string | null
+  last_trigger_time: string | null
+  project_id?: string | null
+  options?: Record<string, unknown> | null
+  create_time: string | null
+  update_time: string | null
+  // 后台列表附带的执行统计
+  total_count?: number
+  succeeded_count?: number
+  failed_count?: number
+  cancelled_count?: number
+  interrupted_count?: number
+  skipped_count?: number
+  last_plan_time?: string | null
+  last_run_status?: string | null
+  last_run_time?: string | null
+}
+
+// 定时任务执行历史条目
+export interface AgentScheduleRunItem {
+  job_id: string
+  user_id: string
+  conversation_id: string
+  plan_time: string | null
+  status: 'pending' | 'claimed' | 'dispatched' | 'finished' | 'failed' | 'cancelled' | 'interrupted' | 'skipped'
+  trigger_type: 'schedule' | 'manual'
+  run_id: string
+  run_status: string | null
+  error_message: string
+  claimed_time: string | null
+  dispatched_time: string | null
+  finished_time: string | null
+  create_time: string | null
+}
+
+// 后台全局概览统计
+export interface AgentScheduleOverview {
+  paused_flag: number
+  pause_reason: string
+  control_update_time: string | null
+  total_jobs: number
+  enabled_jobs: number
+  total_runs: number
+  succeeded_runs: number
+  failed_runs: number
+  cancelled_runs: number
+  interrupted_runs: number
+  skipped_runs: number
+  running_runs: number
+  runs_last_24h: number
+}
+
+// 定时任务创建/编辑载荷
+export interface AgentSchedulePayload {
+  title: string
+  prompt: string
+  conversation_id?: string
+  conversation_mode?: 'fixed' | 'new_each_run'
+  schedule_type: 'cron' | 'once'
+  cron_expr?: string
+  plan_time?: string | null
+  effective_end_time?: string | null
+  project_id?: string | null
+  options?: Record<string, unknown>
+}
+
+// 插件 manifest 中声明的 MCP server（管理端展示 id/transport + 准入状态）
+export interface PluginMcpServerAdmission {
+  ok: boolean
+  errors: string[]
+  warnings: string[]
+}
+
+export interface PluginMcpToolConfig {
+  /** 用户可见展示名；缺省回退完整工具名 */
+  label?: string
+  /** 审批档位；缺省 ask */
+  approval?: 'ask' | 'allow'
+  /** 工具级超时（ms）；缺省使用全局默认 */
+  timeout_ms?: number
+}
+
+export interface PluginMcpServerInfo {
+  id: string
+  transport: string
+  url?: string
+  /** MCP 完整工具名（mcp_...）→ 工具配置（label/approval/timeout_ms） */
+  tools?: Record<string, PluginMcpToolConfig>
+  /** 服务端准入检查结论（未通过时管理页标红并展示原因） */
+  admission?: PluginMcpServerAdmission
+}
+
+// MCP 探测返回的单工具参数
+export interface PluginMcpToolParameter {
+  name: string
+  type: string
+  description: string
+  required: boolean
+}
+
+// MCP 探测返回的单工具摘要
+export interface PluginMcpToolInfo {
+  name: string
+  description: string
+  parameters?: PluginMcpToolParameter[]
+  approval: 'ask' | 'allow'
+  /** 工具展示名（来自 plugin.json tools.<name>.label，缺省为完整工具名） */
+  label?: string
+  /** 最终生效超时（ms） */
+  timeout_ms?: number
+  /** 是否在插件 manifest 中显式配置 */
+  configured?: boolean
+}
+
+// 插件 manifest 信息
+export interface PluginManifestInfo {
+  name: string
+  version: string
+  display_name: string
+  description: string
+  skills: string[]
+  mcp_servers: PluginMcpServerInfo[]
+}
+
+// 后台插件列表条目（manifest + 运行状态 + DB 审计字段）
+export interface PluginInfo extends PluginManifestInfo {
+  enabled: boolean
+  scope_type: 'all' | 'selected'
+  user_names: string[]
+  create_by_name?: string
+  create_time?: string
+}
+
+// 后台配置变量条目（可动态修改变量白名单，标注生效值与来源；分类由注册表统一管理）
+export interface ChatDataSettingItem {
+  setting_key: string
+  setting_desc: string
+  category: string
+  category_label: string
+  value_type: 'int' | 'bool' | 'float' | 'string'
+  effect_label: string
+  setting_value: string | null
+  source: 'table' | 'env' | 'default'
+  effective_value: unknown
+  value_invalid: boolean
+  update_time: string
+  update_by_name: string
+}
+
+// ============ 模型管理（Admin：模型注册表） ============
+
+// 模型注册表行（api_key_cipher 密文回填供编辑框带回；模型参数集中在 params 对象，
+// thinking 为部分形状——管理端按需下发，与 /config 的全量 ChatDataModelThinking 区分）
+export interface ChatDataModelRegistryItem {
+  id: number
+  model_key: string
+  model_id: string
+  provider: string
+  display_name: string
+  base_url: string
+  has_api_key: boolean
+  api_key_cipher: string
+  params: {
+    temperature?: number
+    context_window?: number
+    max_output_tokens?: number | null
+    vlm?: boolean
+    thinking?: ChatDataModelThinkingAdmin
+  }
+  is_default: boolean
+  enabled_flag: number
+  enabled: boolean
+  remark_text: string
+  update_time?: string
+  update_by_name?: string
+}
