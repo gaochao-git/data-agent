@@ -12,11 +12,11 @@ from __future__ import annotations
 
 from apps.agent_app.agent_core.workspace.workspace_path_policy import USER_DATA_VIRTUAL_ROOT
 from apps.agent_app.agent_service.run import user_message_suffixes
-from apps.chat_data_app.mcp import tools as mcp_tools
+from apps.ontology_app.mcp import tools as mcp_tools
 
 
 def test_business_mirror_matches_core_virtual_root():
-    """``chat_data_app/mcp/tools.py`` 的镜像值与内核权威常量一致。"""
+    """``ontology_app/mcp/tools.py`` 的镜像值与内核权威常量一致。"""
     assert mcp_tools._USER_DATA_VIRTUAL_ROOT == USER_DATA_VIRTUAL_ROOT
 
 

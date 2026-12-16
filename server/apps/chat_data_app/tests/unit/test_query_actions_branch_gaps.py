@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.chat_data_app.services.ontology import query_actions as ontology_query_actions
 from apps.chat_data_app.services.query import actions as qa
 from apps.chat_data_app.services.query.actions import (
     QueryActionContext,
     QueryActionResult,
     _prepare_query_request,
 )
+from apps.ontology_app.services.ontology import query_actions as ontology_query_actions
 
 
 def _context() -> QueryActionContext:

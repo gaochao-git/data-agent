@@ -13,7 +13,7 @@
 
 **为补全证据额外阅读**（同在允许目录内）：`object-permissioning/multi-datasource-objects.md`（MDO）、`object-link-types/create-object-type.md`（主键唯一性/确定性）、`object-link-types/allow-editing.md`、`object-link-types/edit-only-properties.md`、`object-link-types/property-reducers.md`、`ontologies/oss-limitations.md`（Search Around）。
 
-**项目侧简写**：`ontology/README.md` = `server/apps/chat_data_app/services/ontology/README.md`；`graph-design.md` = `docs/ontology-graph-layer-design.md`；`capability-audit.md` = `docs/ontology-capability-audit.md`。
+**项目侧简写**：`ontology/README.md` = `server/apps/ontology_app/services/ontology/README.md`；`graph-design.md` = `docs/ontology-graph-layer-design.md`；`capability-audit.md` = `docs/ontology-capability-audit.md`。
 
 **编码说明**：本地副本部分字符被抓取为 cp1252 乱码（`â`、`â`），引文按语义还原为 `→`、`↔`，未改动英文措辞。
 

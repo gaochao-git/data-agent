@@ -9,7 +9,7 @@
 ### 本体命名空间迁移（存量库必做）
 
 对象/关系类型改为在本体内唯一，存量库必须先完成结构迁移再发布本版本；迁移语句、预检与续跑说明见
-`chat_data_app/services/ontology/README.md` 的「命名空间：对象/关系按本体唯一」小节。
+`ontology_app/services/ontology/README.md` 的「命名空间：对象/关系按本体唯一」小节。
 新环境按本节 CREATE 建表即为新结构，不需要执行该迁移。
 
 ### 评测集结构化用例

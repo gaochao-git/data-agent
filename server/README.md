@@ -5,6 +5,7 @@
 当前后端只挂载智能问数相关模块：
 
 - `apps/chat_data_app`（数据查询业务域，含 `routers/`）
+- `apps/ontology_app`（本体业务域，含 `daos/`、`routers/`、`services/ontology/`、`mcp/`、`tests/`）
 - `apps/agent_app`（智能体域：内核、运行态服务与平台管理，含 `routers/`）
 - `utils/` 提供底层能力，不直接挂载 HTTP 路由
 
@@ -18,6 +19,7 @@ server/
 ├── requirements.txt                # Python 依赖
 ├── conf/                           # 机房环境配置、示例和 IP 映射
 ├── apps/chat_data_app/             # 智能问数业务模块
+├── apps/ontology_app/              # 本体业务域：建模、治理、投影查询与本体 MCP
 ├── apps/agent_app/                 # 智能体域：内核、会话/Run/定时任务、平台管理与 HTTP 入口
 ├── utils/                          # 日志、响应、数据库、LLM、会话、artifact、文件基础服务
 └── middleware/                     # API 日志等中间件
@@ -27,10 +29,11 @@ server/
 
 `bootstrap.py` 与 `routes.py` 是组合根，只做启动装配，不承载业务规则：
 
-- 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app`，以及两个 app → `utils`；`utils` 不反向依赖 app。
-- 两个 app 的生产代码不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；跨层 Port/Protocol 由组合根注册：Agent 通用契约在 `apps/agent_app/agent_core/contracts/`，与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产）。
-- 能力归属：`apps/agent_app` 拥有会话、Run、定时任务、工作区、项目、大模型、技能、插件、评测等智能体平台能力；`apps/chat_data_app` 拥有数据源、语义、看板、SQL、查询历史/收藏、枚举、本体等数据查询业务。
-- Agent 域 HTTP 入口统一放在 `apps/agent_app/routers/`（`runtime/` 运行时 API、`admin/` 后台管理 API），只允许 `routers -> agent_service / agent_admin`；纯业务路由留在 `apps/chat_data_app/routers/`。
+- 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app` + `apps/ontology_app`，以及各 app → `utils`。
+- `agent_app` 与 `chat_data_app` 不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；跨层 Port/Protocol 由组合根注册：Agent 通用契约在 `apps/agent_app/agent_core/contracts/`，与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产）；`utils` 不反向依赖 app。
+- `ontology_app` 处于从 `chat_data_app` 迁出的过渡期，当前仍复用 `chat_data_app` 的公共能力，且 `chat_data_app.services.query.actions` 延迟调用本体 action；后续需拆公共层后移除双向依赖，详见 `apps/ontology_app/README.md`。
+- 能力归属：`apps/agent_app` 拥有会话、Run、定时任务、工作区、项目、大模型、技能、插件、评测等智能体平台能力；`apps/chat_data_app` 拥有数据源、语义、看板、SQL、查询历史/收藏、枚举等数据查询业务；`apps/ontology_app` 拥有本体建模、治理、对象投影查询与本体内置 MCP。
+- Agent 域 HTTP 入口统一放在 `apps/agent_app/routers/`（`runtime/` 运行时 API、`admin/` 后台管理 API），只允许 `routers -> agent_service / agent_admin`；纯业务路由留在 `apps/chat_data_app/routers/` 与 `apps/ontology_app/routers/`。
 
 ## 本地运行
 
@@ -214,13 +217,14 @@ python scripts/cleanup_shared_runtime.py --max-age-days 7 --dry-run
 - `/api/chatdata/conversations/*`
 - `/api/chatdata/uploaded-files/*`
 
-具体接口以 `routes.py`、`apps/agent_app/routers/` 和 `apps/chat_data_app/routers/` 为准。
+具体接口以 `routes.py`、`apps/agent_app/routers/`、`apps/chat_data_app/routers/` 和 `apps/ontology_app/routers/` 为准。
 
 ## 测试
 
 ```bash
 cd server
 pytest apps/chat_data_app/tests
+pytest apps/ontology_app/tests
 ```
 
 覆盖率门槛（行覆盖率要求 > 95%，当前实测约 97%；日常单文件调试直接 `pytest <文件>` 不带覆盖率参数）：

@@ -50,6 +50,7 @@ if [[ "$MODE" == "--fast" ]]; then
   step "backend-pytest" bash -c "cd server && '$PY' -m pytest -q -n auto"
 fi
 step "complexity"     bash -c "cd server && '$PY' apps/chat_data_app/tests/scan_cognitive_complexity.py --baseline ../scripts/checks/baselines/cognitive_complexity.txt"
+step "complexity-ontology" bash -c "cd server && '$PY' apps/chat_data_app/tests/scan_cognitive_complexity.py --target apps/ontology_app --baseline ../scripts/checks/baselines/cognitive_complexity.txt"
 step "params"         bash -c "'$PY' scripts/checks/params.py"
 step "file-lines"     bash -c "'$PY' scripts/checks/file_lines.py"
 # SSE 帧名门禁：帧名只允许来自 sse_protocol 的 SSE_EVENT_* 常量、序列化器只允许一个，
@@ -101,8 +102,8 @@ if [[ "$MODE" == "--all" ]]; then
   # 保留 term-missing 输出：阈值不过时需要行级缺口定位。
   # 独立数据文件 .coverage.gate + 先擦除：防止与历史运行的数据叠加（否则行/分支阈值会读到被污染的合并数据）。
   # 行/分支双门禁由 coverage_thresholds.py 校验（两阈值满足时合并必 ≥95，故无需 --cov-fail-under）。
-  # 阈值按 AGENTS.md 要求执行：chat_data_app + agent_app 双包合并行/分支均 ≥95%。
-  step "coverage"       bash -c "cd server && rm -f .coverage.gate && COVERAGE_FILE=.coverage.gate '$PY' -m pytest -q -n auto --cov=apps/chat_data_app --cov=apps/agent_app --cov-report=term-missing && COVERAGE_FILE=.coverage.gate '$PY' ../scripts/checks/coverage_thresholds.py --line 95 --branch 95"
+  # 阈值按 AGENTS.md 要求执行：chat_data_app + agent_app + ontology_app 合并行/分支均 ≥95%。
+  step "coverage"       bash -c "cd server && rm -f .coverage.gate && COVERAGE_FILE=.coverage.gate '$PY' -m pytest -q -n auto --cov=apps/chat_data_app --cov=apps/agent_app --cov=apps/ontology_app --cov-report=term-missing && COVERAGE_FILE=.coverage.gate '$PY' ../scripts/checks/coverage_thresholds.py --line 95 --branch 95"
   # openapi 快照漂移门禁：重新生成后与 HEAD 比对，改了路由没更新快照即失败
   step "openapi"        bash -c "'$PY' server/apps/chat_data_app/tests/generate_openapi.py > /dev/null && git diff --exit-code -- server/apps/chat_data_app/tests/api/openapi.json"
 fi

@@ -19,13 +19,13 @@ from apps.chat_data_app.routers.datasource_admin import router as datasource_adm
 from apps.chat_data_app.routers.datasource_public import router as datasource_public_router
 from apps.chat_data_app.routers.dependencies import require_service_token
 from apps.chat_data_app.routers.meta_admin import router as meta_admin_router
-from apps.chat_data_app.routers.ontology_admin import router as ontology_admin_router
-from apps.chat_data_app.routers.ontology_modeling_admin import router as ontology_modeling_admin_router
 from apps.chat_data_app.routers.query_execution import router as query_execution_router
 from apps.chat_data_app.routers.query_favorites import router as query_favorites_router
 from apps.chat_data_app.routers.query_history import router as query_history_router
 from apps.chat_data_app.routers.semantic_config import router as semantic_config_router
 from apps.chat_data_app.routers.setting_admin import router as setting_admin_router
+from apps.ontology_app.routers.ontology_admin import router as ontology_admin_router
+from apps.ontology_app.routers.ontology_modeling_admin import router as ontology_modeling_admin_router
 from utils.logger import get_logger
 
 logger = get_logger(__name__)

@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from apps.chat_data_app.services.datasource import table_catalog
-from apps.chat_data_app.services.ontology import property_dictionary
+from apps.ontology_app.services.ontology import property_dictionary
 
 
 class _FakeManager:

@@ -31,7 +31,7 @@
 
 **为补齐语义而额外引用的同目录官方页（未越出 `docs/palantir-ontology/`）**：`ontologies/oss-limitations.md`（140 行，Object Set Service 上限，本笔记最关键的一篇）、`object-backend/overview.md`（123 行，OSS 与 object set 分类）、`functions/api-object-sets.md`（474 行，search around 上限）、`ontology-sdk/typescript-osdk.md`（1827 行，link 多重性/聚合/分页）、`object-link-types/link-types-overview.md`、`object-link-types/create-link-type.md`、`object-link-types/edit-link-types.md`、`object-explorer/understanding-text-search.md`、`ontology/derived-properties.md`、`ontology/derived-properties-reference.md`、`workshop/derived-properties.md`、`object-indexing/data-restrictions.md`。
 
-**项目侧对照（仅按要求读指定范围）**：`server/apps/chat_data_app/services/ontology/README.md`（派生属性/对象查询/关系查询段）、`docs/ontology-capability-audit.md`。
+**项目侧对照（仅按要求读指定范围）**：`server/apps/ontology_app/services/ontology/README.md`（派生属性/对象查询/关系查询段）、`docs/ontology-capability-audit.md`。
 
 ## 1. 对象查询语义（list vs search vs get）
 
@@ -182,7 +182,7 @@
 
 ### 7.1 与项目现状对照
 
-- 本项目对象查询是"直连源库投影 + 自建 where 树"，**不是**官方 OSS；官方分页/上限规则只在"设计意图"层面对我们有效（`server/apps/chat_data_app/services/ontology/README.md:130-141,178-189`；`docs/ontology-capability-audit.md:19-21`）。
+- 本项目对象查询是"直连源库投影 + 自建 where 树"，**不是**官方 OSS；官方分页/上限规则只在"设计意图"层面对我们有效（`server/apps/ontology_app/services/ontology/README.md:130-141,178-189`；`docs/ontology-capability-audit.md:19-21`）。
 - 本地硬约束：对象一跳 links（外键型，**单关系最多 20 条**）（`README:136`；`audit:20`）；对象查询 **limit 上限 100**（`README:200`）；派生属性在列表页**按当前页逐行计算、分页有界**（`README:73-75`）。
 - 官方**没有任何**"单关系 20 条"或"limit 100"这类规则；官方同类上限是 10,000 / 10M / 30M 且**超限报错而非静默截断**（`list-linked-objects.md:19-20`；`oss-limitations.md:82`）。→ 我们这两个数字都是本地方案自带约束，官方文档无法为其背书。
 - 搜索能力缺口已自认：官方 prefix/phrase/full-text/geographic/relative date，我们只有 keyword LIKE + 比较/isNull/in（`README:198`；`audit:40`）。
