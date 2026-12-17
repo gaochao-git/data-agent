@@ -12,6 +12,7 @@
 - 物化缓存失效不靠版本盐：resolve 发生在字典进入物化之前，解析后的枚举值参与缓存盐哈希，枚举内容一变自动物化自然感知。
 
 HTTP 入口见 `routers/meta_admin.py`（Admin 鉴权）；DAO 见 `daos/meta_global_enum_dao.py`。
-跨应用消费方经 `utils.global_enum_platform` 公共端口访问，具体实现由组合根注册。
+全局枚举是 ChatData 自有业务能力，不向 `utils` 导出全局 provider；其他 app 如需枚举数据，
+在自己的域内基于同一数据库表实现读取。
 
 新增其他元数据类型（单位、存储格式等）时在本目录扩展 service，并在 `MetaManagementPanel.vue` 的类型导航中登记。

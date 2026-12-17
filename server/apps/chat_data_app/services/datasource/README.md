@@ -4,4 +4,4 @@
 
 SQL 执行统一通过 `services/sql_run/`；语义模型配置和查询编排统一通过 `services/semantic/run/`。
 
-`table_catalog.py` / `target_context.py` 的公共实现已下沉到 `utils.table_catalog` / `utils.execution_target`，本目录保留兼容重导出。
+`table_catalog.py` 在本域实现只读表目录；`target_context.py` 复用无状态的 `utils.execution_target` 数据源方言与执行对象格式化工具。

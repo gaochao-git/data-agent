@@ -2,7 +2,7 @@
 
 本体（Ontology）业务域：本体建模、治理、对象投影查询与本体内置 MCP 入口。
 本应用由 `chat_data_app` 中本体相关文件迁移而来，文件相对层级保持不变；为保证未来可独立运行，
-数据源、全局枚举与查询运行时也已复制到本应用内，不再依赖 `chat_data_app` 的 provider 注册。
+数据源、全局枚举与查询运行时也已复制到本应用内，不再依赖 `chat_data_app`。
 
 ## 目录
 
@@ -47,19 +47,18 @@ ontology_app/
 
 ## 依赖边界
 
-`ontology_app` 生产代码不 import `chat_data_app` 或 `agent_app`，也不依赖
-`utils` 中有全局 provider 状态的模块：
+`ontology_app` 生产代码不 import `chat_data_app` 或 `agent_app`，也不依赖带全局 provider
+注册的公共端口：
 
 - 已本地化：`services/datasource/**`、`services/meta/**`、`services/query/**`、
   `services/sql_run/**` 及对应的 `daos/**`；
-- 不再使用：`utils.data_source_platform`、`utils.global_enum_platform`、
-  `utils.query_execution_platform`、`utils.query_access`、`utils.table_catalog`；
 - 仍可共用无全局状态的模块：`utils.query_contract`、`utils.query_envelope`、
   `utils.execution_target`、`utils.enum_ref`、`utils.session`、`utils.query_result`、
   `utils.models`、`utils.schema`、`utils.logger`、`utils.database` 等。
 
-数据源、全局枚举与查询执行目前在 `chat_data_app` 和 `ontology_app` 各有一份实现，允许冗余，
-以保证两个应用并行存在且本体可独立启动。`chat_data_app` 的 provider 注册和运行不受影响。
+数据源、全局枚举与查询执行目前在 `chat_data_app` 和 `ontology_app` 各有一份实现，各自直接
+使用共享数据库表；允许冗余，以保证两个应用并行存在且本体可独立启动。这些能力归各业务域自己
+所有，不向 `utils` 导出全局 provider。
 本体测试仍复用 `chat_data_app/tests` 下的共享测试 conftest（仅测试依赖）。
 
 数据源后台管理接口（数据源列表/表结构/列字典读写/字典生成）和查询历史/收藏等管理能力

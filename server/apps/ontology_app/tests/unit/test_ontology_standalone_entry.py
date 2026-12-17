@@ -28,11 +28,6 @@ loaded = set(sys.modules)
 assert not any(name == "apps.chat_data_app" or name.startswith("apps.chat_data_app.") for name in loaded)
 assert not any(name == "apps.agent_app" or name.startswith("apps.agent_app.") for name in loaded)
 for module_name in (
-    "utils.data_source_platform",
-    "utils.global_enum_platform",
-    "utils.query_execution_platform",
-    "utils.query_access",
-    "utils.table_catalog",
     "utils.model_runtime",
 ):
     assert module_name not in loaded, module_name

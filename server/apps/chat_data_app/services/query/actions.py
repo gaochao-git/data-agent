@@ -6,6 +6,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from apps.chat_data_app.schema import validate_query_action_payload
+from apps.chat_data_app.services.datasource.manager import get_datasource_manager
+from apps.chat_data_app.services.datasource.target_context import (
+    get_execution_target_member_id,
+    get_execution_target_name,
+    get_execution_target_org_code,
+    source_type_to_dialect,
+)
 from apps.chat_data_app.services.runtime_config import SEMANTIC_MODEL_DISCOVERY_HINT
 from apps.chat_data_app.services.semantic.run.semantic_model_repository import (
     load_runtime_semantic_config,
@@ -21,7 +28,6 @@ from apps.chat_data_app.services.semantic.run.semantic_query_service import (
 from apps.chat_data_app.services.setting_service import get_runtime_setting
 from utils.json_payload import normalize_json_like_payload
 from utils.logger import get_logger
-from utils.query_access import list_execution_targets
 from utils.query_contract import QueryActionContext, QueryActionResult
 
 logger = get_logger(__name__)
@@ -273,6 +279,37 @@ async def validate_dsl(
         success=bool(compiled.get("success")),
     )
     return QueryActionResult(action="validate_dsl", payload=result)
+
+
+def _execution_target_entry(target: dict[str, Any], index: int) -> dict[str, Any]:
+    return {
+        "member_name": get_execution_target_name(target, index),
+        "member_datasource_id": get_execution_target_member_id(target),
+        "org_code": get_execution_target_org_code(target),
+    }
+
+
+async def list_execution_targets(*, context: QueryActionContext) -> QueryActionResult:
+    """List execution members authorized for the current user and datasource group."""
+    datasource_id = context.normalized_datasource_id
+    manager = get_datasource_manager()
+    targets = await manager.list_authorized_execution_targets_async(
+        datasource_id,
+        user_id=context.normalized_user_id,
+        username=context.operator_name,
+    )
+    meta = await manager.get_datasource_meta_async(datasource_id) or {}
+    source_type = str(meta.get("source_type") or "").strip().lower()
+    entries = [_execution_target_entry(target, index) for index, target in enumerate(targets, start=1)]
+    payload = {
+        "success": True,
+        "source_type": source_type,
+        "dialect": source_type_to_dialect(source_type),
+        "query_context": str(meta.get("query_context") or "").strip(),
+        "count": len(entries),
+        "execution_targets": entries,
+    }
+    return QueryActionResult(action="list_execution_targets", payload=payload)
 
 
 async def dispatch_query_action(

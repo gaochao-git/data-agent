@@ -279,7 +279,7 @@ class _FakeManager:
 
 
 def test_list_execution_targets_builds_entries_and_dialect(monkeypatch):
-    monkeypatch.setattr("utils.query_access.get_datasource_manager", lambda: _FakeManager())
+    monkeypatch.setattr(qa, "get_datasource_manager", lambda: _FakeManager())
 
     result = asyncio.run(qa.list_execution_targets(context=_context()))
 
@@ -296,7 +296,7 @@ def test_list_execution_targets_tolerates_missing_meta(monkeypatch):
         async def get_datasource_meta_async(self, _datasource_id):
             return None
 
-    monkeypatch.setattr("utils.query_access.get_datasource_manager", lambda: _Manager())
+    monkeypatch.setattr(qa, "get_datasource_manager", lambda: _Manager())
 
     result = asyncio.run(qa.list_execution_targets(context=_context()))
 

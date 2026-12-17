@@ -9,7 +9,7 @@
 
 ## 与 ChatData 的区别
 
-- 不导入 `chat_data_app`，也不调用 `utils.query_execution_platform` / `utils.query_access`；
+- 不导入 `chat_data_app`，使用本域的 `services/query/access.py` / `execution.py` 本地实现；
 - SQL 回退走本地 `QueryOrchestrator.execute_agent_async` → 本地 `sql_run.runtime.execute_agent_sql`；
 - 不加载语义模型；`services/query/actions.py` 中的语义 DSL 编译与指标集逻辑不在本体运行时内；
 - `QuerySpec.source` 使用 `QuerySource.ONTOLOGY`，结果仍包装为统一 `query_result` 信封。

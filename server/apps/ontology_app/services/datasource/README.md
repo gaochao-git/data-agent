@@ -13,6 +13,6 @@
 ## 边界
 
 - 只依赖 `utils` 的日志、数据库会话、模型与加密等无全局 provider 的模块；
-- 不导入 `chat_data_app`、`agent_app`，也不调用 `utils.data_source_platform`；
+- 不导入 `chat_data_app`、`agent_app`，直接使用共享数据库表与本地数据源实现；
 - 原 `DataSourceDao.soft_delete_group_async` 中删除语义配置的耦合已移除；语义配置不进入本体运行时；
 - 数据源后台管理路由（列表、表结构、列字典管理、字典生成）不在本阶段迁移，后续按需复制。

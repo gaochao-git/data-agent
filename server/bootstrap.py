@@ -22,18 +22,12 @@ from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime
 from apps.agent_app.agent_service.run.subagent_task_service import subagent_task_service
 from apps.agent_app.agent_service.schedule.runtime import init_agent_schedule_runtime
 from apps.chat_data_app import AGENT_ID
-from apps.chat_data_app.services.datasource.manager import get_datasource_manager as get_chat_data_datasource_manager
-from apps.chat_data_app.services.meta.global_enum_service import global_enum_service
 from apps.chat_data_app.services.project_assets import ChatDataProjectAssets
 from apps.chat_data_app.services.project_capabilities import ChatDataProjectSkills, ChatDataProjectTools
-from apps.chat_data_app.services.query.execution_adapter import ChatDataQueryExecutionAdapter
 from apps.chat_data_app.services.runtime_settings_adapter import ChatDataRuntimeSettings
 from routes import router
-from utils.data_source_platform import register_data_source_platform
-from utils.global_enum_platform import register_global_enum_provider
 from utils.model_runtime import register_model_runtime
 from utils.project_asset import register_project_assets
-from utils.query_execution_platform import register_query_execution_provider
 from utils.runtime_settings import register_runtime_settings
 
 
@@ -47,9 +41,6 @@ def initialize_chat_data_app() -> APIRouter:
     register_project_tools(ChatDataProjectTools())
     register_project_skills(ChatDataProjectSkills())
     register_runtime_settings(ChatDataRuntimeSettings())
-    register_data_source_platform(get_chat_data_datasource_manager())
-    register_global_enum_provider(global_enum_service)
-    register_query_execution_provider(ChatDataQueryExecutionAdapter())
     register_skill_source(PluginSkillSource())
     register_mcp_server_source(PluginMcpServerSource())
     register_skill_snapshot_source(SkillSnapshotSource())

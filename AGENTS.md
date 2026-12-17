@@ -13,8 +13,8 @@
 - 前端页面：`web-vue/src/views/chat-data/`
 - 前端路由入口：`web-vue/src/router/index.ts`
 
-各 app 的生产代码不得互相 import；跨 app 公共能力由 `server/utils/` 公共端口提供并由组合根注册（数据源、全局枚举、查询执行、模型运行时、运行配置、项目资产等）。
-例外：为支持 `ontology_app` 脱离 `chat_data_app` 独立运行，`ontology_app` 内保留数据源、全局枚举与查询运行时的本地副本（允许与 `chat_data_app` 冗余）；这些副本不得反向依赖 `chat_data_app` 或其端口注册，详见 `server/apps/ontology_app/README.md`。
+各 app 的生产代码不得互相 import；跨 app 公共能力由 `server/utils/` 公共端口提供并由组合根注册（模型运行时、运行配置、项目资产等）。数据源、全局枚举、查询执行属于 `chat_data_app` 的业务能力，不向 `utils` 导出全局 provider；其他 app 如需共享数据，在自己的域内基于同一数据库表实现读取，禁止反向依赖 ChatData 实现。
+例外：为支持 `ontology_app` 脱离 `chat_data_app` 独立运行，`ontology_app` 内保留数据源、全局枚举与查询运行时的本地副本（允许与 `chat_data_app` 冗余）；这些副本直接使用共享数据库表、不得反向依赖 `chat_data_app`，详见 `server/apps/ontology_app/README.md`。
 
 如需新增 Agent 或业务模块，需先明确边界，再补充对应 README、路由挂载与环境变量示例。
 
