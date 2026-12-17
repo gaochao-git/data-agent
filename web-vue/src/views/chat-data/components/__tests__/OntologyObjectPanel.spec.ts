@@ -29,6 +29,7 @@ const treeStub = {
   name: 'ElTree',
   props: {
     data: { type: Array, default: () => [] },
+    autoExpandParent: { type: Boolean, default: true },
     defaultExpandedKeys: { type: Array, default: () => [] },
   },
   emits: ['node-click', 'node-expand', 'node-collapse', 'node-drop', 'node-contextmenu'],
@@ -298,7 +299,48 @@ describe('OntologyObjectPanel 左树宽度', () => {
 
     await wrapper.get('[data-testid="close-ontology-graph"]').trigger('click')
     expect(wrapper.find('[data-testid="inline-ontology-schema-graph"]').exists()).toBe(false)
-    expect(detailPane.text()).toContain('在左侧选择对象类型')
+    expect(detailPane.text()).toContain('在左侧选择本体')
+    wrapper.unmount()
+  })
+
+  it('点击本体行展示名后，右侧以表格展示本体业务信息', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const tree = wrapper.getComponent({ name: 'ElTree' })
+    const ontology = {
+      row_key: 'ontology:payment',
+      kind: 'ontology',
+      ontology_id: 1,
+      ontology_name: 'payment',
+      ontology_label: '支付领域本体',
+      description: '支付业务领域',
+      is_ungrouped: false,
+      object_type_count: 2,
+      children: [],
+    }
+
+    await tree.vm.$emit('node-click', ontology)
+    await nextTick()
+    const detailPane = wrapper.get('[data-testid="ontology-detail-pane"]')
+    expect(detailPane.text()).toContain('支付领域本体')
+    expect(detailPane.text()).not.toContain('在左侧选择本体')
+    expect(detailPane.findComponent({ name: 'ElTable' }).exists()).toBe(true)
+    const rows = (wrapper.vm as unknown as { ontologyDetailRows: Array<{ label: string; value: string }> })
+      .ontologyDetailRows
+    expect(rows).toEqual([
+      { label: '本体 API 名', value: 'payment', mono: true, muted: false },
+      { label: '对象类型数', value: '2 个', mono: false, muted: false },
+      { label: '描述', value: '支付业务领域', mono: false, muted: false },
+      expect.objectContaining({ label: '归属说明', value: expect.any(String), mono: false, muted: true })
+    ])
+    wrapper.unmount()
+  })
+
+  it('折叠祖先本体时关闭 auto-expand-parent，避免仍展开的子分组把父级反向展开', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const tree = wrapper.getComponent({ name: 'ElTree' })
+    expect(tree.props('autoExpandParent')).toBe(false)
     wrapper.unmount()
   })
 })

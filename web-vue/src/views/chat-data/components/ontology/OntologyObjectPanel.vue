@@ -359,6 +359,8 @@ const treeData = computed<RootNode[]>(() => {
 
 // 根/本体首次加载自动展开；此后显式记录用户展开状态。列表刷新会重建树数据，
 // 若只依赖 default-expanded-keys 的初始值，已展开的对象类型/关系类型分组会被重置收起。
+// 模板关闭 auto-expand-parent：default-expanded-keys 重新应用时，仍处于展开状态的分组
+// 不能反向把用户刚折叠的祖先本体重新展开。
 const expandedTreeKeys = ref<string[]>([ROOT_ROW_KEY])
 let expansionInitialized = false
 let knownOntologyKeys = new Set<string>()
@@ -643,8 +645,8 @@ const consistencyOntologyLabel = ref('')
 
 const onNodeClick = (data: TreeRow) => {
   // 根/对象子树分组/本体分组/空态占位是导航容器或提示节点，点击不改变右侧详情；
-  // 本体节点有独立详情卡（否则点击后右侧空白）。
-  if (data.kind === 'root' || data.kind === 'group' || data.kind === 'ontology' || data.kind === 'ontology-group' || data.kind === 'empty') return
+  // 本体节点有独立详情卡，点击展示本体业务信息。
+  if (data.kind === 'root' || data.kind === 'group' || data.kind === 'ontology-group' || data.kind === 'empty') return
   closeOntologyGraph()
   selectedNode.value = data
   currentNodeKey.value = data.row_key
@@ -674,6 +676,38 @@ const selectedObject = computed(() => {
     entry: detailStore.value[node.row_key],
     state: objectLoadState.value[node.row_key]
   }
+})
+
+const ontologyDetailRows = computed(() => {
+  const node = selectedNode.value
+  if (!node || node.kind !== 'ontology') return []
+  return [
+    {
+      label: '本体 API 名',
+      value: node.is_ungrouped ? '-' : node.ontology_name,
+      mono: true,
+      muted: false
+    },
+    {
+      label: '对象类型数',
+      value: `${node.object_type_count} 个`,
+      mono: false,
+      muted: false
+    },
+    {
+      label: '描述',
+      value: node.description || '-',
+      mono: false,
+      muted: false
+    },
+    {
+      label: '归属说明',
+      value:
+        '本体不绑定数据源组，对象类型分别绑定数据源组内的物理表或 View；右键本体节点可编辑/删除本体，新建对象类型与关系类型在本体下「对象类型」「关系类型」分组节点右键发起。',
+      mono: false,
+      muted: true
+    }
+  ]
 })
 
 
@@ -1221,6 +1255,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             node-key="row_key"
             :props="treeProps"
             :expand-on-click-node="false"
+            :auto-expand-parent="false"
             :default-expanded-keys="expandedTreeKeys"
             :current-node-key="currentNodeKey"
             highlight-current
@@ -1438,7 +1473,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
         <div v-if="!selectedNode" class="flex h-full items-center justify-center">
           <div class="text-center text-xs text-slate-400">
             <i class="fa-solid fa-sitemap mb-2 block text-2xl text-slate-300"></i>
-            在左侧选择对象类型、属性、关系类型或动作类型查看详情
+            在左侧选择本体、对象类型、属性、关系类型或动作类型查看详情
             <div class="mt-1 text-[11px] text-slate-300">左侧树支持右键：本体新增本体，本体的对象类型/关系类型/动作类型分组可新建</div>
           </div>
         </div>
@@ -1641,7 +1676,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           </template>
         </template>
 
-        <!-- 本体详情卡（本体节点是对象类型容器，点击后给出归属/绑定组信息，不再整块空白） -->
+        <!-- 本体详情卡（本体节点是对象类型容器，点击后展示本体业务信息） -->
         <div v-else-if="selectedNode.kind === 'ontology'" class="max-w-xl">
           <div class="mb-3 flex items-center gap-2">
             <i
@@ -1653,18 +1688,29 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             <span class="text-sm font-medium text-slate-800">{{ selectedNode.ontology_label }}</span>
             <el-tag v-if="selectedNode.is_ungrouped" size="small" type="info" effect="plain">虚拟分组</el-tag>
           </div>
-          <div class="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-500">
-            <div>
-              本体 API 名：<span class="font-mono text-slate-700">{{ selectedNode.is_ungrouped ? '-' : selectedNode.ontology_name }}</span>
-            </div>
-            <div>对象类型数：<span class="text-slate-700">{{ selectedNode.object_type_count }} 个</span></div>
-            <div class="col-span-2">
-              描述：<span class="text-slate-700">{{ selectedNode.description || '-' }}</span>
-            </div>
-            <div class="col-span-2 text-[11px] text-slate-400">
-              本体不绑定数据源组，对象类型分别绑定数据源组内的物理表或 View；右键本体节点可编辑/删除本体，新建对象类型与关系类型在本体下「对象类型」「关系类型」分组节点右键发起。
-            </div>
-          </div>
+          <el-table
+            :data="ontologyDetailRows"
+            size="small"
+            border
+            class="w-full"
+            data-testid="ontology-detail-table"
+          >
+            <el-table-column label="字段" width="140">
+              <template #default="{ row }">
+                <span class="text-xs text-slate-500">{{ row.label }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="内容">
+              <template #default="{ row }">
+                <span
+                  :class="[
+                    row.mono ? 'font-mono' : '',
+                    row.muted ? 'text-[11px] leading-relaxed text-slate-500' : 'text-xs text-slate-700'
+                  ]"
+                >{{ row.value }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
 
         <!-- 属性详情卡 -->

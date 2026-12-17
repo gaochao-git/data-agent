@@ -76,6 +76,7 @@ describe('ChatDataAdminManager 分组导航', () => {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('元数据')
+    expect(text).not.toContain('本体建模')
   })
 
   it('默认激活数据源管理，其余面板隐藏；管理头部提供新建入口', () => {

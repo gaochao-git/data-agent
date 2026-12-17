@@ -9,7 +9,6 @@
 import { computed, nextTick, ref } from 'vue'
 import DataSourceManager from './DataSourceManager.vue'
 import GlobalEnumAdminPanel from './GlobalEnumAdminPanel.vue'
-import OntologyAdminPanel from './ontology/OntologyAdminPanel.vue'
 import SemanticModelAdminPanel from './SemanticModelAdminPanel.vue'
 import GlobalSqlHistory from './GlobalSqlHistory.vue'
 import AgentScheduleAdminPanel from './AgentScheduleAdminPanel.vue'
@@ -32,7 +31,6 @@ type AdminNavKey =
   | 'datasource'
   | 'semantic'
   | 'enum'
-  | 'ontology'
   | 'schedule'
   | 'evaluation'
   | 'plugins'
@@ -55,8 +53,7 @@ const NAV_GROUPS: Array<{ label: string; items: AdminNavItem[] }> = [
     items: [
       { key: 'datasource', label: '数据源', icon: 'fa-database' },
       { key: 'enum', label: '枚举值', icon: 'fa-list-check' },
-      { key: 'semantic', label: '语义建模', icon: 'fa-sitemap' },
-      { key: 'ontology', label: '本体建模', icon: 'fa-cubes' }
+      { key: 'semantic', label: '语义建模', icon: 'fa-sitemap' }
     ]
   },
   {
@@ -107,9 +104,7 @@ const emit = defineEmits<{
 }>()
 
 const activeNav = ref<AdminNavKey>('datasource')
-const ontologyMounted = ref(false)
 const enumPanelRef = ref<InstanceType<typeof GlobalEnumAdminPanel> | null>(null)
-const ontologyPanelRef = ref<InstanceType<typeof OntologyAdminPanel> | null>(null)
 const sqlHistoryRef = ref<InstanceType<typeof GlobalSqlHistory> | null>(null)
 const schedulePanelRef = ref<InstanceType<typeof AgentScheduleAdminPanel> | null>(null)
 const modelPanelRef = ref<InstanceType<typeof ModelAdminPanel> | null>(null)
@@ -147,12 +142,9 @@ const handleDatasourcesUpdated = () => {
 
 const switchNav = async (item: AdminNavItem) => {
   activeNav.value = item.key
-  if (item.key === 'ontology') ontologyMounted.value = true
   await nextTick()
   if (item.key === 'enum') {
     enumPanelRef.value?.ensureLoaded()
-  } else if (item.key === 'ontology') {
-    ontologyPanelRef.value?.ensureLoaded()
   } else if (item.key === 'schedule') {
     schedulePanelRef.value?.ensureLoaded()
   } else if (item.key === 'evaluation') {
@@ -287,12 +279,6 @@ defineExpose({
         :datasources="adminDatasourceOptions"
       />
       <GlobalEnumAdminPanel v-show="activeNav === 'enum'" ref="enumPanelRef" class="h-full" />
-      <OntologyAdminPanel
-        v-if="ontologyMounted"
-        v-show="activeNav === 'ontology'"
-        ref="ontologyPanelRef"
-        class="h-full"
-      />
       <GlobalSqlHistory
         v-show="activeNav === 'sqlHistory'"
         ref="sqlHistoryRef"

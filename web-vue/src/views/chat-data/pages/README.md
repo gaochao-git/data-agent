@@ -64,9 +64,9 @@ const floatRef = ref<InstanceType<typeof ChatDataFloat> | null>(null)
 | 参数 | 说明 | 示例 |
 |------|------|------|
 | `parentComponentName` | 你的模块名，用于自动匹配数据源 | `'举报管理'`、`'执法检查'` |
-| `defaultMode` | 打开后默认显示哪个页面 | `'conversation'`（对话）、`'builder'`（查询构建）、`'editor'`（SQL编辑） |
+| `defaultMode` | 打开后默认显示哪个页面 | `'conversation'`（对话）、`'builder'`（查询构建）、`'editor'`（SQL编辑）、`'dashboard'`（数据看板）、`'admin'`（后台管理，仅管理员）、`'ontology'`（本体建模，仅管理员） |
 | `defaultDashboardName` | 默认打开的看板名称（仅 `dashboard` 模式生效，不传默认第一个） | `'某电商人力资源分析'` |
-| `modeLabels` | 自定义四个主模式名称（四个必须全传）；`admin` 可选 | `{ conversation:'数据智能体', builder:'可视化查询', editor:'SQL查询', dashboard:'数据看板' }` |
+| `modeLabels` | 自定义四个基础主模式名称（四个必须全传）；`admin` / `ontology` 可选 | `{ conversation:'数据智能体', builder:'可视化查询', editor:'SQL查询', dashboard:'数据看板' }` |
 | `initialSql` | SQL 查询页初始化 SQL | `'SELECT * FROM table LIMIT 20'` |
 | `initialBuilderConfig` | 可视化查询初始化配置（恢复拖拽编排） | `{ mainTable, dimensions, aggregations, ... }` |
 | `onSqlChange` | SQL 查询/可视化查询点击“保存SQL”后的回调 | `(payload) => console.log(payload.sql)` |
@@ -77,7 +77,9 @@ const floatRef = ref<InstanceType<typeof ChatDataFloat> | null>(null)
 
 > 用户自定义语义模型功能已下线，「语义模型配置」主模式不再提供；旧宿主配置中残留的 `metricConfig` 展示名或隐藏项会被忽略。
 
-「后台管理」是独立主模式页签（排在数据看板之后），仅具备 `agents:chatData:admin`（或 `*:*:*`）权限时出现，正文占满整页宽度；`hideTabs: ['admin']` 可隐藏该页签。
+「后台管理」与「本体建模」是独立主模式页签（依次排在数据看板之后），仅具备 `agents:chatData:admin`（或 `*:*:*`）权限时出现，正文占满整页宽度。
+
+「本体建模」已从后台管理左侧菜单提升为顶部主模式页签，正文保持左侧本体树、右侧详情面板的布局；`hideTabs: ['admin']` / `hideTabs: ['ontology']` 可分别隐藏这两个页签。
 
 未传 `parentComponentName` 时，组件仍会正常展示，但不会显示任何数据源；该规则对页面模式、弹窗模式、悬浮窗模式都生效。
 
@@ -107,6 +109,6 @@ const floatRef = ref<InstanceType<typeof ChatDataFloat> | null>(null)
 ```
 
 说明：
-- `modeLabels` 不传时使用默认：`数据智能体/可视化查询/SQL查询/数据看板`。
-- 传 `modeLabels` 时四个必须全部传。
+- `modeLabels` 不传时使用默认：`数据智能体/可视化查询/SQL查询/数据看板/后台管理/本体建模`。
+- 传 `modeLabels` 时四个基础模式必须全部传，`admin` / `ontology` 可选。
 - `hideTabs` 支持 key 和名称两种写法（会按当前名称映射）。

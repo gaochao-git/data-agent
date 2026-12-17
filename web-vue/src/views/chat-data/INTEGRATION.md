@@ -277,9 +277,9 @@ const handleSqlChange = (payload: { mode: "editor" | "builder"; sql: string; bui
 | 参数 | 说明 |
 |------|------|
 | `parentComponentName` | 调用方模块名，用于按模块映射过滤数据源；未传时页面会进入无数据源提示态 |
-| `defaultMode` | 默认页签：`conversation` / `builder` / `editor` / `dashboard` |
+| `defaultMode` | 默认页签：`conversation` / `builder` / `editor` / `dashboard` / `admin` / `ontology`（`admin` / `ontology` 仅管理员可见） |
 | `defaultDashboardName` | 默认打开的看板名称（仅 `dashboard` 模式生效，不传默认第一个） |
-| `modeLabels` | 自定义四个主模式名称（必须一次性传全：`conversation/builder/editor/dashboard`）；不传则默认 `数据智能体/可视化查询/SQL查询/数据看板` |
+| `modeLabels` | 自定义四个基础主模式名称（必须一次性传全：`conversation/builder/editor/dashboard`）；`admin` / `ontology` 可选；不传则默认 `数据智能体/可视化查询/SQL查询/数据看板/后台管理/本体建模` |
 | `hideTabs` | 隐藏指定主模式 Tab，支持传模式 key 或当前展示名称（支持与 `modeLabels` 联动），例如 `['dashboard']` 或 `['数据看板']` |
 | `hideBuilderChartPanel` | 隐藏可视化中部“图表/分析”面板，默认 `false` |
 | `initialSql` | SQL 查询页初始化 SQL（`defaultMode: 'editor'` 时常用） |
@@ -313,7 +313,7 @@ const handleSqlChange = (payload: { mode: "editor" | "builder"; sql: string; bui
 ```
 
 说明：
-- `modeLabels` 需要四个一起传，缺任何一个会回退默认名称。
+- `modeLabels` 需要四个基础模式一起传，缺任何一个会回退默认名称；`admin` / `ontology` 可选。
 - `hideTabs` 可传 key（如 `dashboard`）或当前展示名称（如 `数据看板`）。
 
 ---

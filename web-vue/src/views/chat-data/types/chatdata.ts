@@ -163,10 +163,10 @@ export interface SqlHistoryItem {
 }
 
 // 视图模式
-export type ViewMode = 'conversation' | 'builder' | 'editor' | 'dashboard' | 'admin'
+export type ViewMode = 'conversation' | 'builder' | 'editor' | 'dashboard' | 'admin' | 'ontology'
 
-export type ChatDataModeLabels = Record<Exclude<ViewMode, 'admin'>, string> &
-  Partial<Record<'admin', string>>
+export type ChatDataModeLabels = Record<Exclude<ViewMode, 'admin' | 'ontology'>, string> &
+  Partial<Record<'admin' | 'ontology', string>>
 
 export interface ChatDataSqlChangePayload {
   mode: 'editor' | 'builder'
@@ -183,7 +183,7 @@ export interface ChatDataOptions {
   defaultMode?: ViewMode
   /** 默认打开的看板名称（仅 dashboard 模式生效，不传则默认第一个） */
   defaultDashboardName?: string
-  /** 主模式自定义名称（后台管理可选，不传使用默认名称） */
+  /** 主模式自定义名称（后台管理与本体建模可选，不传使用默认名称） */
   modeLabels?: ChatDataModeLabels
   /** SQL 查询模式初始化 SQL */
   initialSql?: string

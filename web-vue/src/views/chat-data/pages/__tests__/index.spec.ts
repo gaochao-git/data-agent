@@ -48,6 +48,7 @@ const mountPage = (options: Record<string, unknown> = { parentComponentName: '�
         'el-config-provider': { template: '<div><slot /></div>' },
         ChatDataConversation: stub('conversation'),
         ChatDataAdminManager: stub('admin'),
+        OntologyAdminPanel: stub('ontology'),
         QueryBuilder: stub('builder'),
         SqlEditor: stub('editor'),
         DashboardPanel: stub('dashboard-panel'),
@@ -128,12 +129,13 @@ describe('ChatData 主页面页签与工作区', () => {
     expect(wrapper.findAll('button').some(item => item.text().trim() === '语义模型配置')).toBe(false)
   })
 
-  it('无后台管理权限时不展示后台管理页签', async () => {
+  it('无后台管理权限时不展示后台管理与本体建模页签', async () => {
     userStore.permissions = []
     const wrapper = mountPage()
     await flushPromises()
 
     expect(wrapper.findAll('button').some(item => item.text().trim() === '后台管理')).toBe(false)
+    expect(wrapper.findAll('button').some(item => item.text().trim() === '本体建模')).toBe(false)
   })
 
   it('有后台管理权限时点击页签渲染管理容器', async () => {
@@ -143,5 +145,16 @@ describe('ChatData 主页面页签与工作区', () => {
     await modeTab(wrapper, '后台管理').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="admin"]').exists()).toBe(true)
+  })
+
+  it('有后台管理权限时点击本体建模页签渲染独立本体面板', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await modeTab(wrapper, '本体建模').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="ontology"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="ontology"]').element.closest('.chatdata-tab-panel')).not.toBeNull()
+    expect(wrapper.find('[data-test="admin"]').exists()).toBe(false)
   })
 })

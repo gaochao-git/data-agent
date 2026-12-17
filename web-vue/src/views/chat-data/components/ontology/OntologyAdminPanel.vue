@@ -11,7 +11,7 @@ import OntologyObjectPanel from './OntologyObjectPanel.vue'
 
 const objectPanelRef = ref<InstanceType<typeof OntologyObjectPanel> | null>(null)
 
-// 宿主（ChatDataAdminManager）切换导航项时会调 ensureLoaded：转发给对象面板（未加载才拉取）
+// 宿主按需调用 ensureLoaded 时转发给对象面板；对象面板自身也会在挂载时加载
 const ensureLoaded = async () => {
   await objectPanelRef.value?.ensureLoaded()
 }

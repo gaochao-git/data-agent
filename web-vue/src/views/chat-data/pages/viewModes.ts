@@ -12,7 +12,7 @@ export interface ViewModeItem {
   label: string
 }
 
-const ALL_MODE_KEYS: ViewMode[] = ['conversation', 'builder', 'editor', 'dashboard', 'admin']
+const ALL_MODE_KEYS: ViewMode[] = ['conversation', 'builder', 'editor', 'dashboard', 'admin', 'ontology']
 
 export function resolveVisibleModes(
   items: ViewModeItem[],

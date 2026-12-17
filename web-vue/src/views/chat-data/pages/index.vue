@@ -25,6 +25,7 @@ import useUserStore from '@/store/modules/user'
 import type { ChatDataOptions, ViewMode } from '../types'
 import type { Dashboard } from '../api/dashboard'
 import ChatDataAdminManager from '../components/ChatDataAdminManager.vue'
+import OntologyAdminPanel from '../components/ontology/OntologyAdminPanel.vue'
 import ChatDataConversation from '../components/conversation/ChatDataConversation.vue'
 import BuilderWorkspace from '../components/workspace/BuilderWorkspace.vue'
 import EditorWorkspace from '../components/workspace/EditorWorkspace.vue'
@@ -47,6 +48,7 @@ const DEFAULT_MODE_LABELS: Record<ViewMode, string> = {
   editor: 'SQL查询',
   dashboard: '数据看板',
   admin: '后台管理',
+  ontology: '本体建模',
 }
 
 const resolveModeLabels = (): Record<ViewMode, string> => {
@@ -64,12 +66,13 @@ const resolveModeLabels = (): Record<ViewMode, string> => {
     editor: labels.editor.trim(),
     dashboard: labels.dashboard.trim(),
     admin: labels.admin?.trim() || DEFAULT_MODE_LABELS.admin,
+    ontology: labels.ontology?.trim() || DEFAULT_MODE_LABELS.ontology,
   }
 }
 
 const modeLabels = computed<Record<ViewMode, string>>(() => resolveModeLabels())
 
-// 后台管理页签：与数据看板并列，正文用整页宽度（原侧栏小弹窗空间不足）
+// 后台管理与本体建模页签：与数据看板并列，正文用整页宽度（原侧栏小弹窗空间不足）
 const canManageAdmin = computed(() => {
   const permissions = userStore.permissions || []
   return permissions.includes('*:*:*') || permissions.includes('agents:chatData:admin')
@@ -95,9 +98,10 @@ const allModes = computed(() => {
     { key: 'editor' as ViewMode, label: modeLabels.value.editor },
     { key: 'dashboard' as ViewMode, label: modeLabels.value.dashboard },
   ]
-  // 后台管理紧跟数据看板：作为独立页签使用整页宽度，不再挤在侧栏弹窗里。
+  // 后台管理与本体建模紧跟数据看板：各自作为独立页签使用整页宽度，不再挤在侧栏弹窗里。
   if (canManageAdmin.value) {
     modes.push({ key: 'admin' as ViewMode, label: modeLabels.value.admin })
+    modes.push({ key: 'ontology' as ViewMode, label: modeLabels.value.ontology })
   }
   return modes
 })
@@ -120,6 +124,7 @@ const builderMounted = ref(viewMode.value === 'builder')
 const editorMounted = ref(viewMode.value === 'editor')
 const dashboardMounted = ref(viewMode.value === 'dashboard')
 const adminMounted = ref(viewMode.value === 'admin')
+const ontologyMounted = ref(viewMode.value === 'ontology')
 
 // 页面级共享状态（数据源组 / 表结构 / 语义模型 / 执行对象 / 看板），向下 provide 给各工作区
 const workspace = provideChatDataWorkspace(() => props.options, viewMode)
@@ -136,6 +141,7 @@ const {
 const isNoDatasourceEmptyPage = computed(() => (
   workspace.noMatchedDatasource.value && SHOW_NO_DATASOURCE_EMPTY_PAGE
 ))
+const isManagementMode = computed(() => viewMode.value === 'admin' || viewMode.value === 'ontology')
 
 const conversationRef = ref<InstanceType<typeof ChatDataConversation> | null>(null)
 
@@ -143,6 +149,7 @@ const conversationRef = ref<InstanceType<typeof ChatDataConversation> | null>(nu
 const changeMode = (mode: ViewMode) => {
   if (!visibleModes.value.some(item => item.key === mode)) return
   if (mode === 'admin') adminMounted.value = true
+  if (mode === 'ontology') ontologyMounted.value = true
   viewMode.value = mode
 }
 
@@ -159,6 +166,8 @@ watch(viewMode, (mode) => {
     editorMounted.value = true
   } else if (mode === 'dashboard') {
     dashboardMounted.value = true
+  } else if (mode === 'ontology') {
+    ontologyMounted.value = true
   }
   if (mode === 'dashboard') {
     void workspace.ensureDefaultDashboard()
@@ -236,7 +245,7 @@ onMounted(async () => {
     <!-- 高度 = 视口 - 主项目头部(导航栏50+标签栏32=82px)，按实际调整 -->
     <el-config-provider :locale="zhCn">
     <!-- 未匹配数据源整页空态（默认关闭，见 SHOW_NO_DATASOURCE_EMPTY_PAGE 注释；页面改为常显+入口守卫） -->
-    <div v-if="isNoDatasourceEmptyPage && viewMode !== 'admin'" class="flex-1 flex items-center justify-center">
+    <div v-if="isNoDatasourceEmptyPage && !isManagementMode" class="flex-1 flex items-center justify-center">
       <div class="text-center text-gray-400">
         <i class="fa-solid fa-database text-4xl mb-4 block"></i>
         <p class="text-sm">{{ noMatchedDatasourceTitle }}</p>
@@ -252,9 +261,9 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 顶部工具栏：无匹配数据源时也保留后台管理页签的切换入口 -->
+    <!-- 顶部工具栏：无匹配数据源时也保留后台管理/本体建模页签的切换入口 -->
     <ModeTabs
-      v-if="!isNoDatasourceEmptyPage || viewMode === 'admin'"
+      v-if="!isNoDatasourceEmptyPage || isManagementMode"
       :modes="visibleModes"
       :active="viewMode"
       @select="changeMode"
@@ -274,6 +283,17 @@ onMounted(async () => {
         :model-value="true"
         @datasources-updated="handleAdminDatasourcesUpdated"
       />
+    </div>
+
+    <!-- 本体建模：独立页签承载，正文保持左树右详情布局 -->
+    <div
+      v-if="ontologyMounted"
+      v-show="viewMode === 'ontology'"
+      class="chatdata-tab-panel overflow-hidden bg-white"
+      :class="{ 'select-none': isResizingSidebar }"
+      style="height: calc(100vh - 130px)"
+    >
+      <OntologyAdminPanel class="h-full" />
     </div>
 
     <!-- 智能问数对话工作区（独立组件，保持存活以承载流式 Run） -->
