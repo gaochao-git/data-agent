@@ -6,7 +6,7 @@ import sys
 import pytest
 from docx import Document as build_docx
 
-from apps.agent_app.agent_core.workspace import uploaded_file_parser
+from utils import uploaded_file_parser
 
 
 def test_missing_supported_file_reports_not_found(tmp_path):

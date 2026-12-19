@@ -19,8 +19,8 @@ from apps.agent_app.agent_core.workspace.runtime import (
     resolve_workspace_path,
     to_visible_path,
 )
-from apps.agent_app.agent_core.workspace.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
 from utils.logger import get_logger
+from utils.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
 
 from .common import tool_result_payload
 

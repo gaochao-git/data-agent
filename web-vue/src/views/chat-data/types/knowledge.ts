@@ -24,8 +24,8 @@ export interface KnowledgeRawItem {
   updated_at?: string
 }
 
-export type KnowledgeWikiViewType = 'knowledge' | 'flow' | 'mindmap'
-export type KnowledgeViewKind = KnowledgeWikiViewType | 'er'
+export type KnowledgeWikiViewType = 'knowledge' | 'mindmap'
+export type KnowledgeViewKind = KnowledgeWikiViewType | 'er' | 'html'
 
 export interface KnowledgeViewColumn {
   name: string
@@ -56,6 +56,7 @@ export interface KnowledgeViewEdge {
 export interface KnowledgeViewData {
   nodes: KnowledgeViewNode[]
   edges: KnowledgeViewEdge[]
+  html?: string
 }
 
 export interface KnowledgeViewRecord {

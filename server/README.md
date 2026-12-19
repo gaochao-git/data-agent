@@ -6,6 +6,7 @@
 
 - `apps/chat_data_app`（数据查询业务域，含 `routers/`）
 - `apps/ontology_app`（本体业务域，含 `daos/`、`routers/`、`services/ontology/`、本地 `services/{datasource,meta,query,sql_run}/`、`mcp/`、`tests/`，独立入口 `main.py`）
+- `apps/knowledge_app`（知识管理：raw 资料、Wiki、LLM 编译与视图；独立入口 `main.py`，默认端口 5003）
 - `apps/agent_app`（智能体域：内核、运行态服务与平台管理，含 `routers/`）
 - `utils/` 提供底层能力，不直接挂载 HTTP 路由
 
@@ -20,6 +21,7 @@ server/
 ├── conf/                           # 机房环境配置、示例和 IP 映射
 ├── apps/chat_data_app/             # 智能问数业务模块
 ├── apps/ontology_app/              # 本体业务域：建模、治理、投影查询与本体 MCP
+├── apps/knowledge_app/             # 独立知识管理后端：raw / Wiki / 编译 / 视图
 ├── apps/agent_app/                 # 智能体域：内核、会话/Run/定时任务、平台管理与 HTTP 入口
 ├── utils/                          # 日志、响应、数据库、LLM、会话、artifact、文件基础服务
 └── middleware/                     # API 日志等中间件
@@ -29,9 +31,10 @@ server/
 
 `bootstrap.py` 与 `routes.py` 是组合根，只做启动装配，不承载业务规则：
 
-- 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app` + `apps/ontology_app`，以及各 app → `utils`。
+- 依赖方向单向：组合根 → `apps/agent_app` + `apps/chat_data_app` + `apps/ontology_app` + `apps/knowledge_app`，以及各 app → `utils`。
 - 各 app 生产代码不得互相 import（门禁由 `apps/agent_app/tests/unit/test_agent_boundary.py` 守护）；跨层 Port/Protocol 由组合根注册：Agent 通用契约在 `apps/agent_app/agent_core/contracts/`，与 app 无关的公共端口在 `server/utils/`（模型运行时、运行时配置、项目资产）；`utils` 不反向依赖 app。数据源、全局枚举、查询执行属于 `chat_data_app`，不导出到 `utils`；其他 app 如需共享数据，在自己的域内基于同一数据库表实现读取。
 - `ontology_app` 生产代码不 import `chat_data_app` / `agent_app`；为支持独立运行，数据源、全局枚举与查询运行时在 `ontology_app` 内保留本地实现（允许与 `chat_data_app` 冗余），直接使用共享数据库表，不反向依赖 ChatData。本体独立入口为 `apps.ontology_app.main:app`，详见 `apps/ontology_app/README.md`。
+- `knowledge_app` 生产代码不 import `agent_app` / `chat_data_app`；文档解析 helper 已下沉 `utils/uploaded_file_parser.py`、`utils/scanned_pdf.py`。独立入口为 `apps.knowledge_app.main:app`，默认 5003，详见 `apps/knowledge_app/README.md`。
 - 能力归属：`apps/agent_app` 拥有会话、Run、定时任务、工作区、项目、大模型、技能、插件、评测等智能体平台能力；`apps/chat_data_app` 拥有数据源、语义、看板、SQL、查询历史/收藏、枚举等数据查询业务；`apps/ontology_app` 拥有本体建模、治理、对象投影查询与本体内置 MCP。
 - Agent 域 HTTP 入口统一放在 `apps/agent_app/routers/`（`runtime/` 运行时 API、`admin/` 后台管理 API），只允许 `routers -> agent_service / agent_admin`；纯业务路由留在 `apps/chat_data_app/routers/` 与 `apps/ontology_app/routers/`。
 
@@ -75,6 +78,20 @@ PORT=5002 gunicorn apps.ontology_app.main:app -c gunicorn.conf.py
 
 独立入口只包含本体 API 与 `/mcp/ontology`、`/mcp/ontology-modeling`；
 数据源后台管理接口、查询历史/收藏等管理能力仍在第二阶段迁移。
+
+### 知识管理独立服务入口
+
+知识管理不随主应用（5001）启动，独立入口为：
+
+```bash
+cd server
+PORT=5003 python -m apps.knowledge_app.main
+# 生产
+PORT=5003 gunicorn apps.knowledge_app.main:app -c gunicorn.conf.py
+```
+
+接口仍为 `/api/chatdata/knowledge/**`；前端通过 `/dev-api/knowledge` 代理到 5003。主应用已不再挂载知识管理路由，模型管理/本体等其它接口仍在主应用。
+ER 视图默认经 vendored Archify ERD 渲染为独立 HTML（失败回退 ECharts），该路径需要服务端有 Node.js 18+。
 
 ## 生产运行
 
@@ -236,8 +253,9 @@ python scripts/cleanup_shared_runtime.py --max-age-days 7 --dry-run
 - `/api/chatdata/*`
 - `/api/chatdata/conversations/*`
 - `/api/chatdata/uploaded-files/*`
+- `/api/chatdata/knowledge/*`（knowledge_app 独立服务，5003）
 
-具体接口以 `routes.py`、`apps/agent_app/routers/`、`apps/chat_data_app/routers/` 和 `apps/ontology_app/routers/` 为准。
+具体接口以 `routes.py`、`apps/agent_app/routers/`、`apps/chat_data_app/routers/`、`apps/ontology_app/routers/` 和 `apps/knowledge_app/routers/` 为准。
 
 ## 测试
 
@@ -245,6 +263,7 @@ python scripts/cleanup_shared_runtime.py --max-age-days 7 --dry-run
 cd server
 pytest apps/chat_data_app/tests
 pytest apps/ontology_app/tests
+pytest apps/knowledge_app/tests
 ```
 
 覆盖率门槛（行覆盖率要求 > 95%，当前实测约 97%；日常单文件调试直接 `pytest <文件>` 不带覆盖率参数）：

@@ -11,15 +11,16 @@ from typing import Any
 
 from fastapi import UploadFile
 
-# 多模态图片附件限制：作为 content blocks 直接进入模型消息的准入条件
-from apps.agent_app.agent_core.contracts.attachment_limits import (  # noqa: F401
-    IMAGE_EXTENSIONS,
-    MAX_IMAGES_PER_MESSAGE,
-)
 from apps.agent_app.agent_service.workspace.conversation_workspace import (
     get_conversation_created_date,
     get_workspace_total_size,
     resolve_uploads_root,
+)
+
+# 多模态图片附件限制：作为 content blocks 直接进入模型消息的准入条件
+from utils.attachment_limits import (  # noqa: F401
+    IMAGE_EXTENSIONS,
+    MAX_IMAGES_PER_MESSAGE,
 )
 
 # 上传大小与类型口径统一放在 utils.file_limits；此处保留模块级名字供旧调用方与测试复用。

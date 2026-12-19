@@ -6,14 +6,13 @@ import type {
   KnowledgeViewRecord,
 } from '../../types/knowledge'
 import { buildKnowledgeErOption } from './knowledgeErOption'
-import { buildKnowledgeFlowOption } from './knowledgeFlowOption'
 import { buildKnowledgeMindmapOption, type KnowledgeMindmapTree } from './knowledgeMindmapOption'
 
 export const KNOWLEDGE_VIEW_KIND_LABELS: Record<KnowledgeViewKind, string> = {
-  flow: '流程图',
   mindmap: '脑图',
   knowledge: '知识图谱',
   er: 'ER 图',
+  html: 'HTML 视图',
 }
 
 export interface KnowledgeViewRender {
@@ -149,11 +148,11 @@ const buildConceptGraphOption = (view: KnowledgeViewRecord): EChartsOption => {
 
 export const buildKnowledgeViewRender = (view: KnowledgeViewRecord): KnowledgeViewRender => {
   const label = KNOWLEDGE_VIEW_KIND_LABELS[view.kind] || view.kind
+  if (view.kind === 'html') {
+    return { option: {}, nodeCount: 0, edgeCount: 0, hasGraph: false, label }
+  }
   let option: EChartsOption = {}
-  if (view.kind === 'flow') {
-    const graph = asGraph(view)
-    option = buildKnowledgeFlowOption(graph.nodes, graph.edges)
-  } else if (view.kind === 'mindmap') {
+  if (view.kind === 'mindmap') {
     option = buildKnowledgeMindmapOption(buildMindmapTreeFromView(view))
   } else if (view.kind === 'er') {
     option = buildKnowledgeErOption(view)

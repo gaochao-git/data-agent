@@ -145,7 +145,7 @@ async def test_image_size_limit_reads_setting_service(monkeypatch):
     （CHAT_DATA_MAX_IMAGE_SIZE_MB）均已迁到后台配置变量表
     （services/setting_service.py，表覆盖 > env > 默认），不再走模块级常量。
     """
-    from apps.agent_app.agent_core.workspace import uploaded_file_parser as parser
+    from utils import uploaded_file_parser as parser
 
     monkeypatch.setenv("CHAT_DATA_MAX_IMAGE_SIZE_MB", "3")
     assert await parser.get_image_size_limit() == (3, 3 * 1024 * 1024)

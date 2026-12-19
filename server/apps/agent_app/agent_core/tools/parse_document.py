@@ -19,12 +19,12 @@ from apps.agent_app.agent_core.workspace.runtime import (
     ConversationWorkspaceRuntime,
     resolve_workspace_path,
 )
-from apps.agent_app.agent_core.workspace.scanned_pdf import transcribe_scanned_pdf
-from apps.agent_app.agent_core.workspace.uploaded_file_parser import (
+from utils.logger import get_logger
+from utils.scanned_pdf import transcribe_scanned_pdf
+from utils.uploaded_file_parser import (
     EmptyExtractionError,
     parse_uploaded_file_to_markdown,
 )
-from utils.logger import get_logger
 
 from .common import tool_result_payload
 

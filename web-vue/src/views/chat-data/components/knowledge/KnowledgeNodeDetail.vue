@@ -14,12 +14,11 @@ const props = defineProps({
   nodes: { type: Array as PropType<KnowledgeGraphNode[]>, default: () => [] },
   edges: { type: Array as PropType<KnowledgeGraphEdge[]>, default: () => [] },
   focusDepth: { type: Number, default: 2 },
-  viewType: { type: String as PropType<'knowledge' | 'flow' | 'mindmap'>, default: 'knowledge' },
+  viewType: { type: String as PropType<'knowledge' | 'mindmap'>, default: 'knowledge' },
   option: { type: Object as PropType<EChartsOption | undefined>, default: undefined },
   hasGraph: { type: Boolean, default: false },
   graphNodeCount: { type: Number, default: 0 },
   graphEdgeCount: { type: Number, default: 0 },
-  flowLoading: { type: Boolean, default: false },
   views: { type: Array as PropType<KnowledgeViewRecord[]>, default: () => [] },
   activeViewId: { type: String, default: '' },
   generatingView: { type: Boolean, default: false },
@@ -27,7 +26,7 @@ const props = defineProps({
   knowledgeBaseId: { type: String, default: '' },
 })
 
-const emit = defineEmits(['close', 'select-node', 'open-full', 'extract-flow', 'update:activeViewId', 'generate-view'])
+const emit = defineEmits(['close', 'select-node', 'open-full', 'update:activeViewId', 'generate-view'])
 
 const kindLabel = computed(() => {
   if (!props.node) return ''
@@ -95,12 +94,10 @@ const kindLabel = computed(() => {
         :has-graph="hasGraph"
         :graph-node-count="graphNodeCount"
         :graph-edge-count="graphEdgeCount"
-        :flow-loading="flowLoading"
         :source-raws="sourceRaws"
         :knowledge-base-id="knowledgeBaseId"
         @update:active-view-id="emit('update:activeViewId', $event)"
         @generate-view="emit('generate-view', $event)"
-        @extract-flow="emit('extract-flow')"
           @select-node="emit('select-node', $event)"
         />
       </template>

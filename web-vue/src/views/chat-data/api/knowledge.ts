@@ -2,9 +2,8 @@
 import request from '@/utils/request'
 import type { ApiResponse } from '../types/shared'
 import type { KnowledgeBase, KnowledgeConceptGraph, KnowledgeFlowExtractionResult, KnowledgeGenerationProgress, KnowledgeRawItem, KnowledgeRawOfficePreview, KnowledgeState, KnowledgeViewRecord, KnowledgeWikiCompileResult, KnowledgeWikiItem, KnowledgeWikiViewType, KnowledgeViewKind } from '../types/knowledge'
-import { CHATDATA_API_PREFIX } from './constants'
 
-const KNOWLEDGE_API_PREFIX = `${CHATDATA_API_PREFIX}/knowledge`
+const KNOWLEDGE_API_PREFIX = '/knowledge/api/chatdata/knowledge'
 
 export function getKnowledgeState(projectId: string): Promise<ApiResponse<KnowledgeState>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/state`, method: 'get', params: { knowledge_base_id: projectId } })
@@ -136,6 +135,15 @@ export function compileKnowledgeWiki(knowledgeBaseId: string, rawId: string): Pr
 
 export function extractKnowledgeFlowRelations(knowledgeBaseId: string): Promise<ApiResponse<KnowledgeFlowExtractionResult>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/extract-flow-relations`, method: 'post', params: { knowledge_base_id: knowledgeBaseId }, timeout: 900000 })
+}
+
+export function renderKnowledgeViewArchifyHtml(knowledgeBaseId: string, wikiId: string, viewId: string): Promise<ApiResponse<{ view_id: string; html: string }>> {
+  return request({
+    url: `${KNOWLEDGE_API_PREFIX}/wiki/${wikiId}/views/${viewId}/archify-html`,
+    method: 'get',
+    params: { knowledge_base_id: knowledgeBaseId },
+    timeout: 180000,
+  })
 }
 
 export function generateKnowledgeView(

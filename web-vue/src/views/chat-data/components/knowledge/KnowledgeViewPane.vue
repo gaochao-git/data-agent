@@ -4,11 +4,14 @@ import { computed, ref, watch, type PropType } from 'vue'
 import type { EChartsOption } from 'echarts'
 import type { KnowledgeGraphEdge, KnowledgeGraphNode, KnowledgeRawItem, KnowledgeViewRecord } from '../../types/knowledge'
 import KnowledgeGraphCanvas from './KnowledgeGraphCanvas.vue'
+import KnowledgeArchifyErdView from './KnowledgeArchifyErdView.vue'
+import KnowledgeHtmlView from './KnowledgeHtmlView.vue'
 import KnowledgeRawPreview from './KnowledgeRawPreview.vue'
+import { renderKnowledgeViewArchifyHtml } from '../../api/knowledge'
 import { KNOWLEDGE_VIEW_KIND_LABELS } from './knowledgeViewOption'
 
 const props = defineProps({
-  viewType: { type: String as PropType<'knowledge' | 'flow' | 'mindmap'>, default: 'knowledge' },
+  viewType: { type: String as PropType<'knowledge' | 'mindmap'>, default: 'knowledge' },
   views: { type: Array as PropType<KnowledgeViewRecord[]>, default: () => [] },
   activeViewId: { type: String, default: '' },
   generatingView: { type: Boolean, default: false },
@@ -19,17 +22,43 @@ const props = defineProps({
   hasGraph: { type: Boolean, default: false },
   graphNodeCount: { type: Number, default: 0 },
   graphEdgeCount: { type: Number, default: 0 },
-  flowLoading: { type: Boolean, default: false },
   sourceRaws: { type: Array as PropType<KnowledgeRawItem[]>, default: () => [] },
   knowledgeBaseId: { type: String, default: '' },
 })
 
-const emit = defineEmits(['select-node', 'extract-flow', 'update:activeViewId', 'generate-view'])
+const emit = defineEmits(['select-node', 'update:activeViewId', 'generate-view'])
 
 const activeView = computed(() => props.views.find(view => view.id === props.activeViewId) || null)
 const baseViewTypeLabel = computed(() => KNOWLEDGE_VIEW_KIND_LABELS[props.viewType] || '知识图谱')
 const effectiveKind = computed(() => activeView.value?.kind || props.viewType)
 const viewTypeLabel = computed(() => KNOWLEDGE_VIEW_KIND_LABELS[effectiveKind.value] || '知识图谱')
+const isHtmlView = computed(() => activeView.value?.kind === 'html')
+const isErView = computed(() => activeView.value?.kind === 'er')
+const archifyErdHtml = ref('')
+const archifyErdLoading = ref(false)
+let archifyRequestSeq = 0
+
+const loadArchifyErd = async (view: KnowledgeViewRecord | null) => {
+  const seq = ++archifyRequestSeq
+  archifyErdHtml.value = ''
+  archifyErdLoading.value = false
+  if (!view || view.kind !== 'er' || !props.knowledgeBaseId) return
+  archifyErdLoading.value = true
+  try {
+    const response = await renderKnowledgeViewArchifyHtml(props.knowledgeBaseId, view.owner_id, view.id)
+    if (seq !== archifyRequestSeq) return
+    if (response.status === 'success' && response.data?.html) archifyErdHtml.value = response.data.html
+  } catch {
+    // Archify 不可用（如服务端无 Node）时继续显示下方 ECharts ER，不影响原有能力。
+  } finally {
+    if (seq === archifyRequestSeq) archifyErdLoading.value = false
+  }
+}
+watch(
+  () => [activeView.value?.id, activeView.value?.kind, activeView.value?.updated_at, props.knowledgeBaseId],
+  () => { void loadArchifyErd(activeView.value) },
+  { immediate: true },
+)
 const erTables = computed(() => (activeView.value?.kind === 'er' ? activeView.value.data.nodes : []))
 const erTableId = ref('')
 const selectedErTable = computed(() => (
@@ -104,12 +133,22 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
       <span>AI 正在读取当前页面并生成视图，请稍候…</span>
     </div>
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-2 text-[10px] text-slate-400">
-      <span>{{ viewTypeLabel }} · {{ graphNodeCount }} 个节点 · {{ graphEdgeCount }} 条关系</span>
+      <span v-if="isHtmlView">{{ viewTypeLabel }} · AI 自定义页面</span>
+      <span v-else>{{ viewTypeLabel }} · {{ graphNodeCount }} 个节点 · {{ graphEdgeCount }} 条关系</span>
       <div class="flex items-center gap-2">
-        <button v-if="effectiveKind === 'flow'" type="button" class="rounded-md border border-sky-200 px-2 py-0.5 text-[10px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="flowLoading" data-testid="knowledge-node-detail-extract-flow" @click="emit('extract-flow')">{{ flowLoading ? '抽取中…' : hasGraph ? '重新抽取流程关系' : '抽取流程关系' }}</button>
-        <span>{{ activeView?.kind === 'er' ? '点击表节点看字段 · 滚轮缩放' : '点击节点切换中心' }}</span>
+        <span>{{ isErView ? (archifyErdHtml ? 'Archify ER 图 · 滚轮缩放' : archifyErdLoading ? '正在生成 Archify ER 图…' : '点击表节点看字段 · 滚轮缩放') : isHtmlView ? 'AI 生成的只读 HTML 视图' : '点击节点切换中心' }}</span>
       </div>
     </div>
+    <template v-if="isHtmlView">
+      <KnowledgeHtmlView v-if="activeView?.data.html" :html="activeView.data.html" />
+      <div v-else class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400">该页暂无 HTML 视图数据</div>
+    </template>
+    <template v-else>
+    <KnowledgeArchifyErdView v-if="isErView && archifyErdHtml" :html="archifyErdHtml" />
+    <div v-else-if="isErView && archifyErdLoading" class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400" role="status">
+      <i class="fa-solid fa-spinner fa-spin mr-1.5" aria-hidden="true"></i>正在生成 Archify ER 图…
+    </div>
+    <template v-else>
     <KnowledgeGraphCanvas v-if="hasGraph" :nodes="nodes" :edges="edges" :option="option" @select="handleGraphSelect" />
     <div v-else class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400">该页暂无{{ viewTypeLabel }}数据</div>
     <div v-if="activeView?.kind === 'er' && erTables.length" class="flex max-h-[45%] min-h-0 shrink-0 flex-col border-t border-[#e5d8c5] bg-[#fbf6ec] px-4 py-2.5" data-testid="knowledge-er-table-detail">
@@ -145,6 +184,8 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
         <div v-else class="text-[11px] text-[#9a846b]">该表暂无字段信息</div>
       </div>
     </div>
+    </template>
+    </template>
     </template>
     <div v-else class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="knowledge-view-source-pane">
       <div v-if="activeSource" class="min-h-0 flex-1 overflow-auto p-4">

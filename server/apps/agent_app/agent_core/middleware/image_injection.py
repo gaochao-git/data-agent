@@ -35,9 +35,9 @@ from apps.agent_app.agent_core.workspace.runtime import (
     resolve_workspace_path,
     workspace_runtime_from_state,
 )
-from apps.agent_app.agent_core.workspace.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
 from utils.logger import get_logger
 from utils.model_runtime import get_model_config
+from utils.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
 
 logger = get_logger(__name__)
 

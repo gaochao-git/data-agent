@@ -12,14 +12,14 @@ from types import SimpleNamespace
 import fitz
 import pytest
 
-from apps.agent_app.agent_core.workspace import scanned_pdf
-from apps.agent_app.agent_core.workspace.scanned_pdf import (
-    is_likely_scanned_pdf,
-    transcribe_scanned_pdf,
-)
 from apps.agent_app.agent_core.workspace.workspace_special_services import (
     WorkspaceOfficePreviewService,
     stabilize_office_preview_html,
+)
+from utils import scanned_pdf
+from utils.scanned_pdf import (
+    is_likely_scanned_pdf,
+    transcribe_scanned_pdf,
 )
 
 WORD_HTML = '<html><head></head><body><div class="page" data-page="1"></div></body></html>'

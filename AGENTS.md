@@ -7,6 +7,7 @@
 当前模块范围：
 - 后端应用：`server/apps/chat_data_app/`
 - 本体业务域：`server/apps/ontology_app/`（本体建模、治理、对象投影查询与本体内置 MCP；含 `main.py`、`daos/`、`routers/`、`services/ontology/`、本地 `services/{datasource,meta,query,sql_run}/`、`mcp/`、`tests/`）
+- 知识管理业务域：`server/apps/knowledge_app/`（独立入口 `main.py`，默认 5003；raw 资料、Wiki、LLM 编译与视图）
 - 智能体核心域：`server/apps/agent_app/`（data_agent 装配、tools/ 工具、middleware/ 中间件、workspace/ 会话工作区、prompts/ 提示词、run/ 运行时服务、skills/ 技能、context/ 上下文预算；各子包带 README）
 - 对话与 LLM/LangGraph 通用能力：`server/utils/`（`llm.py` 模型创建、`llm_json.py` 模型输出 JSON 解析、`conversation.py` 会话管理、`checkpoint.py` 检查点）
 - 上传文件服务：`server/apps/chat_data_app/services/agent_run/uploaded_file_service.py`
@@ -21,7 +22,7 @@
 ## 2. 环境搭建
 
 ### 2.1 后端
-- 入口：`server/main.py`（主应用）；`server/apps/ontology_app/main.py`（本体独立入口）
+- 入口：`server/main.py`（主应用）；`server/apps/ontology_app/main.py`（本体独立入口）；`server/apps/knowledge_app/main.py`（知识管理独立入口，5003）
 - 依赖：`server/requirements.txt`
 - 环境变量示例：`server/.env.example`
 
@@ -46,7 +47,7 @@
 - 后端导入检查：`cd server && python - <<'PY'\nimport main\nprint('backend import ok')\nPY`
 - 前端构建：`cd web-vue && npm run build-only`
 - 前端完整检查：`cd web-vue && npm run build`
-- 后端覆盖率命令：`cd server && pytest --cov=apps/chat_data_app --cov=apps/agent_app --cov=apps/ontology_app --cov-report=term-missing`（分支模式与 tests 排除由 `server/.coveragerc` 配置，branch=True）；后端条件覆盖率和行覆盖率目标为95%（多包合并口径）
+- 后端覆盖率命令：`cd server && pytest --cov=apps/chat_data_app --cov=apps/agent_app --cov=apps/ontology_app --cov=apps/knowledge_app --cov-report=term-missing`（分支模式与 tests 排除由 `server/.coveragerc` 配置，branch=True）；后端条件覆盖率和行覆盖率目标为95%（多包合并口径）
 - sonar代码复杂度要控制复杂度不能大于15，控制好for循环、if-else、except分支复杂度，已有的可以不改，新的功能代码一定要控制
 - 单个方法的参数不能大于13: `python /server/apps/chat_data_app/tests/scan_cognitive_complexity.py`
 - 复杂度权威口径是 SonarQube Cognitive Complexity（S3776），与 radon 圈复杂度不是同一度量（radon 数决策点，Sonar 按嵌套加罚），radon 全绿不代表 Sonar 达标；本地按 Sonar 口径手动扫描：`cd server && python apps/chat_data_app/tests/scan_cognitive_complexity.py`（纯标准库，支持 `--target`/`--threshold`/`--top`）

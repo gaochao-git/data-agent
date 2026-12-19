@@ -7,10 +7,10 @@
 - raw 原始资料：支持上传文章、代码、PDF、图片、Office 文档等（白名单 54 种），保存文件本体和元数据；点击目录文件后在右侧按文件类型预览：Markdown/文本、图片、PDF，docx/xlsx/pptx 走 OfficeCLI HTML 预览（`GET /knowledge/raw/{id}/office-preview`），其他格式下载；
 - raw 上传/目录导入按**能力白名单**（54 个扩展名）：`knowledge_wiki_compiler.RAW_UPLOAD_EXTENSIONS` = 可编译的文本/代码/文档/图片 + 预览专用 `.css/.svg`；前端 `accept` 与过滤使用同一集合，后端 `create_raw_from_file` 也会拒绝白名单外类型（压缩包、音视频、旧版 Office、epub 不再接收）。目录扫描还跳过隐藏路径（`.` 开头）、`node_modules`/`__pycache__`/`venv`/`dist`/`build`/`target`/`__MACOSX`、`Thumbs.db`/`desktop.ini`、`~$*` 和超过 50MB 的文件；只影响跳过的文件，不删除已有 raw。
 - Wiki 页面创建/编辑：草稿、审核通过状态、绑定 raw 来源、`[[另一个 Wiki 标题]]` 双向关联；
-- 目录级引用/双链图：点击原始资料/Wiki 目录时用 ECharts 展示节点与关系，不作为单独一级导航；脑图、流程图只在文件详情内部；
+- 目录级引用/双链图：点击原始资料/Wiki 目录时用 ECharts 展示节点与关系，不作为单独一级导航；脑图只在文件详情内部；
 
 知识库独立于项目，按多个知识库管理；每个知识库存放在 `CHAT_DATA_HOME/knowledge/bases/<knowledge_base_id>/` 下：`raw/manifest.json`、`raw/files/` 和 `wiki/*.md`。Wiki 是 Markdown 文件并带 frontmatter，图谱不单独持久化，始终由 Wiki 与 raw 资料派生。
-接口前缀为 `/api/chatdata/knowledge`；知识库列表/创建接口为 `/knowledge/bases`，其余接口必须带 `knowledge_base_id`，前端 API 客户端在 `api/knowledge.ts`。
+接口前缀为 `/api/chatdata/knowledge`（独立 knowledge_app，5003；开发环境前端经 `/dev-api/knowledge` 代理）；知识库列表/创建接口为 `/knowledge/bases`，其余接口必须带 `knowledge_base_id`，前端 API 客户端在 `api/knowledge.ts`。
 
 ## 按类型抽取 adapter（knowledge_source_adapters.py）
 
@@ -67,56 +67,48 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
 - 生成接口返回 `created / updated / unchanged / skipped / generated` 与最新 `state`；最近一次
   统计写入知识库根目录的 `.generation.json`；`stats.pending_update_count` 表示待处理更新数量。
 
-## 流程图关系与 step 节点（第二版）
+## 流程图视图已下线
 
-- `POST /knowledge/wiki/extract-flow-relations` 从当前 Wiki 文本让 LLM 抽流程关系；只接受
-  `next / condition / approval`，每条必须带原文 evidence，source/target 必须是现有 Wiki 标题
-  或 Wiki 内的 H2–H4 章节标题；校验后写入 `wiki/graph-relations.json`，替换旧关系
-- 章节标题会作为 `type=step`、`wiki_type=flow_step` 的节点合并进 `state.graph`；节点带
-  `wiki_id` 所属 Wiki，可在节点详情文本页打开所属 Wiki 正文
-- 节点详情（Wiki 的 `view_type=flow`）只显示本页 step 的流程子图，自动按拓扑分层从左到右排版，
-  箭头按 relation 着色/线型区分，tooltip 显示 evidence；空态提供「抽取流程关系」按钮。
-  目录级没有流程图页签，也不再展示 step 节点
-- 流程图等待 LLM 抽取；本版目前从 test 库抽到 20 条 next、28 个 step 节点（condition/approval
-  暂无）；流程关系属于 LLM 推断，需要后续审核/编辑与版本化
+- UI 不再提供 flow view_type、flow AI 视图、抽取流程关系按钮
+- `VIEW_KINDS` 不再包含 flow；显式请求流程图会返回“流程图视图已下线”
+- 旧 `view_type=flow` 读取时降级为 knowledge；旧 flow view 不再在右栏展示（历史文件不自动删除）
+- 内部 flow 关系与 step 节点兼容代码保留，但无 UI 入口
 
 ## 每篇 Wiki 的多视图（独立 JSON 数据）
 
 - 每篇 Wiki 可以有 0..N 份视图：`views/<view-id>.json`，每份独立，不写进 md 正文
-- view record 字段：`id / owner_type=wiki / owner_id / kind(flow|mindmap|knowledge) / title / summary /
-  status=draft / origin=llm / instruction / created_at / updated_at / data{nodes,edges}`
-- `state.views` 返回所有有效视图；节点详情右栏顶部可切换 page-local 推荐视图（flow/mindmap）
+- view record 字段：`id / owner_type=wiki / owner_id / kind(mindmap|knowledge|er|html) / title / summary /
+  status=draft / origin=llm / instruction / created_at / updated_at / data{nodes,edges}`；html 的 data 为 `{nodes:[],edges:[],html}`
+- `state.views` 返回所有有效视图；节点详情右栏顶部可切换 page-local 推荐视图（mindmap）
   和已生成的每个 AI 视图，每份都有自己的 option/count；左侧正文始终同时可见
 - `POST /knowledge/wiki/{wiki_id}/views/generate`，body `{instruction, kind?}`：
   读取该 Wiki，由 LLM 根据用户对话要求选 kind 并返回统一的 nodes/edges JSON；
-  服务端校验节点/边/关系/evidence 后写入新 view。`kind=flow` 只允许 next/condition/approval，
-  `kind=mindmap` 用 parent_of，`kind=knowledge` 用语义关系
+  服务端校验节点/边/关系/evidence 后写入新 view。
+  `kind=mindmap` 用 parent_of，`kind=knowledge` 用语义关系，`kind=er` 用表/列/外键
+- `kind=html`：LLM 输出静态 HTML 片段（最多 200k 字符，禁止 script/iframe/form/事件属性/外部资源）；
+  前端用 sandbox iframe（sandbox=""）+ CSP 渲染，不进入主 DOM；适合场景报告/对照表/时间线等自由排版
 - 当前单个 `view_type` 仍保留为「推荐视图」兜底；`state.views` 中已保存视图才是多视图数据
 - 真实样例：`数据库运维管理平台体系` 生成了 `view-e19790c17059`（脑图，20 节点 / 19 边）
 
 ## 每篇 Wiki 的 view_type（子图渲染入口）
 
-- Wiki frontmatter 新增 `view_type`：`knowledge`（默认）/ `flow` / `mindmap`；编辑表单的「图谱类型」可改，随 Wiki 保存提交
+- Wiki frontmatter `view_type`：`knowledge`（默认）/ `mindmap`；编辑表单的「图谱类型」可改，随 Wiki 保存提交
 - **节点详情是双栏笔记**：左侧始终显示 Wiki 正文 / raw 文本，右侧显示当前视图（可独立滚动）；
   不再用图谱/文本 tab 切换。推荐视图按 `view_type` 兜底，已生成的多视图在右栏顶部切换：
 - Wiki 引用了 raw 时，右栏顶部增加 **「视图 | 原文」Tab**：原文按 `source_ids` 显示 raw 预览（PDF/Office/图片/文本），多个 source 用下拉切换；无 source 时不显示 Tab
-  - `flow` → 本页 step 节点之间的 next/condition/approval 流程图（按 `wiki_id` 过滤，不再显示全局 2 跳）
   - `mindmap` → 当前 Wiki 正文 H1–H6 标题大纲生成的页内脑图（忽略代码块中的 #）
   - `knowledge` / 未设置 → 当前节点 2 跳知识关系图
-- 目录级不提供视图切换；目录永远是引用/双链。flow/mindmap/knowledge 只在文件节点详情里按 view_type 展示
-- 当前样例：「智能运维底座建设」「信创数据库选型与测评」=`flow`，「团队能力转型与行业输出」=`mindmap`，其余默认 knowledge
+- 目录级不提供视图切换；目录永远是引用/双链。mindmap/knowledge 只在文件节点详情里按 view_type 展示
 
 ## Graph-LLM-Wiki：目录引用/双链与文件内部视图
 
 - 图谱边除显示用 `label` 外，带机器可读 `relation`：引用来源=`cites`，Wiki 双链=`links`，
-  流程关系=`next/condition/approval`
 - **目录级只有一张图：引用/双链。** 节点是 Wiki 词条与 raw 原始资料，边只有 cites/links；
-  流程 step 节点与 next 边不会出现在目录图里
 - 点目录图节点 → 节点详情；关闭详情保留当前节点的 2 跳引用/双链子图并可返回全局。
   图谱节点附加 `wiki_type / group / summary`，step 节点带 `wiki_id`
-- **文件内部按 `view_type` 显示**：`flow` → 本页流程图；`mindmap` → 本页正文标题大纲脑图；
+- **文件内部按 `view_type` 显示**：`mindmap` → 本页正文标题大纲脑图；
   `knowledge` / 未设置 → 仅显示该页已生成的 knowledge view；没有则为空态（不再用跨文档 2 跳图）
-- 目录级不提供引用/双链、脑图、流程图、Graphify 概念图之类的视图切换
+- 目录级不提供引用/双链、脑图、Graphify 概念图之类的视图切换
 - `GET /knowledge/concept-graph` 接口与 concept option builder 仍保留，但目录级没有 Graphify 概念图入口
 
 ## 目录级引用/双链图谱
@@ -151,8 +143,13 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
   `data.edges` 是表间关系 → `{source,target,relation,source_columns,target_columns,evidence}`，relation 用
   `one_to_one / one_to_many / many_to_one / many_to_many / references`
 - 生成说“生成ER图 / 实体关系图”即可走 ER prompt；只基于当前 Wiki 的 SQL/表结构内容
-- 大量表：上限 200 表 / 400 关系 / 每表 80 列；图默认只画「表名 + 字段数」表级总览，
+- 大量表：上限 200 表 / 400 关系 / 每表 80 列；旧 ECharts 兜底图只画「表名 + 字段数」表级总览，
   点击表节点或右上 select 看字段（列名/类型/PK/可空/说明）；>40 张表自动切圆形布局，避免力导向过重
+- **Archify ERD 渲染（默认）**：激活 ER 视图时 `GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`
+  把 view 转成 Archify ERD JSON（`columns→attributes`，PK/FK/`references`，关系 cardinality/optional），
+  服务端 Node 18+ 运行 `vendor/archify/renderers/erd/render-erd.mjs`，返独立 HTML；前端 `KnowledgeArchifyErdView`
+  用 `iframe srcdoc sandbox="allow-scripts"` 展示（无 same-origin）。后端无 Node / 转换失败时自动回退 ECharts ER，
+  旧字段表保留。相关：`services/archify_erd.py`、`vendor/archify/`
 - 相关：`knowledgeErOption.ts`、`knowledgeViewOption.ts`、`KnowledgeViewPane.vue` 的 `knowledge-er-table-detail`
 
 

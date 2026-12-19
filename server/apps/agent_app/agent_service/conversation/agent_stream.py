@@ -116,7 +116,6 @@ from apps.agent_app.agent_core.streaming.tool_stream_progress import (
     _format_sse,
 )
 from apps.agent_app.agent_core.workspace.runtime import is_system_result_workspace_path, resolve_workspace_path
-from apps.agent_app.agent_core.workspace.uploaded_file_parser import get_image_size_limit
 from apps.agent_app.agent_core.workspace.workspace_path_policy import USER_DATA_VIRTUAL_ROOT, WORKSPACE_PATH_POLICY
 from apps.agent_app.agent_service.conversation import conversation_service
 
@@ -186,6 +185,7 @@ from utils.alarm import emit_llm_connection_alarm_if_needed, emit_llm_first_toke
 from utils.logger import get_logger
 from utils.runtime_settings import get_runtime_setting
 from utils.tool_call_markup import sanitize_message_payload
+from utils.uploaded_file_parser import get_image_size_limit
 from utils.workspace_system_paths import project_virtual_root
 
 logger = get_logger(__name__)

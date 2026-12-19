@@ -17,7 +17,6 @@ import {
   deleteKnowledgeRawDirectory,
   deleteKnowledgeWiki,
   deleteKnowledgeWikiGroup,
-  extractKnowledgeFlowRelations,
   generateKnowledgeView,
   generateKnowledgeWiki,
   getKnowledgeGenerationProgress,
@@ -38,7 +37,7 @@ import KnowledgeNodeDetail from './KnowledgeNodeDetail.vue'
 import KnowledgeRawPreview from './KnowledgeRawPreview.vue'
 import KnowledgeNoteSpread from './KnowledgeNoteSpread.vue'
 import KnowledgeViewPane from './KnowledgeViewPane.vue'
-import { buildKnowledgeFlowOption, isFlowRelation, selectKnowledgeFlowGraph } from './knowledgeFlowOption'
+import { isFlowRelation } from './knowledgeFlowOption'
 import { buildKnowledgeMindmapOption, buildWikiContentMindmapTree, countKnowledgeMindmapNodes } from './knowledgeMindmapOption'
 import { buildKnowledgeViewRender } from './knowledgeViewOption'
 import { linkifyWikiMentions, parseWikiLinkHref } from '../../utils/wikiLinks'
@@ -153,15 +152,12 @@ const nodeDetailViews = computed<KnowledgeViewRecord[]>(() => {
   const wiki = detailWiki.value
   if (!wiki) return []
   return (state.value.views ?? [])
-    .filter(view => view.owner_id === wiki.id)
+    .filter(view => view.owner_id === wiki.id && String(view.kind) !== 'flow')
     .sort((left, right) => right.created_at.localeCompare(left.created_at))
 })
 const nodeDetailHasRecommendedView = computed(() => {
-  const node = nodeDetailNode.value
-  if (node?.type === 'step') return true
-  if (node?.type === 'raw') return false
-  const viewType = detailWiki.value?.view_type
-  return viewType === 'flow' || viewType === 'mindmap'
+  if (nodeDetailNode.value?.type === 'raw') return false
+  return detailWiki.value?.view_type === 'mindmap'
 })
 const nodeDetailActiveView = computed(() => {
   const selectedView = nodeDetailViews.value.find(view => view.id === nodeDetailViewId.value)
@@ -172,39 +168,18 @@ const nodeDetailActiveViewId = computed(() => nodeDetailActiveView.value?.id || 
 const nodeDetailViewRender = computed(() => (
   nodeDetailActiveView.value ? buildKnowledgeViewRender(nodeDetailActiveView.value) : null
 ))
-const nodeDetailViewType = computed<'knowledge' | 'flow' | 'mindmap'>(() => {
-  const node = nodeDetailNode.value
-  if (node?.type === 'step') return 'flow'
-  if (node?.type === 'raw') return 'knowledge'
+const nodeDetailViewType = computed<'knowledge' | 'mindmap'>(() => {
   const value = detailWiki.value?.view_type
-  return value === 'flow' || value === 'mindmap' ? value : 'knowledge'
-})
-const nodeDetailFlowGraph = computed<KnowledgeState['graph'] | null>(() => {
-  if (nodeDetailViewType.value !== 'flow' || !detailWiki.value) return null
-  const flow = selectKnowledgeFlowGraph(state.value.graph.nodes, state.value.graph.edges)
-  const nodeMap = new Map(flow.nodes.map(node => [node.id, node]))
-  const wikiId = detailWiki.value.id
-  const edges = flow.edges.filter(edge => (
-    nodeMap.get(edge.source)?.wiki_id === wikiId && nodeMap.get(edge.target)?.wiki_id === wikiId
-  ))
-  const ids = new Set(edges.flatMap(edge => [edge.source, edge.target]))
-  return { nodes: flow.nodes.filter(node => ids.has(node.id)), edges }
+  return value === 'mindmap' ? 'mindmap' : 'knowledge'
 })
 const nodeDetailMindmapTree = computed(() => (
   nodeDetailViewType.value === 'mindmap' && detailWiki.value
     ? buildWikiContentMindmapTree(detailWiki.value)
     : null
 ))
-const nodeDetailGraphData = computed<KnowledgeState['graph']>(() => {
-  if (nodeDetailViewRender.value) return { nodes: [], edges: [] }
-  if (nodeDetailViewType.value === 'flow') return nodeDetailFlowGraph.value ?? { nodes: [], edges: [] }
-  return { nodes: [], edges: [] }
-})
+const nodeDetailGraphData = computed<KnowledgeState['graph']>(() => ({ nodes: [], edges: [] }))
 const nodeDetailGraphOption = computed(() => {
   if (nodeDetailViewRender.value) return nodeDetailViewRender.value.option
-  if (nodeDetailViewType.value === 'flow') {
-    return buildKnowledgeFlowOption(nodeDetailGraphData.value.nodes, nodeDetailGraphData.value.edges)
-  }
   if (nodeDetailViewType.value === 'mindmap') return buildKnowledgeMindmapOption(nodeDetailMindmapTree.value)
   return undefined
 })
@@ -225,7 +200,6 @@ const nodeDetailGraphEdgeCount = computed(() => (
 const nodeDetailGraphHasData = computed(() => {
   if (nodeDetailViewRender.value) return nodeDetailViewRender.value.hasGraph
   if (nodeDetailViewType.value === 'mindmap') return nodeDetailGraphNodeCount.value > 1
-  if (nodeDetailViewType.value === 'flow') return nodeDetailGraphData.value.edges.length > 0
   return nodeDetailGraphData.value.nodes.length > 0
 })
 
@@ -264,12 +238,11 @@ const batchCompileDone = ref(0)
 const batchCompileCurrent = ref('')
 const batchCompileMessage = ref('')
 
-const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '', view_type: 'knowledge' as 'knowledge' | 'flow' | 'mindmap' })
+const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '', view_type: 'knowledge' as 'knowledge' | 'mindmap' })
 const editingWikiId = ref<string | null>(null)
 const showWikiEditor = ref(false)
 const savingWiki = ref(false)
 const generatingWiki = ref(false)
-const extractingFlow = ref(false)
 const generatingSeconds = ref(0)
 const generatingStage = ref('')
 const generatingLogs = ref('')
@@ -773,26 +746,9 @@ const editWiki = (wiki: KnowledgeWikiItem) => {
     source_ids: [...wiki.source_ids],
     status: wiki.status,
     group: wiki.group || '',
-    view_type: wiki.view_type || 'knowledge',
+    view_type: wiki.view_type === 'mindmap' ? 'mindmap' : 'knowledge',
   }
   showWikiEditor.value = true
-}
-
-const extractFlowRelations = async () => {
-  if (!selectedKnowledgeBaseId.value || extractingFlow.value) return
-  const baseId = selectedKnowledgeBaseId.value
-  extractingFlow.value = true
-  try {
-    const response = await extractKnowledgeFlowRelations(baseId)
-    if (response.status !== 'success') throw new Error(response.msg || '抽取流程关系失败')
-    if (selectedKnowledgeBaseId.value === baseId) await loadState()
-    if (response.data.created) ElMessage.success(`已抽取 ${response.data.created} 条流程关系`)
-    else ElMessage.info('未抽取到有充分证据的流程关系')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '抽取流程关系失败')
-  } finally {
-    extractingFlow.value = false
-  }
 }
 
 const generateViewForSelectedWiki = async (instruction: string) => {
@@ -2021,7 +1977,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-raw-content">
-              <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :flow-loading="extractingFlow" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @extract-flow="extractFlowRelations" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
+              <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
               <section v-else-if="selectedRaw" class="rounded-xl border border-slate-200 bg-white p-4" data-testid="knowledge-raw-detail">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
@@ -2050,7 +2006,7 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="activeSection === 'wiki'">
-            <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :flow-loading="extractingFlow" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @extract-flow="extractFlowRelations" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
+            <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
             <div v-else class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-wiki-browser">
 
               <section class="flex min-h-0 min-w-0 flex-1 flex-col" :class="showWikiEditor ? 'rounded-xl border border-slate-200 bg-white p-4' : ''" data-testid="knowledge-wiki-detail">
@@ -2064,7 +2020,6 @@ onBeforeUnmount(() => {
                     <span class="shrink-0">图谱类型</span>
                     <select v-model="wikiForm.view_type" class="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 outline-none focus:border-sky-300" aria-label="Wiki 图谱类型" data-testid="knowledge-wiki-view-type">
                       <option value="knowledge">知识图谱</option>
-                      <option value="flow">流程图</option>
                       <option value="mindmap">脑图</option>
                     </select>
                   </label>
@@ -2125,12 +2080,12 @@ onBeforeUnmount(() => {
                         :has-graph="nodeDetailGraphHasData"
                         :graph-node-count="nodeDetailGraphNodeCount"
                         :graph-edge-count="nodeDetailGraphEdgeCount"
-                        :flow-loading="extractingFlow"
+                       
                         :source-raws="selectedWikiSourceRaws"
                         :knowledge-base-id="selectedKnowledgeBaseId"
                         @update:active-view-id="nodeDetailViewId = $event"
                         @generate-view="generateViewForSelectedWiki"
-                        @extract-flow="extractFlowRelations"
+                       
                           @select-node="openGraphNode"
                       />
                     </template>

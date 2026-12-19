@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from apps.agent_app.agent_core.workspace import uploaded_file_parser as ufp
 from apps.agent_app.agent_service import uploaded_file_service as ufs
 from apps.agent_app.agent_service.daos.uploaded_file_dao import UploadedFileDao
 from apps.agent_app.routers.runtime import uploaded_files as uploaded_files_routes
 from utils import upload_storage_crypto as crypto
+from utils import uploaded_file_parser as ufp
 from utils.error_codes import ErrorCode
 
 
