@@ -10,7 +10,7 @@
 - 目录级引用/双链图：点击原始资料/Wiki 目录时用 ECharts 展示节点与关系，不作为单独一级导航；脑图只在文件详情内部；
 
 知识库独立于项目，按多个知识库管理；每个知识库存放在 `CHAT_DATA_HOME/knowledge/bases/<knowledge_base_id>/` 下：`raw/manifest.json`、`raw/files/` 和 `wiki/*.md`。Wiki 是 Markdown 文件并带 frontmatter，图谱不单独持久化，始终由 Wiki 与 raw 资料派生。
-接口前缀为 `/api/chatdata/knowledge`（独立 knowledge_app，5003；开发环境前端经 `/dev-api/knowledge` 代理）；知识库列表/创建接口为 `/knowledge/bases`，其余接口必须带 `knowledge_base_id`，前端 API 客户端在 `api/knowledge.ts`。
+接口前缀为 `/api/chatdata/knowledge`，随主应用提供；前端 API 前缀为 `/agents/api/chatdata/knowledge`（经现有 `/dev-api/agents` 代理）；知识库列表/创建接口为 `/knowledge/bases`，其余接口必须带 `knowledge_base_id`，前端 API 客户端在 `api/knowledge.ts`。
 
 ## 按类型抽取 adapter（knowledge_source_adapters.py）
 

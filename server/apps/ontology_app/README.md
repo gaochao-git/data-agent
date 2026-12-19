@@ -1,15 +1,13 @@
 # ontology_app
 
 本体（Ontology）业务域：本体建模、治理、对象投影查询与本体内置 MCP 入口。
-本应用由 `chat_data_app` 中本体相关文件迁移而来，文件相对层级保持不变；为保证未来可独立运行，
-数据源、全局枚举与查询运行时也已复制到本应用内，不再依赖 `chat_data_app`。
+本应用由 `chat_data_app` 中本体相关文件迁移而来，文件相对层级保持不变；数据源、全局枚举与查询运行时
+使用域内本地副本，生产代码不依赖 `chat_data_app`。本体 API 与 MCP 由主应用统一加载。
 
 ## 目录
 
 ```text
 ontology_app/
-├── main.py                              # 本体独立服务入口（不加载 agent/chat_data）
-├── routes.py                            # 独立服务 API 聚合（/api/chatdata + service token）
 ├── daos/
 │   ├── ontology_dao.py                  # 本体 5 张表的 DAO
 │   ├── datasource_dao.py                # 本地数据源 DAO（副本）
@@ -18,7 +16,7 @@ ontology_app/
 ├── routers/
 │   ├── ontology_admin.py                # /admin/meta/ontology/** 治理接口
 │   ├── ontology_modeling_admin.py       # 本体建模 zip 预览/应用
-│   └── dependencies.py                  # 本体独立路由的 service token 依赖
+│   └── dependencies.py                  # 本体路由的 service token 依赖
 ├── services/
 │   ├── ontology/                        # 本体建模、校验、对象投影与查询模式
 │   ├── datasource/                      # 本地数据源实现（副本）
@@ -36,11 +34,9 @@ ontology_app/
 
 ## 装配入口
 
-- 当前主应用：`server/routes.py` 导入并注册两个本体 router；`server/main.py`
+- 唯一入口：`server/routes.py` 导入并注册两个本体 router；`server/main.py`
   挂载 `mcp_lifespan` / `mount_mcp_servers`，并保留 `OntologyModelingBodyLimitMiddleware`。
-- 独立应用：`apps.ontology_app.main:app` 只挂本体 API 与两个 MCP，使用
-  `routes.py`、本体自己的 session/token 依赖与本地运行时，不调用
-  `bootstrap.initialize_chat_data_app()`，也不加载 `agent_app`。
+- 本体不再提供独立服务入口；API 与 MCP 随主应用（默认 5001）统一提供。
 - 本体表 ORM 与 DDL 仍在 `server/utils/models.py`、`server/utils/schema.py`；
   本体管理请求模型、`ontology_query` 入参契约和查询运行时请求模型在
   `apps/ontology_app/schema.py`。
@@ -57,35 +53,13 @@ ontology_app/
   `utils.models`、`utils.schema`、`utils.logger`、`utils.database` 等。
 
 数据源、全局枚举与查询执行目前在 `chat_data_app` 和 `ontology_app` 各有一份实现，各自直接
-使用共享数据库表；允许冗余，以保证两个应用并行存在且本体可独立启动。这些能力归各业务域自己
+使用共享数据库表；允许冗余，以保持本体域与 ChatData 解耦、不反向依赖。这些能力归各业务域自己
 所有，不向 `utils` 导出全局 provider。
 本体测试仍复用 `chat_data_app/tests` 下的共享测试 conftest（仅测试依赖）。
 
-数据源后台管理接口（数据源列表/表结构/列字典读写/字典生成）和查询历史/收藏等管理能力
-尚未复制到独立入口，作为第二阶段处理；在此之前，本体管理页的数据源相关请求仍可由
-`chat_data_app` 提供。
+## 运行方式
 
-## 独立运行
-
-在 `server/` 目录下：
-
-```bash
-PORT=5002 python -m apps.ontology_app.main
-```
-
-生产环境：
-
-```bash
-cd server
-PORT=5002 gunicorn apps.ontology_app.main:app -c gunicorn.conf.py
-```
-
-默认端口沿用 `PORT`（缺省 `5001`）；与主应用同时运行时必须使用不同端口。
-独立入口的 `/health` 和 `/ready` 只检查本体服务与业务数据库。
-
-独立入口会把 `APIAccessLogMiddleware` 的结构化访问日志同时镜像到进程输出；
-用 `python -m apps.ontology_app.main` 启动时可直接 tail 每次请求的 method/path/status，
-共享访问日志文件仍写入 `server/logs/data-agent_acc.log`。
+本体 API 与 MCP 随主应用 `server/main.py` 统一启动，不再提供独立端口或独立服务入口。
 
 ## 测试
 

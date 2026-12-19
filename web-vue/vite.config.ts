@@ -6,7 +6,6 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 
 const baseUrl = 'http://127.0.0.1:8080' // 后端接口
 const agentUrl = 'http://127.0.0.1:5001' // AI Agent 后端接口
-const knowledgeUrl = 'http://127.0.0.1:5003' // 知识管理独立后端接口
 
 function buildAgentProxyHeaders(env: Record<string, string>) {
   const headers: Record<string, string> = {}
@@ -46,13 +45,6 @@ export default defineConfig(({ mode }) => {
           rewrite: (path) => path.replace(/^\/dev-api\/agents/, ''),
           //内网配
           //rewrite: (path) => path.replace(/^\/dev-api/, ''),
-        },
-        // 知识管理独立后端
-        '/dev-api/knowledge': {
-          target: env.VITE_API_BASE_URL_KNOWLEDGE || knowledgeUrl,
-          changeOrigin: true,
-          headers: agentProxyHeaders,
-          rewrite: (path) => path.replace(/^\/dev-api\/knowledge/, ''),
         },
         // 业务后端
         '/dev-api': {

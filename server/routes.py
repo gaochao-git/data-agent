@@ -24,6 +24,7 @@ from apps.chat_data_app.routers.query_favorites import router as query_favorites
 from apps.chat_data_app.routers.query_history import router as query_history_router
 from apps.chat_data_app.routers.semantic_config import router as semantic_config_router
 from apps.chat_data_app.routers.setting_admin import router as setting_admin_router
+from apps.knowledge_app.routers.knowledge import router as knowledge_router
 from apps.ontology_app.routers.ontology_admin import router as ontology_admin_router
 from apps.ontology_app.routers.ontology_modeling_admin import router as ontology_modeling_admin_router
 from utils.logger import get_logger
@@ -58,3 +59,4 @@ router.include_router(meta_admin_router)
 router.include_router(model_admin_router)
 router.include_router(ontology_admin_router)
 router.include_router(ontology_modeling_admin_router)
+router.include_router(knowledge_router)

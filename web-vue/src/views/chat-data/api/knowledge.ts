@@ -3,7 +3,9 @@ import request from '@/utils/request'
 import type { ApiResponse } from '../types/shared'
 import type { KnowledgeBase, KnowledgeConceptGraph, KnowledgeFlowExtractionResult, KnowledgeGenerationProgress, KnowledgeRawItem, KnowledgeRawOfficePreview, KnowledgeState, KnowledgeViewRecord, KnowledgeWikiCompileResult, KnowledgeWikiItem, KnowledgeWikiViewType, KnowledgeViewKind } from '../types/knowledge'
 
-const KNOWLEDGE_API_PREFIX = '/knowledge/api/chatdata/knowledge'
+import { CHATDATA_API_PREFIX } from './constants'
+
+const KNOWLEDGE_API_PREFIX = `${CHATDATA_API_PREFIX}/knowledge`
 
 export function getKnowledgeState(projectId: string): Promise<ApiResponse<KnowledgeState>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/state`, method: 'get', params: { knowledge_base_id: projectId } })

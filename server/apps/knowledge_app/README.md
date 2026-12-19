@@ -1,30 +1,26 @@
 # knowledge_app
 
-独立的知识管理后端服务：多个知识库的 raw 原始资料、Markdown Wiki、审核、LLM 编译与派生视图。
+知识管理业务模块：多个知识库的 raw 原始资料、Markdown Wiki、审核、LLM 编译与派生视图。
 
-入口：`apps.knowledge_app.main:app`，默认端口 `5003`。不挂载 Agent 会话、ChatData 查询、本体建模或 MCP；不依赖 `agent_app` / `chat_data_app` 的业务路由。
+随主应用 `server/main.py` 同一进程运行，路由通过 `server/routes.py` 以 `/api/chatdata/knowledge/**` 挂载；不再提供独立服务入口或独立端口。
 
 ## 启动
 
+只需启动主应用：
+
 ```bash
 cd server
-PORT=5003 python -m apps.knowledge_app.main
+python main.py
 # 生产
-PORT=5003 gunicorn apps.knowledge_app.main:app -c gunicorn.conf.py
+PORT=5001 gunicorn main:app -c gunicorn.conf.py
 ```
 
-前端通过 `/dev-api/knowledge` 代理到本服务，实际 HTTP 前缀仍为 `/api/chatdata/knowledge`：
-
-```text
-VITE_API_BASE_URL_KNOWLEDGE=http://127.0.0.1:5003
-```
+前端使用主应用 ChatData 前缀 `/agents/api/chatdata/knowledge`（经现有 `/dev-api/agents` 代理到主应用），不再需要知识管理独立代理。
 
 ## 目录
 
 ```text
 apps/knowledge_app/
-├── main.py                         # 独立 FastAPI 入口（lifespan/health/ready）
-├── routes.py                       # service-token 依赖 + /api/chatdata 路由聚合
 ├── routers/knowledge.py            # knowledge HTTP 路由
 ├── services/
 │   ├── knowledge_service.py        # 知识库/raw/Wiki 文件存储与编排
@@ -43,7 +39,7 @@ apps/knowledge_app/
 
 - 业务代码只依赖 `server/utils/` 和本 app 内模块，不 import `agent_app` / `chat_data_app`。
 - 文档解析（markitdown / PDF 扫描转写）位于公共的 `utils/uploaded_file_parser.py`、`utils/scanned_pdf.py`。
-- `main.py` 是组合根：通过 `utils.model_runtime` / `utils.runtime_settings` 注册共享模型注册表与运行期配置适配器，并在启动时预热模型注册表；服务层不直接 import 适配器所在 app。
+- 不再有独立组合根；模型注册表与运行期配置由主应用组合根 `server/bootstrap.py` 统一注册。
 - 数据仍使用现有 `CHAT_DATA_HOME` 下的知识库目录结构，无需迁移。
 - Wiki 目录支持多级路径：`wiki.group` / `wiki_directories` 用 `/` 分隔；创建子目录要求父目录存在，rename/delete 递归处理子树
 - 原始资料目录：`raw_directories` 持久化空目录；`POST /knowledge/raw/directories` 建目录、`POST /knowledge/raw/{raw_id}/move` 移文件、`POST /knowledge/raw/directories/move` 移目录；rename/delete 递归处理目录与文件路径
@@ -53,7 +49,7 @@ apps/knowledge_app/
 - ER / architecture / workflow 视图默认用 vendored Archify 生成独立 HTML（`GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`）；
   architecture 用 schema_version=1 + auto layout，workflow 用 schema_version=2 + auto layout；两种结构化数据在生成时经 Archify JSON schema 校验并设数量上限。
   运行期需要 Node.js 18+。没有 Node 或渲染失败时回退。
-- 主应用 `server/routes.py` 不再挂载 knowledge router。
+- 主应用 `server/routes.py` 已挂载 knowledge router，和其他业务共用同一进程与 HTTP 入口。
 
 ## 测试
 
