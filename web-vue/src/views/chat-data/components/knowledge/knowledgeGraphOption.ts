@@ -22,7 +22,7 @@ const graphTooltip = (params: unknown): string => {
   if (!param) return ''
   const item = param.data ?? param
   if (param.dataType === 'edge') return String(item.name || '')
-  const typeName = item.nodeType === 'wiki' ? 'Wiki 词条' : '原始资料'
+  const typeName = item.nodeType === 'wiki' ? 'Wiki 词条' : item.nodeType === 'step' ? '流程步骤' : '原始资料'
   return `${item.displayName || item.name || ''}<br/>${typeName} · 连接 ${item.degree ?? 0}`
 }
 
@@ -32,6 +32,12 @@ export const buildKnowledgeGraphOption = (
 ): EChartsOption => {
   if (!nodes.length) return {}
   const nodeIds = new Set(nodes.map(node => node.id))
+  const hasStep = nodes.some(node => node.type === 'step')
+  const categoryNames = hasStep ? [...CATEGORY_NAMES, '流程步骤'] : CATEGORY_NAMES
+  const categories = categoryNames.map((name, index) => ({
+    name,
+    itemStyle: { color: index === 0 ? '#0ea5e9' : index === 1 ? '#94a3b8' : '#7c3aed' },
+  }))
   const data = nodes.map(node => {
     const reviewed = node.type === 'wiki' && node.status === 'reviewed'
     return {
@@ -39,7 +45,7 @@ export const buildKnowledgeGraphOption = (
       displayName: node.label,
       nodeType: node.type,
       degree: node.degree,
-      category: node.type === 'wiki' ? 0 : 1,
+      category: node.type === 'wiki' ? 0 : node.type === 'raw' ? 1 : 2,
       symbolSize: Math.min(56, 16 + Math.sqrt(Math.max(0, node.degree)) * 10),
       itemStyle: reviewed ? { borderColor: '#10b981', borderWidth: 2.5 } : undefined,
       label: { show: true },
@@ -65,7 +71,7 @@ export const buildKnowledgeGraphOption = (
     },
     legend: [
       {
-        data: CATEGORY_NAMES,
+        data: categoryNames,
         top: 10,
         right: 14,
         itemWidth: 10,
@@ -80,10 +86,7 @@ export const buildKnowledgeGraphOption = (
         roam: true,
         draggable: true,
         zoom: 0.92,
-        categories: [
-          { name: CATEGORY_NAMES[0], itemStyle: { color: '#0ea5e9' } },
-          { name: CATEGORY_NAMES[1], itemStyle: { color: '#94a3b8' } },
-        ],
+        categories,
         data,
         links,
         label: {

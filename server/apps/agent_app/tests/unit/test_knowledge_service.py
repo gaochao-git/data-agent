@@ -23,6 +23,13 @@ def _service(tmp_path, monkeypatch, name: str = "demo") -> tuple[KnowledgeServic
     return KnowledgeService(base["id"]), base
 
 
+def test_create_raw_from_file_rejects_unsupported_extension(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    with pytest.raises(KnowledgeValidationError, match="暂不支持该文件类型"):
+        service.create_raw_from_file(filename="归档.zip", mime_type="application/zip", content=b"PK")
+    assert service.get_state()["raw"] == []
+
+
 def test_build_knowledge_graph_derives_citations_and_wikilinks() -> None:
     raw = [{"id": "raw-1", "title": "原始资料 A"}]
     wiki = [
@@ -457,3 +464,407 @@ def test_run_graphify_streams_stdout_and_stderr_to_generation_log(tmp_path, monk
     logs = service.generation_progress()["logs"]
     assert "stdout line" in logs
     assert "stderr line" in logs
+
+
+@pytest.mark.asyncio
+async def test_compile_raw_to_llm_wiki_creates_drafts_and_validates_quotes(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.agent_app.agent_admin.services import knowledge_wiki_compiler
+
+    service, _ = _service(tmp_path, monkeypatch)
+    raw = service.create_raw_from_file(
+        filename="资料.txt",
+        mime_type="text/plain",
+        content="高超负责数据库内核赋能工作。跨团队攻关小组由高超负责。".encode(),
+    )
+    plan = {
+        "document": {
+            "summary": "一份摘要",
+            "content": "## 概述\n\n高超负责数据库内核赋能工作。",
+            "evidence": ["高超负责数据库内核赋能工作", "这是一个资料里不存在的引用句子"],
+            "warnings": ["资料未提及时间"],
+        },
+    }
+    captured: dict = {}
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            captured["messages"] = messages
+            return SimpleNamespace(content=json.dumps(plan, ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_wiki_compiler.model_runtime, "get_model_config", lambda: {"vlm": True})
+    monkeypatch.setattr(knowledge_wiki_compiler.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    result = await service.compile_wiki_from_raw(raw["id"], created_by="测试用户")
+
+    wiki = service.get_state()["wiki"]
+    assert result["created"] == 1
+    assert {item["title"] for item in wiki} == {"资料"}
+    assert all(item["origin"] == "llm_wiki" and item["status"] == "draft" for item in wiki)
+    assert all(item["source_ids"] == [raw["id"]] for item in wiki)
+    assert all(item.get("summary") for item in wiki)
+    assert wiki[0].get("wiki_type") == "document"
+    assert wiki[0].get("group") == "知识文档"
+    assert "## 来源证据" in wiki[0]["content"]
+    assert "高超负责数据库内核赋能工作" in wiki[0]["content"]
+    assert "这是一个资料里不存在的引用句子" not in wiki[0]["content"]
+    assert captured["messages"][0].type == "system"
+    assert "资料未提及时间" in result["warnings"]
+
+    index_text = (service.root / "wiki" / "index.md").read_text(encoding="utf-8")
+    log_text = (service.root / "wiki" / "log.md").read_text(encoding="utf-8")
+    assert "资料" in index_text
+    assert "compile | 资料.txt" in log_text
+    assert len(wiki) == 1  # 一份 raw 只产出一篇主文档；index.md / log.md 不进 Wiki 列表
+
+
+def test_parse_compiler_json_closes_missing_outer_brace() -> None:
+    from apps.agent_app.agent_admin.services.knowledge_wiki_compiler import _parse_compiler_json
+
+    parsed = _parse_compiler_json(
+        '{"document":{"summary":"摘要","content":"正文","evidence":[],"warnings":["资料未提及时间"]}'
+    )
+    assert parsed["document"]["warnings"] == ["资料未提及时间"]
+
+
+@pytest.mark.asyncio
+async def test_compile_raw_to_llm_wiki_disambiguates_duplicate_file_stem(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.agent_app.agent_admin.services import knowledge_wiki_compiler
+
+    service, _ = _service(tmp_path, monkeypatch)
+    service.create_llm_wiki(
+        title="材料",
+        content="已有正文",
+        summary="已有摘要",
+        source_ids=[],
+        group="知识文档",
+        wiki_type="document",
+    )
+    raw = service.create_raw_from_file(
+        filename="材料.txt",
+        mime_type="text/plain",
+        content="原资料正文".encode(),
+        relative_path="gaochao/晋升/材料.txt",
+    )
+    plan = {"document": {"summary": "摘要", "content": "## 概述\n\n正文", "evidence": [], "warnings": []}}
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content=json.dumps(plan, ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_wiki_compiler.model_runtime, "get_model_config", lambda: {"vlm": True})
+    monkeypatch.setattr(knowledge_wiki_compiler.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    result = await service.compile_wiki_from_raw(raw["id"], created_by="测试用户")
+
+    titles = [item["title"] for item in service.get_state()["wiki"]]
+    assert "材料" in titles
+    assert "材料（晋升）" in titles
+    assert result["created"] == 1
+
+
+@pytest.mark.asyncio
+async def test_extract_source_evidence_handles_image_and_rejects_video(tmp_path) -> None:
+    from PIL import Image
+
+    from apps.agent_app.agent_admin.services import knowledge_wiki_compiler
+
+    image_path = tmp_path / "照片.png"
+    Image.new("RGB", (20, 20), "white").save(image_path)
+    evidence = await knowledge_wiki_compiler.extract_source_evidence(image_path)
+    assert evidence.kind == "image"
+    assert evidence.image_data_url.startswith("data:image/jpeg;base64,")
+    assert evidence.can_verify_quotes is False
+
+    video_path = tmp_path / "视频.mp4"
+    video_path.write_bytes(b"not a real video")
+    with pytest.raises(knowledge_wiki_compiler.WikiCompileError, match="第一版暂不支持视频"):
+        await knowledge_wiki_compiler.extract_source_evidence(video_path)
+
+
+def test_parse_compiler_json_repairs_unescaped_quotes_inside_markdown() -> None:
+    from apps.agent_app.agent_admin.services import knowledge_wiki_compiler
+
+    text = '{"content": "将执行"审核执行一致"链路闭环", "title": "测试"}'
+    parsed = knowledge_wiki_compiler._parse_compiler_json(text)
+    assert parsed["content"] == '将执行"审核执行一致"链路闭环'
+
+
+def test_extract_flows_from_response_only_accepts_evidence_backed_relations() -> None:
+    from apps.agent_app.agent_admin.services.knowledge_flow_relations import extract_flows_from_response
+
+    wiki = [
+        {"id": "wiki-a", "title": "申请", "summary": "", "content": "申请提交后进入审批环节。"},
+        {"id": "wiki-b", "title": "审批", "summary": "", "content": "审批通过后执行。"},
+    ]
+    edges, skipped = extract_flows_from_response(
+        {
+            "relations": [
+                {"source": "申请", "target": "审批", "relation": "next", "evidence": "申请提交后进入审批环节"},
+                {"source": "申请", "target": "不存在的标题", "relation": "next", "evidence": "申请提交后进入审批环节"},
+                {"source": "申请", "target": "审批", "relation": "next", "evidence": "这句不在原文里"},
+                {"source": "申请", "target": "审批", "relation": "unknown", "evidence": "申请提交后进入审批环节"},
+            ],
+        },
+        wiki,
+    )
+    assert len(edges) == 1
+    assert edges[0]["relation"] == "next" and edges[0]["label"] == "下一步"
+    assert edges[0]["source"] == "wiki:wiki-a" and edges[0]["target"] == "wiki:wiki-b"
+    assert skipped == 3
+
+
+@pytest.mark.asyncio
+async def test_extract_flow_relations_persists_into_state_graph(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.agent_app.agent_admin.services import knowledge_flow_relations
+
+    service, _ = _service(tmp_path, monkeypatch)
+    first = service.create_wiki(title="申请", content="申请提交后进入审批环节。", source_ids=[], status="draft")
+    second = service.create_wiki(title="审批", content="审批通过后执行。", source_ids=[], status="draft")
+    plan = {
+        "relations": [
+            {
+                "source": "申请",
+                "target": "审批",
+                "relation": "next",
+                "evidence": "申请提交后进入审批环节",
+            }
+        ],
+    }
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content=json.dumps(plan, ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_flow_relations.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    result = await service.extract_flow_relations()
+    assert result["created"] == 1
+    flow_edges = [edge for edge in service.get_state()["graph"]["edges"] if edge.get("origin") == "llm"]
+    assert len(flow_edges) == 1
+    assert flow_edges[0]["relation"] == "next"
+    assert flow_edges[0]["source"] == f"wiki:{first['id']}"
+    assert flow_edges[0]["target"] == f"wiki:{second['id']}"
+    assert "申请提交后进入审批环节" in flow_edges[0]["evidence"]
+    saved = json.loads((service.root / "wiki" / "graph-relations.json").read_text(encoding="utf-8"))
+    assert len(saved) == 1
+
+
+def test_flow_candidates_include_wiki_section_steps_and_graph_creates_step_nodes() -> None:
+    from apps.agent_app.agent_admin.services.knowledge_flow_relations import extract_flows_from_response
+
+    wiki = [
+        {
+            "id": "wiki-a",
+            "title": "智能底座",
+            "summary": "",
+            "content": "## 建设历程\n### 探索阶段\n先探索。\n### 底座搭建\n从探索阶段进入底座搭建。",
+        },
+    ]
+    edges, skipped = extract_flows_from_response(
+        {
+            "relations": [
+                {
+                    "source": "探索阶段",
+                    "target": "底座搭建",
+                    "relation": "next",
+                    "evidence": "从探索阶段进入底座搭建",
+                }
+            ],
+        },
+        wiki,
+    )
+    assert skipped == 0
+    assert edges[0]["source"].startswith("step:wiki-a:")
+    assert edges[0]["target"].startswith("step:wiki-a:")
+    graph = build_knowledge_graph([], wiki, edges)
+    step_nodes = [node for node in graph["nodes"] if node["type"] == "step"]
+    assert len(step_nodes) == 2
+    assert all(node["wiki_id"] == "wiki-a" and node["wiki_type"] == "flow_step" for node in step_nodes)
+    assert any(edge["relation"] == "next" for edge in graph["edges"])
+
+
+def test_wiki_view_type_persists_in_frontmatter_and_update(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    wiki = service.create_wiki(
+        title="流程页", content="## 步骤\n### 开始\n### 结束", source_ids=[], status="draft", view_type="flow"
+    )
+    assert wiki["view_type"] == "flow"
+    assert service.get_state()["wiki"][0]["view_type"] == "flow"
+    raw_text = next((service.root / "wiki").glob(f"{wiki['id']}.md")).read_text(encoding="utf-8")
+    assert "view_type: flow" in raw_text
+    updated = service.update_wiki(
+        wiki["id"], title=None, content=None, source_ids=None, status=None, view_type="mindmap"
+    )
+    assert updated["view_type"] == "mindmap"
+    with pytest.raises(KnowledgeValidationError):
+        service.update_wiki(wiki["id"], title=None, content=None, source_ids=None, status=None, view_type="bad")
+
+
+@pytest.mark.asyncio
+async def test_generate_multiple_wiki_views_stores_independent_records(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.agent_app.agent_admin.services import knowledge_views
+
+    service, _ = _service(tmp_path, monkeypatch)
+    wiki = service.create_wiki(
+        title="审批流程", content="申请提交后进入审批环节。审批通过后执行。", source_ids=[], status="draft"
+    )
+    responses = [
+        {
+            "kind": "flow",
+            "title": "审批流程",
+            "summary": "申请到审批",
+            "nodes": [{"id": "n1", "label": "申请"}, {"id": "n2", "label": "审批"}],
+            "edges": [{"source": "n1", "target": "n2", "relation": "next", "evidence": "申请提交后进入审批环节"}],
+        },
+        {
+            "kind": "mindmap",
+            "title": "审批层级",
+            "summary": "层级",
+            "nodes": [{"id": "root", "label": "审批"}, {"id": "child", "label": "审批环节"}],
+            "edges": [{"source": "root", "target": "child", "relation": "parent_of"}],
+        },
+    ]
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            assert messages[0].type == "system" and messages[-1].type == "human"
+            return SimpleNamespace(content=json.dumps(responses.pop(0), ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_views.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    first = await service.generate_view(wiki["id"], "根据这篇文章画流程图", kind="flow")
+    second = await service.generate_view(wiki["id"], "再生成一个脑图", kind="mindmap")
+
+    assert first["id"] != second["id"]
+    assert first["origin"] == "llm" and first["status"] == "draft"
+    assert first["data"]["edges"][0]["label"] == "下一步"
+    assert second["data"]["edges"][0]["relation"] == "parent_of"
+    views = service.get_state()["views"]
+    assert {view["id"] for view in views} == {first["id"], second["id"]}
+    assert len(list((service.root / "views").glob("*.json"))) == 2
+
+    service.delete_wiki(wiki["id"])
+    assert service.get_state()["views"] == []
+
+
+@pytest.mark.asyncio
+async def test_generate_view_rejects_invalid_flow_relation(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.agent_app.agent_admin.services import knowledge_views
+
+    service, _ = _service(tmp_path, monkeypatch)
+    wiki = service.create_wiki(title="甲", content="甲到乙。", source_ids=[], status="draft")
+    payload = {
+        "kind": "flow",
+        "nodes": [{"id": "a", "label": "甲"}, {"id": "b", "label": "乙"}],
+        "edges": [{"source": "a", "target": "b", "relation": "links"}],
+    }
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_views.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    with pytest.raises(KnowledgeValidationError):
+        await service.generate_view(wiki["id"], "画流程图", kind="flow")
+
+
+def test_view_prompt_is_scoped_to_current_wiki() -> None:
+    from apps.agent_app.agent_admin.services.knowledge_views import _view_prompt
+
+    prompt = _view_prompt(
+        {"title": "当前唯一文档", "summary": "摘要", "content": "当前文档独有正文 BLOCK-ONLY-HERE"},
+        "生成本页知识图谱",
+        None,
+    )
+    assert "只允许使用下面这一篇 Wiki" in prompt
+    assert "禁止引用其他文档" in prompt
+    assert "当前文档独有正文 BLOCK-ONLY-HERE" in prompt
+
+
+@pytest.mark.asyncio
+async def test_raw_office_preview_uses_existing_officecli_renderer(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    raw = service.create_raw_from_file(
+        filename="述职报告.docx",
+        mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content=b"PK fake office bytes",
+        relative_path="述职报告.docx",
+    )
+    seen_path = ""
+    seen_user_id = ""
+    seen_max_bytes = 0
+
+    async def fake_render(path, user_id, *, max_bytes):
+        nonlocal seen_path, seen_user_id, seen_max_bytes
+        seen_path, seen_user_id, seen_max_bytes = str(path), user_id, max_bytes
+        return {"available": True, "renderer": "officecli-html", "html": "<html><body>述职内容</body></html>"}
+
+    monkeypatch.setattr(knowledge_service, "render_skill_office_preview", fake_render)
+    result = await service.raw_office_preview(raw["id"])
+
+    assert result["available"] is True and "述职内容" in result["html"]
+    assert seen_path.endswith("述职报告.docx")
+    assert seen_user_id == "system" and seen_max_bytes > 0
+
+
+@pytest.mark.asyncio
+async def test_raw_office_preview_rejects_non_office_file(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    raw = service.create_raw_from_file(filename="说明.txt", mime_type="text/plain", content=b"hello")
+    with pytest.raises(KnowledgeValidationError):
+        await service.raw_office_preview(raw["id"])
+
+
+def test_er_view_keeps_table_columns_foreign_keys_and_many_tables() -> None:
+    from apps.agent_app.agent_admin.services.knowledge_views import build_view_record
+
+    wiki = {"id": "wiki-er", "title": "订单库", "summary": "", "content": "orders.user_id REFERENCES users.id"}
+    payload = {
+        "kind": "er",
+        "title": "订单库 ER 图",
+        "nodes": [
+            {
+                "id": "orders",
+                "label": "orders",
+                "summary": "订单表",
+                "columns": [
+                    {"name": "id", "type": "bigint", "primary_key": True, "nullable": False},
+                    {"name": "user_id", "type": "bigint", "nullable": False, "comment": "下单用户"},
+                ],
+            },
+            {
+                "id": "users",
+                "label": "users",
+                "columns": [{"name": "id", "type": "bigint", "primary_key": True}],
+            },
+        ],
+        "edges": [
+            {
+                "source": "orders",
+                "target": "users",
+                "relation": "many_to_one",
+                "label": "下单用户",
+                "source_columns": ["user_id"],
+                "target_columns": ["id"],
+            }
+        ],
+    }
+    record = build_view_record(wiki, payload, instruction="根据表结构生成 ER 图")
+    assert record["kind"] == "er"
+    orders = next(node for node in record["data"]["nodes"] if node["id"] == "orders")
+    assert orders["columns"][0] == {"name": "id", "type": "bigint", "primary_key": True, "nullable": False}
+    assert record["data"]["edges"][0]["source_columns"] == ["user_id"]
+    assert record["data"]["edges"][0]["target_columns"] == ["id"]
+
+    no_edges = build_view_record(wiki, {"kind": "er", "nodes": payload["nodes"], "edges": []}, instruction="ER 图")
+    assert no_edges["data"]["edges"] == []
+
+    many = {"kind": "er", "nodes": [{"id": f"t{i}", "label": f"table_{i}"} for i in range(70)], "edges": []}
+    many_record = build_view_record(wiki, many, instruction="ER 图")
+    assert len(many_record["data"]["nodes"]) == 70

@@ -1,7 +1,7 @@
 /** 知识管理 API：raw 资料、Wiki 页面和派生图谱。 */
 import request from '@/utils/request'
 import type { ApiResponse } from '../types/shared'
-import type { KnowledgeBase, KnowledgeConceptGraph, KnowledgeGenerationProgress, KnowledgeRawItem, KnowledgeState, KnowledgeWikiItem } from '../types/knowledge'
+import type { KnowledgeBase, KnowledgeConceptGraph, KnowledgeFlowExtractionResult, KnowledgeGenerationProgress, KnowledgeRawItem, KnowledgeRawOfficePreview, KnowledgeState, KnowledgeViewRecord, KnowledgeWikiCompileResult, KnowledgeWikiItem, KnowledgeWikiViewType, KnowledgeViewKind } from '../types/knowledge'
 import { CHATDATA_API_PREFIX } from './constants'
 
 const KNOWLEDGE_API_PREFIX = `${CHATDATA_API_PREFIX}/knowledge`
@@ -38,6 +38,7 @@ export function createKnowledgeWiki(projectId: string, data: {
   source_ids: string[]
   status?: 'draft' | 'reviewed'
   group?: string
+  view_type?: KnowledgeWikiViewType
 }): Promise<ApiResponse<KnowledgeWikiItem>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki`, method: 'post', data, params: { knowledge_base_id: projectId } })
 }
@@ -47,6 +48,7 @@ export function updateKnowledgeWiki(projectId: string, wikiId: string, data: {
   content?: string
   source_ids?: string[]
   status?: 'draft' | 'reviewed'
+  view_type?: KnowledgeWikiViewType
 }): Promise<ApiResponse<KnowledgeWikiItem>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/${wikiId}`, method: 'put', data, params: { knowledge_base_id: projectId } })
 }
@@ -126,4 +128,39 @@ export function getKnowledgeGenerationProgress(knowledgeBaseId: string): Promise
 
 export function getKnowledgeConceptGraph(knowledgeBaseId: string): Promise<ApiResponse<KnowledgeConceptGraph>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/concept-graph`, method: 'get', params: { knowledge_base_id: knowledgeBaseId } })
+}
+
+export function compileKnowledgeWiki(knowledgeBaseId: string, rawId: string): Promise<ApiResponse<KnowledgeWikiCompileResult>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/compile`, method: 'post', data: { raw_id: rawId }, params: { knowledge_base_id: knowledgeBaseId }, timeout: 900000 })
+}
+
+export function extractKnowledgeFlowRelations(knowledgeBaseId: string): Promise<ApiResponse<KnowledgeFlowExtractionResult>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/extract-flow-relations`, method: 'post', params: { knowledge_base_id: knowledgeBaseId }, timeout: 900000 })
+}
+
+export function generateKnowledgeView(
+  knowledgeBaseId: string,
+  wikiId: string,
+  instruction: string,
+  kind?: KnowledgeViewKind,
+): Promise<ApiResponse<KnowledgeViewRecord>> {
+  return request({
+    url: `${KNOWLEDGE_API_PREFIX}/wiki/${wikiId}/views/generate`,
+    method: 'post',
+    data: { instruction, ...(kind ? { kind } : {}) },
+    params: { knowledge_base_id: knowledgeBaseId },
+    timeout: 900000,
+  })
+}
+
+export function getKnowledgeRawOfficePreview(
+  knowledgeBaseId: string,
+  rawId: string,
+): Promise<ApiResponse<KnowledgeRawOfficePreview>> {
+  return request({
+    url: `${KNOWLEDGE_API_PREFIX}/raw/${rawId}/office-preview`,
+    method: 'get',
+    params: { knowledge_base_id: knowledgeBaseId },
+    timeout: 300000,
+  })
 }

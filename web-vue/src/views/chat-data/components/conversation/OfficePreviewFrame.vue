@@ -23,6 +23,8 @@ const props = defineProps({
   draftText: { type: String, default: '' },
   /** 项目后台等只读场景关闭划选引用，避免出现无法提交的会话交互。 */
   annotationsEnabled: { type: Boolean, default: true },
+  /** 调用方已显示文件名时隐藏 OfficeCLI 渲染的重复文件标题。 */
+  hideDocumentTitle: { type: Boolean, default: false },
 })
 
 const emit = defineEmits<{
@@ -82,8 +84,15 @@ const BRIDGE_BODY = `
 })();
 `
 
-const safeHtml = computed(() => {
+const htmlWithOptionalTitleHidden = computed(() => {
   const html = String(props.html || '')
+  if (!html || !props.hideDocumentTitle || html.includes('data-chatdata-hide-office-title')) return html
+  const style = '<style data-chatdata-hide-office-title>.file-title,.sidebar-title{display:none!important}</style>'
+  return html.includes('</head>') ? html.replace('</head>', `${style}</head>`) : `${style}${html}`
+})
+
+const safeHtml = computed(() => {
+  const html = htmlWithOptionalTitleHidden.value
   if (!html || !props.annotationsEnabled || html.includes('data-chatdata-annotation-bridge')) return html
   const script = `<script data-chatdata-annotation-bridge="true">${BRIDGE_BODY}<${'/script'}>`
   return html.includes('</body>') ? html.replace('</body>', `${script}</body>`) : `${html}${script}`

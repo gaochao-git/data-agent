@@ -19,11 +19,26 @@ from urllib.parse import unquote
 
 import yaml
 
+from apps.agent_app.agent_core.workspace.skill_office_preview import render_skill_office_preview
 from utils.logger import get_logger
+
+from .knowledge_flow_relations import extract_wiki_flow_relations
+from .knowledge_views import (
+    KnowledgeViewError,
+    delete_views_for_wiki,
+    load_views,
+    save_view_record,
+)
+from .knowledge_views import (
+    generate_wiki_view as generate_view_from_llm,
+)
+from .knowledge_wiki_compiler import RAW_UPLOAD_EXTENSIONS, compile_raw_to_pages
 
 WIKI_LINK_PATTERN = re.compile(r"\[\[([^\[\]|]+)(?:\|[^\]]+)?\]\]")
 MARKDOWN_WIKI_LINK_PATTERN = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 WIKI_STATUSES = ("draft", "reviewed")
+WIKI_VIEW_TYPES = ("knowledge", "flow", "mindmap")
+RAW_OFFICE_PREVIEW_MAX_BYTES = 50 * 1024 * 1024
 
 logger = get_logger(__name__)
 
@@ -71,6 +86,13 @@ def _clean_managed_name(value: str, label: str) -> str:
     return name
 
 
+def _normalize_wiki_view_type(value: str | None) -> str:
+    view_type = str(value or "").strip()
+    if view_type and view_type not in WIKI_VIEW_TYPES:
+        raise KnowledgeValidationError("Wiki 图谱类型不合法")
+    return view_type
+
+
 def _normalize_managed_directory(value: str) -> str:
     normalized = value.replace("\\", "/").strip("/")
     parts = [part for part in normalized.split("/") if part]
@@ -97,7 +119,16 @@ def _wiki_to_markdown(wiki: dict[str, Any]) -> str:
     }
     if wiki.get("group"):
         meta["group"] = wiki["group"]
-    for key in ("origin", "manually_edited", "generated_hash", "generated_file", "created_by"):
+    for key in (
+        "origin",
+        "manually_edited",
+        "generated_hash",
+        "generated_file",
+        "created_by",
+        "summary",
+        "wiki_type",
+        "view_type",
+    ):
         if key in wiki and wiki[key] not in (None, ""):
             meta[key] = wiki[key]
     return f"---\n{yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).strip()}\n---\n{wiki.get('content', '')}"
@@ -130,13 +161,24 @@ def _markdown_to_wiki(text: str) -> dict[str, Any] | None:
         "generated_hash": str(meta.get("generated_hash") or ""),
         "generated_file": str(meta.get("generated_file") or ""),
         "created_by": str(meta.get("created_by") or ""),
+        "summary": str(meta.get("summary") or ""),
+        "wiki_type": str(meta.get("wiki_type") or ""),
+        "view_type": str(meta.get("view_type") or ""),
         "content": content,
     }
 
 
 def _graph_nodes(raw: list[dict[str, Any]], wiki: list[dict[str, Any]]) -> list[dict[str, Any]]:
     nodes = [
-        {"id": f"wiki:{item['id']}", "label": item["title"], "type": "wiki", "status": item.get("status") or "draft"}
+        {
+            "id": f"wiki:{item['id']}",
+            "label": item["title"],
+            "type": "wiki",
+            "status": item.get("status") or "draft",
+            "wiki_type": item.get("wiki_type") or "",
+            "group": item.get("group") or "",
+            "summary": item.get("summary") or "",
+        }
         for item in wiki
     ]
     nodes.extend({"id": f"raw:{item['id']}", "label": item["title"], "type": "raw"} for item in raw)
@@ -149,6 +191,7 @@ def _citation_edges(wiki: list[dict[str, Any]], raw_ids: set[str]) -> list[dict[
             "id": f"cite:{item['id']}:{source_id}",
             "source": f"wiki:{item['id']}",
             "target": f"raw:{source_id}",
+            "relation": "cites",
             "label": "引用",
         }
         for item in wiki
@@ -188,16 +231,79 @@ def _wiki_link_edges(wiki: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "id": f"link:{item['id']}:{target['id']}",
                     "source": f"wiki:{item['id']}",
                     "target": f"wiki:{target['id']}",
+                    "relation": "links",
                     "label": "关联",
                 }
             )
     return edges
 
 
-def build_knowledge_graph(raw: list[dict[str, Any]], wiki: list[dict[str, Any]]) -> dict[str, Any]:
-    """由 Wiki 的引用和 WikiLink 派生图谱，图谱本身不持久化。"""
+def build_knowledge_graph(
+    raw: list[dict[str, Any]],
+    wiki: list[dict[str, Any]],
+    extra_edges: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """由 Wiki 的引用、WikiLink 和持久化的流程关系派生图谱。"""
     nodes = _graph_nodes(raw, wiki)
     edges = _citation_edges(wiki, {str(item.get("id") or "") for item in raw}) + _wiki_link_edges(wiki)
+    valid_node_ids = {str(node.get("id") or "") for node in nodes}
+    wiki_by_id = {str(item.get("id") or ""): item for item in wiki}
+    seen_edges = {str(edge.get("id") or "") for edge in edges}
+    seen_relations = {(edge["source"], edge["target"], edge.get("relation")) for edge in edges}
+    for extra in extra_edges or []:
+        if not isinstance(extra, dict):
+            continue
+        source, target = str(extra.get("source") or ""), str(extra.get("target") or "")
+        relation = str(extra.get("relation") or "")
+        if (
+            source == target
+            or relation not in ("next", "condition", "approval")
+            or (source, target, relation) in seen_relations
+        ):
+            continue
+        new_nodes: list[dict[str, Any]] = []
+        missing_node = False
+        for side, node_id in (("source", source), ("target", target)):
+            if node_id in valid_node_ids:
+                continue
+            label = str(extra.get(f"{side}_label") or "").strip()
+            parent = wiki_by_id.get(str(extra.get(f"{side}_wiki_id") or ""))
+            if not node_id.startswith("step:") or not label or not parent:
+                missing_node = True
+                break
+            new_nodes.append(
+                {
+                    "id": node_id,
+                    "label": label,
+                    "type": "step",
+                    "wiki_type": "flow_step",
+                    "wiki_id": str(parent.get("id") or ""),
+                    "group": str(parent.get("group") or ""),
+                    "summary": f"流程步骤 · {parent.get('title') or ''}",
+                    "degree": 0,
+                }
+            )
+        if missing_node:
+            continue
+        for new_node in new_nodes:
+            nodes.append(new_node)
+            valid_node_ids.add(new_node["id"])
+        extra_id = str(extra.get("id") or f"flow:{source}:{target}:{relation}")
+        if extra_id in seen_edges:
+            continue
+        seen_edges.add(extra_id)
+        seen_relations.add((source, target, relation))
+        edge = {
+            "id": extra_id,
+            "source": source,
+            "target": target,
+            "relation": relation,
+            "label": {"next": "下一步", "condition": "条件", "approval": "审批"}[relation],
+            "origin": "llm",
+        }
+        if extra.get("evidence"):
+            edge["evidence"] = str(extra["evidence"])
+        edges.append(edge)
     degree: dict[str, int] = {}
     for edge in edges:
         degree[edge["source"]] = degree.get(edge["source"], 0) + 1
@@ -450,6 +556,22 @@ class KnowledgeService:
         mime_type = str(item.get("mime_type") or mimetypes.guess_type(filename)[0] or "application/octet-stream")
         return path, mime_type
 
+    async def raw_office_preview(self, raw_id: str) -> dict[str, Any]:
+        """复用工作区 OfficeCLI 引擎，把 docx/xlsx/pptx 渲染为 HTML 预览。"""
+        path, _ = self.raw_file(raw_id)
+        suffix = path.suffix.lower()
+        if suffix in (".doc", ".ppt", ".xls"):
+            raise KnowledgeValidationError("旧版 Office 格式暂不支持预览，请另存为 docx、pptx 或 xlsx")
+        if suffix not in (".docx", ".xlsx", ".pptx"):
+            raise KnowledgeValidationError("该文件类型不支持 Office HTML 预览")
+        try:
+            return await render_skill_office_preview(path, "system", max_bytes=RAW_OFFICE_PREVIEW_MAX_BYTES)
+        except ValueError as exc:
+            raise KnowledgeValidationError(str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - 预览引擎失败转为用户可读提示
+            logger.error("生成 Office 预览失败: %s", path, exc_info=True)
+            raise KnowledgeStoreError("生成 Office 预览失败") from exc
+
     def _load_wiki(self) -> list[dict[str, Any]]:
         directory = self._wiki_dir()
         if not directory.exists():
@@ -496,6 +618,26 @@ class KnowledgeService:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(sorted(set(names)), ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def _flow_relations_path(self) -> Path:
+        return self._wiki_dir() / "graph-relations.json"
+
+    def _load_flow_relations(self) -> list[dict[str, Any]]:
+        path = self._flow_relations_path()
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+    def save_flow_relations(self, edges: list[dict[str, Any]]) -> None:
+        path = self._flow_relations_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = path.with_suffix(".tmp")
+        temp_path.write_text(json.dumps(edges, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp_path.replace(path)
+
     def _state_unlocked(self) -> dict[str, Any]:
         raw = self._load_raw()
         wiki = self._load_wiki()
@@ -504,13 +646,20 @@ class KnowledgeService:
             generated_hash = generated_hashes.get(item["id"])
             baseline = item.get("generated_hash") or _hash_text(item.get("content") or "")
             item["has_pending_update"] = generated_hash is not None and generated_hash != baseline
-        graph = build_knowledge_graph(raw, wiki)
+        graph = build_knowledge_graph(raw, wiki, self._load_flow_relations())
+        wiki_ids = {item["id"] for item in wiki}
+        views = [
+            view
+            for view in load_views(self.root)
+            if view.get("owner_type") == "wiki" and view.get("owner_id") in wiki_ids
+        ]
         reviewed = sum(1 for item in wiki if item.get("status") == "reviewed")
         return {
             "raw": raw,
             "wiki": wiki,
             "wiki_directories": self._load_wiki_directories(),
             "graph": graph,
+            "views": views,
             "stats": {
                 "raw_count": len(raw),
                 "wiki_count": len(wiki),
@@ -521,6 +670,7 @@ class KnowledgeService:
                 "uncited_count": sum(1 for item in wiki if not item.get("source_ids")),
                 "isolated_count": sum(1 for node in graph["nodes"] if node["degree"] == 0),
                 "pending_update_count": sum(1 for item in wiki if item.get("has_pending_update")),
+                "view_count": len(views),
             },
         }
 
@@ -546,6 +696,10 @@ class KnowledgeService:
             raise ValueError("文件名不能为空")
         raw_id = f"raw-{os.urandom(6).hex()}"
         suffix = Path(safe_name).suffix.lower().lstrip(".")
+        if f".{suffix}" not in RAW_UPLOAD_EXTENSIONS:
+            raise KnowledgeValidationError(
+                f"暂不支持该文件类型：{suffix or '无扩展名'}（仅支持文档、文本/代码、图片、PDF 和 Office）"
+            )
         created_at = _now()
         record = {
             "id": raw_id,
@@ -656,8 +810,10 @@ class KnowledgeService:
         status: str,
         group: str = "",
         created_by: str = "",
+        view_type: str = "knowledge",
     ) -> dict[str, Any]:
         group_name = group.strip()
+        view_type = _normalize_wiki_view_type(view_type)
         record = {
             "id": f"wiki-{os.urandom(6).hex()}",
             "title": title.strip(),
@@ -672,6 +828,8 @@ class KnowledgeService:
         }
         if group_name:
             record["group"] = group_name
+        if view_type:
+            record["view_type"] = view_type
         with self._lock():
             self._write_wiki(record)
             if group_name:
@@ -680,8 +838,82 @@ class KnowledgeService:
                     self._save_wiki_directories([*names, group_name])
         return record
 
+    def create_llm_wiki(
+        self,
+        *,
+        title: str,
+        content: str,
+        summary: str,
+        source_ids: list[str],
+        group: str,
+        wiki_type: str,
+        created_by: str = "",
+    ) -> dict[str, Any]:
+        now = _now()
+        group_name = group.strip()
+        record = {
+            "id": f"wiki-{os.urandom(6).hex()}",
+            "title": title.strip(),
+            "content": content,
+            "summary": summary.strip(),
+            "wiki_type": wiki_type,
+            "source_ids": sorted(set(source_ids)),
+            "status": "draft",
+            "group": group_name,
+            "created_at": now,
+            "updated_at": now,
+            "origin": "llm_wiki",
+            "manually_edited": False,
+            "created_by": created_by.strip(),
+        }
+        with self._lock():
+            self._write_wiki(record)
+            if group_name:
+                names = self._load_wiki_directories()
+                if group_name not in names:
+                    self._save_wiki_directories([*names, group_name])
+        return record
+
+    def update_llm_wiki_index(self) -> None:
+        """重建仅供编译器读取的 Wiki 目录；不带 frontmatter，不是 Wiki 词条。"""
+        with self._lock():
+            wiki = self._load_wiki()
+        llm_pages = sorted(
+            (item for item in wiki if item.get("origin") == "llm_wiki"),
+            key=lambda item: (str(item.get("group") or ""), str(item.get("title") or "")),
+        )
+        lines = ["# LLM Wiki Index", "", "> 本页是编译器生成的目录，不是知识词条。", ""]
+        current_group = None
+        for item in llm_pages:
+            group = str(item.get("group") or "未分组")
+            if group != current_group:
+                lines.extend(["", f"## {group}", ""])
+                current_group = group
+            summary = str(item.get("summary") or "").replace("\n", " ").strip()
+            lines.append(f"- **{item['title']}** — {summary}")
+        self._wiki_dir().mkdir(parents=True, exist_ok=True)
+        (self._wiki_dir() / "index.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+    def append_llm_wiki_log(self, raw: dict[str, Any], created: list[dict[str, Any]], created_by: str = "") -> None:
+        """追加 LLM Wiki 编译日志；log.md 无 frontmatter，不进入 Wiki 列表。"""
+        now = _now().replace("T", " ")[:19]
+        title = str(raw.get("title") or raw.get("id") or "")
+        lines = ["", f"## [{now}] compile | {title}", "", f"- 操作者：{created_by or '未知'}"]
+        lines.extend(f"- 新建：{item['title']}" for item in created)
+        path = self._wiki_dir() / "log.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
     def update_wiki(
-        self, wiki_id: str, *, title: str | None, content: str | None, source_ids: list[str] | None, status: str | None
+        self,
+        wiki_id: str,
+        *,
+        title: str | None,
+        content: str | None,
+        source_ids: list[str] | None,
+        status: str | None,
+        view_type: str | None = None,
     ) -> dict[str, Any]:
         with self._lock():
             wiki = {item["id"]: item for item in self._load_wiki()}
@@ -691,6 +923,7 @@ class KnowledgeService:
             previous_content = str(record.get("content") or "")
             previous_title = str(record.get("title") or "")
             previous_sources = sorted(set(record.get("source_ids") or []))
+            previous_view_type = str(record.get("view_type") or "")
             if title is not None:
                 record["title"] = title.strip()
             if content is not None:
@@ -699,12 +932,19 @@ class KnowledgeService:
                 record["source_ids"] = sorted(set(source_ids))
             if status is not None:
                 record["status"] = status
+            if view_type is not None:
+                normalized_view_type = _normalize_wiki_view_type(view_type)
+                if normalized_view_type:
+                    record["view_type"] = normalized_view_type
+                else:
+                    record.pop("view_type", None)
             content_changed = content is not None and content != previous_content
             metadata_changed = bool(
                 (title is not None and record["title"] != previous_title)
                 or (source_ids is not None and sorted(set(record["source_ids"])) != previous_sources)
+                or (view_type is not None and str(record.get("view_type") or "") != previous_view_type)
             )
-            if record.get("origin") == "graphify" and (content_changed or metadata_changed):
+            if record.get("origin") in ("graphify", "llm_wiki") and (content_changed or metadata_changed):
                 if content_changed and not record.get("generated_hash"):
                     record["generated_hash"] = _hash_text(previous_content)
                 record["manually_edited"] = True
@@ -880,6 +1120,45 @@ class KnowledgeService:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()
 
+    async def compile_wiki_from_raw(self, raw_id: str, created_by: str = "") -> dict[str, Any]:
+        """LLM Wiki：一份 raw 编译成一篇主文档草案。"""
+        handle = self._acquire_generation_lock()
+        try:
+            return await compile_raw_to_pages(self, raw_id, created_by=created_by)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
+    async def extract_flow_relations(self) -> dict[str, Any]:
+        """从当前 Wiki 抽取 next/condition/approval 流程关系并保存。"""
+        handle = self._acquire_generation_lock()
+        try:
+            return await extract_wiki_flow_relations(self)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
+    async def generate_view(
+        self, wiki_id: str, instruction: str, kind: str | None = None, created_by: str = ""
+    ) -> dict[str, Any]:
+        """根据用户对话要求，为指定 Wiki 生成一份独立视图数据。"""
+        wiki = next((item for item in self._load_wiki() if item["id"] == wiki_id), None)
+        if wiki is None:
+            raise KnowledgeNotFoundError("Wiki 页面不存在")
+        handle = self._acquire_generation_lock()
+        try:
+            try:
+                record = await generate_view_from_llm(
+                    wiki, instruction=instruction, created_by=created_by, requested_kind=kind
+                )
+            except KnowledgeViewError as exc:
+                raise KnowledgeValidationError(str(exc)) from exc
+            save_view_record(self.root, record)
+            return record
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
     def _generated_wiki_entries(self) -> list[dict[str, Any]]:
         source_dir = self.root / "graphify-out" / "wiki"
         if not source_dir.exists():
@@ -1046,6 +1325,7 @@ class KnowledgeService:
             if not any(item["id"] == wiki_id for item in items):
                 raise KnowledgeNotFoundError("Wiki 页面不存在")
             (self._wiki_dir() / f"{wiki_id}.md").unlink(missing_ok=True)
+            delete_views_for_wiki(self.root, wiki_id)
 
     def rename_wiki_group(self, old_name: str, name: str) -> dict[str, Any]:
         new_name = _clean_managed_name(name, "主题名称")
@@ -1077,6 +1357,7 @@ class KnowledgeService:
                 raise KnowledgeNotFoundError("Wiki 主题不存在")
             for item in matched:
                 (self._wiki_dir() / f"{item['id']}.md").unlink(missing_ok=True)
+                delete_views_for_wiki(self.root, item["id"])
             if group_name in directories:
                 self._save_wiki_directories([item for item in directories if item != group_name])
             return {"name": group_name, "deleted": len(matched)}

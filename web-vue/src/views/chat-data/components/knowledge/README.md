@@ -4,18 +4,40 @@
 
 当前支持：
 
-- raw 原始资料：支持直接上传多个文件（文章、论文、代码、PDF、图片、音视频等），保存文件本体和元数据；点击目录文件后在右侧预览原文（Markdown 渲染、文本、图片、PDF，其他格式可下载）；
+- raw 原始资料：支持直接上传多个文件（文章、论文、代码、PDF、图片、音视频等），保存文件本体和元数据；点击目录文件后在右侧按文件类型预览：Markdown/文本、图片、PDF，docx/xlsx/pptx 走 OfficeCLI HTML 预览（`GET /knowledge/raw/{id}/office-preview`），其他格式下载；
+- raw 上传/目录导入按**能力白名单**（54 个扩展名）：`knowledge_wiki_compiler.RAW_UPLOAD_EXTENSIONS` = 可编译的文本/代码/文档/图片 + 预览专用 `.css/.svg`；前端 `accept` 与过滤使用同一集合，后端 `create_raw_from_file` 也会拒绝白名单外类型（压缩包、音视频、旧版 Office、epub 不再接收）。目录扫描还跳过隐藏路径（`.` 开头）、`node_modules`/`__pycache__`/`venv`/`dist`/`build`/`target`/`__MACOSX`、`Thumbs.db`/`desktop.ini`、`~$*` 和超过 50MB 的文件；只影响跳过的文件，不删除已有 raw。
 - Wiki 页面创建/编辑：草稿、审核通过状态、绑定 raw 来源、`[[另一个 Wiki 标题]]` 双向关联；
-- 目录级知识图谱：点击原始资料/Wiki 目录时用 ECharts 展示节点与关系，不作为单独一级导航；
+- 目录级引用/双链图：点击原始资料/Wiki 目录时用 ECharts 展示节点与关系，不作为单独一级导航；脑图、流程图只在文件详情内部；
 
 知识库独立于项目，按多个知识库管理；每个知识库存放在 `CHAT_DATA_HOME/knowledge/bases/<knowledge_base_id>/` 下：`raw/manifest.json`、`raw/files/` 和 `wiki/*.md`。Wiki 是 Markdown 文件并带 frontmatter，图谱不单独持久化，始终由 Wiki 与 raw 资料派生。
 接口前缀为 `/api/chatdata/knowledge`；知识库列表/创建接口为 `/knowledge/bases`，其余接口必须带 `knowledge_base_id`，前端 API 客户端在 `api/knowledge.ts`。
 
+## LLM Wiki 第一版编译
+
+在 raw 文件详情点击「编译为 Wiki」调用 `POST /knowledge/wiki/compile`，按 Karpathy LLM Wiki
+思路只编译当前一份 raw：
+
+- 输入支持：文本/代码、CSV/XLSX/SQL/JSON 等表结构、PDF/DOCX/PPTX 等文档、照片（默认模型需支持 VLM）
+- 视频/音频和旧版 `.doc/.ppt/.xls` 暂不支持
+- 输出 **1 篇主 Wiki 文档**（不再自动拆 3–6 篇主题词条）：`wiki_type=document`、`group=知识文档`，
+  标题取 raw 文件名 stem，正文保留原文主要章节，带 `source_ids=[raw_id]`、`summary`、来源证据引用；
+  不生成 Graphify 的 Community/god node 页
+- 同名主文档标题自动用源目录消歧（如 `材料（晋升）`），不因同名跳过/失败
+- 旧版「资料摘要 / 主题词条」多页 LLM Wiki（`wiki_type=source|concept`）已合并回单主文档：
+  原摘要与全部专题章节 + 来源证据都保留（专题标题降一级），`[[概念]]` 双链转普通文字
+- 引用证据会在能校验的文本资料上做原文子串校验；照片资料无法校验，需要人工确认
+- `wiki/index.md`、`wiki/log.md` 由编译器维护，没有 frontmatter，不进入 Wiki 词条列表
+- 同一 raw 第一版不自动覆盖已有 LLM Wiki 编译稿；`origin=llm_wiki` 的页面人工修改时会被标记
+
+LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新旧主题页、embedding/问答/TTL
+不在第一版。
+
 ## Graphify 生成 Wiki
 
-Wiki 区域的“从 raw 生成 Wiki”会调用 `POST /api/chatdata/knowledge/wiki/generate?knowledge_base_id=...`，
-由后端执行 `graphify extract` 和 `graphify export wiki`，将 Markdown 页面转成带 frontmatter 的
-`knowledge/wiki/*.md` 草稿并返回最新项目状态。相关环境变量见 `server/.env.example` 中的
+旧版“从 raw 生成 Wiki”的 Graphify 链路已从 Wiki 目录 UI 隐藏，主路径不再使用。
+该接口仍保留为 `POST /api/chatdata/knowledge/wiki/generate?knowledge_base_id=...`（内部兼容），
+执行 `graphify extract` 和 `graphify export wiki`，将 Markdown 页面转成带 frontmatter 的
+`knowledge/wiki/*.md` 草稿。不要在前端重新暴露该入口；相关环境变量见 `server/.env.example` 中的
 `GRAPHIFY_CLI / GRAPHIFY_BACKEND / GRAPHIFY_MODEL / GRAPHIFY_BASE_URL / GRAPHIFY_API_KEY`。
 
 
@@ -33,20 +55,67 @@ Wiki 区域的“从 raw 生成 Wiki”会调用 `POST /api/chatdata/knowledge/w
 - 生成接口返回 `created / updated / unchanged / skipped / generated` 与最新 `state`；最近一次
   统计写入知识库根目录的 `.generation.json`；`stats.pending_update_count` 表示待处理更新数量。
 
-## 目录级知识图谱
+## 流程图关系与 step 节点（第二版）
 
-点击「原始资料」或「Wiki 知识」目录（不选具体文件/词条）时，右侧使用 ECharts 力导向图展示当前知识库的
-节点和关系。目录图卡顶部可在「引用/双链」与「Graphify 概念图」两个视图之间切换：
+- `POST /knowledge/wiki/extract-flow-relations` 从当前 Wiki 文本让 LLM 抽流程关系；只接受
+  `next / condition / approval`，每条必须带原文 evidence，source/target 必须是现有 Wiki 标题
+  或 Wiki 内的 H2–H4 章节标题；校验后写入 `wiki/graph-relations.json`，替换旧关系
+- 章节标题会作为 `type=step`、`wiki_type=flow_step` 的节点合并进 `state.graph`；节点带
+  `wiki_id` 所属 Wiki，可在节点详情文本页打开所属 Wiki 正文
+- 节点详情（Wiki 的 `view_type=flow`）只显示本页 step 的流程子图，自动按拓扑分层从左到右排版，
+  箭头按 relation 着色/线型区分，tooltip 显示 evidence；空态提供「抽取流程关系」按钮。
+  目录级没有流程图页签，也不再展示 step 节点
+- 流程图等待 LLM 抽取；本版目前从 test 库抽到 20 条 next、28 个 step 节点（condition/approval
+  暂无）；流程关系属于 LLM 推断，需要后续审核/编辑与版本化
 
-- 引用/双链：Wiki 词条、原始资料分色，已审核 Wiki 带边框；点击节点可进入对应原文或 Wiki 详情。
-  数据来自 `state.graph`，由 `source_ids` 引用和 Wiki 双链实时派生。
-- Graphify 概念图：按需调用 `GET /knowledge/concept-graph?knowledge_base_id=...`，读取
-  `graphify-out/graph.json` 的 `nodes` / `links`（不使用 Graphify 自带的 graph.html），按
-  `file_type` 分类着色，节点大小按 degree，悬停展示 community/来源文件，关系标注 relation 与
-  confidence。超过 2000 节点时按连接度截断并标注。该接口只读，不触发 Graphify。
+## 每篇 Wiki 的多视图（独立 JSON 数据）
 
-无数据时由 `KnowledgeGraphDirectory` 显示空态。实现位于 `knowledgeGraphOption.ts`、
-`knowledgeConceptGraphOption.ts`、`KnowledgeGraphCanvas.vue`、`KnowledgeGraphDirectory.vue`。
+- 每篇 Wiki 可以有 0..N 份视图：`views/<view-id>.json`，每份独立，不写进 md 正文
+- view record 字段：`id / owner_type=wiki / owner_id / kind(flow|mindmap|knowledge) / title / summary /
+  status=draft / origin=llm / instruction / created_at / updated_at / data{nodes,edges}`
+- `state.views` 返回所有有效视图；节点详情右栏顶部可切换 page-local 推荐视图（flow/mindmap）
+  和已生成的每个 AI 视图，每份都有自己的 option/count；左侧正文始终同时可见
+- `POST /knowledge/wiki/{wiki_id}/views/generate`，body `{instruction, kind?}`：
+  读取该 Wiki，由 LLM 根据用户对话要求选 kind 并返回统一的 nodes/edges JSON；
+  服务端校验节点/边/关系/evidence 后写入新 view。`kind=flow` 只允许 next/condition/approval，
+  `kind=mindmap` 用 parent_of，`kind=knowledge` 用语义关系
+- 当前单个 `view_type` 仍保留为「推荐视图」兜底；`state.views` 中已保存视图才是多视图数据
+- 真实样例：`数据库运维管理平台体系` 生成了 `view-e19790c17059`（脑图，20 节点 / 19 边）
+
+## 每篇 Wiki 的 view_type（子图渲染入口）
+
+- Wiki frontmatter 新增 `view_type`：`knowledge`（默认）/ `flow` / `mindmap`；编辑表单的「图谱类型」可改，随 Wiki 保存提交
+- **节点详情是双栏笔记**：左侧始终显示 Wiki 正文 / raw 文本，右侧显示当前视图（可独立滚动）；
+  不再用图谱/文本 tab 切换。推荐视图按 `view_type` 兜底，已生成的多视图在右栏顶部切换：
+  - `flow` → 本页 step 节点之间的 next/condition/approval 流程图（按 `wiki_id` 过滤，不再显示全局 2 跳）
+  - `mindmap` → 当前 Wiki 正文 H1–H6 标题大纲生成的页内脑图（忽略代码块中的 #）
+  - `knowledge` / 未设置 → 当前节点 2 跳知识关系图
+- 目录级不提供视图切换；目录永远是引用/双链。flow/mindmap/knowledge 只在文件节点详情里按 view_type 展示
+- 当前样例：「智能运维底座建设」「信创数据库选型与测评」=`flow`，「团队能力转型与行业输出」=`mindmap`，其余默认 knowledge
+
+## Graph-LLM-Wiki：目录引用/双链与文件内部视图
+
+- 图谱边除显示用 `label` 外，带机器可读 `relation`：引用来源=`cites`，Wiki 双链=`links`，
+  流程关系=`next/condition/approval`
+- **目录级只有一张图：引用/双链。** 节点是 Wiki 词条与 raw 原始资料，边只有 cites/links；
+  流程 step 节点与 next 边不会出现在目录图里
+- 点目录图节点 → 节点详情；关闭详情保留当前节点的 2 跳引用/双链子图并可返回全局。
+  图谱节点附加 `wiki_type / group / summary`，step 节点带 `wiki_id`
+- **文件内部按 `view_type` 显示**：`flow` → 本页流程图；`mindmap` → 本页正文标题大纲脑图；
+  `knowledge` / 未设置 → 仅显示该页已生成的 knowledge view；没有则为空态（不再用跨文档 2 跳图）
+- 目录级不提供引用/双链、脑图、流程图、Graphify 概念图之类的视图切换
+- `GET /knowledge/concept-graph` 接口与 concept option builder 仍保留，但目录级没有 Graphify 概念图入口
+
+## 目录级引用/双链图谱
+
+点击「原始资料」或「Wiki 知识」目录（不选具体文件名/词条）时，右侧使用 ECharts 力导向图展示
+引用/双链关系。
+
+- 节点：Wiki 词条（蓝）、原始资料（灰），已审核 Wiki 带边框；不含 `type=step` 流程节点
+- 边：`cites`（引用 raw 来源）与 `links`（Wiki 双链/相对链接），不含流程边
+- 点击节点可进入节点详情；关闭详情后的聚焦子图只通过引用/双链 2 跳计算
+- 无数据时由 `KnowledgeGraphDirectory` 显示空态，并保留 raw 导入入口
+- 实现位于 `knowledgeGraphOption.ts`、`KnowledgeGraphCanvas.vue`、`KnowledgeGraphDirectory.vue`
 
 ## Wiki 双链
 
@@ -57,3 +126,29 @@ Wiki 区域的“从 raw 生成 Wiki”会调用 `POST /api/chatdata/knowledge/w
 ## 右键管理
 
 侧边栏树节点支持右键菜单：知识库可重命名/删除，原始资料文件与目录可重命名/删除，Wiki 主题可重命名/删除，Wiki 词条可重命名/删除。删除均有确认提示；生成的 Wiki 删除后，下次重新生成仍可能再次出现。
+
+- 生成 prompt 限定在单篇 Wiki 的标题/摘要/正文，禁止引用其它文档、全局图谱或知识库节点；knowledge 不再展示跨文档引用图
+
+- raw Office 预览复用仓库现有 OfficePreviewFrame + OfficeCLI HTML 引擎（docx/xlsx/pptx）；旧 `.doc/.ppt/.xls` 提示另存；PDF 走 iframe，图片走 img
+
+
+## ER 图（`er`）view
+
+- `kind=er`：`data.nodes` 是表 → `{id,label,summary,columns:[{name,type,primary_key,nullable,comment}]}`；
+  `data.edges` 是表间关系 → `{source,target,relation,source_columns,target_columns,evidence}`，relation 用
+  `one_to_one / one_to_many / many_to_one / many_to_many / references`
+- 生成说“生成ER图 / 实体关系图”即可走 ER prompt；只基于当前 Wiki 的 SQL/表结构内容
+- 大量表：上限 200 表 / 400 关系 / 每表 80 列；图默认只画「表名 + 字段数」表级总览，
+  点击表节点或右上 select 看字段（列名/类型/PK/可空/说明）；>40 张表自动切圆形布局，避免力导向过重
+- 相关：`knowledgeErOption.ts`、`knowledgeViewOption.ts`、`KnowledgeViewPane.vue` 的 `knowledge-er-table-detail`
+
+
+## 批量编译 raw → LLM Wiki
+
+- raw 区顶部按钮「批量编译未生成 Wiki（N）」：编译当前知识库所有还没有 `llm_wiki` 的 raw
+- 批量候选只取**可编译扩展名**（白名单去掉 `.css/.svg` 等仅预览格式），不支持编译的 raw 不计数也不报错
+- raw 目录右键「编译此目录为 Wiki（N）」：只处理该目录（含子目录）的未编译 raw
+- raw 分区右键「编译全部待编译 raw（N）」
+- 批量过程复用单文件编译接口并串行执行：显示 `x / N · 文件名`，一个失败继续下一个，结束后汇总成功/失败；
+  不把多个 raw 合并成一篇 Wiki，不跨文档生成视图
+- 已有 `llm_wiki`（`source_ids` 引用该 raw）的自动跳过，避免重复覆盖；Graphify 旧页面不算已编译 LLM Wiki

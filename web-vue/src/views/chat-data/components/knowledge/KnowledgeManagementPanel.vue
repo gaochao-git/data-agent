@@ -3,11 +3,12 @@
  * 知识管理一级页面：独立知识库的 raw 与 Wiki 管理，目录页展示 ECharts 知识图谱。
  * 独立知识库按知识库 ID 管理，Wiki 真源为 knowledge/bases/<id>/wiki/*.md。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderAdd, Sort } from '@element-plus/icons-vue'
 import {
   applyGeneratedWiki,
+  compileKnowledgeWiki,
   createKnowledgeBase,
   createKnowledgeWiki,
   createKnowledgeWikiDirectory,
@@ -16,10 +17,12 @@ import {
   deleteKnowledgeRawDirectory,
   deleteKnowledgeWiki,
   deleteKnowledgeWikiGroup,
+  extractKnowledgeFlowRelations,
+  generateKnowledgeView,
   generateKnowledgeWiki,
-  getKnowledgeConceptGraph,
   getKnowledgeGenerationProgress,
   getKnowledgeRawFile,
+  getKnowledgeRawOfficePreview,
   getKnowledgeState,
   listKnowledgeBases,
   renameKnowledgeBase,
@@ -29,9 +32,18 @@ import {
   uploadKnowledgeRaw,
   updateKnowledgeWiki,
 } from '../../api/knowledge'
-import type { KnowledgeBase, KnowledgeConceptGraph, KnowledgeRawItem, KnowledgeState, KnowledgeWikiItem } from '../../types/knowledge'
+import type { KnowledgeBase, KnowledgeRawItem, KnowledgeState, KnowledgeViewRecord, KnowledgeWikiItem } from '../../types/knowledge'
 import MarkdownFilePreview from '../conversation/MarkdownFilePreview.vue'
+import OfficePreviewFrame from '../conversation/OfficePreviewFrame.vue'
+import { getPreviewFileKind } from '../../utils/filePreview'
 import KnowledgeGraphDirectory from './KnowledgeGraphDirectory.vue'
+import KnowledgeMethodFlow from './KnowledgeMethodFlow.vue'
+import KnowledgeNodeDetail from './KnowledgeNodeDetail.vue'
+import KnowledgeNoteSpread from './KnowledgeNoteSpread.vue'
+import KnowledgeViewPane from './KnowledgeViewPane.vue'
+import { buildKnowledgeFlowOption, isFlowRelation, selectKnowledgeFlowGraph } from './knowledgeFlowOption'
+import { buildKnowledgeMindmapOption, buildWikiContentMindmapTree, countKnowledgeMindmapNodes } from './knowledgeMindmapOption'
+import { buildKnowledgeViewRender } from './knowledgeViewOption'
 import { linkifyWikiMentions, parseWikiLinkHref } from '../../utils/wikiLinks'
 
 type KnowledgeSection = 'raw' | 'wiki'
@@ -69,6 +81,7 @@ const selectedKnowledgeBaseId = ref('')
 const expandedBaseIds = ref<string[]>([])
 const expandedTreeSections = ref<string[]>([])
 const sidebarCollapsed = ref(false)
+const showPrinciples = ref(false)
 const sortByName = ref(false)
 const displayedKnowledgeBases = computed(() => sortByName.value
   ? [...knowledgeBases.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
@@ -78,6 +91,160 @@ const activeSection = ref<KnowledgeSection>('raw')
 const state = ref<KnowledgeState>(EMPTY_STATE)
 const stateByBase = ref<Record<string, KnowledgeState>>({})
 const stateForBase = (baseId: string): KnowledgeState => stateByBase.value[baseId] ?? EMPTY_STATE
+const GRAPH_FOCUS_DEPTH = 2
+const graphNodeById = computed(() => new Map(state.value.graph.nodes.map(node => [node.id, node])))
+/** 目录级只展示引用/双链：排除流程 step 节点和 next/condition/approval 流程边。 */
+const relationGraph = computed(() => {
+  const nodes = state.value.graph.nodes.filter(node => node.type !== 'step')
+  const nodeIds = new Set(nodes.map(node => node.id))
+  const edges = state.value.graph.edges.filter(edge => (
+    nodeIds.has(edge.source) && nodeIds.has(edge.target) && !isFlowRelation(edge.relation)
+  ))
+  return { nodes, edges }
+})
+const graphFocusNodeId = ref('')
+const nodeDetailNodeId = ref('')
+const nodeDetailViewId = ref('')
+const generatingView = ref(false)
+const neighborhoodGraph = (graph: KnowledgeState['graph'], focusId: string): KnowledgeState['graph'] => {
+  if (!focusId || !graph.nodes.some(node => node.id === focusId)) return graph
+  const adjacency = new Map<string, string[]>()
+  for (const edge of graph.edges) {
+    adjacency.set(edge.source, [...(adjacency.get(edge.source) || []), edge.target])
+    adjacency.set(edge.target, [...(adjacency.get(edge.target) || []), edge.source])
+  }
+  const visited = new Set<string>([focusId])
+  let frontier = new Set<string>([focusId])
+  for (let depth = 0; depth < GRAPH_FOCUS_DEPTH; depth += 1) {
+    const next = new Set<string>()
+    for (const current of frontier) {
+      for (const neighbor of adjacency.get(current) || []) {
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor)
+          next.add(neighbor)
+        }
+      }
+    }
+    frontier = next
+  }
+  return {
+    nodes: graph.nodes.filter(node => visited.has(node.id)),
+    edges: graph.edges.filter(edge => visited.has(edge.source) && visited.has(edge.target)),
+  }
+}
+const focusedGraph = computed(() => neighborhoodGraph(relationGraph.value, graphFocusNodeId.value))
+const graphFocusLabel = computed(() => {
+  const node = graphNodeById.value.get(graphFocusNodeId.value)
+  return node && relationGraph.value.nodes.some(item => item.id === node.id) ? node.label : ''
+})
+const nodeDetailNode = computed(() => graphNodeById.value.get(nodeDetailNodeId.value) || null)
+const nodeDetailWiki = computed(() => {
+  const node = nodeDetailNode.value
+  if (!node) return null
+  if (node.type === 'step') return state.value.wiki.find(item => item.id === node.wiki_id) || null
+  if (node.type !== 'wiki') return null
+  const id = node.id.slice('wiki:'.length)
+  return state.value.wiki.find(item => item.id === id) || null
+})
+const nodeDetailRaw = computed(() => {
+  const node = nodeDetailNode.value
+  if (!node || node.type !== 'raw') return null
+  const id = node.id.slice('raw:'.length)
+  return state.value.raw.find(item => item.id === id) || null
+})
+const nodeDetailViews = computed<KnowledgeViewRecord[]>(() => {
+  const wiki = detailWiki.value
+  if (!wiki) return []
+  return (state.value.views ?? [])
+    .filter(view => view.owner_id === wiki.id)
+    .sort((left, right) => right.created_at.localeCompare(left.created_at))
+})
+const nodeDetailHasRecommendedView = computed(() => {
+  const node = nodeDetailNode.value
+  if (node?.type === 'step') return true
+  if (node?.type === 'raw') return false
+  const viewType = detailWiki.value?.view_type
+  return viewType === 'flow' || viewType === 'mindmap'
+})
+const nodeDetailActiveView = computed(() => {
+  const selectedView = nodeDetailViews.value.find(view => view.id === nodeDetailViewId.value)
+  if (selectedView) return selectedView
+  return nodeDetailHasRecommendedView.value ? null : nodeDetailViews.value[0] || null
+})
+const nodeDetailActiveViewId = computed(() => nodeDetailActiveView.value?.id || '')
+const nodeDetailViewRender = computed(() => (
+  nodeDetailActiveView.value ? buildKnowledgeViewRender(nodeDetailActiveView.value) : null
+))
+const nodeDetailViewType = computed<'knowledge' | 'flow' | 'mindmap'>(() => {
+  const node = nodeDetailNode.value
+  if (node?.type === 'step') return 'flow'
+  if (node?.type === 'raw') return 'knowledge'
+  const value = detailWiki.value?.view_type
+  return value === 'flow' || value === 'mindmap' ? value : 'knowledge'
+})
+const nodeDetailFlowGraph = computed<KnowledgeState['graph'] | null>(() => {
+  if (nodeDetailViewType.value !== 'flow' || !detailWiki.value) return null
+  const flow = selectKnowledgeFlowGraph(state.value.graph.nodes, state.value.graph.edges)
+  const nodeMap = new Map(flow.nodes.map(node => [node.id, node]))
+  const wikiId = detailWiki.value.id
+  const edges = flow.edges.filter(edge => (
+    nodeMap.get(edge.source)?.wiki_id === wikiId && nodeMap.get(edge.target)?.wiki_id === wikiId
+  ))
+  const ids = new Set(edges.flatMap(edge => [edge.source, edge.target]))
+  return { nodes: flow.nodes.filter(node => ids.has(node.id)), edges }
+})
+const nodeDetailMindmapTree = computed(() => (
+  nodeDetailViewType.value === 'mindmap' && detailWiki.value
+    ? buildWikiContentMindmapTree(detailWiki.value)
+    : null
+))
+const nodeDetailGraphData = computed<KnowledgeState['graph']>(() => {
+  if (nodeDetailViewRender.value) return { nodes: [], edges: [] }
+  if (nodeDetailViewType.value === 'flow') return nodeDetailFlowGraph.value ?? { nodes: [], edges: [] }
+  return { nodes: [], edges: [] }
+})
+const nodeDetailGraphOption = computed(() => {
+  if (nodeDetailViewRender.value) return nodeDetailViewRender.value.option
+  if (nodeDetailViewType.value === 'flow') {
+    return buildKnowledgeFlowOption(nodeDetailGraphData.value.nodes, nodeDetailGraphData.value.edges)
+  }
+  if (nodeDetailViewType.value === 'mindmap') return buildKnowledgeMindmapOption(nodeDetailMindmapTree.value)
+  return undefined
+})
+const nodeDetailGraphNodeCount = computed(() => (
+  nodeDetailViewRender.value
+    ? nodeDetailViewRender.value.nodeCount
+    : nodeDetailViewType.value === 'mindmap'
+      ? countKnowledgeMindmapNodes(nodeDetailMindmapTree.value)
+      : nodeDetailGraphData.value.nodes.length
+))
+const nodeDetailGraphEdgeCount = computed(() => (
+  nodeDetailViewRender.value
+    ? nodeDetailViewRender.value.edgeCount
+    : nodeDetailViewType.value === 'mindmap'
+      ? Math.max(0, nodeDetailGraphNodeCount.value - 1)
+      : nodeDetailGraphData.value.edges.length
+))
+const nodeDetailGraphHasData = computed(() => {
+  if (nodeDetailViewRender.value) return nodeDetailViewRender.value.hasGraph
+  if (nodeDetailViewType.value === 'mindmap') return nodeDetailGraphNodeCount.value > 1
+  if (nodeDetailViewType.value === 'flow') return nodeDetailGraphData.value.edges.length > 0
+  return nodeDetailGraphData.value.nodes.length > 0
+})
+
+const clearGraphNodeFocus = () => {
+  graphFocusNodeId.value = ''
+  nodeDetailNodeId.value = ''
+  nodeDetailViewId.value = ''
+}
+const closeNodeDetail = () => {
+  nodeDetailNodeId.value = ''
+  nodeDetailViewId.value = ''
+  selectedWikiId.value = ''
+  selectedRawId.value = ''
+  showWikiEditor.value = false
+  editingWikiId.value = null
+}
 const syncBaseCounts = (baseId: string, stateData: KnowledgeState) => {
   const base = knowledgeBases.value.find(item => item.id === baseId)
   if (base) {
@@ -86,11 +253,6 @@ const syncBaseCounts = (baseId: string, stateData: KnowledgeState) => {
   }
 }
 const loading = ref(false)
-const graphView = ref<'relations' | 'concept'>('relations')
-const conceptGraph = ref<KnowledgeConceptGraph | null>(null)
-const conceptGraphLoading = ref(false)
-const conceptGraphBaseId = ref('')
-let conceptGraphRequestId = 0
 const expandingAllKnowledgeTree = ref(false)
 const loadError = ref('')
 const activeItem = computed(() => sections.find(item => item.key === activeSection.value) || sections[0]!)
@@ -98,12 +260,19 @@ const activeItem = computed(() => sections.find(item => item.key === activeSecti
 const rawFileInputRef = ref<HTMLInputElement | null>(null)
 const rawDirectoryInputRef = ref<HTMLInputElement | null>(null)
 const uploadingRaw = ref(false)
+const compilingRawId = ref('')
+const batchCompiling = ref(false)
+const batchCompileTotal = ref(0)
+const batchCompileDone = ref(0)
+const batchCompileCurrent = ref('')
+const batchCompileMessage = ref('')
 
-const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '' })
+const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '', view_type: 'knowledge' as 'knowledge' | 'flow' | 'mindmap' })
 const editingWikiId = ref<string | null>(null)
 const showWikiEditor = ref(false)
 const savingWiki = ref(false)
 const generatingWiki = ref(false)
+const extractingFlow = ref(false)
 const generatingSeconds = ref(0)
 const generatingStage = ref('')
 const generatingLogs = ref('')
@@ -113,13 +282,16 @@ const selectedWikiId = ref('')
 const applyingWikiId = ref('')
 const selectedRawId = ref('')
 
-type RawPreviewKind = 'empty' | 'loading' | 'text' | 'markdown' | 'image' | 'pdf' | 'binary' | 'error'
+type RawPreviewKind = 'empty' | 'loading' | 'text' | 'markdown' | 'image' | 'pdf' | 'office' | 'binary' | 'error'
 interface RawPreviewState {
   kind: RawPreviewKind
   text?: string
   url?: string
   truncated?: boolean
   message?: string
+  html?: string
+  filePath?: string
+  fileName?: string
 }
 const rawPreview = ref<RawPreviewState>({ kind: 'empty' })
 let rawPreviewUrl: string | undefined
@@ -158,7 +330,38 @@ const resetSidebarWidth = () => {
 }
 
 const rawById = computed(() => new Map(state.value.raw.map(item => [item.id, item])))
+// Capability whitelist, mirrored from backend knowledge_wiki_compiler.RAW_UPLOAD_EXTENSIONS:
+// compiler-supported text/code/document/image formats plus preview-only css/svg.
+const RAW_IMPORT_ALLOWED_EXTENSIONS = new Set([
+  'bash', 'bmp', 'c', 'cc', 'cpp', 'cs', 'css', 'csv', 'dart', 'docx', 'gif', 'go', 'h',
+  'hpp', 'htm', 'html', 'ini', 'java', 'jpeg', 'jpg', 'js', 'json', 'jsx', 'kt', 'log',
+  'lua', 'markdown', 'md', 'pdf', 'php', 'png', 'pptx', 'ps1', 'py', 'pyi', 'r', 'rb',
+  'rs', 'rst', 'scala', 'sh', 'sql', 'svg', 'swift', 'toml', 'ts', 'tsx', 'txt', 'vue',
+  'webp', 'xlsx', 'xml', 'yaml', 'yml',
+])
+const RAW_IMPORT_ACCEPT = [...RAW_IMPORT_ALLOWED_EXTENSIONS].map(extension => `.${extension}`).join(',')
+const compiledRawIds = computed(() => {
+  const ids = new Set<string>()
+  for (const wiki of state.value.wiki) {
+    if (wiki.origin !== 'llm_wiki') continue
+    for (const sourceId of wiki.source_ids || []) ids.add(sourceId)
+  }
+  return ids
+})
+const RAW_COMPILE_EXTENSIONS = new Set([...RAW_IMPORT_ALLOWED_EXTENSIONS].filter(extension => extension !== 'css' && extension !== 'svg'))
+const rawExtension = (raw: KnowledgeRawItem): string => {
+  const name = raw.filename || raw.title || ''
+  return name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+}
+const isCompilableRaw = (raw: KnowledgeRawItem): boolean => RAW_COMPILE_EXTENSIONS.has(rawExtension(raw))
+const pendingRawIds = computed(() => state.value.raw
+  .filter(raw => !compiledRawIds.value.has(raw.id) && isCompilableRaw(raw))
+  .map(raw => raw.id))
+const rawIdsInDirectory = (path: string) => state.value.raw
+  .filter(raw => isCompilableRaw(raw) && (raw.source_path || raw.filename || '').replace(/^\/+|\/+$/g, '').startsWith(`${path}/`))
+  .map(raw => raw.id)
 const selectedWiki = computed(() => state.value.wiki.find(item => item.id === selectedWikiId.value))
+const detailWiki = computed(() => nodeDetailWiki.value ?? (nodeDetailNode.value ? null : selectedWiki.value))
 const selectedRaw = computed(() => state.value.raw.find(item => item.id === selectedRawId.value))
 const breadcrumbLeaf = computed(() => {
   if (activeSection.value === 'raw') return selectedRaw.value?.title || ''
@@ -372,28 +575,6 @@ const loadKnowledgeBases = async () => {
   }
 }
 
-const loadKnowledgeConceptGraph = async (baseId: string, force = false) => {
-  if (!baseId) return
-  if (!force && conceptGraphBaseId.value === baseId && conceptGraph.value) return
-  const requestId = ++conceptGraphRequestId
-  conceptGraphLoading.value = true
-  try {
-    const response = await getKnowledgeConceptGraph(baseId)
-    if (requestId !== conceptGraphRequestId || selectedKnowledgeBaseId.value !== baseId) return
-    if (response.status !== 'success') throw new Error(response.msg || '加载 Graphify 概念图失败')
-    conceptGraph.value = response.data
-    conceptGraphBaseId.value = baseId
-  } catch (error) {
-    if (requestId === conceptGraphRequestId) {
-      conceptGraph.value = null
-      conceptGraphBaseId.value = ''
-      ElMessage.error(error instanceof Error ? error.message : '加载 Graphify 概念图失败')
-    }
-  } finally {
-    if (requestId === conceptGraphRequestId) conceptGraphLoading.value = false
-  }
-}
-
 const loadState = async () => {
   if (!selectedKnowledgeBaseId.value) {
     state.value = EMPTY_STATE
@@ -409,6 +590,9 @@ const loadState = async () => {
     if (selectedKnowledgeBaseId.value !== baseId) return
     state.value = response.data
     syncBaseCounts(baseId, state.value)
+    if (nodeDetailViewId.value && !(state.value.views ?? []).some(view => view.id === nodeDetailViewId.value)) {
+      nodeDetailViewId.value = ''
+    }
     if (!state.value.wiki.some(wiki => wiki.id === selectedWikiId.value)) selectedWikiId.value = ''
     if (!state.value.raw.some(raw => raw.id === selectedRawId.value)) selectedRawId.value = ''
   } catch (error) {
@@ -428,26 +612,45 @@ const formatFileSize = (size: number | undefined) => {
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
+const RAW_IMPORT_IGNORED_DIRS = new Set(['node_modules', '__pycache__', 'venv', '__macosx', 'dist', 'build', 'target'])
+const RAW_IMPORT_IGNORED_FILES = new Set(['thumbs.db', 'desktop.ini'])
+
+const shouldIgnoreRawImport = (relativePath: string): boolean => {
+  const parts = relativePath.replace(/\\/g, '/').split('/').filter(Boolean)
+  if (!parts.length) return true
+  if (parts.some(part => part.startsWith('.') || RAW_IMPORT_IGNORED_DIRS.has(part.toLowerCase()))) return true
+  const name = parts[parts.length - 1]!.toLowerCase()
+  if (RAW_IMPORT_IGNORED_FILES.has(name) || name.startsWith('~$')) return true
+  const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : ''
+  return !RAW_IMPORT_ALLOWED_EXTENSIONS.has(extension)
+}
+
 const uploadRawFiles = async (event: Event, withPath = false) => {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   if (!files.length) return
   uploadingRaw.value = true
   let uploaded = 0
+  let skipped = 0
   try {
     for (const file of files) {
       const relativePath = withPath
         ? ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name)
         : file.name
-      if (relativePath.split('/').some(part => part.startsWith('.') || part === 'node_modules')) continue
+      if (shouldIgnoreRawImport(relativePath)) {
+        skipped += 1
+        continue
+      }
       if (file.size > 50 * 1024 * 1024) {
         ElMessage.warning(`${file.name} 超过 50MB，已跳过`)
+        skipped += 1
         continue
       }
       const response = await uploadKnowledgeRaw(selectedKnowledgeBaseId.value, file, relativePath)
       if (response.status !== 'success') throw new Error(response.msg || `${file.name} 上传失败`)
       uploaded += 1
     }
+    if (skipped) ElMessage.info(`已跳过 ${skipped} 个不支持或隐藏/缓存/超限文件`)
     if (uploaded) ElMessage.success(`已上传 ${uploaded} 个资料文件`)
     await loadState()
   } catch (error) {
@@ -459,14 +662,16 @@ const uploadRawFiles = async (event: Event, withPath = false) => {
 }
 
 const openNewWiki = (group = '') => {
+  clearGraphNodeFocus()
   selectedWikiId.value = ''
   editingWikiId.value = null
-  wikiForm.value = { title: '', content: '', source_ids: [], status: 'draft', group }
+  wikiForm.value = { title: '', content: '', source_ids: [], status: 'draft', group, view_type: 'knowledge' }
   showWikiEditor.value = true
 }
 
 const activateBaseFromTree = (baseId: string, section: KnowledgeSection) => {
   if (selectedKnowledgeBaseId.value === baseId) return
+  clearGraphNodeFocus()
   selectedKnowledgeBaseId.value = baseId
   activeSection.value = section
   state.value = stateForBase(baseId)
@@ -478,6 +683,7 @@ const activateBaseFromTree = (baseId: string, section: KnowledgeSection) => {
 }
 
 const showWikiItem = (wiki: KnowledgeWikiItem, baseId = selectedKnowledgeBaseId.value) => {
+  clearGraphNodeFocus()
   activateBaseFromTree(baseId, 'wiki')
   activeSection.value = 'wiki'
   selectedWikiId.value = wiki.id
@@ -500,32 +706,81 @@ const handleWikiMarkdownClick = (event: MouseEvent) => {
   if (targetWiki) showWikiItem(targetWiki)
 }
 
+const revealSidebarTarget = (baseId: string, wikiId = '', rawId = '') => {
+  if (wikiId) {
+    const group = (wikiGroupsByBase.value[baseId] || []).find(item => item.items.some(wiki => wiki.id === wikiId))
+    if (group && !expandedWikiGroups.value.includes(wikiGroupKey(baseId, group.name))) {
+      expandedWikiGroups.value = [...expandedWikiGroups.value, wikiGroupKey(baseId, group.name)]
+    }
+    void nextTick(() => {
+      document.querySelector<HTMLElement>(`[data-testid="knowledge-wiki-node-${wikiId}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    })
+  } else if (rawId) {
+    const raw = state.value.raw.find(item => item.id === rawId)
+    if (raw) {
+      const keys = rawDirectoryPathsFrom([raw]).map(path => rawDirKey(baseId, path))
+      expandedRawDirs.value = [...new Set([...expandedRawDirs.value, ...keys])]
+    }
+    void nextTick(() => {
+      document.querySelector<HTMLElement>(`[data-testid="knowledge-raw-node-${rawId}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    })
+  }
+}
+
 const openGraphNode = (nodeId: string) => {
   const [kind, ...rest] = nodeId.split(':')
   const id = rest.join(':')
+  let sidebarWikiId = ''
+  let sidebarRawId = ''
   if (kind === 'wiki' && state.value.wiki.some(item => item.id === id)) {
     activeSection.value = 'wiki'
     selectedWikiId.value = id
     selectedRawId.value = ''
+    sidebarWikiId = id
     showWikiEditor.value = false
     editingWikiId.value = null
   } else if (kind === 'raw' && state.value.raw.some(item => item.id === id)) {
     activeSection.value = 'raw'
     selectedRawId.value = id
     selectedWikiId.value = ''
+    sidebarRawId = id
     showWikiEditor.value = false
     editingWikiId.value = null
+  } else if (kind === 'step') {
+    const node = state.value.graph.nodes.find(item => item.id === nodeId)
+    if (!node) return
+    activeSection.value = 'wiki'
+    selectedWikiId.value = node.wiki_id || ''
+    selectedRawId.value = ''
+    sidebarWikiId = node.wiki_id || ''
+    showWikiEditor.value = false
+    editingWikiId.value = null
+  } else {
+    return
+  }
+  if (kind === 'raw') {
+    clearGraphNodeFocus()
+  } else {
+    graphFocusNodeId.value = nodeId
+    nodeDetailNodeId.value = nodeId
+    nodeDetailViewId.value = ''
   }
   const base = selectedKnowledgeBase.value
-  if (base && (kind === 'wiki' || kind === 'raw')) {
+  if (base) {
     if (!isBaseExpanded(base.id)) expandedBaseIds.value.push(base.id)
-    const section = kind === 'wiki' ? 'wiki' : 'raw'
-    const key = treeSectionKey(base.id, section)
+    const key = treeSectionKey(base.id, kind === 'raw' ? 'raw' : 'wiki')
     if (!expandedTreeSections.value.includes(key)) expandedTreeSections.value.push(key)
+    revealSidebarTarget(base.id, sidebarWikiId, sidebarRawId)
   }
 }
 
+const openNodeFullDetail = () => {
+  if (nodeDetailWiki.value) showWikiItem(nodeDetailWiki.value)
+  else if (nodeDetailRaw.value) showRawItem(nodeDetailRaw.value.id)
+}
+
 const editWiki = (wiki: KnowledgeWikiItem) => {
+  clearGraphNodeFocus()
   selectedWikiId.value = wiki.id
   editingWikiId.value = wiki.id
   wikiForm.value = {
@@ -534,8 +789,131 @@ const editWiki = (wiki: KnowledgeWikiItem) => {
     source_ids: [...wiki.source_ids],
     status: wiki.status,
     group: wiki.group || '',
+    view_type: wiki.view_type || 'knowledge',
   }
   showWikiEditor.value = true
+}
+
+const extractFlowRelations = async () => {
+  if (!selectedKnowledgeBaseId.value || extractingFlow.value) return
+  const baseId = selectedKnowledgeBaseId.value
+  extractingFlow.value = true
+  try {
+    const response = await extractKnowledgeFlowRelations(baseId)
+    if (response.status !== 'success') throw new Error(response.msg || '抽取流程关系失败')
+    if (selectedKnowledgeBaseId.value === baseId) await loadState()
+    if (response.data.created) ElMessage.success(`已抽取 ${response.data.created} 条流程关系`)
+    else ElMessage.info('未抽取到有充分证据的流程关系')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '抽取流程关系失败')
+  } finally {
+    extractingFlow.value = false
+  }
+}
+
+const generateViewForSelectedWiki = async (instruction: string) => {
+  const baseId = selectedKnowledgeBaseId.value
+  const wiki = detailWiki.value
+  if (!baseId || !wiki || generatingView.value) return
+  generatingView.value = true
+  try {
+    const response = await generateKnowledgeView(baseId, wiki.id, instruction)
+    if (response.status !== 'success') throw new Error(response.msg || '生成视图失败')
+    if (selectedKnowledgeBaseId.value === baseId) await loadState()
+    if (detailWiki.value?.id === wiki.id) nodeDetailViewId.value = response.data.id
+    ElMessage.success(`已生成视图：${response.data.title}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成视图失败')
+  } finally {
+    generatingView.value = false
+  }
+}
+
+const compileSelectedRaw = async () => {
+  if (!selectedKnowledgeBaseId.value || !selectedRaw.value || compilingRawId.value || batchCompiling.value) return
+  const baseId = selectedKnowledgeBaseId.value
+  const raw = selectedRaw.value
+  compilingRawId.value = raw.id
+  try {
+    const response = await compileKnowledgeWiki(baseId, raw.id)
+    if (response.status !== 'success') throw new Error(response.msg || '编译 Wiki 失败')
+    stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
+    if (selectedKnowledgeBaseId.value === baseId) {
+      state.value = response.data.state
+      syncBaseCounts(baseId, response.data.state)
+    }
+    const firstPage = response.data.pages[0]
+    if (firstPage && selectedKnowledgeBaseId.value === baseId) {
+      activeSection.value = 'wiki'
+      selectedWikiId.value = firstPage.id
+      selectedRawId.value = ''
+      showWikiEditor.value = false
+      editingWikiId.value = null
+      const sectionKey = treeSectionKey(baseId, 'wiki')
+      if (!expandedTreeSections.value.includes(sectionKey)) expandedTreeSections.value.push(sectionKey)
+    }
+    const skipped = response.data.skipped.length
+    if (skipped) ElMessage.warning(`已编译 ${response.data.created} 篇 Wiki 草稿，跳过 ${skipped} 篇同名页面`)
+    else ElMessage.success(`已编译 ${response.data.created} 篇 Wiki 草稿，请审核`)
+    if (response.data.warnings.length) ElMessage.warning(response.data.warnings[0])
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '编译 Wiki 失败')
+  } finally {
+    compilingRawId.value = ''
+  }
+}
+
+const compileRawIds = async (rawIds: string[]) => {
+  if (!selectedKnowledgeBaseId.value || batchCompiling.value || compilingRawId.value) return
+  const baseId = selectedKnowledgeBaseId.value
+  const pending = [...new Set(rawIds)].filter(id => state.value.raw.some(raw => raw.id === id && isCompilableRaw(raw)) && !compiledRawIds.value.has(id))
+  if (!pending.length) {
+    ElMessage.info('没有可编译且未生成 Wiki 的原始资料')
+    return
+  }
+  batchCompiling.value = true
+  batchCompileMessage.value = ''
+  batchCompileTotal.value = pending.length
+  batchCompileDone.value = 0
+  batchCompileCurrent.value = ''
+  let createdPages = 0
+  let compiledFiles = 0
+  const failures: string[] = []
+  try {
+    for (let index = 0; index < pending.length; index += 1) {
+      const rawId = pending[index]!
+      const raw = state.value.raw.find(item => item.id === rawId)
+      batchCompileCurrent.value = raw?.title || rawId
+      compilingRawId.value = rawId
+      try {
+        const response = await compileKnowledgeWiki(baseId, rawId)
+        if (response.status !== 'success') throw new Error(response.msg || '编译 Wiki 失败')
+        stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
+        if (selectedKnowledgeBaseId.value === baseId) {
+          state.value = response.data.state
+          syncBaseCounts(baseId, response.data.state)
+        }
+        createdPages += response.data.created
+        compiledFiles += 1
+      } catch (error) {
+        failures.push(`${raw?.title || rawId}：${error instanceof Error ? error.message : '编译失败'}`)
+      } finally {
+        compilingRawId.value = ''
+        batchCompileDone.value = index + 1
+      }
+    }
+  } finally {
+    batchCompiling.value = false
+    batchCompileCurrent.value = ''
+  }
+  if (selectedKnowledgeBaseId.value === baseId) await loadState()
+  if (failures.length) {
+    batchCompileMessage.value = `批量编译完成：成功 ${compiledFiles} 个 raw，新建 ${createdPages} 篇 Wiki，失败 ${failures.length} 个。${failures.join('；')}`
+    ElMessage.warning(`批量编译完成，有 ${failures.length} 个文件失败`)
+  } else {
+    batchCompileMessage.value = `批量编译完成：成功 ${compiledFiles} 个 raw，新建 ${createdPages} 篇 Wiki 草稿`
+    ElMessage.success(`已批量编译 ${compiledFiles} 个 raw，新建 ${createdPages} 篇 Wiki 草稿`)
+  }
 }
 
 const handleGenerationLogToggle = (event: Event) => {
@@ -572,11 +950,6 @@ const generateWiki = async () => {
     stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
     if (selectedKnowledgeBaseId.value === baseId) state.value = response.data.state
     syncBaseCounts(baseId, response.data.state)
-    if (conceptGraphBaseId.value === baseId) {
-      conceptGraph.value = null
-      conceptGraphBaseId.value = ''
-      if (graphView.value === 'concept') void loadKnowledgeConceptGraph(baseId, true)
-    }
     const created = response.data.created ?? response.data.generated
     const updated = response.data.updated ?? 0
     const pendingCount = response.data.state.stats.pending_update_count ?? 0
@@ -668,6 +1041,7 @@ const clearKnowledgeLeafSelection = () => {
   selectedWikiId.value = ''
   showWikiEditor.value = false
   editingWikiId.value = null
+  clearGraphNodeFocus()
 }
 
 const wikiGroupKey = (baseId: string, name: string) => `${baseId}:${name}`
@@ -886,6 +1260,7 @@ const saveWiki = async (status: 'draft' | 'reviewed') => {
       content: wikiForm.value.content,
       source_ids: [...wikiForm.value.source_ids],
       status,
+      view_type: wikiForm.value.view_type,
     }
     const response = editingWikiId.value
       ? await updateKnowledgeWiki(selectedKnowledgeBaseId.value, editingWikiId.value, payload)
@@ -908,6 +1283,7 @@ const saveWiki = async (status: 'draft' | 'reviewed') => {
 const safeUrl = (url: string) => /^https?:\/\//i.test(url.trim()) ? url.trim() : ''
 
 const showRawItem = (rawId: string, baseId = selectedKnowledgeBaseId.value) => {
+  clearGraphNodeFocus()
   activateBaseFromTree(baseId, 'raw')
   activeSection.value = 'raw'
   selectedRawId.value = rawId
@@ -946,10 +1322,24 @@ const loadRawPreview = async (rawId: string) => {
   if (!raw.filename) return
   rawPreview.value = { kind: 'loading' }
   const knowledgeBaseId = selectedKnowledgeBaseId.value
+  const name = raw.filename || raw.title
   try {
+    if (getPreviewFileKind(name) === 'office') {
+      const response = await getKnowledgeRawOfficePreview(knowledgeBaseId, rawId)
+      if (selectedRawId.value !== rawId) return
+      if (response.status !== 'success') throw new Error(response.msg || 'Office 预览失败')
+      const preview = response.data
+      if (!preview.available || !preview.html) {
+        if (preview.reason === 'preview_too_large') throw new Error('文件过大，暂不支持 Office 预览')
+        throw new Error('Office 预览暂不可用')
+      }
+      rawPreview.value = {
+        kind: 'office', html: preview.html, filePath: raw.source_path || name, fileName: name, truncated: preview.truncated,
+      }
+      return
+    }
     const blob = await getKnowledgeRawFile(knowledgeBaseId, rawId)
     if (selectedRawId.value !== rawId) return
-    const name = raw.filename || raw.title
     const mimeType = blob.type || raw.mime_type || ''
     if (/\.(md|markdown)$/i.test(name)) {
       rawPreview.value = { kind: 'markdown', text: await blob.text() }
@@ -976,16 +1366,8 @@ const loadRawPreview = async (rawId: string) => {
   }
 }
 
-watch(graphView, view => {
-  if (view === 'concept') void loadKnowledgeConceptGraph(selectedKnowledgeBaseId.value)
-})
-
-watch(selectedKnowledgeBaseId, baseId => {
-  conceptGraphRequestId += 1
-  conceptGraph.value = null
-  conceptGraphBaseId.value = ''
-  conceptGraphLoading.value = false
-  if (graphView.value === 'concept' && baseId) void loadKnowledgeConceptGraph(baseId)
+watch(selectedKnowledgeBaseId, () => {
+  clearGraphNodeFocus()
 })
 
 watch(selectedRawId, rawId => { void loadRawPreview(rawId) })
@@ -1354,11 +1736,21 @@ const openRawDirectoryContextMenu = (event: MouseEvent, path: string, baseId = s
   event.preventDefault()
   activateBaseFromTree(baseId, 'raw')
   const expanded = isRawDirectorySubtreeExpanded(baseId, path)
-  openContextMenu(event, [
+  const pendingInDirectory = rawIdsInDirectory(path).filter(id => !compiledRawIds.value.has(id))
+  const items: KnowledgeContextMenuItem[] = [
     { key: 'toggle-raw-directory', label: expanded ? '折叠目录' : '展开目录', icon: expanded ? 'fa-chevron-up' : 'fa-chevron-down', handler: () => toggleRawDirectorySubtree(baseId, path) },
     { key: 'rename-raw-directory', label: '重命名目录', icon: 'fa-pen', handler: () => renameRawDirectoryItem(path) },
     { key: 'delete-raw-directory', label: '删除目录', icon: 'fa-trash', danger: true, handler: () => deleteRawDirectoryItem(path) },
-  ])
+  ]
+  if (pendingInDirectory.length) {
+    items.splice(1, 0, {
+      key: 'compile-raw-directory',
+      label: `编译此目录为 Wiki（${pendingInDirectory.length}）`,
+      icon: 'fa-wand-magic-sparkles',
+      handler: () => compileRawIds(pendingInDirectory),
+    })
+  }
+  openContextMenu(event, items)
 }
 
 const openWikiContextMenu = (event: MouseEvent, wiki: KnowledgeWikiItem, baseId = selectedKnowledgeBaseId.value) => {
@@ -1410,11 +1802,20 @@ const openKnowledgeSectionContextMenu = (event: MouseEvent, base: KnowledgeBase,
     handler: () => toggleSectionSubtree(base, section),
   }
   if (section === 'raw') {
-    openContextMenu(event, [
+    const items: KnowledgeContextMenuItem[] = [
       toggleItem,
       { key: 'upload-raw-file', label: '上传文件', icon: 'fa-file-arrow-up', handler: chooseRawFile },
       { key: 'upload-raw-dir', label: '上传目录', icon: 'fa-folder-open', handler: chooseRawDirectory },
-    ])
+    ]
+    if (pendingRawIds.value.length) {
+      items.push({
+        key: 'compile-all-pending-raw',
+        label: `编译全部待编译 raw（${pendingRawIds.value.length}）`,
+        icon: 'fa-wand-magic-sparkles',
+        handler: () => compileRawIds(pendingRawIds.value),
+      })
+    }
+    openContextMenu(event, items)
     return
   }
   openContextMenu(event, [
@@ -1465,15 +1866,17 @@ onBeforeUnmount(() => {
     <div class="flex min-h-0 flex-1">
       <div v-if="sidebarCollapsed" class="relative flex w-8 shrink-0 flex-col items-stretch gap-1 border-r border-slate-200 bg-white pb-3 pt-8">
         <button type="button" class="absolute right-[-10px] top-1 z-30 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-gray-400 shadow-sm transition-all duration-200 hover:border-slate-300 hover:text-gray-600" title="展开侧边栏" aria-label="展开侧边栏" data-testid="knowledge-expand-sidebar" @click="sidebarCollapsed = false"><i class="fa-solid fa-chevron-right text-[10px]" aria-hidden="true"></i></button>
+        <button type="button" class="absolute right-[-22px] top-7 z-30 h-5 rounded-full border border-slate-200 bg-white px-1.5 text-[10px] font-medium text-slate-500 shadow-sm transition-colors hover:border-sky-300 hover:text-sky-700" :class="showPrinciples ? 'border-sky-300 text-sky-700' : ''" title="查看知识库原理" aria-label="知识库原理" data-testid="knowledge-principle-toggle-collapsed" @click="showPrinciples = true">原理</button>
       </div>
       <aside v-show="!sidebarCollapsed" class="relative flex shrink-0 flex-col border-r border-slate-200 bg-[#fafaf8] p-2.5" :style="{ width: `${sidebarWidth}px` }">
         <button type="button" class="absolute right-[-10px] top-1 z-30 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-gray-400 shadow-sm transition-all duration-200 hover:border-slate-300 hover:text-gray-600" title="收起侧边栏" aria-label="收起侧边栏" data-testid="knowledge-toggle-sidebar" @click="sidebarCollapsed = true"><i class="fa-solid fa-chevron-left text-[10px]" aria-hidden="true"></i></button>
+        <button type="button" class="absolute right-3 top-1 z-20 h-5 rounded-full border border-slate-200 bg-white px-2 text-[10px] font-medium text-slate-500 shadow-sm transition-colors hover:border-sky-300 hover:text-sky-700" :class="showPrinciples ? 'border-sky-300 text-sky-700' : ''" title="查看知识库原理" aria-label="知识库原理" data-testid="knowledge-principle-toggle" @click="showPrinciples = true">原理</button>
         <div class="flex items-center justify-center gap-1 px-1 pb-1.5 text-slate-400">
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" title="新建知识库" aria-label="新建知识库" data-testid="knowledge-create-base" @click="createBase"><FolderAdd class="h-[14px] w-[14px]" aria-hidden="true" /></button>
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" :title="sortByName ? '恢复默认排序' : '按名称排序'" :aria-label="sortByName ? '恢复默认排序' : '按名称排序'" data-testid="knowledge-toggle-sort" @click="toggleKnowledgeSort"><Sort class="h-[14px] w-[14px]" aria-hidden="true" /></button>
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" :title="isKnowledgeTreeFullyExpanded ? '全部折叠' : '全部展开'" :aria-label="isKnowledgeTreeFullyExpanded ? '全部折叠' : '全部展开'" data-testid="knowledge-toggle-all" @click="toggleKnowledgeTree"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></button>
         </div>
-        <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto" aria-label="知识库目录">
+        <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto" aria-label="知识库目录" @click="showPrinciples = false">
           <div v-for="base in displayedKnowledgeBases" :key="base.id" class="flex flex-col">
             <button
               type="button"
@@ -1608,7 +2011,10 @@ onBeforeUnmount(() => {
       </div>
 
       <main class="flex min-w-0 flex-1 flex-col overflow-auto px-4 pb-4 pt-2">
-        <div class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
+        <div v-if="showPrinciples" class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
+          <KnowledgeMethodFlow @back="showPrinciples = false" />
+        </div>
+        <div v-else class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
           <div v-if="!selectedKnowledgeBaseId" class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
             <div class="text-sm font-medium text-slate-600">还没有知识库</div>
             <div class="mt-1 text-[12px] text-slate-400">输入知识库名称，创建一个独立的知识库后开始管理原始材料。</div>
@@ -1648,11 +2054,6 @@ onBeforeUnmount(() => {
                 </button>
                 <button type="button" class="shrink-0 rounded-lg border border-sky-200 px-3 py-1.5 text-[12px] text-sky-700 hover:border-sky-300" data-testid="knowledge-wiki-edit" @click="editWiki(selectedWiki)">修改</button>
               </div>
-              <div v-else-if="!showWikiEditor && !breadcrumbLeaf && state.raw.length" class="flex shrink-0 items-center gap-1.5">
-                <button type="button" class="rounded-md border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="generatingWiki" data-testid="knowledge-generate-wiki" @click="generateWiki">
-                  {{ generatingWiki ? `Graphify ${generatingStage || '生成中'}… ${generatingSeconds}s` : '从 raw 生成 Wiki' }}
-                </button>
-              </div>
             </template>
           </div>
 
@@ -1677,7 +2078,7 @@ onBeforeUnmount(() => {
                   multiple
                   class="hidden"
                   aria-label="上传原始资料文件"
-                  accept=".md,.markdown,.txt,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.json,.xml,.yaml,.yml,.html,.py,.js,.ts,.tsx,.jsx,.go,.java,.rs,.c,.h,.cpp,.cs,.sql,.sh,.rb,.php,.png,.jpg,.jpeg,.gif,.webp,.svg,.mp3,.wav,.mp4,.mov,.epub,.zip"
+                  :accept="RAW_IMPORT_ACCEPT"
                   data-testid="knowledge-raw-file-input"
                   @change="uploadRawFiles"
                 />
@@ -1691,22 +2092,31 @@ onBeforeUnmount(() => {
                   data-testid="knowledge-raw-directory-input"
                   @change="uploadRawFiles($event, true)"
                 />
+                <button v-if="pendingRawIds.length || batchCompiling" type="button" class="ml-auto rounded-md border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="batchCompiling || Boolean(compilingRawId)" data-testid="knowledge-batch-compile-raw" @click="compileRawIds(pendingRawIds)">
+                  {{ batchCompiling ? `批量编译中 ${batchCompileDone}/${batchCompileTotal}` : `批量编译未生成 Wiki（${pendingRawIds.length}）` }}
+                </button>
             </div>
 
+            <div v-if="batchCompiling || batchCompileMessage" class="mt-2 flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-800" data-testid="knowledge-batch-compile-status" role="status" aria-live="polite">
+              <i v-if="batchCompiling" class="fa-solid fa-spinner fa-spin mt-0.5" aria-hidden="true"></i>
+              <span class="min-w-0 flex-1 break-words">{{ batchCompiling ? `正在批量编译 Wiki：${Math.min(batchCompileDone + 1, batchCompileTotal)} / ${batchCompileTotal} · ${batchCompileCurrent}` : batchCompileMessage }}</span>
+              <button v-if="!batchCompiling" type="button" class="shrink-0 text-[10px] text-sky-600 underline hover:text-sky-800" @click="batchCompileMessage = ''">关闭</button>
+            </div>
 
             <div class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-raw-content">
-              <section v-if="selectedRaw" class="rounded-xl border border-slate-200 bg-white p-4" data-testid="knowledge-raw-detail">
+              <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :flow-loading="extractingFlow" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @extract-flow="extractFlowRelations" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
+              <section v-else-if="selectedRaw" class="rounded-xl border border-slate-200 bg-white p-4" data-testid="knowledge-raw-detail">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
-                    <h2 class="text-base font-semibold text-slate-800">{{ selectedRaw.title }}</h2>
-                    <div class="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                    <div class="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
                       <span class="rounded bg-slate-100 px-1.5 py-0.5">{{ selectedRaw.source_type }}</span>
-                      <span v-if="selectedRaw.filename">{{ selectedRaw.source_path || selectedRaw.filename }} · {{ formatFileSize(selectedRaw.file_size) }}</span>
-                      <span>{{ selectedRaw.id }}</span>
+                      <span v-if="selectedRaw.file_size">{{ formatFileSize(selectedRaw.file_size) }}</span>
                       <span>{{ selectedRaw.created_at.replace('T', ' ').slice(0, 19) }}</span>
                     </div>
                   </div>
-                  <span class="shrink-0 text-[10px] text-slate-300" :title="selectedRaw.content_hash">{{ selectedRaw.content_hash.slice(0, 10) }}</span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <button type="button" class="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="Boolean(compilingRawId)" :title="compilingRawId === selectedRaw.id ? '正在用 LLM 编译 Wiki' : '将这份原始资料编译为 Wiki 草稿'" data-testid="knowledge-compile-wiki" @click="compileSelectedRaw">{{ compilingRawId === selectedRaw.id ? 'LLM 编译中…' : '编译为 Wiki' }}</button>
+                  </div>
                 </div>
                 <a v-if="safeUrl(selectedRaw.source_url)" :href="safeUrl(selectedRaw.source_url)" target="_blank" rel="noopener noreferrer" class="mt-2 block truncate text-[11px] text-sky-600 hover:underline">{{ selectedRaw.source_url }}</a>
                 <div class="mt-4" data-testid="knowledge-raw-preview">
@@ -1715,16 +2125,17 @@ onBeforeUnmount(() => {
                   <pre v-else-if="rawPreview.kind === 'text'" class="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-[12px] leading-6 text-slate-600" data-testid="knowledge-raw-text">{{ rawPreview.text }}</pre>
                   <img v-else-if="rawPreview.kind === 'image'" :src="rawPreview.url" :alt="selectedRaw.title" class="max-h-[70vh] max-w-full rounded-lg border border-slate-200" />
                   <iframe v-else-if="rawPreview.kind === 'pdf'" :src="rawPreview.url" class="h-[70vh] w-full rounded-lg border border-slate-200" title="原始资料 PDF 预览"></iframe>
+                  <OfficePreviewFrame v-else-if="rawPreview.kind === 'office'" data-testid="knowledge-raw-office-preview" class="h-[70vh]" :html="rawPreview.html || ''" :file-path="rawPreview.filePath || ''" :file-name="rawPreview.fileName || ''" :annotations-enabled="false" :hide-document-title="true" />
                   <div v-else-if="rawPreview.kind === 'binary'" class="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-[12px] text-slate-500">
                     <div>{{ rawPreview.message }}</div>
                     <a v-if="rawPreview.url" :href="rawPreview.url" :download="selectedRaw.filename || selectedRaw.title" class="mt-2 inline-block text-sky-600 hover:underline">下载原文件</a>
                   </div>
                   <div v-else-if="rawPreview.kind === 'error'" class="rounded-lg bg-rose-50 p-4 text-[12px] text-rose-600">{{ rawPreview.message }}</div>
                   <div v-else class="rounded-lg bg-slate-50 p-4 text-[12px] text-slate-400">选择文件后在这里查看原文。</div>
-                  <div v-if="rawPreview.truncated" class="mt-1 text-[10px] text-amber-600">原文较大，仅显示前 512KB 内容。</div>
+                  <div v-if="rawPreview.truncated" class="mt-1 text-[10px] text-amber-600">{{ rawPreview.kind === 'office' ? '文档较大，预览内容已截断。' : '原文较大，仅显示前 512KB 内容。' }}</div>
                 </div>
               </section>
-              <KnowledgeGraphDirectory v-else v-model:graphView="graphView" class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" :concept-graph="conceptGraph" :concept-loading="conceptGraphLoading" scope="原始资料" @select="openGraphNode">
+              <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="focusedGraph.nodes" :edges="focusedGraph.edges" :focus-label="graphFocusLabel" scope="原始资料" @select="openGraphNode" @clear-focus="clearKnowledgeLeafSelection">
                 <template #empty-action>
                   <div v-if="!state.raw.length" class="mt-3 flex flex-wrap items-center justify-center gap-2">
                     <button type="button" class="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '支持一次选择多个文件'" data-testid="knowledge-import-raw" @click="chooseRawFile">{{ uploadingRaw ? '上传中…' : '导入文件' }}</button>
@@ -1736,15 +2147,24 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="activeSection === 'wiki'">
-            <div class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-wiki-browser">
+            <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :flow-loading="extractingFlow" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @extract-flow="extractFlowRelations" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
+            <div v-else class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-wiki-browser">
 
-              <section class="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-slate-200 bg-white p-4" data-testid="knowledge-wiki-detail">
+              <section class="flex min-h-0 min-w-0 flex-1 flex-col" :class="showWikiEditor ? 'rounded-xl border border-slate-200 bg-white p-4' : ''" data-testid="knowledge-wiki-detail">
                 <form v-if="showWikiEditor" class="flex min-h-0 flex-1 flex-col" data-testid="knowledge-wiki-form" @submit.prevent="saveWiki('draft')">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-[11px] font-semibold text-slate-500">修改模式</span>
                     <button type="button" class="text-[11px] text-slate-400 hover:text-slate-600" data-testid="knowledge-cancel-wiki-edit" @click="resetWikiEditor">取消，返回查看</button>
                   </div>
                   <div v-if="!editingWikiId && wikiForm.group" class="mt-2 text-[11px] text-slate-400">所属目录：{{ wikiGroupLabel(wikiForm.group) }}</div>
+                  <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+                    <span class="shrink-0">图谱类型</span>
+                    <select v-model="wikiForm.view_type" class="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 outline-none focus:border-sky-300" aria-label="Wiki 图谱类型" data-testid="knowledge-wiki-view-type">
+                      <option value="knowledge">知识图谱</option>
+                      <option value="flow">流程图</option>
+                      <option value="mindmap">脑图</option>
+                    </select>
+                  </label>
                   <input v-if="!editingWikiId" v-model="wikiForm.title" class="mt-2 min-w-0 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium outline-none focus:border-sky-300" placeholder="Wiki 标题，必填" aria-label="Wiki 标题" />
                   <textarea v-model="wikiForm.content" rows="16" class="mt-3 min-h-[320px] w-full flex-1 resize-y rounded-lg border border-slate-200 px-3 py-2 text-sm leading-6 outline-none focus:border-sky-300" placeholder="Wiki 正文，可用 [[另一个 Wiki 标题]] 建立关联" aria-label="Wiki 正文"></textarea>
                   <div class="mt-3">
@@ -1768,24 +2188,50 @@ onBeforeUnmount(() => {
                 </form>
 
                 <template v-else-if="selectedWiki">
-                  <div class="min-h-0" data-testid="knowledge-wiki-view" @click="handleWikiMarkdownClick">
-                    <MarkdownFilePreview :content="linkifiedWikiContent" />
-                  </div>
-                  <div v-if="sourceTitles(selectedWiki).length" class="mt-2 flex flex-wrap gap-1 text-[10px] text-slate-400">
-                    <span v-for="title in sourceTitles(selectedWiki)" :key="title" class="rounded bg-slate-50 px-1.5 py-0.5">{{ title }}</span>
-                  </div>
-                  <div v-if="selectedWikiRelations.outgoing.length || selectedWikiRelations.incoming.length" class="mt-4 border-t border-slate-100 pt-3 text-[11px]" data-testid="knowledge-wiki-relations">
-                    <div v-if="selectedWikiRelations.outgoing.length" class="flex flex-wrap items-center gap-1.5">
-                      <span class="font-medium text-slate-500">关联 Wiki</span>
-                      <button v-for="wiki in selectedWikiRelations.outgoing" :key="`out-${wiki.id}`" type="button" class="rounded-md bg-sky-50 px-2 py-0.5 text-sky-700 hover:bg-sky-100" @click="showWikiItem(wiki)">{{ wiki.title }}</button>
-                    </div>
-                    <div v-if="selectedWikiRelations.incoming.length" class="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span class="font-medium text-slate-500">反向链接</span>
-                      <button v-for="wiki in selectedWikiRelations.incoming" :key="`in-${wiki.id}`" type="button" class="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 hover:bg-slate-200" @click="showWikiItem(wiki)">{{ wiki.title }}</button>
-                    </div>
-                  </div>
+                  <KnowledgeNoteSpread>
+                    <template #left>
+                      <div class="min-h-0 flex-1 overflow-auto p-4" data-testid="knowledge-wiki-view" @click="handleWikiMarkdownClick">
+                      <MarkdownFilePreview :content="linkifiedWikiContent" />
+                      <div v-if="sourceTitles(selectedWiki).length" class="mt-2 flex flex-wrap gap-1 text-[10px] text-slate-400">
+                        <span v-for="title in sourceTitles(selectedWiki)" :key="title" class="rounded bg-slate-50 px-1.5 py-0.5">{{ title }}</span>
+                      </div>
+                      <div v-if="selectedWikiRelations.outgoing.length || selectedWikiRelations.incoming.length" class="mt-4 border-t border-slate-100 pt-3 text-[11px]" data-testid="knowledge-wiki-relations">
+                        <div v-if="selectedWikiRelations.outgoing.length" class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-medium text-slate-500">关联 Wiki</span>
+                          <button v-for="wiki in selectedWikiRelations.outgoing" :key="`out-${wiki.id}`" type="button" class="rounded-md bg-sky-50 px-2 py-0.5 text-sky-700 hover:bg-sky-100" @click="showWikiItem(wiki)">{{ wiki.title }}</button>
+                        </div>
+                        <div v-if="selectedWikiRelations.incoming.length" class="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span class="font-medium text-slate-500">反向链接</span>
+                          <button v-for="wiki in selectedWikiRelations.incoming" :key="`in-${wiki.id}`" type="button" class="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 hover:bg-slate-200" @click="showWikiItem(wiki)">{{ wiki.title }}</button>
+                        </div>
+                      </div>
+                      </div>
+                    </template>
+                    <template #right>
+                      <KnowledgeViewPane
+                        class="min-h-0 min-w-0 overflow-hidden"
+                        data-testid="knowledge-wiki-view-graph"
+                        :view-type="nodeDetailViewType"
+                        :views="nodeDetailViews"
+                        :active-view-id="nodeDetailActiveViewId"
+                        :generating-view="generatingView"
+                        :show-views="true"
+                        :nodes="nodeDetailGraphData.nodes"
+                        :edges="nodeDetailGraphData.edges"
+                        :option="nodeDetailGraphOption"
+                        :has-graph="nodeDetailGraphHasData"
+                        :graph-node-count="nodeDetailGraphNodeCount"
+                        :graph-edge-count="nodeDetailGraphEdgeCount"
+                        :flow-loading="extractingFlow"
+                        @update:active-view-id="nodeDetailViewId = $event"
+                        @generate-view="generateViewForSelectedWiki"
+                        @extract-flow="extractFlowRelations"
+                          @select-node="openGraphNode"
+                      />
+                    </template>
+                  </KnowledgeNoteSpread>
                 </template>
-                <KnowledgeGraphDirectory v-else v-model:graphView="graphView" class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" :concept-graph="conceptGraph" :concept-loading="conceptGraphLoading" scope="Wiki 知识" @select="openGraphNode" />
+                <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="focusedGraph.nodes" :edges="focusedGraph.edges" :focus-label="graphFocusLabel" scope="Wiki 知识" @select="openGraphNode" @clear-focus="clearKnowledgeLeafSelection" />
               </section>
             </div>
           </template>
@@ -1797,7 +2243,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="contextMenu.visible"
-        class="fixed z-[var(--z-floating-tip)] w-40 rounded-md border border-slate-200 bg-white py-1 shadow-[0_6px_16px_rgba(0,0,0,0.12)]"
+        class="fixed z-[var(--z-floating-tip)] w-56 rounded-lg border border-slate-200 bg-white py-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.14)]"
         :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
         data-testid="knowledge-context-menu"
         @contextmenu.prevent
@@ -1806,11 +2252,11 @@ onBeforeUnmount(() => {
           v-for="item in contextMenu.items"
           :key="item.key"
           type="button"
-          class="flex h-8 w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 text-left text-xs transition-colors"
+          class="flex h-9 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3.5 text-left text-[13px] transition-colors"
           :class="item.danger ? 'text-red-600 hover:bg-red-50' : 'text-slate-700 hover:bg-slate-100'"
           @click="runContextMenuItem(item)"
         >
-          <i :class="['fa-solid text-[10px]', item.icon]" aria-hidden="true"></i>
+          <i :class="['fa-solid text-[11px]', item.icon]" aria-hidden="true"></i>
           <span>{{ item.label }}</span>
         </button>
       </div>

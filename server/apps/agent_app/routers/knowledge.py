@@ -22,6 +22,7 @@ from ..agent_admin.services.knowledge_service import (
     KnowledgeStoreError,
     KnowledgeValidationError,
 )
+from ..agent_admin.services.knowledge_wiki_compiler import WikiCompileError
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["ChatData 知识管理"], responses=JSON_API_RESPONSES)
@@ -61,6 +62,16 @@ class KnowledgeWikiCreate(BaseModel):
     source_ids: list[str] = Field(default_factory=list)
     status: str = Field(default="draft", pattern="^(draft|reviewed)$")
     group: str = Field(default="", max_length=200)
+    view_type: str = Field(default="knowledge", pattern="^(knowledge|flow|mindmap)$")
+
+
+class KnowledgeWikiCompile(BaseModel):
+    raw_id: str = Field(min_length=1, max_length=80)
+
+
+class KnowledgeViewGenerate(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
+    kind: str | None = Field(default=None, pattern="^(flow|mindmap|knowledge|er)$")
 
 
 class KnowledgeWikiUpdate(BaseModel):
@@ -68,6 +79,7 @@ class KnowledgeWikiUpdate(BaseModel):
     content: str | None = Field(default=None, max_length=500_000)
     source_ids: list[str] | None = None
     status: str | None = Field(default=None, pattern="^(draft|reviewed)$")
+    view_type: str | None = Field(default=None, pattern="^(knowledge|flow|mindmap)$")
 
 
 def _actor_name(request: Request) -> str:
@@ -222,6 +234,15 @@ async def upload_knowledge_raw(
         return _error(exc, "上传资料")
 
 
+@router.get("/knowledge/raw/{raw_id}/office-preview")
+async def get_knowledge_raw_office_preview(raw_id: str, knowledge_base_id: str = Query(...)) -> JSONResponse:
+    try:
+        data = await _service(knowledge_base_id).raw_office_preview(raw_id)
+        return business_response(data=data, msg="获取成功")
+    except Exception as exc:
+        return _error(exc, "读取 Office 预览")
+
+
 @router.get("/knowledge/raw/{raw_id}/file")
 async def get_knowledge_raw_file(raw_id: str, request: Request, knowledge_base_id: str = Query(...)) -> Response:
     try:
@@ -251,6 +272,19 @@ async def update_knowledge_wiki(
         return business_response(data=record, msg="Wiki 页面已更新")
     except Exception as exc:
         return _error(exc, "更新 Wiki")
+
+
+@router.post("/knowledge/wiki/{wiki_id}/views/generate")
+async def generate_knowledge_view(
+    wiki_id: str, payload: KnowledgeViewGenerate, request: Request, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        record = await _service(knowledge_base_id).generate_view(
+            wiki_id, payload.instruction, kind=payload.kind, created_by=_actor_name(request)
+        )
+        return business_response(data=record, msg=f"已生成视图：{record['title']}")
+    except Exception as exc:
+        return _error(exc, "生成视图")
 
 
 @router.post("/knowledge/wiki/{wiki_id}/review")
@@ -311,6 +345,30 @@ async def create_knowledge_wiki_directory(
         return business_response(data=result, msg="Wiki 目录已创建")
     except Exception as exc:
         return _error(exc, "创建 Wiki 目录")
+
+
+@router.post("/knowledge/wiki/extract-flow-relations")
+async def extract_knowledge_flow_relations(request: Request, knowledge_base_id: str = Query(...)) -> JSONResponse:
+    try:
+        result = await _service(knowledge_base_id).extract_flow_relations()
+        return business_response(data=result, msg=f"已抽取 {result['created']} 条流程关系")
+    except WikiCompileError as exc:
+        return business_response(msg=str(exc), code=ErrorCode.CHATDATA_BAD_REQUEST, status="error")
+    except Exception as exc:
+        return _error(exc, "抽取流程关系")
+
+
+@router.post("/knowledge/wiki/compile")
+async def compile_knowledge_wiki(
+    payload: KnowledgeWikiCompile, request: Request, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        result = await _service(knowledge_base_id).compile_wiki_from_raw(payload.raw_id, _actor_name(request))
+        return business_response(data=result, msg=f"LLM Wiki 已编译 {result['created']} 篇草稿")
+    except WikiCompileError as exc:
+        return business_response(msg=str(exc), code=ErrorCode.CHATDATA_BAD_REQUEST, status="error")
+    except Exception as exc:
+        return _error(exc, "编译 Wiki")
 
 
 @router.post("/knowledge/wiki/generate")
