@@ -14,7 +14,6 @@ const props = defineProps({
   nodes: { type: Array as PropType<KnowledgeGraphNode[]>, default: () => [] },
   edges: { type: Array as PropType<KnowledgeGraphEdge[]>, default: () => [] },
   focusDepth: { type: Number, default: 2 },
-  viewType: { type: String as PropType<'knowledge' | 'mindmap'>, default: 'knowledge' },
   option: { type: Object as PropType<EChartsOption | undefined>, default: undefined },
   hasGraph: { type: Boolean, default: false },
   graphNodeCount: { type: Number, default: 0 },
@@ -83,7 +82,6 @@ const kindLabel = computed(() => {
       <template #right>
         <KnowledgeViewPane
           data-testid="knowledge-node-detail-graph"
-        :view-type="viewType"
         :views="views"
         :active-view-id="activeViewId"
         :generating-view="generatingView"

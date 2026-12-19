@@ -11,7 +11,6 @@ import { renderKnowledgeViewArchifyHtml } from '../../api/knowledge'
 import { KNOWLEDGE_VIEW_KIND_LABELS } from './knowledgeViewOption'
 
 const props = defineProps({
-  viewType: { type: String as PropType<'knowledge' | 'mindmap'>, default: 'knowledge' },
   views: { type: Array as PropType<KnowledgeViewRecord[]>, default: () => [] },
   activeViewId: { type: String, default: '' },
   generatingView: { type: Boolean, default: false },
@@ -29,9 +28,10 @@ const props = defineProps({
 const emit = defineEmits(['select-node', 'update:activeViewId', 'generate-view'])
 
 const activeView = computed(() => props.views.find(view => view.id === props.activeViewId) || null)
-const baseViewTypeLabel = computed(() => KNOWLEDGE_VIEW_KIND_LABELS[props.viewType] || '知识图谱')
-const effectiveKind = computed(() => activeView.value?.kind || props.viewType)
-const viewTypeLabel = computed(() => KNOWLEDGE_VIEW_KIND_LABELS[effectiveKind.value] || '知识图谱')
+const emptyViewMessage = computed(() => {
+  if (activeView.value) return `该页暂无${KNOWLEDGE_VIEW_KIND_LABELS[activeView.value.kind] || '视图'}数据`
+  return props.showViews ? '还没有生成视图，点击上方「＋ AI 生成视图」生成' : '该页暂无视图数据'
+})
 const isHtmlView = computed(() => activeView.value?.kind === 'html')
 const isArchifyKind = (kind: KnowledgeViewKind | undefined) => kind === 'er' || kind === 'architecture' || kind === 'workflow'
 const isArchifyView = computed(() => isArchifyKind(activeView.value?.kind))
@@ -121,7 +121,6 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
     <template v-if="rightTab !== 'source'">
     <div v-if="showViews" class="flex shrink-0 items-center gap-2 border-b border-slate-100 px-3 py-1 text-[10px]" data-testid="knowledge-node-detail-views">
       <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-        <button v-if="viewType !== 'knowledge'" type="button" class="shrink-0 rounded-md px-2 py-0.5" :class="!activeViewId ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="!activeViewId" data-testid="knowledge-node-detail-view-recommended" @click="emit('update:activeViewId', '')">推荐 · {{ baseViewTypeLabel }}</button>
         <button v-for="view in views" :key="view.id" type="button" class="max-w-[260px] shrink-0 truncate rounded-md px-2 py-0.5" :class="activeViewId === view.id ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="activeViewId === view.id" :title="view.title" :data-testid="`knowledge-node-detail-view-${view.id}`" @click="emit('update:activeViewId', view.id)">{{ view.title }}</button>
       </div>
       <button type="button" class="shrink-0 rounded-md border border-sky-200 px-2 py-0.5 text-sky-700 hover:border-sky-300 disabled:cursor-wait disabled:opacity-60" data-testid="knowledge-node-detail-generate-view-toggle" :disabled="generatingView" @click="showViewPrompt = !showViewPrompt">{{ generatingView ? '生成中…' : showViewPrompt ? '收起' : '＋ AI 生成视图' }}</button>
@@ -145,7 +144,7 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
     </div>
     <template v-else>
     <KnowledgeGraphCanvas v-if="hasGraph" :nodes="nodes" :edges="edges" :option="option" @select="handleGraphSelect" />
-    <div v-else class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400">该页暂无{{ viewTypeLabel }}数据</div>
+    <div v-else class="flex min-h-[320px] flex-1 items-center justify-center px-4 text-center text-[12px] text-slate-400" data-testid="knowledge-view-empty">{{ emptyViewMessage }}</div>
     <div v-if="activeView?.kind === 'er' && erTables.length" class="flex max-h-[45%] min-h-0 shrink-0 flex-col border-t border-[#e5d8c5] bg-[#fbf6ec] px-4 py-2.5" data-testid="knowledge-er-table-detail">
       <div class="flex shrink-0 flex-wrap items-center gap-2 text-[11px] text-[#6f5a40]">
         <span class="font-medium">ER 表</span>

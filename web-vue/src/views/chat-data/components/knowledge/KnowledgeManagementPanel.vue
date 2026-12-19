@@ -43,7 +43,6 @@ import KnowledgeRawPreview from './KnowledgeRawPreview.vue'
 import KnowledgeNoteSpread from './KnowledgeNoteSpread.vue'
 import KnowledgeViewPane from './KnowledgeViewPane.vue'
 import { isFlowRelation } from './knowledgeFlowOption'
-import { buildKnowledgeMindmapOption, buildWikiContentMindmapTree, countKnowledgeMindmapNodes } from './knowledgeMindmapOption'
 import { buildKnowledgeViewRender } from './knowledgeViewOption'
 import { linkifyWikiMentions, parseWikiLinkHref } from '../../utils/wikiLinks'
 
@@ -160,53 +159,19 @@ const nodeDetailViews = computed<KnowledgeViewRecord[]>(() => {
     .filter(view => view.owner_id === wiki.id && String(view.kind) !== 'flow')
     .sort((left, right) => right.created_at.localeCompare(left.created_at))
 })
-const nodeDetailHasRecommendedView = computed(() => {
-  if (nodeDetailNode.value?.type === 'raw') return false
-  return detailWiki.value?.view_type === 'mindmap'
-})
 const nodeDetailActiveView = computed(() => {
   const selectedView = nodeDetailViews.value.find(view => view.id === nodeDetailViewId.value)
-  if (selectedView) return selectedView
-  return nodeDetailHasRecommendedView.value ? null : nodeDetailViews.value[0] || null
+  return selectedView || nodeDetailViews.value[0] || null
 })
 const nodeDetailActiveViewId = computed(() => nodeDetailActiveView.value?.id || '')
 const nodeDetailViewRender = computed(() => (
   nodeDetailActiveView.value ? buildKnowledgeViewRender(nodeDetailActiveView.value) : null
 ))
-const nodeDetailViewType = computed<'knowledge' | 'mindmap'>(() => {
-  const value = detailWiki.value?.view_type
-  return value === 'mindmap' ? 'mindmap' : 'knowledge'
-})
-const nodeDetailMindmapTree = computed(() => (
-  nodeDetailViewType.value === 'mindmap' && detailWiki.value
-    ? buildWikiContentMindmapTree(detailWiki.value)
-    : null
-))
 const nodeDetailGraphData = computed<KnowledgeState['graph']>(() => ({ nodes: [], edges: [] }))
-const nodeDetailGraphOption = computed(() => {
-  if (nodeDetailViewRender.value) return nodeDetailViewRender.value.option
-  if (nodeDetailViewType.value === 'mindmap') return buildKnowledgeMindmapOption(nodeDetailMindmapTree.value)
-  return undefined
-})
-const nodeDetailGraphNodeCount = computed(() => (
-  nodeDetailViewRender.value
-    ? nodeDetailViewRender.value.nodeCount
-    : nodeDetailViewType.value === 'mindmap'
-      ? countKnowledgeMindmapNodes(nodeDetailMindmapTree.value)
-      : nodeDetailGraphData.value.nodes.length
-))
-const nodeDetailGraphEdgeCount = computed(() => (
-  nodeDetailViewRender.value
-    ? nodeDetailViewRender.value.edgeCount
-    : nodeDetailViewType.value === 'mindmap'
-      ? Math.max(0, nodeDetailGraphNodeCount.value - 1)
-      : nodeDetailGraphData.value.edges.length
-))
-const nodeDetailGraphHasData = computed(() => {
-  if (nodeDetailViewRender.value) return nodeDetailViewRender.value.hasGraph
-  if (nodeDetailViewType.value === 'mindmap') return nodeDetailGraphNodeCount.value > 1
-  return nodeDetailGraphData.value.nodes.length > 0
-})
+const nodeDetailGraphOption = computed(() => nodeDetailViewRender.value?.option)
+const nodeDetailGraphNodeCount = computed(() => nodeDetailViewRender.value?.nodeCount ?? 0)
+const nodeDetailGraphEdgeCount = computed(() => nodeDetailViewRender.value?.edgeCount ?? 0)
+const nodeDetailGraphHasData = computed(() => nodeDetailViewRender.value?.hasGraph ?? false)
 
 const clearGraphNodeFocus = () => {
   graphFocusNodeId.value = ''
@@ -254,7 +219,7 @@ const rawDragItems = ref<RawDragItem[]>([])
 const rawDragAnchor = ref<RawDragItem | null>(null)
 const rawDropTarget = ref('')
 
-const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '', view_type: 'knowledge' as 'knowledge' | 'mindmap' })
+const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '' })
 const editingWikiId = ref<string | null>(null)
 const showWikiEditor = ref(false)
 const savingWiki = ref(false)
@@ -717,7 +682,7 @@ const openNewWiki = (group = '') => {
   clearGraphNodeFocus()
   selectedWikiId.value = ''
   editingWikiId.value = null
-  wikiForm.value = { title: '', content: '', source_ids: [], status: 'draft', group, view_type: 'knowledge' }
+  wikiForm.value = { title: '', content: '', source_ids: [], status: 'draft', group }
   showWikiEditor.value = true
 }
 
@@ -839,7 +804,6 @@ const editWiki = (wiki: KnowledgeWikiItem) => {
     source_ids: [...wiki.source_ids],
     status: wiki.status,
     group: wiki.group || '',
-    view_type: wiki.view_type === 'mindmap' ? 'mindmap' : 'knowledge',
   }
   showWikiEditor.value = true
 }
@@ -1210,7 +1174,6 @@ const saveWiki = async (status: 'draft' | 'reviewed') => {
       content: wikiForm.value.content,
       source_ids: [...wikiForm.value.source_ids],
       status,
-      view_type: wikiForm.value.view_type,
     }
     const response = editingWikiId.value
       ? await updateKnowledgeWiki(selectedKnowledgeBaseId.value, editingWikiId.value, payload)
@@ -2543,7 +2506,7 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
                 />
             </div>
             <div class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-raw-content">
-              <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
+              <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
               <section v-else-if="selectedRaw" class="rounded-xl border border-slate-200 bg-white p-4" data-testid="knowledge-raw-detail">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
@@ -2573,7 +2536,7 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
               <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
               <span>正在按提示词抽取场景「{{ extractingWikiGroup }}」的 Wiki 草稿，请稍候…</span>
             </div>
-            <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
+            <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
             <div v-else class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-wiki-browser">
 
               <section class="flex min-h-0 min-w-0 flex-1 flex-col" :class="showWikiEditor ? 'rounded-xl border border-slate-200 bg-white p-4' : ''" data-testid="knowledge-wiki-detail">
@@ -2583,24 +2546,24 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
                     <button type="button" class="text-[11px] text-slate-400 hover:text-slate-600" data-testid="knowledge-cancel-wiki-edit" @click="resetWikiEditor">取消，返回查看</button>
                   </div>
                   <div v-if="!editingWikiId && wikiForm.group" class="mt-2 text-[11px] text-slate-400">所属目录：{{ wikiGroupLabel(wikiForm.group) }}</div>
-                  <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
-                    <span class="shrink-0">图谱类型</span>
-                    <select v-model="wikiForm.view_type" class="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 outline-none focus:border-sky-300" aria-label="Wiki 图谱类型" data-testid="knowledge-wiki-view-type">
-                      <option value="knowledge">知识图谱</option>
-                      <option value="mindmap">脑图</option>
-                    </select>
-                  </label>
-                  <input v-if="!editingWikiId" v-model="wikiForm.title" class="mt-2 min-w-0 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium outline-none focus:border-sky-300" placeholder="Wiki 标题，必填" aria-label="Wiki 标题" />
-                  <textarea v-model="wikiForm.content" rows="16" class="mt-3 min-h-[320px] w-full flex-1 resize-y rounded-lg border border-slate-200 px-3 py-2 text-sm leading-6 outline-none focus:border-sky-300" placeholder="Wiki 正文，可用 [[另一个 Wiki 标题]] 建立关联" aria-label="Wiki 正文"></textarea>
-                  <div class="mt-3">
-                    <div class="text-[11px] font-medium text-slate-500">引用 raw 来源</div>
-                    <div v-if="state.raw.length" class="mt-2 flex flex-wrap gap-2">
-                      <label v-for="source in state.raw" :key="source.id" class="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-600">
-                        <input v-model="wikiForm.source_ids" type="checkbox" :value="source.id" />
-                        <span class="truncate">{{ source.title }}</span>
-                      </label>
+                  <div class="mt-2 flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
+                    <div class="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="knowledge-wiki-editor-main">
+                      <input v-if="!editingWikiId" v-model="wikiForm.title" class="mt-2 min-w-0 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium outline-none focus:border-sky-300" placeholder="Wiki 标题，必填" aria-label="Wiki 标题" />
+                      <textarea v-model="wikiForm.content" rows="16" class="mt-3 min-h-[320px] w-full flex-1 resize-y rounded-lg border border-slate-200 px-3 py-2 text-sm leading-6 outline-none focus:border-sky-300" placeholder="Wiki 正文，可用 [[另一个 Wiki 标题]] 建立关联" aria-label="Wiki 正文"></textarea>
                     </div>
-                    <div v-else class="mt-1 text-[11px] text-slate-400">还没有 raw 资料，可以先创建 Wiki 草稿。</div>
+                    <aside class="flex min-h-0 w-full shrink-0 flex-col rounded-lg border border-slate-200 bg-slate-50/70 p-3 lg:w-64" data-testid="knowledge-wiki-source-panel" aria-label="引用 raw 来源">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="text-[11px] font-medium text-slate-500">引用 raw 来源</div>
+                        <span v-if="wikiForm.source_ids.length" class="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] text-sky-700">已选 {{ wikiForm.source_ids.length }}</span>
+                      </div>
+                      <div v-if="state.raw.length" class="mt-2 flex max-h-[440px] min-h-0 flex-1 flex-col gap-1 overflow-auto pr-1">
+                        <label v-for="source in state.raw" :key="source.id" class="flex w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-left text-[11px] text-slate-600" :title="source.title">
+                          <input v-model="wikiForm.source_ids" type="checkbox" :value="source.id" />
+                          <span class="truncate">{{ source.title }}</span>
+                        </label>
+                      </div>
+                      <div v-else class="mt-2 text-[11px] leading-5 text-slate-400">还没有 raw 资料，可以先创建 Wiki 草稿。</div>
+                    </aside>
                   </div>
                   <div class="mt-3 flex items-center justify-end gap-2">
                     <button type="submit" class="rounded-lg border border-slate-200 px-3 py-1.5 text-[12px] text-slate-600 hover:border-sky-300" :disabled="savingWiki">
@@ -2636,7 +2599,7 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
                       <KnowledgeViewPane
                         class="min-h-0 min-w-0 overflow-hidden"
                         data-testid="knowledge-wiki-view-graph"
-                        :view-type="nodeDetailViewType"
+                       
                         :views="nodeDetailViews"
                         :active-view-id="nodeDetailActiveViewId"
                         :generating-view="generatingView"

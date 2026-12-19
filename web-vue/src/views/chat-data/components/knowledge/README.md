@@ -82,7 +82,7 @@ Wiki 知识按场景组织：先在「Wiki 知识」分区右键「新建目录�
 
 - UI 不再提供 flow view_type、flow AI 视图、抽取流程关系按钮
 - `VIEW_KINDS` 不再包含 flow；显式请求流程图会返回“流程图视图已下线”
-- 旧 `view_type=flow` 读取时降级为 knowledge；旧 flow view 不再在右栏展示（历史文件不自动删除）
+- 旧 `view_type=flow` 不再参与前端视图选择；旧 flow view 不展示（历史文件不自动删除）
 - 内部 flow 关系与 step 节点兼容代码保留，但无 UI 入口
 
 ## 每篇 Wiki 的多视图（独立 JSON 数据）
@@ -90,8 +90,7 @@ Wiki 知识按场景组织：先在「Wiki 知识」分区右键「新建目录�
 - 每篇 Wiki 可以有 0..N 份视图：`views/<view-id>.json`，每份独立，不写进 md 正文
 - view record 字段：`id / owner_type=wiki / owner_id / kind(mindmap|knowledge|er|architecture|workflow|html) / title / summary /
   status=draft / origin=llm / instruction / created_at / updated_at / data{nodes,edges}`；html 的 data 为 `{nodes:[],edges:[],html}`
-- `state.views` 返回所有有效视图；节点详情右栏顶部可切换 page-local 推荐视图（mindmap）
-  和已生成的每个 AI 视图，每份都有自己的 option/count；左侧正文始终同时可见
+- `state.views` 返回所有有效视图；节点详情右栏顶部只切换已保存的 AI 视图，每份都有自己的 option/count；左侧正文始终同时可见；没有视图显示空态并保留「＋ AI 生成视图」入口（默认展示最新一条视图）
 - `POST /knowledge/wiki/{wiki_id}/views/generate`，body `{instruction, kind?}`：
   读取该 Wiki，由 LLM 根据用户对话要求选 kind 并返回统一的 nodes/edges JSON；
   服务端校验节点/边/关系/evidence 后写入新 view。
@@ -101,18 +100,17 @@ Wiki 知识按场景组织：先在「Wiki 知识」分区右键「新建目录�
 - `kind=architecture`：LLM 输出 `components / boundaries / connections`（Archify 自动布局），服务端用 Archify JSON schema 校验
 - `kind=workflow`：LLM 输出 `lanes / phases(nodeIds) / mainPath / nodes / edges`（schema_version=2 + layout.mode=auto），服务端用 Archify JSON schema 校验；"生成工作流程图"走此类型
 - architecture / workflow 与 ER 共用 `GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`，前端共用 `KnowledgeArchifyErdView` iframe；无 Node 或有错误时回退现有 ECharts 空态
-- 当前单个 `view_type` 仍保留为「推荐视图」兜底；`state.views` 中已保存视图才是多视图数据
+- 视图区不再用单个 `view_type` 兜底；`state.views` 中已保存视图是唯一视图数据源。`view_type` 仅保留为后端兼容的历史字段，前端不读取也不提交
 - 真实样例：`数据库运维管理平台体系` 生成了 `view-e19790c17059`（脑图，20 节点 / 19 边）
 
-## 每篇 Wiki 的 view_type（子图渲染入口）
+## 每篇 Wiki 的视图表单与详情
 
-- Wiki frontmatter `view_type`：`knowledge`（默认）/ `mindmap`；编辑表单的「图谱类型」可改，随 Wiki 保存提交
-- **节点详情是双栏笔记**：左侧始终显示 Wiki 正文 / raw 文本，右侧显示当前视图（可独立滚动）；
-  不再用图谱/文本 tab 切换。推荐视图按 `view_type` 兜底，已生成的多视图在右栏顶部切换：
+- Wiki 编辑/新建表单为左右栏：左侧标题/正文，右侧独立「引用 raw 来源」面板，来源列表可滚动多选并显示已选数量；窄屏（<lg）自动回退为上下布局，保存按钮仍在底部
+- 表单不再显示「图谱类型」；`view_type` 为历史字段，新建/编辑保存时都不再提交，也不参与详情视图选择
+- **节点详情是双栏笔记**：左侧始终显示 Wiki 正文 / raw 文本，右侧显示已生成的视图（可独立滚动）；
+  不再用图谱/文本 tab 切换。右侧视图只来自 `state.views`：选中具体视图优先，否则显示最新一条；没有任何视图时显示空态「还没有生成视图，点击上方『＋ AI 生成视图』生成」：
 - Wiki 引用了 raw 时，右栏顶部增加 **「视图 | 原文」Tab**：原文按 `source_ids` 显示 raw 预览（PDF/Office/图片/文本），多个 source 用下拉切换；无 source 时不显示 Tab
-  - `mindmap` → 当前 Wiki 正文 H1–H6 标题大纲生成的页内脑图（忽略代码块中的 #）
-  - `knowledge` / 未设置 → 当前节点 2 跳知识关系图
-- 目录级不提供视图切换；目录永远是引用/双链。mindmap/knowledge 只在文件节点详情里按 view_type 展示
+- 目录级不提供视图切换；目录永远是引用/双链
 
 ## Graph-LLM-Wiki：目录引用/双链与文件内部视图
 
@@ -120,8 +118,7 @@ Wiki 知识按场景组织：先在「Wiki 知识」分区右键「新建目录�
 - **目录级只有一张图：引用/双链。** 节点是 Wiki 词条与 raw 原始资料，边只有 cites/links；
 - 点目录图节点 → 节点详情；关闭详情保留当前节点的 2 跳引用/双链子图并可返回全局。
   图谱节点附加 `wiki_type / group / summary`，step 节点带 `wiki_id`
-- **文件内部按 `view_type` 显示**：`mindmap` → 本页正文标题大纲脑图；
-  `knowledge` / 未设置 → 仅显示该页已生成的 knowledge view；没有则为空态（不再用跨文档 2 跳图）
+- **文件内部按已生成视图显示**：只展示 `state.views` 中的视图；没有视图时为空态 + 「＋ AI 生成视图」入口（不再按 view_type 播正文脑图或跨文档 2 跳图）
 - 目录级不提供引用/双链、脑图、Graphify 概念图之类的视图切换
 - `GET /knowledge/concept-graph` 接口与 concept option builder 仍保留，但目录级没有 Graphify 概念图入口
 

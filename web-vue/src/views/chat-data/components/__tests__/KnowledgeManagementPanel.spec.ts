@@ -6,7 +6,7 @@ import KnowledgeManagementPanel from '../knowledge/KnowledgeManagementPanel.vue'
 import KnowledgeGraphDirectory from '../knowledge/KnowledgeGraphDirectory.vue'
 import KnowledgeNodeDetail from '../knowledge/KnowledgeNodeDetail.vue'
 import KnowledgeRawPreview from '../knowledge/KnowledgeRawPreview.vue'
-import { createKnowledgeRawDirectory, createKnowledgeWikiDirectory, extractKnowledgeFlowRelations, extractKnowledgeWikiDirectory, moveKnowledgeRaw, moveKnowledgeRawDirectory, moveKnowledgeWiki, moveKnowledgeWikiGroup, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawFile, getKnowledgeRawOfficePreview, listKnowledgeBases, renderKnowledgeViewArchifyHtml, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
+import { createKnowledgeRawDirectory, createKnowledgeWiki, createKnowledgeWikiDirectory, extractKnowledgeFlowRelations, extractKnowledgeWikiDirectory, moveKnowledgeRaw, moveKnowledgeRawDirectory, moveKnowledgeWiki, moveKnowledgeWikiGroup, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawFile, getKnowledgeRawOfficePreview, listKnowledgeBases, renderKnowledgeViewArchifyHtml, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
 
 const contextMenuItem = (label: string): HTMLButtonElement => {
   const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="knowledge-context-menu"] button'))
@@ -1521,7 +1521,7 @@ describe('KnowledgeManagementPanel node detail and focused subgraph', () => {
     expect(wrapper.find('[data-testid="knowledge-node-detail-open-full"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="knowledge-node-detail-graph"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="knowledge-graph-chart"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="knowledge-node-detail"]').text()).toContain('该页暂无知识图谱数据')
+    expect(wrapper.find('[data-testid="knowledge-view-empty"]').text()).toContain('还没有生成视图')
     expect(wrapper.find('[data-testid="knowledge-wiki-group-主题词条"]').attributes('aria-expanded')).toBe('true')
     const selectedSidebarWiki = wrapper.find('[data-testid="knowledge-wiki-node-wiki-focus-1"]')
     expect(selectedSidebarWiki.exists()).toBe(true)
@@ -1618,8 +1618,8 @@ describe('KnowledgeManagementPanel wiki source preview tab', () => {
   })
 })
 
-describe('KnowledgeManagementPanel file-level mindmap view', () => {
-  it('view_type=mindmap 的文件节点详情按正文标题生成页内脑图', async () => {
+describe('KnowledgeManagementPanel file-level view uses saved views only', () => {
+  it('view_type=mindmap 不再自动兜底脑图，无视图时显示空态', async () => {
     const wiki = {
       id: 'wiki-mind-1', title: '脑图主题 A', content: '## 分支 A\n### 子分支\n## 分支 B', source_ids: [],
       status: 'draft' as const, created_at: '', updated_at: '', group: '自定义分组', view_type: 'mindmap' as const,
@@ -1640,17 +1640,17 @@ describe('KnowledgeManagementPanel file-level mindmap view', () => {
     wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-mind-1')
     await nextTick()
     const detail = wrapper.find('[data-testid="knowledge-node-detail"]')
-    expect(detail.text()).toContain('脑图')
-    const mindmapOption = wrapper.findComponent(KnowledgeNodeDetail).props('option')
-    expect(JSON.stringify(mindmapOption)).toContain('分支 A')
-    expect(wrapper.find('[data-testid="knowledge-graph-chart"]').exists()).toBe(true)
+    expect(detail.text()).toContain('脑图主题 A')
+    expect(wrapper.find('[data-testid="knowledge-view-empty"]').text()).toContain('还没有生成视图')
+    expect(wrapper.findComponent(KnowledgeNodeDetail).props('option')).toBeUndefined()
+    expect(wrapper.find('[data-testid="knowledge-graph-chart"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })
 
 
 describe('KnowledgeManagementPanel Wiki view_type', () => {
-  it('编辑 Wiki 可切换图谱类型并随保存提交', async () => {
+  it('编辑 Wiki 不再显示图谱类型，保存不提交 view_type', async () => {
     const wiki = {
       id: 'wiki-view-type', title: '视图类型测试', content: '## 步骤\n### 开始\n### 结束', source_ids: [],
       status: 'draft' as const, created_at: '', updated_at: '', group: '未分组', view_type: 'knowledge' as const,
@@ -1661,7 +1661,7 @@ describe('KnowledgeManagementPanel Wiki view_type', () => {
     })
     vi.mocked(updateKnowledgeWiki).mockResolvedValueOnce({
       status: 'success', msg: '更新成功', code: 2000,
-      data: { ...wiki, view_type: 'mindmap' },
+      data: wiki,
     })
     const wrapper = mount(KnowledgeManagementPanel)
     await flushPromises()
@@ -1671,22 +1671,86 @@ describe('KnowledgeManagementPanel Wiki view_type', () => {
     await wrapper.find('[data-testid="knowledge-wiki-group-未分组"]').trigger('click')
     await wrapper.find('[data-testid="knowledge-wiki-node-wiki-view-type"]').trigger('click')
     await wrapper.find('[data-testid="knowledge-wiki-edit"]').trigger('click')
-    const select = wrapper.find('[data-testid="knowledge-wiki-view-type"]')
-    expect((select.element as HTMLSelectElement).value).toBe('knowledge')
-    expect(Array.from((select.element as HTMLSelectElement).options).some(option => option.value === 'flow')).toBe(false)
-    await select.setValue('mindmap')
-    expect(wrapper.findAll('button').some(button => button.text().includes('保存草稿'))).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-view-type"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="knowledge-wiki-form"]').text()).not.toContain('图谱类型')
     await wrapper.find('[data-testid="knowledge-wiki-form"]').trigger('submit')
     await flushPromises()
-    expect(vi.mocked(updateKnowledgeWiki)).toHaveBeenCalledWith(
-      'kb-aaaaaaaaaaaa',
-      'wiki-view-type',
-      expect.objectContaining({ view_type: 'mindmap' }),
-    )
+    const updateCalls = vi.mocked(updateKnowledgeWiki).mock.calls
+    const payload = updateCalls[updateCalls.length - 1]?.[2] as Record<string, unknown> | undefined
+    expect(payload).toBeTruthy()
+    expect(payload).toMatchObject({ title: '视图类型测试' })
+    expect(payload).not.toHaveProperty('view_type')
     wrapper.unmount()
   })
 
-  it('旧 view_type=flow 时降级为知识图谱，不再显示流程图入口', async () => {
+  it('新建 Wiki 不显示图谱类型选择，创建时不提交 view_type', async () => {
+    vi.mocked(createKnowledgeWiki).mockReset()
+    getKnowledgeState.mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state })
+    vi.mocked(createKnowledgeWiki).mockResolvedValueOnce({
+      status: 'success', msg: 'Wiki 已创建', code: 2000,
+      data: {
+        id: 'wiki-new-type', title: '新词条', content: '', source_ids: [], status: 'draft',
+        created_at: '', updated_at: '', group: '', view_type: 'knowledge',
+      },
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    contextMenuItem('新建文件').click()
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-wiki-form"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-view-type"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="knowledge-wiki-form"]').text()).not.toContain('图谱类型')
+    await wrapper.find('input[aria-label="Wiki 标题"]').setValue('新词条')
+    await wrapper.find('[data-testid="knowledge-wiki-form"]').trigger('submit')
+    await flushPromises()
+    const createCalls = vi.mocked(createKnowledgeWiki).mock.calls
+    const createCall = createCalls[createCalls.length - 1]
+    expect(createCall?.[0]).toBe('kb-aaaaaaaaaaaa')
+    expect(createCall?.[1]).toEqual(expect.objectContaining({ title: '新词条' }))
+    expect(createCall?.[1]).not.toHaveProperty('view_type')
+    wrapper.unmount()
+  })
+
+  it('新建 Wiki 的引用 raw 来源在右侧独立栏，与正文左右布局', async () => {
+    const rawOne = {
+      id: 'raw-layout-1', title: '制度原文.txt', source_type: 'txt', source_url: '', content: '原文一',
+      content_hash: 'a', created_at: '', filename: '制度原文.txt', source_path: 'docs/制度原文.txt', file_size: 4, mime_type: 'text/plain',
+    }
+    const rawTwo = { ...rawOne, id: 'raw-layout-2', title: '补充原文.txt', filename: '补充原文.txt', source_path: 'docs/补充原文.txt' }
+    getKnowledgeState.mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: { ...state, raw: [rawOne, rawTwo] } })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    contextMenuItem('新建文件').click()
+    await nextTick()
+    const form = wrapper.find('[data-testid="knowledge-wiki-form"]')
+    const editorMain = form.find('[data-testid="knowledge-wiki-editor-main"]')
+    const sourcePanel = form.find('[data-testid="knowledge-wiki-source-panel"]')
+    expect(editorMain.exists()).toBe(true)
+    expect(sourcePanel.exists()).toBe(true)
+    expect(editorMain.element.parentElement).toBe(sourcePanel.element.parentElement)
+    expect(editorMain.element.parentElement?.classList.contains('lg:flex-row')).toBe(true)
+    expect(editorMain.find('textarea').exists()).toBe(true)
+    expect(editorMain.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(sourcePanel.text()).toContain('引用 raw 来源')
+    expect(sourcePanel.text()).toContain('制度原文.txt')
+    const checkboxes = sourcePanel.findAll('input[type="checkbox"]')
+    expect(checkboxes).toHaveLength(2)
+    await checkboxes[0]!.setValue(true)
+    expect(sourcePanel.text()).toContain('已选 1')
+    wrapper.unmount()
+  })
+
+  it('旧 view_type=flow 不再影响视图展示，也不显示流程图入口', async () => {
     const legacyFlowWiki = {
       id: 'wiki-flow-page', title: '流程页', content: '## 步骤\n### 开始\n### 结束', source_ids: [],
       status: 'draft' as const, created_at: '', updated_at: '', group: '未分组', view_type: 'flow',
@@ -1712,7 +1776,7 @@ describe('KnowledgeManagementPanel Wiki view_type', () => {
     directory.vm.$emit('select', 'wiki:wiki-flow-page')
     await nextTick()
     const detail = wrapper.find('[data-testid="knowledge-node-detail"]')
-    expect(detail.text()).toContain('知识图谱')
+    expect(wrapper.find('[data-testid="knowledge-view-empty"]').text()).toContain('还没有生成视图')
     expect(detail.text()).not.toContain('流程图')
     expect(wrapper.find('[data-testid="knowledge-node-detail-extract-flow"]').exists()).toBe(false)
     wrapper.unmount()
@@ -1841,7 +1905,7 @@ describe('KnowledgeManagementPanel multi-view records', () => {
 
 
 describe('KnowledgeManagementPanel normal Wiki split note', () => {
-  it('侧栏打开 Wiki 也直接是左文右图，并按 view_type 显示本页视图', async () => {
+  it('侧栏打开 Wiki 也直接是左文右图，可生成并切换到本页视图', async () => {
     const wiki = {
       id: 'wiki-side-note', title: '侧栏笔记', content: '# 正文标题\n\n## 子标题\n\n正文内容', source_ids: [],
       status: 'draft' as const, created_at: '', updated_at: '', group: '主题词条', view_type: 'mindmap' as const,
