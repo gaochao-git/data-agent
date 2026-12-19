@@ -47,6 +47,19 @@ def test_build_knowledge_graph_derives_citations_and_wikilinks() -> None:
     assert {edge["label"] for edge in graph["edges"]} == {"引用", "关联"}
 
 
+def test_build_knowledge_graph_includes_raw_directory() -> None:
+    raw = [
+        {"id": "root", "title": "root.sql", "source_path": "root.sql"},
+        {"id": "nested", "title": "nested.sql", "source_path": "ER示例/子目录/nested.sql"},
+        {"id": "windows", "title": "win.sql", "source_path": "资料\\Windows\\win.sql"},
+    ]
+    graph = build_knowledge_graph(raw, [])
+    by_id = {node["id"]: node for node in graph["nodes"]}
+    assert by_id["raw:root"]["directory"] == ""
+    assert by_id["raw:nested"]["directory"] == "ER示例/子目录"
+    assert by_id["raw:windows"]["directory"] == "资料/Windows"
+
+
 def test_knowledge_base_creation_requires_name_and_supports_multiple(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("CHAT_DATA_HOME", str(tmp_path))
     registry = KnowledgeBaseService()
@@ -308,6 +321,46 @@ def test_raw_file_and_directory_rename_delete(tmp_path, monkeypatch) -> None:
     assert service.get_state()["raw"] == []
 
 
+def test_raw_directories_support_empty_folders_and_move(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    service.create_raw_directory("法规")
+    service.create_raw_directory("法规/原文")
+    with pytest.raises(KnowledgeValidationError, match="上级原始资料目录不存在"):
+        service.create_raw_directory("缺失父级/子级")
+    service.create_raw_directory("空目录")
+    service.rename_raw_directory("空目录", "空目录改")
+    assert "空目录改" in service.get_state()["raw_directories"]
+    service.delete_raw_directory("空目录改")
+
+    raw = service.create_raw_from_file(
+        filename="规范.txt", mime_type="text/plain", content=b"rule", relative_path="法规/规范.txt"
+    )
+    service.move_raw(raw["id"], "法规/原文")
+    assert (
+        next(item for item in service.get_state()["raw"] if item["id"] == raw["id"])["source_path"]
+        == "法规/原文/规范.txt"
+    )
+    service.move_raw_directory("法规/原文", "")
+    assert (
+        next(item for item in service.get_state()["raw"] if item["id"] == raw["id"])["source_path"] == "原文/规范.txt"
+    )
+    service.move_raw_directory("原文", "法规")
+    assert (
+        next(item for item in service.get_state()["raw"] if item["id"] == raw["id"])["source_path"]
+        == "法规/原文/规范.txt"
+    )
+    service.create_raw_directory("法规/原文/子")
+    with pytest.raises(KnowledgeValidationError, match="自身或自身子目录"):
+        service.move_raw_directory("法规/原文", "法规/原文/子")
+    with pytest.raises(KnowledgeValidationError, match="目标原始资料目录不存在"):
+        service.move_raw(raw["id"], "缺失目录")
+    service.delete_raw_directory("法规/原文")
+    state = service.get_state()
+    assert state["raw"] == []
+    assert "法规/原文" not in state["raw_directories"] and "法规/原文/子" not in state["raw_directories"]
+    assert "法规" in state["raw_directories"]
+
+
 def test_wiki_delete_and_group_management(tmp_path, monkeypatch) -> None:
     service, _ = _service(tmp_path, monkeypatch)
     first = service.create_wiki(title="甲", content="甲", source_ids=[], status="draft")
@@ -341,6 +394,80 @@ def test_wiki_directories_are_persisted_and_group_aware(tmp_path, monkeypatch) -
     assert service.get_state()["wiki_directories"] == ["规则库"]
     service.delete_wiki_group("规则库")
     assert service.get_state()["wiki_directories"] == []
+
+
+def test_wiki_directories_support_nested_scenario_paths(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    service.create_wiki_directory("安全场景")
+    with pytest.raises(KnowledgeValidationError, match="上级 Wiki 目录不存在"):
+        service.create_wiki_directory("不存在的父目录/子目录")
+    service.create_wiki_directory("安全场景/权限")
+    service.create_wiki_directory("安全场景/权限/审计")
+    with pytest.raises(KnowledgeValidationError, match="保留名称"):
+        service.create_wiki_directory("安全场景/权限/未分组")
+
+    parent_wiki = service.create_wiki(
+        title="权限说明", content="父目录", source_ids=[], status="draft", group="安全场景/权限"
+    )
+    child_wiki = service.create_wiki(
+        title="审计说明", content="子目录", source_ids=[], status="draft", group="安全场景/权限/审计"
+    )
+    other_wiki = service.create_wiki(title="其他", content="其他", source_ids=[], status="draft", group="安全场景/其他")
+    assert "安全场景/权限/审计" in service.get_state()["wiki_directories"]
+
+    service.rename_wiki_group("安全场景/权限", "授权")
+    state = service.get_state()
+    groups = {item["id"]: item["group"] for item in state["wiki"]}
+    assert groups[parent_wiki["id"]] == "安全场景/授权"
+    assert groups[child_wiki["id"]] == "安全场景/授权/审计"
+    assert groups[other_wiki["id"]] == "安全场景/其他"
+    assert "安全场景/授权" in state["wiki_directories"] and "安全场景/授权/审计" in state["wiki_directories"]
+    assert "安全场景/权限" not in state["wiki_directories"]
+
+    with pytest.raises(KnowledgeValidationError, match="同名 Wiki 目录已存在"):
+        service.rename_wiki_group("安全场景/授权", "其他")
+    service.delete_wiki_group("安全场景/授权")
+    state = service.get_state()
+    assert [item["id"] for item in state["wiki"]] == [other_wiki["id"]]
+    assert "安全场景/授权" not in state["wiki_directories"]
+    assert "安全场景" in state["wiki_directories"] and "安全场景/其他" in state["wiki_directories"]
+
+
+def test_move_wiki_and_wiki_group_updates_nested_paths(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    service.create_wiki_directory("安全场景")
+    service.create_wiki_directory("安全场景/权限")
+    service.create_wiki_directory("安全场景/权限/审计")
+    service.create_wiki_directory("其他场景")
+    wiki = service.create_wiki(title="规则", content="内容", source_ids=[], status="draft", group="安全场景/权限")
+    child = service.create_wiki(
+        title="审计规则", content="内容", source_ids=[], status="draft", group="安全场景/权限/审计"
+    )
+
+    moved = service.move_wiki(wiki["id"], "其他场景")
+    assert moved["group"] == "其他场景"
+    with pytest.raises(KnowledgeValidationError, match="目标 Wiki 文件夹不存在"):
+        service.move_wiki(wiki["id"], "不存在/目录")
+    service.move_wiki(wiki["id"], "未分组")
+    assert next(item for item in service.get_state()["wiki"] if item["id"] == wiki["id"])["group"] == ""
+
+    service.move_wiki_group("安全场景/权限", "其他场景")
+    groups = {item["id"]: item["group"] for item in service.get_state()["wiki"]}
+    assert groups[child["id"]] == "其他场景/权限/审计"
+    assert "安全场景/权限" not in service.get_state()["wiki_directories"]
+    assert "其他场景/权限" in service.get_state()["wiki_directories"]
+
+    with pytest.raises(KnowledgeValidationError, match="自身或自身子目录"):
+        service.move_wiki_group("其他场景/权限", "其他场景/权限/审计")
+    service.create_wiki_directory("其他场景/权限/同名")
+    service.create_wiki_directory("其他场景/权限/审计/同名")
+    with pytest.raises(KnowledgeValidationError, match="同名 Wiki 文件夹"):
+        service.move_wiki_group("其他场景/权限/审计/同名", "其他场景/权限")
+
+    service.move_wiki_group("其他场景/权限", "")
+    state = service.get_state()
+    assert next(item for item in state["wiki"] if item["id"] == child["id"])["group"] == "权限/审计"
+    assert "权限" in state["wiki_directories"]
 
 
 def test_manual_wiki_keeps_generated_community_group(tmp_path, monkeypatch) -> None:
@@ -516,6 +643,87 @@ async def test_compile_raw_to_llm_wiki_creates_drafts_and_validates_quotes(tmp_p
     assert "资料" in index_text
     assert "compile | 资料.txt" in log_text
     assert len(wiki) == 1  # 一份 raw 只产出一篇主文档；index.md / log.md 不进 Wiki 列表
+
+
+@pytest.mark.asyncio
+async def test_extract_scenario_wiki_creates_drafts_in_target_directory(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.knowledge_app.services import knowledge_scenario_extractor
+
+    service, _ = _service(tmp_path, monkeypatch)
+    service.create_wiki_directory("安全场景")
+    raw = service.create_raw_from_file(
+        filename="安全规范.txt",
+        mime_type="text/plain",
+        content="数据库权限按最小权限原则审批。敏感操作必须双人复核。".encode(),
+    )
+    irrelevant = service.create_raw_from_file(
+        filename="无关资料.txt", mime_type="text/plain", content="这是一份无关的天气记录。".encode()
+    )
+    payloads = [
+        {"source_ids": [raw["id"], "raw-not-exist"]},
+        {
+            "pages": [
+                {
+                    "title": "权限治理要点",
+                    "summary": "权限审批与复核",
+                    "content": "## 审批要求\n\n按最小权限原则审批。",
+                    "source_ids": [raw["id"]],
+                    "evidence": ["敏感操作必须双人复核。", "这是一句并不存在的引用"],
+                    "warnings": ["资料未提频次"],
+                }
+            ],
+            "warnings": ["整体提示"],
+        },
+    ]
+    captured: list = []
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            captured.append(messages)
+            return SimpleNamespace(content=json.dumps(payloads.pop(0), ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_scenario_extractor.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    result = await service.extract_wiki_directory("安全场景", "抽取权限审批与复核相关材料", created_by="测试用户")
+
+    assert result["created"] == 1
+    assert result["selected_source_ids"] == [raw["id"]]
+    assert len(captured) == 2
+    assert "抽取权限审批与复核相关材料" in str(captured[0][1].content)
+    assert irrelevant["id"] not in result["selected_source_ids"]
+    wiki = next(item for item in service.get_state()["wiki"] if item["id"] == result["pages"][0]["id"])
+    assert wiki["group"] == "安全场景"
+    assert wiki["origin"] == "llm_wiki" and wiki["status"] == "draft"
+    assert wiki["source_ids"] == [raw["id"]]
+    assert "敏感操作必须双人复核。" in wiki["content"]
+    assert "这一句并不存在的引用" not in wiki["content"]
+    assert any("资料未提频次" in warning for warning in result["warnings"]) and "整体提示" in result["warnings"]
+    assert "安全场景" in service.get_state()["wiki_directories"] and "安全场景" in wiki["group"]
+
+
+@pytest.mark.asyncio
+async def test_extract_scenario_wiki_validates_directory_and_selection(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.knowledge_app.services import knowledge_scenario_extractor
+    from apps.knowledge_app.services.knowledge_wiki_compiler import WikiCompileError
+
+    service, _ = _service(tmp_path, monkeypatch)
+    raw = service.create_raw_from_file(filename="资料.txt", mime_type="text/plain", content="一些内容".encode())
+    with pytest.raises(WikiCompileError, match="场景目录不存在"):
+        await service.extract_wiki_directory("不存在", "抽取资料")
+
+    service.create_wiki_directory("场景")
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            return SimpleNamespace(content=json.dumps({"source_ids": []}, ensure_ascii=False))
+
+    monkeypatch.setattr(knowledge_scenario_extractor.model_runtime, "create_llm", lambda **kwargs: FakeLLM())
+    with pytest.raises(WikiCompileError, match="没有找到与提示词相关"):
+        await service.extract_wiki_directory("场景", "找不存在主题")
+    assert raw["id"]
 
 
 def test_parse_compiler_json_closes_missing_outer_brace() -> None:

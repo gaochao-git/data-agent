@@ -1,11 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import KnowledgeManagementPanel from '../knowledge/KnowledgeManagementPanel.vue'
 import KnowledgeGraphDirectory from '../knowledge/KnowledgeGraphDirectory.vue'
 import KnowledgeNodeDetail from '../knowledge/KnowledgeNodeDetail.vue'
 import KnowledgeRawPreview from '../knowledge/KnowledgeRawPreview.vue'
-import { compileKnowledgeWiki, extractKnowledgeFlowRelations, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawFile, getKnowledgeRawOfficePreview, listKnowledgeBases, renderKnowledgeViewArchifyHtml, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
+import { createKnowledgeRawDirectory, createKnowledgeWikiDirectory, extractKnowledgeFlowRelations, extractKnowledgeWikiDirectory, moveKnowledgeRaw, moveKnowledgeRawDirectory, moveKnowledgeWiki, moveKnowledgeWikiGroup, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawFile, getKnowledgeRawOfficePreview, listKnowledgeBases, renderKnowledgeViewArchifyHtml, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
 
 const contextMenuItem = (label: string): HTMLButtonElement => {
   const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="knowledge-context-menu"] button'))
@@ -47,13 +48,18 @@ vi.mock('../../api/knowledge', () => ({
   createKnowledgeBase: vi.fn(),
   uploadKnowledgeRaw: vi.fn(),
   createKnowledgeWiki: vi.fn(),
+  createKnowledgeRawDirectory: vi.fn(),
   createKnowledgeWikiDirectory: vi.fn(),
   updateKnowledgeWiki: vi.fn(),
   generateKnowledgeWiki: vi.fn(),
   generateKnowledgeView: vi.fn(),
   renderKnowledgeViewArchifyHtml: vi.fn(),
-  compileKnowledgeWiki: vi.fn(),
   extractKnowledgeFlowRelations: vi.fn(async () => ({ status: 'success', msg: '已抽取', code: 2000, data: { created: 0, skipped: 0, relation_labels: {} } })),
+  extractKnowledgeWikiDirectory: vi.fn(),
+  moveKnowledgeRaw: vi.fn(),
+  moveKnowledgeRawDirectory: vi.fn(),
+  moveKnowledgeWiki: vi.fn(),
+  moveKnowledgeWikiGroup: vi.fn(),
   applyGeneratedWiki: (knowledgeBaseId: string, wikiId: string) => applyGeneratedWikiMock(knowledgeBaseId, wikiId),
   renameKnowledgeBase: vi.fn(),
   deleteKnowledgeBase: vi.fn(),
@@ -472,7 +478,7 @@ describe('KnowledgeManagementPanel node context menu', () => {
 
 
 describe('KnowledgeManagementPanel section context menus', () => {
-  it('原始资料右键有上传文件/目录，Wiki 知识右键有新建目录/新建文件', async () => {
+  it('原始资料右键有上传文件/目录，Wiki 知识右键有新建文件夹/新建文件', async () => {
     const wrapper = mount(KnowledgeManagementPanel)
     await flushPromises()
     await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
@@ -487,7 +493,7 @@ describe('KnowledgeManagementPanel section context menus', () => {
     await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('contextmenu', { clientX: 120, clientY: 110 })
     await flushPromises()
     menuText = document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent || ''
-    expect(menuText).toContain('新建目录')
+    expect(menuText).toContain('新建文件夹')
     expect(menuText).toContain('新建文件')
     document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await nextTick()
@@ -795,52 +801,663 @@ describe('KnowledgeManagementPanel upload hidden filtering', () => {
 })
 
 
-describe('KnowledgeManagementPanel LLM Wiki compile', () => {
-  it('从 raw 文件点击编译为 Wiki 后进入生成的摘要页', async () => {
-    const raw = {
-      id: 'raw-compile-1', title: '资料.txt', source_type: 'txt', source_url: '', content: '正文',
-      content_hash: 'abc', created_at: '2026-01-01T00:00:00+00:00',
-      filename: '资料.txt', source_path: '资料.txt', file_size: 4, mime_type: 'text/plain',
+describe('KnowledgeManagementPanel Wiki 嵌套目录', () => {
+  it('父目录展开后显示按路径层级缩进的子目录', async () => {
+    const nestedState = { ...state, wiki_directories: ['安全场景', '安全场景/权限'] }
+    getKnowledgeState.mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: nestedState })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    const parent = wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]')
+    expect(parent.exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-group-安全场景/权限"]').exists()).toBe(false)
+    await parent.trigger('click')
+    await nextTick()
+    const child = wrapper.find('[data-testid="knowledge-wiki-group-安全场景/权限"]')
+    expect(child.exists()).toBe(true)
+    expect(child.element.parentElement?.style.paddingLeft).toBe('12px')
+    wrapper.unmount()
+  })
+
+  it('右键场景目录支持新建文件夹，成功后自动展开父级并显示子目录', async () => {
+    const sceneState = { ...state, wiki_directories: ['安全场景'] }
+    const afterState = { ...sceneState, wiki_directories: ['安全场景', '安全场景/权限治理'] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: sceneState })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: afterState })
+    vi.mocked(createKnowledgeWikiDirectory).mockResolvedValueOnce({
+      status: 'success', msg: 'Wiki 目录已创建', code: 2000, data: { name: '安全场景/权限治理' },
+    })
+    const prompt = vi.spyOn(ElMessageBox, 'prompt').mockResolvedValueOnce({ value: '权限治理', action: 'confirm' } as never)
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).toContain('新建文件夹')
+    contextMenuItem('新建文件夹').click()
+    await flushPromises()
+    expect(vi.mocked(createKnowledgeWikiDirectory)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', '安全场景/权限治理')
+    expect(wrapper.find('[data-testid="knowledge-wiki-group-安全场景/权限治理"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').attributes('aria-expanded')).toBe('true')
+    prompt.mockRestore()
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel Wiki 拖拽移动', () => {
+  it('拖 Wiki 到目录、拖文件夹到另一个目录会调用移动 API 并刷新层级', async () => {
+    const draggedWiki = {
+      id: 'wiki-drag-1', title: '规则草稿', content: '正文', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', group: '安全场景', origin: 'llm_wiki' as const,
     }
-    const compiledState = {
-      ...state,
-      raw: [raw],
-      wiki: [{
-        id: 'wiki-llm-1', title: '资料', content: '资料摘要正文', summary: '摘要',
-        wiki_type: 'document', source_ids: ['raw-compile-1'], status: 'draft' as const,
-        created_at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00',
-        group: '知识文档', origin: 'llm_wiki' as const, manually_edited: false,
-      }],
-      wiki_directories: ['知识文档'],
-    }
+    const state1 = { ...state, wiki: [draggedWiki], wiki_directories: ['安全场景', '安全场景/权限', '其他场景'] }
+    const state2 = { ...state1, wiki: [{ ...draggedWiki, group: '安全场景/权限' }] }
+    const state3 = { ...state2, wiki_directories: ['安全场景', '安全场景/权限', '安全场景/其他场景'] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state3 })
+    vi.mocked(moveKnowledgeWiki).mockResolvedValueOnce({ status: 'success', msg: 'Wiki 已移动', code: 2000, data: state2.wiki[0]! })
+    vi.mocked(moveKnowledgeWikiGroup).mockResolvedValueOnce({
+      status: 'success', msg: 'Wiki 文件夹已移动', code: 2000, data: { name: '安全场景/其他场景', updated: 0 },
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('click')
+    await nextTick()
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await wrapper.find('[data-testid="knowledge-wiki-node-wiki-drag-1"]').trigger('dragstart', { dataTransfer })
+    const groupTarget = wrapper.find('[data-testid="knowledge-wiki-group-安全场景/权限"]')
+    await groupTarget.trigger('dragover', { dataTransfer })
+    await nextTick()
+    expect(groupTarget.classes()).toContain('ring-1')
+    await groupTarget.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', 'wiki-drag-1', '安全场景/权限')
+
+    await wrapper.find('[data-testid="knowledge-wiki-group-其他场景"]').trigger('dragstart', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('dragover', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWikiGroup)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', '其他场景', '安全场景')
+    expect(wrapper.find('[data-testid="knowledge-wiki-group-安全场景/其他场景"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel 多选拖拽', () => {
+  it('Ctrl/⌘ 点击多选 Wiki 文件后拖动会移动全部选中项', async () => {
+    vi.mocked(moveKnowledgeWiki).mockReset()
+    const makeWiki = (id: string, title: string) => ({
+      id, title, content: '正文', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', group: '安全场景', origin: 'llm_wiki' as const,
+    })
+    const first = makeWiki('wiki-multi-1', '规则一')
+    const second = makeWiki('wiki-multi-2', '规则二')
+    const state1 = { ...state, wiki: [first, second], wiki_directories: ['安全场景', '安全场景/目标'] }
+    const state2 = { ...state1, wiki: [{ ...first, group: '安全场景/目标' }, { ...second, group: '安全场景/目标' }] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+    vi.mocked(moveKnowledgeWiki)
+      .mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: state2.wiki[0]! })
+      .mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: state2.wiki[1]! })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('click')
+    await nextTick()
+    const firstNode = wrapper.find('[data-testid="knowledge-wiki-node-wiki-multi-1"]')
+    const secondNode = wrapper.find('[data-testid="knowledge-wiki-node-wiki-multi-2"]')
+    await firstNode.trigger('click', { metaKey: true })
+    await secondNode.trigger('click', { ctrlKey: true })
+    await nextTick()
+    expect(firstNode.classes()).toContain('ring-1')
+    expect(secondNode.classes()).toContain('ring-1')
+    expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(false)
+
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await firstNode.trigger('dragstart', { dataTransfer })
+    const target = wrapper.find('[data-testid="knowledge-wiki-group-安全场景/目标"]')
+    await target.trigger('dragover', { dataTransfer })
+    await target.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenNthCalledWith(1, 'kb-aaaaaaaaaaaa', 'wiki-multi-1', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenNthCalledWith(2, 'kb-aaaaaaaaaaaa', 'wiki-multi-2', '安全场景/目标')
+    wrapper.unmount()
+  })
+
+  it('Ctrl/⌘ 多选两个 Wiki 文件夹后拖动会移动两个子树', async () => {
+    vi.mocked(moveKnowledgeWikiGroup).mockReset()
+    const state1 = { ...state, wiki: [], wiki_directories: ['安全场景', '安全场景/目标', '文件夹A', '文件夹B'] }
+    const state2 = { ...state1, wiki_directories: ['安全场景', '安全场景/目标', '安全场景/目标/文件夹A', '安全场景/目标/文件夹B'] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+    vi.mocked(moveKnowledgeWikiGroup)
+      .mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: { name: '安全场景/目标/文件夹A', updated: 0 } })
+      .mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: { name: '安全场景/目标/文件夹B', updated: 0 } })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('click')
+    await nextTick()
+    await wrapper.find('[data-testid="knowledge-wiki-group-文件夹A"]').trigger('click', { metaKey: true })
+    await wrapper.find('[data-testid="knowledge-wiki-group-文件夹B"]').trigger('click', { metaKey: true })
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await wrapper.find('[data-testid="knowledge-wiki-group-文件夹A"]').trigger('dragstart', { dataTransfer })
+    const target = wrapper.find('[data-testid="knowledge-wiki-group-安全场景/目标"]')
+    await target.trigger('dragover', { dataTransfer })
+    await target.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWikiGroup)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(moveKnowledgeWikiGroup)).toHaveBeenNthCalledWith(1, 'kb-aaaaaaaaaaaa', '文件夹A', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeWikiGroup)).toHaveBeenNthCalledWith(2, 'kb-aaaaaaaaaaaa', '文件夹B', '安全场景/目标')
+    expect(wrapper.find('[data-testid="knowledge-wiki-group-安全场景/目标/文件夹A"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel 原始资料文件夹与拖拽', () => {
+  it('原始资料树显示只有空目录的层级，父目录展开后显示子目录', async () => {
     getKnowledgeState.mockResolvedValueOnce({
       status: 'success', msg: '获取成功', code: 2000,
-      data: { ...state, raw: [raw] },
-    })
-    vi.mocked(compileKnowledgeWiki).mockResolvedValueOnce({
-      status: 'success', msg: '编译成功', code: 2000,
-      data: {
-        created: 1, skipped: [], warnings: [], pages: [{ id: 'wiki-llm-1', title: '资料' }],
-        state: compiledState,
-      },
+      data: { ...state, raw: [], raw_directories: ['法规', '法规/原文'] },
     })
     const wrapper = mount(KnowledgeManagementPanel)
     await flushPromises()
     await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
     await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
     await flushPromises()
-    await wrapper.find('[data-testid="knowledge-raw-node-raw-compile-1"]').trigger('click')
+    expect(wrapper.find('[data-testid="knowledge-raw-tree"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-raw-folder-法规"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-raw-folder-法规/原文"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="knowledge-raw-folder-法规"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-raw-folder-法规/原文"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('原始资料目录右键支持新建文件夹，成功后展开父级并显示新文件夹', async () => {
+    const firstState = { ...state, raw: [], raw_directories: ['法规'] }
+    const afterState = { ...firstState, raw_directories: ['法规', '法规/原文'] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: firstState })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: afterState })
+    vi.mocked(createKnowledgeRawDirectory).mockResolvedValueOnce({ status: 'success', msg: '已创建', code: 2000, data: { path: '法规/原文' } })
+    const prompt = vi.spyOn(ElMessageBox, 'prompt').mockResolvedValueOnce({ value: '原文', action: 'confirm' } as never)
+    const wrapper = mount(KnowledgeManagementPanel)
     await flushPromises()
-    expect(wrapper.find('[data-testid="knowledge-compile-wiki"]').exists()).toBe(true)
-    await wrapper.find('[data-testid="knowledge-compile-wiki"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
     await flushPromises()
-    expect(vi.mocked(compileKnowledgeWiki)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', 'raw-compile-1')
-    expect(wrapper.find('[aria-label="面包屑导航"]').text()).toContain('资料')
-    expect(wrapper.find('[data-testid="knowledge-wiki-detail"]').text()).toContain('资料摘要正文')
+    await wrapper.find('[data-testid="knowledge-raw-folder-法规"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).toContain('新建文件夹')
+    contextMenuItem('新建文件夹').click()
+    await flushPromises()
+    expect(vi.mocked(createKnowledgeRawDirectory)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', '法规/原文')
+    expect(wrapper.find('[data-testid="knowledge-raw-folder-法规/原文"]').exists()).toBe(true)
+    prompt.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('拖 raw 文件到文件夹、拖文件夹到另一个文件夹会调移动 API 并刷新', async () => {
+    const raw = {
+      id: 'raw-drag-1', title: '规则.txt', source_type: 'txt', source_url: '', content: '正文',
+      content_hash: 'hash', created_at: '', filename: '规则.txt', source_path: '安全场景/规则.txt',
+      file_size: 4, mime_type: 'text/plain',
+    }
+    const state1 = { ...state, raw: [raw], raw_directories: ['安全场景', '安全场景/权限', '其他场景'] }
+    const state2 = { ...state1, raw: [{ ...raw, source_path: '安全场景/权限/规则.txt' }] }
+    const state3 = { ...state2, raw_directories: ['安全场景', '安全场景/权限', '安全场景/其他场景'] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state3 })
+    vi.mocked(moveKnowledgeRaw).mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: state2.raw[0]! })
+    vi.mocked(moveKnowledgeRawDirectory).mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: { path: '安全场景/其他场景', moved: 0 } })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景"]').trigger('click')
+    await nextTick()
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await wrapper.find('[data-testid="knowledge-raw-node-raw-drag-1"]').trigger('dragstart', { dataTransfer })
+    const target = wrapper.find('[data-testid="knowledge-raw-folder-安全场景/权限"]')
+    await target.trigger('dragover', { dataTransfer })
+    await nextTick()
+    expect(target.classes()).toContain('ring-1')
+    await target.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', 'raw-drag-1', '安全场景/权限')
+
+    await wrapper.find('[data-testid="knowledge-raw-folder-其他场景"]').trigger('dragstart', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景"]').trigger('dragover', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景"]').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeRawDirectory)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', '其他场景', '安全场景')
+    expect(wrapper.find('[data-testid="knowledge-raw-folder-安全场景/其他场景"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })
 
+describe('KnowledgeManagementPanel raw 目录上传文件', () => {
+  it('raw 目录右键上传文件时 relative_path 自动带目标目录前缀', async () => {
+    const uploaded = {
+      id: 'raw-upload-dir-1', title: '新资料.txt', source_type: 'txt', source_url: '', content: '内容',
+      content_hash: 'hash', created_at: '', filename: '新资料.txt', source_path: '法规/新资料.txt',
+      file_size: 4, mime_type: 'text/plain',
+    }
+    const initialState = { ...state, raw: [], raw_directories: ['法规'] }
+    const afterState = { ...initialState, raw: [uploaded] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: initialState })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: afterState })
+    vi.mocked(uploadKnowledgeRaw).mockReset().mockResolvedValueOnce({ status: 'success', msg: '上传成功', code: 2000, data: uploaded })
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-raw-folder-法规"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).toContain('上传文件')
+    contextMenuItem('上传文件').click()
+    await flushPromises()
+    expect(clickSpy).toHaveBeenCalled()
+    const input = wrapper.find('[data-testid="knowledge-raw-file-input"]')
+    const file = new File(['内容'], '新资料.txt', { type: 'text/plain' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    expect(vi.mocked(uploadKnowledgeRaw)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', file, '法规/新资料.txt')
+    expect(wrapper.find('[data-testid="knowledge-raw-node-raw-upload-dir-1"]').exists()).toBe(true)
+    clickSpy.mockRestore()
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel 多选 raw 拖拽', () => {
+  it('Ctrl/⌘ 点击多选两个 raw 文件后拖动会移动全部选中项', async () => {
+    vi.mocked(moveKnowledgeRaw).mockReset()
+    const makeRaw = (id: string, name: string) => ({
+      id, title: name, source_type: 'txt', source_url: '', content: '正文', content_hash: id,
+      created_at: '', filename: name, source_path: `安全场景/${name}`, file_size: 4, mime_type: 'text/plain',
+    })
+    const first = makeRaw('raw-multi-1', '规则一.txt')
+    const second = makeRaw('raw-multi-2', '规则二.txt')
+    const state1 = { ...state, raw: [first, second], raw_directories: ['安全场景', '安全场景/目标'] }
+    const state2 = {
+      ...state1,
+      raw: [{ ...first, source_path: '安全场景/目标/规则一.txt' }, { ...second, source_path: '安全场景/目标/规则二.txt' }],
+    }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+    vi.mocked(moveKnowledgeRaw)
+      .mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: state2.raw[0]! })
+      .mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: state2.raw[1]! })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景"]').trigger('click')
+    await nextTick()
+    const firstNode = wrapper.find('[data-testid="knowledge-raw-node-raw-multi-1"]')
+    const secondNode = wrapper.find('[data-testid="knowledge-raw-node-raw-multi-2"]')
+    await firstNode.trigger('click', { metaKey: true })
+    await secondNode.trigger('click', { ctrlKey: true })
+    await nextTick()
+    expect(firstNode.classes()).toContain('ring-1')
+    expect(secondNode.classes()).toContain('ring-1')
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await firstNode.trigger('dragstart', { dataTransfer })
+    const target = wrapper.find('[data-testid="knowledge-raw-folder-安全场景/目标"]')
+    await target.trigger('dragover', { dataTransfer })
+    await target.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenNthCalledWith(1, 'kb-aaaaaaaaaaaa', 'raw-multi-1', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenNthCalledWith(2, 'kb-aaaaaaaaaaaa', 'raw-multi-2', '安全场景/目标')
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel Shift 范围选择', () => {
+  it('Ctrl/⌘ 设锚点后 Shift 点击选择 Wiki 文件范围并一起拖动', async () => {
+    vi.mocked(moveKnowledgeWiki).mockReset()
+    const makeWiki = (id: string, title: string) => ({
+      id, title, content: '正文', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', group: '安全场景', origin: 'llm_wiki' as const,
+    })
+    const items = [makeWiki('wiki-range-1', 'A'), makeWiki('wiki-range-2', 'B'), makeWiki('wiki-range-3', 'C')]
+    const state1 = { ...state, wiki: items, wiki_directories: ['安全场景', '安全场景/目标'] }
+    const state2 = { ...state1, wiki: items.map(item => ({ ...item, group: '安全场景/目标' })) }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+    vi.mocked(moveKnowledgeWiki).mockResolvedValue({ status: 'success', msg: '已移动', code: 2000, data: state2.wiki[0]! })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('click')
+    await nextTick()
+    const nodes = [1, 2, 3].map(index => wrapper.find(`[data-testid="knowledge-wiki-node-wiki-range-${index}"]`))
+    await nodes[0]!.trigger('click', { metaKey: true })
+    await nodes[2]!.trigger('click', { shiftKey: true })
+    await nextTick()
+    expect(nodes.every(node => node.classes().includes('ring-1'))).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(false)
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await nodes[0]!.trigger('dragstart', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景/目标"]').trigger('dragover', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景/目标"]').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenNthCalledWith(1, 'kb-aaaaaaaaaaaa', 'wiki-range-1', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenNthCalledWith(2, 'kb-aaaaaaaaaaaa', 'wiki-range-2', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenNthCalledWith(3, 'kb-aaaaaaaaaaaa', 'wiki-range-3', '安全场景/目标')
+    wrapper.unmount()
+  })
+
+  it('Ctrl/⌘ 设锚点后 Shift 点击选择 raw 文件范围并一起拖动', async () => {
+    vi.mocked(moveKnowledgeRaw).mockReset()
+    const makeRaw = (id: string, name: string) => ({
+      id, title: name, source_type: 'txt', source_url: '', content: '正文', content_hash: id,
+      created_at: '', filename: name, source_path: `安全场景/${name}`, file_size: 4, mime_type: 'text/plain',
+    })
+    const items = [makeRaw('raw-range-1', 'A.txt'), makeRaw('raw-range-2', 'B.txt'), makeRaw('raw-range-3', 'C.txt')]
+    const state1 = { ...state, raw: items, raw_directories: ['安全场景', '安全场景/目标'] }
+    const state2 = {
+      ...state1,
+      raw: items.map(item => ({ ...item, source_path: `安全场景/目标/${item.filename}` })),
+    }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state1 })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: state2 })
+    vi.mocked(moveKnowledgeRaw).mockResolvedValue({ status: 'success', msg: '已移动', code: 2000, data: state2.raw[0]! })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景"]').trigger('click')
+    await nextTick()
+    const nodes = [1, 2, 3].map(index => wrapper.find(`[data-testid="knowledge-raw-node-raw-range-${index}"]`))
+    await nodes[0]!.trigger('click', { ctrlKey: true })
+    await nodes[2]!.trigger('click', { shiftKey: true })
+    await nextTick()
+    expect(nodes.every(node => node.classes().includes('ring-1'))).toBe(true)
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await nodes[0]!.trigger('dragstart', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景/目标"]').trigger('dragover', { dataTransfer })
+    await wrapper.find('[data-testid="knowledge-raw-folder-安全场景/目标"]').trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenNthCalledWith(1, 'kb-aaaaaaaaaaaa', 'raw-range-1', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenNthCalledWith(2, 'kb-aaaaaaaaaaaa', 'raw-range-2', '安全场景/目标')
+    expect(vi.mocked(moveKnowledgeRaw)).toHaveBeenNthCalledWith(3, 'kb-aaaaaaaaaaaa', 'raw-range-3', '安全场景/目标')
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel Wiki 场景目录抽取', () => {
+  it('右键场景目录可按提示词抽取，生成草稿后展开目录并选中新 Wiki', async () => {
+    const oldWiki = {
+      id: 'wiki-scene-old', title: '旧场景草稿', content: '旧正文', summary: '', source_ids: [],
+      status: 'draft' as const, created_at: '', updated_at: '', group: '安全场景', origin: 'llm_wiki' as const,
+    }
+    const newWiki = {
+      id: 'wiki-scene-new', title: '安全要点', content: '新正文', summary: '新摘要',
+      source_ids: ['raw-scene-1'], status: 'draft' as const, created_at: '', updated_at: '',
+      group: '安全场景', origin: 'llm_wiki' as const,
+    }
+    const sceneState = { ...state, wiki: [oldWiki], wiki_directories: ['安全场景'] }
+    const afterState = { ...sceneState, wiki: [oldWiki, newWiki] }
+    getKnowledgeState.mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: sceneState })
+    vi.mocked(extractKnowledgeWikiDirectory).mockResolvedValueOnce({
+      status: 'success', msg: '已抽取 1 篇 Wiki 草稿', code: 2000,
+      data: { created: 1, pages: [{ id: 'wiki-scene-new', title: '安全要点' }], selected_source_ids: ['raw-scene-1'], warnings: [], state: afterState },
+    })
+    const prompt = vi.spyOn(ElMessageBox, 'prompt').mockResolvedValueOnce({ value: '抽取安全审批相关要求', action: 'confirm' } as never)
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).toContain('按提示词抽取')
+    const menuText = document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent || ''
+    expect(menuText).toContain('新建文件')
+    expect(menuText).toContain('新建文件夹')
+    expect(menuText).toContain('重命名文件夹')
+    expect(menuText).toContain('删除文件夹')
+
+    contextMenuItem('按提示词抽取').click()
+    await flushPromises()
+    expect(prompt).toHaveBeenCalledWith(
+      expect.stringContaining('安全场景'), expect.stringContaining('安全场景'),
+      expect.objectContaining({ inputType: 'textarea', confirmButtonText: '开始抽取' }),
+    )
+    expect(vi.mocked(extractKnowledgeWikiDirectory)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', '安全场景', '抽取安全审批相关要求')
+    expect(wrapper.find('[data-testid="knowledge-wiki-node-wiki-scene-new"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').attributes('aria-expanded')).toBe('true')
+    prompt.mockRestore()
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel 侧栏交互习惯', () => {
+  it('多知识库同时展开时跨库拖拽被拒绝，不误移动也不高亮目标', async () => {
+    vi.mocked(moveKnowledgeWiki).mockReset()
+    vi.mocked(moveKnowledgeWikiGroup).mockReset()
+    vi.mocked(moveKnowledgeRaw).mockReset()
+    vi.mocked(moveKnowledgeRawDirectory).mockReset()
+    vi.mocked(listKnowledgeBases).mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: { bases: [
+        { id: 'kb-aaaaaaaaaaaa', name: '知识库 A', raw_count: 1, wiki_count: 1 },
+        { id: 'kb-bbbbbbbbbbbb', name: '知识库 B', raw_count: 1, wiki_count: 1 },
+      ] },
+    })
+    const stateA = {
+      ...state,
+      raw: [{
+        id: 'raw-cross-a', title: 'a.md', source_type: 'md', source_url: '', content: 'A',
+        content_hash: 'a', created_at: '', filename: 'a.md', source_path: 'rawa/a.md', file_size: 1, mime_type: 'text/markdown',
+      }],
+      wiki: [{ id: 'wiki-cross-a', title: 'A 词条', content: '# A', source_ids: [], status: 'draft' as const, created_at: '', updated_at: '', group: '同目录' }],
+    }
+    const stateB = {
+      ...state,
+      raw: [{
+        id: 'raw-cross-b', title: 'b.md', source_type: 'md', source_url: '', content: 'B',
+        content_hash: 'b', created_at: '', filename: 'b.md', source_path: 'rawb/b.md', file_size: 1, mime_type: 'text/markdown',
+      }],
+      wiki: [{ id: 'wiki-cross-b', title: 'B 词条', content: '# B', source_ids: [], status: 'draft' as const, created_at: '', updated_at: '', group: '同目录' }],
+    }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: stateA })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: stateB })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-toggle-all"]').trigger('click')
+    await flushPromises()
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    const wikiGroups = wrapper.findAll('[data-testid="knowledge-wiki-group-同目录"]')
+    expect(wikiGroups).toHaveLength(2)
+    await wrapper.find('[data-testid="knowledge-wiki-node-wiki-cross-a"]').trigger('dragstart', { dataTransfer })
+    await wikiGroups[1]!.trigger('dragover', { dataTransfer })
+    await nextTick()
+    expect(wikiGroups[0]!.classes()).not.toContain('ring-1')
+    expect(wikiGroups[1]!.classes()).not.toContain('ring-1')
+    await wikiGroups[1]!.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWiki)).not.toHaveBeenCalled()
+    expect(vi.mocked(moveKnowledgeWikiGroup)).not.toHaveBeenCalled()
+
+    const rawFolderB = wrapper.find('[data-testid="knowledge-raw-folder-rawb"]')
+    await wrapper.find('[data-testid="knowledge-raw-node-raw-cross-a"]').trigger('dragstart', { dataTransfer })
+    await rawFolderB.trigger('dragover', { dataTransfer })
+    await nextTick()
+    expect(rawFolderB.classes()).not.toContain('ring-1')
+    await rawFolderB.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeRaw)).not.toHaveBeenCalled()
+    expect(vi.mocked(moveKnowledgeRawDirectory)).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('在非当前知识库的可见树里拖动，也使用来源库的 baseId 并刷新来源库', async () => {
+    vi.mocked(moveKnowledgeWiki).mockReset()
+    vi.mocked(listKnowledgeBases).mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: { bases: [
+        { id: 'kb-aaaaaaaaaaaa', name: '知识库 A', raw_count: 0, wiki_count: 1 },
+        { id: 'kb-bbbbbbbbbbbb', name: '知识库 B', raw_count: 0, wiki_count: 1 },
+      ] },
+    })
+    const wikiA = {
+      id: 'wiki-cross-a', title: 'A 词条', content: '# A', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', group: 'A目录',
+    }
+    const wikiB = {
+      id: 'wiki-cross-b', title: 'B 词条', content: '# B', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', group: 'B目录',
+    }
+    const stateA = { ...state, wiki: [wikiA] }
+    const stateB = { ...state, wiki: [wikiB], wiki_directories: ['B目录', 'B目标'] }
+    const afterB = { ...stateB, wiki: [{ ...wikiB, group: 'B目标' }] }
+    getKnowledgeState
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: stateA })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: stateB })
+      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: afterB })
+    vi.mocked(moveKnowledgeWiki).mockResolvedValueOnce({ status: 'success', msg: '已移动', code: 2000, data: afterB.wiki[0]! })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-toggle-all"]').trigger('click')
+    await flushPromises()
+    const nodeB = wrapper.find('[data-testid="knowledge-wiki-node-wiki-cross-b"]')
+    await nodeB.trigger('click', { metaKey: true })
+    await nextTick()
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await nodeB.trigger('dragstart', { dataTransfer })
+    const target = wrapper.find('[data-testid="knowledge-wiki-group-B目标"]')
+    await target.trigger('dragover', { dataTransfer })
+    await target.trigger('drop', { dataTransfer })
+    await flushPromises()
+    expect(vi.mocked(moveKnowledgeWiki)).toHaveBeenCalledWith('kb-bbbbbbbbbbbb', 'wiki-cross-b', 'B目标')
+    expect(wrapper.find('[data-testid="knowledge-wiki-node-wiki-cross-b"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('Esc、点击空白或拖离目标会清除多选或高亮，底栏显示多选提示', async () => {
+    const wiki = {
+      id: 'wiki-ux-1', title: '规则', content: '正文', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', group: '安全场景', origin: 'llm_wiki' as const,
+    }
+    getKnowledgeState.mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: { ...state, wiki: [wiki], wiki_directories: ['安全场景', '安全场景/目标'] },
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-wiki-group-安全场景"]').trigger('click')
+    await nextTick()
+    const node = wrapper.find('[data-testid="knowledge-wiki-node-wiki-ux-1"]')
+    await node.trigger('click', { metaKey: true })
+    await nextTick()
+    expect(node.classes()).toContain('ring-1')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(node.classes()).not.toContain('ring-1')
+
+    await node.trigger('click', { metaKey: true })
+    await nextTick()
+    const target = wrapper.find('[data-testid="knowledge-wiki-group-安全场景/目标"]')
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() }
+    await target.trigger('dragover', { dataTransfer })
+    await nextTick()
+    expect(target.classes()).toContain('ring-1')
+    await target.trigger('dragleave', { relatedTarget: null })
+    await nextTick()
+    expect(target.classes()).not.toContain('ring-1')
+
+    await wrapper.find('[aria-label="知识库目录"]').trigger('click')
+    await nextTick()
+    expect(node.classes()).not.toContain('ring-1')
+    expect(wrapper.find('[data-testid="knowledge-sidebar-drag-hint"]').text()).toContain('Ctrl/⌘')
+
+    await node.trigger('click', { metaKey: true })
+    await nextTick()
+    expect(node.classes()).toContain('ring-1')
+    await node.trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(node.classes()).not.toContain('ring-1')
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel raw 不展示编译为 Wiki', () => {
+  it('raw 详情、目录右键和分区菜单都不再出现编译入口', async () => {
+    const raw = {
+      id: 'raw-no-compile', title: '资料.txt', source_type: 'txt', source_url: '', content: '正文',
+      content_hash: 'abc', created_at: '', filename: '资料.txt', source_path: 'ER示例/资料.txt',
+      file_size: 4, mime_type: 'text/plain',
+    }
+    getKnowledgeState.mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: { ...state, raw: [raw] } })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-batch-compile-raw"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="knowledge-raw-folder-ER示例"]').trigger('click')
+    await nextTick()
+    await wrapper.find('[data-testid="knowledge-raw-node-raw-no-compile"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-compile-wiki"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="knowledge-raw-folder-ER示例"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).not.toContain('编译')
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).not.toContain('编译')
+    wrapper.unmount()
+  })
+})
 
 describe('KnowledgeManagementPanel principle flowchart', () => {
   it('侧栏原理按钮在主内容区显示 HTML 流程图并可返回', async () => {
@@ -1410,64 +2027,6 @@ describe('KnowledgeManagementPanel Archify native views', () => {
     expect(vi.mocked(renderKnowledgeViewArchifyHtml)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', 'wiki-arch-1', 'view-arch-1')
     expect(wrapper.find('[data-testid="knowledge-archify-erd-view"]').attributes('srcdoc')).toContain('view-arch-1')
     expect(wrapper.find('[data-testid="knowledge-er-table-select"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-})
-
-describe('KnowledgeManagementPanel batch Wiki compile', () => {
-  it('批量编译未生成 raw：串行编译、显示进度并汇总', async () => {
-    const makeRaw = (id: string, title: string, sourceType = 'sql') => ({
-      id, title, source_type: sourceType, source_url: '', content: 'create table t(id int);',
-      content_hash: id, created_at: '2026-01-01T00:00:00+00:00', filename: title,
-      source_path: `ER示例/${title}`, file_size: 20, mime_type: 'text/plain',
-    })
-    const raws = [makeRaw('raw-batch-1', 'a.sql'), makeRaw('raw-batch-2', 'b.sql'), makeRaw('raw-batch-zip', 'c.zip', 'zip')]
-    const makeWiki = (id: string, rawId: string) => ({
-      id, title: `${rawId} 摘要`, content: '摘要正文', source_ids: [rawId], status: 'draft' as const,
-      created_at: '', updated_at: '', group: '资料摘要', origin: 'llm_wiki' as const,
-    })
-    const firstState = { ...state, raw: raws }
-    const afterOne = { ...firstState, wiki: [makeWiki('wiki-batch-1', 'raw-batch-1')] }
-    const afterTwo = { ...afterOne, wiki: [...afterOne.wiki, makeWiki('wiki-batch-2', 'raw-batch-2')] }
-    getKnowledgeState
-      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: firstState })
-      .mockResolvedValueOnce({ status: 'success', msg: '获取成功', code: 2000, data: afterTwo })
-    let resolveFirst: (value: Awaited<ReturnType<typeof compileKnowledgeWiki>>) => void = () => {}
-    vi.mocked(compileKnowledgeWiki)
-      .mockReset()
-      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve }))
-      .mockResolvedValueOnce({
-        status: 'success', msg: '编译成功', code: 2000,
-        data: { created: 1, skipped: [], warnings: [], pages: [{ id: 'wiki-batch-2', title: 'raw-batch-2 摘要' }], state: afterTwo },
-      })
-    const wrapper = mount(KnowledgeManagementPanel)
-    await flushPromises()
-    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
-    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="knowledge-batch-compile-raw"]').text()).toContain('批量编译未生成 Wiki（2）')
-
-    await wrapper.find('[data-testid="knowledge-raw-folder-ER示例"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
-    await nextTick()
-    expect(document.body.querySelector('[data-testid="knowledge-context-menu"]')?.textContent).toContain('编译此目录为 Wiki（2）')
-    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await nextTick()
-
-    await wrapper.find('[data-testid="knowledge-batch-compile-raw"]').trigger('click')
-    await nextTick()
-    expect(wrapper.find('[data-testid="knowledge-batch-compile-status"]').text()).toContain('1 / 2')
-    expect(wrapper.find('[data-testid="knowledge-batch-compile-status"]').text()).toContain('a.sql')
-    resolveFirst({
-      status: 'success', msg: '编译成功', code: 2000,
-      data: { created: 1, skipped: [], warnings: [], pages: [{ id: 'wiki-batch-1', title: 'raw-batch-1 摘要' }], state: afterOne },
-    })
-    await flushPromises()
-    expect(vi.mocked(compileKnowledgeWiki)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(compileKnowledgeWiki).mock.calls).toEqual([
-      ['kb-aaaaaaaaaaaa', 'raw-batch-1'], ['kb-aaaaaaaaaaaa', 'raw-batch-2'],
-    ])
-    expect(wrapper.find('[data-testid="knowledge-batch-compile-status"]').text()).toContain('批量编译完成')
-    expect(wrapper.find('[data-testid="knowledge-batch-compile-status"]').text()).toContain('成功 2 个 raw')
     wrapper.unmount()
   })
 })

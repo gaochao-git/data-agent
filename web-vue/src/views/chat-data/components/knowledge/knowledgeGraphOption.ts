@@ -9,6 +9,9 @@ interface GraphTooltipData {
   displayName?: string
   nodeType?: string
   degree?: number
+  directoryKind?: 'wiki' | 'raw'
+  itemCount?: number
+  internalEdgeCount?: number
 }
 
 const graphLabel = (params: unknown): string => {
@@ -22,6 +25,10 @@ const graphTooltip = (params: unknown): string => {
   if (!param) return ''
   const item = param.data ?? param
   if (param.dataType === 'edge') return String(item.name || '')
+  if (item.nodeType === 'directory') {
+    const typeName = item.directoryKind === 'wiki' ? 'Wiki 目录' : '原始资料目录'
+    return `${item.displayName || item.name || ''}<br/>${typeName} · 簇内 ${item.internalEdgeCount ?? 0} 条关系 · 跨目录 ${item.degree ?? 0} 条关系`
+  }
   const typeName = item.nodeType === 'wiki' ? 'Wiki 词条' : item.nodeType === 'step' ? '流程步骤' : '原始资料'
   return `${item.displayName || item.name || ''}<br/>${typeName} · 连接 ${item.degree ?? 0}`
 }
@@ -33,27 +40,37 @@ export const buildKnowledgeGraphOption = (
   if (!nodes.length) return {}
   const nodeIds = new Set(nodes.map(node => node.id))
   const hasStep = nodes.some(node => node.type === 'step')
-  const categoryNames = hasStep ? [...CATEGORY_NAMES, '流程步骤'] : CATEGORY_NAMES
+  const hasDirectory = nodes.some(node => node.type === 'directory')
+  const categoryNames = hasDirectory ? ['Wiki 词条', '原始资料', 'Wiki 目录', '原始资料目录'] : hasStep ? [...CATEGORY_NAMES, '流程步骤'] : CATEGORY_NAMES
+  const categoryColors = hasDirectory ? ['#0ea5e9', '#94a3b8', '#38bdf8', '#64748b'] : ['#0ea5e9', '#94a3b8', '#7c3aed']
   const categories = categoryNames.map((name, index) => ({
     name,
-    itemStyle: { color: index === 0 ? '#0ea5e9' : index === 1 ? '#94a3b8' : '#7c3aed' },
+    itemStyle: { color: categoryColors[index] },
   }))
   const data = nodes.map(node => {
     const reviewed = node.type === 'wiki' && node.status === 'reviewed'
+    const directory = node.type === 'directory'
     return {
       name: node.id,
-      displayName: node.label,
+      displayName: directory ? `${node.label} · ${node.itemCount ?? 0} 项` : node.label,
       nodeType: node.type,
+      directoryKind: node.directoryKind,
       degree: node.degree,
-      category: node.type === 'wiki' ? 0 : node.type === 'raw' ? 1 : 2,
-      symbolSize: Math.min(56, 16 + Math.sqrt(Math.max(0, node.degree)) * 10),
+      itemCount: node.itemCount,
+      internalEdgeCount: node.internalEdgeCount,
+      category: directory ? (node.directoryKind === 'wiki' ? 2 : 3) : node.type === 'wiki' ? 0 : node.type === 'raw' ? 1 : 2,
+      symbolSize: directory ? Math.min(72, 30 + Math.sqrt(Math.max(1, node.itemCount ?? 1)) * 8) : Math.min(56, 16 + Math.sqrt(Math.max(0, node.degree)) * 10),
       itemStyle: reviewed ? { borderColor: '#10b981', borderWidth: 2.5 } : undefined,
       label: { show: true },
     }
   })
   const links = edges
     .filter(edge => nodeIds.has(edge.source) && nodeIds.has(edge.target))
-    .map(edge => ({ source: edge.source, target: edge.target, name: edge.label }))
+    .map(edge => (
+      edge.relation === 'contains'
+        ? { source: edge.source, target: edge.target, name: edge.label, lineStyle: { type: 'dashed', width: 1, opacity: 0.65 } }
+        : { source: edge.source, target: edge.target, name: edge.label }
+    ))
 
   return {
     animationDuration: 500,

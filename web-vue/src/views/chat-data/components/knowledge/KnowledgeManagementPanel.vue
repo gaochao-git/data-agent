@@ -8,20 +8,25 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderAdd, Sort } from '@element-plus/icons-vue'
 import {
   applyGeneratedWiki,
-  compileKnowledgeWiki,
   createKnowledgeBase,
   createKnowledgeWiki,
+  createKnowledgeRawDirectory,
   createKnowledgeWikiDirectory,
   deleteKnowledgeBase,
   deleteKnowledgeRaw,
   deleteKnowledgeRawDirectory,
   deleteKnowledgeWiki,
   deleteKnowledgeWikiGroup,
+  extractKnowledgeWikiDirectory,
   generateKnowledgeView,
   generateKnowledgeWiki,
   getKnowledgeGenerationProgress,
   getKnowledgeState,
   listKnowledgeBases,
+  moveKnowledgeRaw,
+  moveKnowledgeRawDirectory,
+  moveKnowledgeWiki,
+  moveKnowledgeWikiGroup,
   renameKnowledgeBase,
   renameKnowledgeRaw,
   renameKnowledgeRawDirectory,
@@ -230,13 +235,24 @@ const activeItem = computed(() => sections.find(item => item.key === activeSecti
 
 const rawFileInputRef = ref<HTMLInputElement | null>(null)
 const rawDirectoryInputRef = ref<HTMLInputElement | null>(null)
+const rawUploadParent = ref('')
 const uploadingRaw = ref(false)
-const compilingRawId = ref('')
-const batchCompiling = ref(false)
-const batchCompileTotal = ref(0)
-const batchCompileDone = ref(0)
-const batchCompileCurrent = ref('')
-const batchCompileMessage = ref('')
+const extractingWikiGroup = ref('')
+
+type WikiDragItem =
+  | { kind: 'wiki'; wikiId: string; group: string; baseId: string }
+  | { kind: 'group'; groupName: string; baseId: string }
+const WIKI_ROOT_DROP_TARGET = '__wiki_root_drop__'
+const RAW_ROOT_DROP_TARGET = '__raw_root_drop__'
+const wikiDragItems = ref<WikiDragItem[]>([])
+const wikiDragAnchor = ref<WikiDragItem | null>(null)
+const wikiDropTarget = ref('')
+type RawDragItem =
+  | { kind: 'raw'; rawId: string; parent: string; baseId: string }
+  | { kind: 'raw-group'; path: string; baseId: string }
+const rawDragItems = ref<RawDragItem[]>([])
+const rawDragAnchor = ref<RawDragItem | null>(null)
+const rawDropTarget = ref('')
 
 const wikiForm = ref({ title: '', content: '', source_ids: [] as string[], status: 'draft' as 'draft' | 'reviewed', group: '', view_type: 'knowledge' as 'knowledge' | 'mindmap' })
 const editingWikiId = ref<string | null>(null)
@@ -297,26 +313,6 @@ const RAW_IMPORT_ALLOWED_EXTENSIONS = new Set([
   'webp', 'xlsx', 'xml', 'yaml', 'yml',
 ])
 const RAW_IMPORT_ACCEPT = [...RAW_IMPORT_ALLOWED_EXTENSIONS].map(extension => `.${extension}`).join(',')
-const compiledRawIds = computed(() => {
-  const ids = new Set<string>()
-  for (const wiki of state.value.wiki) {
-    if (wiki.origin !== 'llm_wiki') continue
-    for (const sourceId of wiki.source_ids || []) ids.add(sourceId)
-  }
-  return ids
-})
-const RAW_COMPILE_EXTENSIONS = new Set([...RAW_IMPORT_ALLOWED_EXTENSIONS].filter(extension => extension !== 'css' && extension !== 'svg'))
-const rawExtension = (raw: KnowledgeRawItem): string => {
-  const name = raw.filename || raw.title || ''
-  return name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
-}
-const isCompilableRaw = (raw: KnowledgeRawItem): boolean => RAW_COMPILE_EXTENSIONS.has(rawExtension(raw))
-const pendingRawIds = computed(() => state.value.raw
-  .filter(raw => !compiledRawIds.value.has(raw.id) && isCompilableRaw(raw))
-  .map(raw => raw.id))
-const rawIdsInDirectory = (path: string) => state.value.raw
-  .filter(raw => isCompilableRaw(raw) && (raw.source_path || raw.filename || '').replace(/^\/+|\/+$/g, '').startsWith(`${path}/`))
-  .map(raw => raw.id)
 const selectedWiki = computed(() => state.value.wiki.find(item => item.id === selectedWikiId.value))
 const detailWiki = computed(() => nodeDetailWiki.value ?? (nodeDetailNode.value ? null : selectedWiki.value))
 const selectedRaw = computed(() => state.value.raw.find(item => item.id === selectedRawId.value))
@@ -374,8 +370,18 @@ const creatorLabel = (items: Array<{ created_by?: string }>): string => {
   return names.length === 1 ? names[0] ?? '' : '多人'
 }
 
-const buildRawTreeRows = (rawItems: KnowledgeRawItem[], expanded: string[]): RawTreeRow[] => {
+const buildRawTreeRows = (rawItems: KnowledgeRawItem[], expanded: string[], rawDirectories: string[] = []): RawTreeRow[] => {
   const root: RawTreeFolder = { name: '', path: '', folders: new Map(), items: [] }
+  const ensureFolder = (directory: string) => {
+    let folder = root
+    let prefix = ''
+    for (const part of directory.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)) {
+      prefix = prefix ? `${prefix}/${part}` : part
+      if (!folder.folders.has(part)) folder.folders.set(part, { name: part, path: prefix, folders: new Map(), items: [] })
+      folder = folder.folders.get(part)!
+    }
+  }
+  for (const directory of rawDirectories) ensureFolder(directory)
   for (const item of rawItems) {
     const source = (item.source_path || item.filename || '').replace(/^\/+|\/+$/g, '')
     const parts = source ? source.split('/').filter(Boolean) : []
@@ -416,8 +422,12 @@ const buildRawTreeRows = (rawItems: KnowledgeRawItem[], expanded: string[]): Raw
   return rows
 }
 
-const rawDirectoryPathsFrom = (rawItems: KnowledgeRawItem[]): string[] => {
+const rawDirectoryPathsFrom = (rawItems: KnowledgeRawItem[], rawDirectories: string[] = []): string[] => {
   const paths = new Set<string>()
+  for (const directory of rawDirectories) {
+    const parts = directory.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
+    for (let index = 1; index <= parts.length; index += 1) paths.add(parts.slice(0, index).join('/'))
+  }
   for (const item of rawItems) {
     const source = (item.source_path || item.filename || '').replace(/^\/+|\/+$/g, '')
     const parts = source.split('/').filter(Boolean)
@@ -430,9 +440,16 @@ const rawDirectoryPathsFrom = (rawItems: KnowledgeRawItem[]): string[] => {
 
 const rawDirKey = (baseId: string, path: string) => `${baseId}:${path}`
 
-const rawDirectoryPathsForBase = (baseId: string): string[] => (
-  rawDirectoryPathsFrom(stateForBase(baseId).raw).map(path => rawDirKey(baseId, path))
-)
+const rawDirectoryPathsForBase = (baseId: string): string[] => {
+  const stateData = stateForBase(baseId)
+  return rawDirectoryPathsFrom(stateData.raw, stateData.raw_directories || []).map(path => rawDirKey(baseId, path))
+}
+
+const expandRawDirectoryPath = (baseId: string, path: string) => {
+  const parts = path.split('/').filter(Boolean)
+  const keys = parts.map((_, index) => rawDirKey(baseId, parts.slice(0, index + 1).join('/')))
+  expandedRawDirs.value = [...new Set([...expandedRawDirs.value, ...keys])]
+}
 
 const rawTreeRowsByBase = computed<Record<string, RawTreeRow[]>>(() => {
   const rowsByBase: Record<string, RawTreeRow[]> = {}
@@ -441,7 +458,7 @@ const rawTreeRowsByBase = computed<Record<string, RawTreeRow[]>>(() => {
     const expandedPaths = expandedRawDirs.value
       .filter(key => key.startsWith(prefix))
       .map(key => key.slice(prefix.length))
-    rowsByBase[base.id] = buildRawTreeRows(stateForBase(base.id).raw, expandedPaths)
+    rowsByBase[base.id] = buildRawTreeRows(stateForBase(base.id).raw, expandedPaths, stateForBase(base.id).raw_directories || [])
   }
   return rowsByBase
 })
@@ -452,6 +469,8 @@ interface KnowledgeWikiGroup {
   summary: string
   items: KnowledgeWikiItem[]
   createdBy: string
+  depth: number
+  totalItems: number
 }
 
 const wikiGroupName = (wiki: KnowledgeWikiItem): string => {
@@ -480,6 +499,20 @@ const breadcrumbDirectories = computed<string[]>(() => {
   return path.split('/').filter(Boolean).slice(0, -1)
 })
 
+const wikiGroupLeafLabel = (name: string): string => {
+  const leaf = name.split('/').filter(Boolean).pop() || name
+  return wikiGroupLabel(leaf)
+}
+
+const wikiGroupParentPath = (name: string): string => (
+  name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : ''
+)
+
+const wikiGroupAncestorNames = (name: string): string[] => {
+  const parts = name.split('/').filter(Boolean)
+  return parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/'))
+}
+
 const wikiGroupSummary = (name: string, items: KnowledgeWikiItem[]): string => {
   if (!/^Community \d+$/.test(name)) return ''
   const communityPage = items.find(item => item.title === name)
@@ -495,30 +528,65 @@ const wikiDisplayTitle = (wiki: KnowledgeWikiItem): string => {
 const expandedWikiGroups = ref<string[]>([])
 
 const buildWikiGroups = (stateData: KnowledgeState): KnowledgeWikiGroup[] => {
+  const paths = new Set<string>()
+  const totalCounts = new Map<string, number>()
+  const addPath = (value: string) => {
+    const parts = value.split('/').filter(Boolean)
+    parts.forEach((_, index) => paths.add(parts.slice(0, index + 1).join('/')))
+  }
   const groups = new Map<string, KnowledgeWikiItem[]>()
   for (const wiki of stateData.wiki) {
     const name = wikiGroupName(wiki)
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name)!.push(wiki)
+    const parts = name.split('/').filter(Boolean)
+    parts.forEach((_, index) => {
+      const path = parts.slice(0, index + 1).join('/')
+      paths.add(path)
+      totalCounts.set(path, (totalCounts.get(path) || 0) + 1)
+    })
   }
-  for (const directory of stateData.wiki_directories || []) {
-    if (!groups.has(directory)) groups.set(directory, [])
-  }
-  return [...groups.entries()]
-    .map(([name, items]) => ({
-      name,
-      label: wikiGroupLabel(name),
-      summary: wikiGroupSummary(name, items),
-      items: [...items].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN')),
-      createdBy: creatorLabel(items),
-    }))
-    .sort((a, b) => wikiGroupRank(a.name) - wikiGroupRank(b.name) || a.name.localeCompare(b.name, 'zh-CN'))
+  for (const directory of stateData.wiki_directories || []) addPath(directory)
+  return [...paths]
+    .map(name => {
+      const items = groups.get(name) || []
+      return {
+        name,
+        label: wikiGroupLeafLabel(name),
+        summary: wikiGroupSummary(name, items),
+        items: [...items].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN')),
+        createdBy: creatorLabel(items),
+        depth: name.split('/').filter(Boolean).length - 1,
+        totalItems: totalCounts.get(name) || 0,
+      }
+    })
+    .sort((a, b) => {
+      const aRoot = a.name.split('/')[0] || ''
+      const bRoot = b.name.split('/')[0] || ''
+      return wikiGroupRank(aRoot) - wikiGroupRank(bRoot) || a.name.localeCompare(b.name, 'zh-CN')
+    })
 }
 
 const wikiGroupsByBase = computed<Record<string, KnowledgeWikiGroup[]>>(() => {
   const groupsByBase: Record<string, KnowledgeWikiGroup[]> = {}
   for (const base of knowledgeBases.value) groupsByBase[base.id] = buildWikiGroups(stateForBase(base.id))
   return groupsByBase
+})
+
+const visibleWikiGroupsByBase = computed<Record<string, KnowledgeWikiGroup[]>>(() => {
+  const visibleByBase: Record<string, KnowledgeWikiGroup[]> = {}
+  for (const base of knowledgeBases.value) {
+    const allGroups = wikiGroupsByBase.value[base.id] || []
+    visibleByBase[base.id] = allGroups.filter(group => {
+      let ancestor = wikiGroupParentPath(group.name)
+      while (ancestor) {
+        if (!expandedWikiGroups.value.includes(wikiGroupKey(base.id, ancestor))) return false
+        ancestor = wikiGroupParentPath(ancestor)
+      }
+      return true
+    })
+  }
+  return visibleByBase
 })
 
 const loadKnowledgeBases = async () => {
@@ -559,8 +627,30 @@ const loadState = async () => {
   }
 }
 
-const chooseRawFile = () => rawFileInputRef.value?.click()
-const chooseRawDirectory = () => rawDirectoryInputRef.value?.click()
+const refreshStateForBase = async (baseId: string) => {
+  if (baseId === selectedKnowledgeBaseId.value) {
+    await loadState()
+    return
+  }
+  try {
+    const response = await getKnowledgeState(baseId)
+    if (response.status !== 'success') throw new Error(response.msg || '加载知识库失败')
+    stateByBase.value = { ...stateByBase.value, [baseId]: response.data }
+    syncBaseCounts(baseId, response.data)
+    if (selectedKnowledgeBaseId.value === baseId) state.value = response.data
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载知识库失败')
+  }
+}
+
+const chooseRawFile = (targetDirectory = '') => {
+  rawUploadParent.value = targetDirectory
+  rawFileInputRef.value?.click()
+}
+const chooseRawDirectory = (targetDirectory = '') => {
+  rawUploadParent.value = targetDirectory
+  rawDirectoryInputRef.value?.click()
+}
 
 const formatFileSize = (size: number | undefined) => {
   if (!size) return ''
@@ -586,14 +676,17 @@ const uploadRawFiles = async (event: Event, withPath = false) => {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
   if (!files.length) return
+  const baseId = selectedKnowledgeBaseId.value
+  const targetDirectory = rawUploadParent.value.replace(/^\/+|\/+$/g, '')
   uploadingRaw.value = true
   let uploaded = 0
   let skipped = 0
   try {
     for (const file of files) {
-      const relativePath = withPath
+      const filePath = withPath
         ? ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name)
         : file.name
+      const relativePath = [targetDirectory, filePath.replace(/^\/+|\/+$/g, '')].filter(Boolean).join('/')
       if (shouldIgnoreRawImport(relativePath)) {
         skipped += 1
         continue
@@ -610,10 +703,12 @@ const uploadRawFiles = async (event: Event, withPath = false) => {
     if (skipped) ElMessage.info(`已跳过 ${skipped} 个不支持或隐藏/缓存/超限文件`)
     if (uploaded) ElMessage.success(`已上传 ${uploaded} 个资料文件`)
     await loadState()
+    if (targetDirectory) expandRawDirectoryPath(baseId, targetDirectory)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '上传资料失败')
   } finally {
     uploadingRaw.value = false
+    rawUploadParent.value = ''
     input.value = ''
   }
 }
@@ -666,9 +761,7 @@ const handleWikiMarkdownClick = (event: MouseEvent) => {
 const revealSidebarTarget = (baseId: string, wikiId = '', rawId = '') => {
   if (wikiId) {
     const group = (wikiGroupsByBase.value[baseId] || []).find(item => item.items.some(wiki => wiki.id === wikiId))
-    if (group && !expandedWikiGroups.value.includes(wikiGroupKey(baseId, group.name))) {
-      expandedWikiGroups.value = [...expandedWikiGroups.value, wikiGroupKey(baseId, group.name)]
-    }
+    if (group) expandWikiGroupPath(baseId, group.name)
     void nextTick(() => {
       document.querySelector<HTMLElement>(`[data-testid="knowledge-wiki-node-${wikiId}"]`)?.scrollIntoView?.({ block: 'nearest' })
     })
@@ -766,93 +859,6 @@ const generateViewForSelectedWiki = async (instruction: string) => {
     ElMessage.error(error instanceof Error ? error.message : '生成视图失败')
   } finally {
     generatingView.value = false
-  }
-}
-
-const compileSelectedRaw = async () => {
-  if (!selectedKnowledgeBaseId.value || !selectedRaw.value || compilingRawId.value || batchCompiling.value) return
-  const baseId = selectedKnowledgeBaseId.value
-  const raw = selectedRaw.value
-  compilingRawId.value = raw.id
-  try {
-    const response = await compileKnowledgeWiki(baseId, raw.id)
-    if (response.status !== 'success') throw new Error(response.msg || '编译 Wiki 失败')
-    stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
-    if (selectedKnowledgeBaseId.value === baseId) {
-      state.value = response.data.state
-      syncBaseCounts(baseId, response.data.state)
-    }
-    const firstPage = response.data.pages[0]
-    if (firstPage && selectedKnowledgeBaseId.value === baseId) {
-      activeSection.value = 'wiki'
-      selectedWikiId.value = firstPage.id
-      selectedRawId.value = ''
-      showWikiEditor.value = false
-      editingWikiId.value = null
-      const sectionKey = treeSectionKey(baseId, 'wiki')
-      if (!expandedTreeSections.value.includes(sectionKey)) expandedTreeSections.value.push(sectionKey)
-    }
-    const skipped = response.data.skipped.length
-    if (skipped) ElMessage.warning(`已编译 ${response.data.created} 篇 Wiki 草稿，跳过 ${skipped} 篇同名页面`)
-    else ElMessage.success(`已编译 ${response.data.created} 篇 Wiki 草稿，请审核`)
-    if (response.data.warnings.length) ElMessage.warning(response.data.warnings[0])
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '编译 Wiki 失败')
-  } finally {
-    compilingRawId.value = ''
-  }
-}
-
-const compileRawIds = async (rawIds: string[]) => {
-  if (!selectedKnowledgeBaseId.value || batchCompiling.value || compilingRawId.value) return
-  const baseId = selectedKnowledgeBaseId.value
-  const pending = [...new Set(rawIds)].filter(id => state.value.raw.some(raw => raw.id === id && isCompilableRaw(raw)) && !compiledRawIds.value.has(id))
-  if (!pending.length) {
-    ElMessage.info('没有可编译且未生成 Wiki 的原始资料')
-    return
-  }
-  batchCompiling.value = true
-  batchCompileMessage.value = ''
-  batchCompileTotal.value = pending.length
-  batchCompileDone.value = 0
-  batchCompileCurrent.value = ''
-  let createdPages = 0
-  let compiledFiles = 0
-  const failures: string[] = []
-  try {
-    for (let index = 0; index < pending.length; index += 1) {
-      const rawId = pending[index]!
-      const raw = state.value.raw.find(item => item.id === rawId)
-      batchCompileCurrent.value = raw?.title || rawId
-      compilingRawId.value = rawId
-      try {
-        const response = await compileKnowledgeWiki(baseId, rawId)
-        if (response.status !== 'success') throw new Error(response.msg || '编译 Wiki 失败')
-        stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
-        if (selectedKnowledgeBaseId.value === baseId) {
-          state.value = response.data.state
-          syncBaseCounts(baseId, response.data.state)
-        }
-        createdPages += response.data.created
-        compiledFiles += 1
-      } catch (error) {
-        failures.push(`${raw?.title || rawId}：${error instanceof Error ? error.message : '编译失败'}`)
-      } finally {
-        compilingRawId.value = ''
-        batchCompileDone.value = index + 1
-      }
-    }
-  } finally {
-    batchCompiling.value = false
-    batchCompileCurrent.value = ''
-  }
-  if (selectedKnowledgeBaseId.value === baseId) await loadState()
-  if (failures.length) {
-    batchCompileMessage.value = `批量编译完成：成功 ${compiledFiles} 个 raw，新建 ${createdPages} 篇 Wiki，失败 ${failures.length} 个。${failures.join('；')}`
-    ElMessage.warning(`批量编译完成，有 ${failures.length} 个文件失败`)
-  } else {
-    batchCompileMessage.value = `批量编译完成：成功 ${compiledFiles} 个 raw，新建 ${createdPages} 篇 Wiki 草稿`
-    ElMessage.success(`已批量编译 ${compiledFiles} 个 raw，新建 ${createdPages} 篇 Wiki 草稿`)
   }
 }
 
@@ -985,6 +991,10 @@ const clearKnowledgeLeafSelection = () => {
 }
 
 const wikiGroupKey = (baseId: string, name: string) => `${baseId}:${name}`
+const expandWikiGroupPath = (baseId: string, name: string) => {
+  const keys = [...wikiGroupAncestorNames(name), name].map(item => wikiGroupKey(baseId, item))
+  expandedWikiGroups.value = [...new Set([...expandedWikiGroups.value, ...keys])]
+}
 const isWikiGroupExpanded = (baseId: string, name: string) => expandedWikiGroups.value.includes(wikiGroupKey(baseId, name))
 
 const toggleWikiGroup = (baseId: string, name: string) => {
@@ -1287,6 +1297,15 @@ const contextMenu = ref<{ visible: boolean; x: number; y: number; items: Knowled
   items: [],
 })
 
+const clearKnowledgeDragSelections = () => {
+  wikiDragItems.value = []
+  rawDragItems.value = []
+  wikiDragAnchor.value = null
+  rawDragAnchor.value = null
+  wikiDropTarget.value = ''
+  rawDropTarget.value = ''
+}
+
 const closeContextMenu = () => {
   contextMenu.value.visible = false
   detailCard.value.visible = false
@@ -1303,7 +1322,9 @@ const openContextMenu = (event: MouseEvent, items: KnowledgeContextMenuItem[]) =
 }
 
 const closeContextMenuOnKey = (event: KeyboardEvent) => {
-  if (event.key === 'Escape') closeContextMenu()
+  if (event.key !== 'Escape') return
+  closeContextMenu()
+  if (wikiDragItems.value.length || rawDragItems.value.length) clearKnowledgeDragSelections()
 }
 const formatKnowledgeTime = (value?: string): string => {
   if (!value) return '未记录'
@@ -1516,24 +1537,24 @@ const deleteRawItem = async (rawId: string) => {
 }
 
 const renameRawDirectoryItem = async (path: string) => {
-  const name = await promptManagedName('重命名目录', path.split('/').pop() || path)
+  const name = await promptManagedName('重命名文件夹', path.split('/').pop() || path)
   if (!name) return
   try {
     await renameKnowledgeRawDirectory(selectedKnowledgeBaseId.value, path, name)
     expandedRawDirs.value = []
     await loadState()
-    ElMessage.success('原始资料目录已重命名')
+    ElMessage.success('原始资料文件夹已重命名')
   } catch (error) {
     reportActionError(error)
   }
 }
 
 const deleteRawDirectoryItem = async (path: string) => {
-  if (!await confirmManagedDelete(`删除“${path.split('/').pop() || path}”目录后，其中的原始资料文件将不可恢复。`, '删除原始资料目录')) return
+  if (!await confirmManagedDelete(`删除文件夹“${path.split('/').pop() || path}”后，其中的原始资料文件将不可恢复。`, '删除原始资料文件夹')) return
   try {
     await deleteKnowledgeRawDirectory(selectedKnowledgeBaseId.value, path)
     await loadState()
-    ElMessage.success('原始资料目录已删除')
+    ElMessage.success('原始资料文件夹已删除')
   } catch (error) {
     reportActionError(error)
   }
@@ -1565,23 +1586,34 @@ const deleteWikiItem = async (wiki: KnowledgeWikiItem) => {
 }
 
 const renameWikiGroupItem = async (groupName: string, label: string) => {
-  const name = await promptManagedName('重命名主题', label)
-  if (!name || name === groupName) return
+  const name = await promptManagedName('重命名文件夹', label)
+  if (!name || name === label) return
+  const baseId = selectedKnowledgeBaseId.value
+  const parentPrefix = groupName.includes('/') ? `${groupName.slice(0, groupName.lastIndexOf('/'))}/` : ''
+  const newPath = `${parentPrefix}${name}`
   try {
-    await renameKnowledgeWikiGroup(selectedKnowledgeBaseId.value, groupName, name)
+    await renameKnowledgeWikiGroup(baseId, groupName, name)
+    const oldKey = wikiGroupKey(baseId, groupName)
+    const newKey = wikiGroupKey(baseId, newPath)
+    expandedWikiGroups.value = expandedWikiGroups.value.map(key => (
+      key === oldKey || key.startsWith(`${oldKey}/`) ? `${newKey}${key.slice(oldKey.length)}` : key
+    ))
     await loadState()
-    ElMessage.success('Wiki 主题已重命名')
+    ElMessage.success('Wiki 文件夹已重命名')
   } catch (error) {
     reportActionError(error)
   }
 }
 
 const deleteWikiGroupItem = async (groupName: string, label: string, count: number) => {
-  if (!await confirmManagedDelete(`删除主题“${label}”下的 ${count} 个 Wiki 后不可恢复；Graphify 生成的词条下次重新生成可能再次出现。`, '删除主题')) return
+  if (!await confirmManagedDelete(`删除文件夹“${label}”下的 ${count} 个 Wiki 后不可恢复；Graphify 生成的词条下次重新生成可能再次出现。`, '删除文件夹')) return
+  const baseId = selectedKnowledgeBaseId.value
   try {
-    await deleteKnowledgeWikiGroup(selectedKnowledgeBaseId.value, groupName)
+    await deleteKnowledgeWikiGroup(baseId, groupName)
+    const oldKey = wikiGroupKey(baseId, groupName)
+    expandedWikiGroups.value = expandedWikiGroups.value.filter(key => key !== oldKey && !key.startsWith(`${oldKey}/`))
     await loadState()
-    ElMessage.success('Wiki 主题已删除')
+    ElMessage.success('Wiki 文件夹已删除')
   } catch (error) {
     reportActionError(error)
   }
@@ -1589,6 +1621,7 @@ const deleteWikiGroupItem = async (groupName: string, label: string, count: numb
 
 const openBaseContextMenu = (event: MouseEvent, base: KnowledgeBase) => {
   event.preventDefault()
+  clearKnowledgeDragSelections()
   const expanded = isBaseSubtreeFullyExpanded(base.id)
   openContextMenu(event, [
     { key: 'toggle-base', label: expanded ? '折叠目录' : '展开目录', icon: expanded ? 'fa-chevron-up' : 'fa-chevron-down', handler: () => toggleBaseSubtree(base) },
@@ -1599,6 +1632,7 @@ const openBaseContextMenu = (event: MouseEvent, base: KnowledgeBase) => {
 
 const openRawFileContextMenu = (event: MouseEvent, rawId: string, baseId = selectedKnowledgeBaseId.value) => {
   event.preventDefault()
+  clearKnowledgeDragSelections()
   activateBaseFromTree(baseId, 'raw')
   openContextMenu(event, [
     { key: 'rename-raw', label: '重命名文件', icon: 'fa-pen', handler: () => renameRawItem(rawId) },
@@ -1608,27 +1642,23 @@ const openRawFileContextMenu = (event: MouseEvent, rawId: string, baseId = selec
 
 const openRawDirectoryContextMenu = (event: MouseEvent, path: string, baseId = selectedKnowledgeBaseId.value) => {
   event.preventDefault()
+  clearKnowledgeDragSelections()
   activateBaseFromTree(baseId, 'raw')
   const expanded = isRawDirectorySubtreeExpanded(baseId, path)
-  const pendingInDirectory = rawIdsInDirectory(path).filter(id => !compiledRawIds.value.has(id))
   const items: KnowledgeContextMenuItem[] = [
     { key: 'toggle-raw-directory', label: expanded ? '折叠目录' : '展开目录', icon: expanded ? 'fa-chevron-up' : 'fa-chevron-down', handler: () => toggleRawDirectorySubtree(baseId, path) },
-    { key: 'rename-raw-directory', label: '重命名目录', icon: 'fa-pen', handler: () => renameRawDirectoryItem(path) },
-    { key: 'delete-raw-directory', label: '删除目录', icon: 'fa-trash', danger: true, handler: () => deleteRawDirectoryItem(path) },
+    { key: 'create-raw-child-directory', label: '新建文件夹', icon: 'fa-folder-plus', handler: () => createRawDirectoryItem(path) },
+    { key: 'upload-raw-file-in-directory', label: '上传文件', icon: 'fa-file-arrow-up', handler: () => chooseRawFile(path) },
+    { key: 'upload-raw-dir-in-directory', label: '上传目录', icon: 'fa-folder-open', handler: () => chooseRawDirectory(path) },
+    { key: 'rename-raw-directory', label: '重命名文件夹', icon: 'fa-pen', handler: () => renameRawDirectoryItem(path) },
+    { key: 'delete-raw-directory', label: '删除文件夹', icon: 'fa-trash', danger: true, handler: () => deleteRawDirectoryItem(path) },
   ]
-  if (pendingInDirectory.length) {
-    items.splice(1, 0, {
-      key: 'compile-raw-directory',
-      label: `编译此目录为 Wiki（${pendingInDirectory.length}）`,
-      icon: 'fa-wand-magic-sparkles',
-      handler: () => compileRawIds(pendingInDirectory),
-    })
-  }
   openContextMenu(event, items)
 }
 
 const openWikiContextMenu = (event: MouseEvent, wiki: KnowledgeWikiItem, baseId = selectedKnowledgeBaseId.value) => {
   event.preventDefault()
+  clearKnowledgeDragSelections()
   activateBaseFromTree(baseId, 'wiki')
   openContextMenu(event, [
     { key: 'rename-wiki', label: '重命名 Wiki', icon: 'fa-pen', handler: () => renameWikiItem(wiki) },
@@ -1636,29 +1666,545 @@ const openWikiContextMenu = (event: MouseEvent, wiki: KnowledgeWikiItem, baseId 
   ])
 }
 
+const extractWikiGroupByPrompt = async (group: string) => {
+  if (extractingWikiGroup.value) {
+    ElMessage.info('当前已有场景抽取任务在进行中，请稍候')
+    return
+  }
+  const baseId = selectedKnowledgeBaseId.value
+  if (!baseId) return
+  let instruction = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      `将从当前知识库的原始资料中按提示词抽取知识，并把生成的 Wiki 草稿写入场景目录「${group}」。`,
+      `按提示词抽取 · ${group}`,
+      {
+        inputType: 'textarea',
+        inputPlaceholder: '例如：抽取数据库权限管理相关的要求、流程与检查要点',
+        confirmButtonText: '开始抽取',
+        cancelButtonText: '取消',
+        inputValidator: (value: string) => {
+          const text = value.trim()
+          if (!text) return '请输入抽取提示词'
+          if (text.length > 2000) return '提示词不能超过 2000 字'
+          return true
+        },
+      },
+    )
+    instruction = result.value.trim()
+  } catch {
+    return
+  }
+  if (!instruction || selectedKnowledgeBaseId.value !== baseId) return
+  extractingWikiGroup.value = group
+  try {
+    const response = await extractKnowledgeWikiDirectory(baseId, group, instruction)
+    if (response.status !== 'success') throw new Error(response.msg || '按场景抽取 Wiki 失败')
+    stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
+    if (selectedKnowledgeBaseId.value === baseId) {
+      state.value = response.data.state
+      syncBaseCounts(baseId, response.data.state)
+      activeSection.value = 'wiki'
+      expandWikiGroupPath(baseId, group)
+      const firstPage = response.data.pages[0]
+      const firstWiki = firstPage ? response.data.state.wiki.find(item => item.id === firstPage.id) : null
+      if (firstWiki) showWikiItem(firstWiki, baseId)
+    }
+    ElMessage.success(`已抽取 ${response.data.created} 篇 Wiki 草稿到「${group}」`)
+    if (response.data.warnings.length) ElMessage.warning(response.data.warnings[0])
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '按场景抽取 Wiki 失败')
+  } finally {
+    extractingWikiGroup.value = ''
+  }
+}
+
 const openWikiGroupContextMenu = (event: MouseEvent, group: KnowledgeWikiGroup, baseId = selectedKnowledgeBaseId.value) => {
   event.preventDefault()
+  clearKnowledgeDragSelections()
   activateBaseFromTree(baseId, 'wiki')
   const expanded = isWikiGroupExpanded(baseId, group.name)
   openContextMenu(event, [
     { key: 'toggle-wiki-group', label: expanded ? '折叠目录' : '展开目录', icon: expanded ? 'fa-chevron-up' : 'fa-chevron-down', handler: () => toggleWikiGroup(baseId, group.name) },
     { key: 'create-wiki-in-group', label: '新建文件', icon: 'fa-file-circle-plus', handler: () => openNewWiki(group.name) },
-    { key: 'rename-wiki-group', label: '重命名主题', icon: 'fa-pen', handler: () => renameWikiGroupItem(group.name, group.label) },
-    { key: 'delete-wiki-group', label: '删除主题', icon: 'fa-trash', danger: true, handler: () => deleteWikiGroupItem(group.name, group.label, group.items.length) },
+    { key: 'create-wiki-child-directory', label: '新建文件夹', icon: 'fa-folder-plus', handler: () => createWikiDirectoryItem(group.name) },
+    { key: 'extract-wiki-group', label: '按提示词抽取', icon: 'fa-wand-magic-sparkles', handler: () => extractWikiGroupByPrompt(group.name) },
+    { key: 'rename-wiki-group', label: '重命名文件夹', icon: 'fa-pen', handler: () => renameWikiGroupItem(group.name, group.label) },
+    { key: 'delete-wiki-group', label: '删除文件夹', icon: 'fa-trash', danger: true, handler: () => deleteWikiGroupItem(group.name, group.label, group.totalItems) },
   ])
+}
+
+const wikiDragKey = (item: WikiDragItem): string => (
+  `${item.baseId}:${item.kind === 'wiki' ? `wiki:${item.wikiId}` : `group:${item.groupName}`}`
+)
+const normalizeWikiDragItems = (items: WikiDragItem[]): WikiDragItem[] => {
+  const deduped: WikiDragItem[] = []
+  for (const item of items) {
+    if (!deduped.some(entry => wikiDragKey(entry) === wikiDragKey(item))) deduped.push(item)
+  }
+  const selectedGroups = deduped.flatMap(item => item.kind === 'group' ? [{ baseId: item.baseId, name: item.groupName }] : [])
+  return deduped.filter(item => {
+    if (item.kind === 'group') {
+      return !selectedGroups.some(group => group.baseId === item.baseId && group.name !== item.groupName && item.groupName.startsWith(`${group.name}/`))
+    }
+    return !selectedGroups.some(group => group.baseId === item.baseId && (item.group === group.name || item.group.startsWith(`${group.name}/`)))
+  })
+}
+const isWikiDragSelected = (item: WikiDragItem): boolean => (
+  wikiDragItems.value.some(entry => wikiDragKey(entry) === wikiDragKey(item))
+)
+const wikiDragRangeItems = (baseId: string): WikiDragItem[] => {
+  const rows: WikiDragItem[] = []
+  for (const group of visibleWikiGroupsByBase.value[baseId] || []) {
+    rows.push({ kind: 'group', groupName: group.name, baseId })
+    if (isWikiGroupExpanded(baseId, group.name)) {
+      for (const wiki of group.items) rows.push({ kind: 'wiki', wikiId: wiki.id, group: wikiGroupName(wiki), baseId })
+    }
+  }
+  return rows
+}
+const selectWikiDragRange = (baseId: string, item: WikiDragItem) => {
+  const rows = wikiDragRangeItems(baseId)
+  const end = rows.findIndex(entry => wikiDragKey(entry) === wikiDragKey(item))
+  if (end < 0) {
+    wikiDragAnchor.value = item
+    wikiDragItems.value = [item]
+    wikiDropTarget.value = ''
+    return
+  }
+  const anchorKey = wikiDragAnchor.value ? wikiDragKey(wikiDragAnchor.value) : ''
+  let start = anchorKey ? rows.findIndex(entry => wikiDragKey(entry) === anchorKey) : -1
+  if (start < 0) {
+    start = end
+    wikiDragAnchor.value = item
+  }
+  wikiDragItems.value = normalizeWikiDragItems(start <= end ? rows.slice(start, end + 1) : rows.slice(end, start + 1))
+  wikiDropTarget.value = ''
+}
+const toggleWikiDragSelection = (item: WikiDragItem) => {
+  const key = wikiDragKey(item)
+  const sameBase = wikiDragItems.value.filter(entry => entry.baseId === item.baseId)
+  const exists = sameBase.some(entry => wikiDragKey(entry) === key)
+  wikiDragItems.value = normalizeWikiDragItems(exists
+    ? sameBase.filter(entry => wikiDragKey(entry) !== key)
+    : [...sameBase, item])
+  wikiDropTarget.value = ''
+}
+const wikiDragCandidatesForGroup = (baseId: string, groupName: string): WikiDragItem[] => {
+  const items = wikiDragItems.value
+  if (!items.length || items.some(item => item.baseId !== baseId)) return []
+  const blocked = items.some(item => (
+    item.kind === 'group' && (
+      groupName === '未分组' || groupName === item.groupName || groupName.startsWith(`${item.groupName}/`)
+    )
+  ))
+  if (blocked) return []
+  return items.filter(item => (
+    item.kind === 'wiki' ? item.group !== groupName : groupName !== wikiGroupParentPath(item.groupName)
+  ))
+}
+const wikiDragCandidatesForRoot = (baseId: string): WikiDragItem[] => {
+  if (wikiDragItems.value.some(item => item.baseId !== baseId)) return []
+  return wikiDragItems.value.filter(item => (
+    item.kind === 'wiki' ? item.group !== '未分组' : item.groupName.includes('/')
+  ))
+}
+const onWikiDragStart = (event: DragEvent, item: WikiDragItem) => {
+  if (!isWikiDragSelected(item)) wikiDragItems.value = [item]
+  wikiDragItems.value = normalizeWikiDragItems(wikiDragItems.value)
+  wikiDropTarget.value = ''
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', wikiDragKey(item))
+}
+const onWikiDragEnd = () => {
+  wikiDragItems.value = []
+  wikiDropTarget.value = ''
+}
+const onWikiGroupDragOver = (event: DragEvent, baseId: string, groupName: string) => {
+  if (!wikiDragCandidatesForGroup(baseId, groupName).length) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  wikiDropTarget.value = wikiGroupKey(baseId, groupName)
+}
+const onWikiGroupDrop = (event: DragEvent, baseId: string, groupName: string) => {
+  event.preventDefault()
+  event.stopPropagation()
+  const candidates = wikiDragCandidatesForGroup(baseId, groupName)
+  wikiDragItems.value = []
+  wikiDropTarget.value = ''
+  if (!candidates.length) return
+  void moveWikiDragItems(candidates, groupName)
+}
+const onWikiGroupDragLeave = (event: DragEvent, baseId: string, groupName: string) => {
+  const current = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (related && current?.contains(related)) return
+  if (wikiDropTarget.value === wikiGroupKey(baseId, groupName)) wikiDropTarget.value = ''
+}
+const onWikiRootDragLeave = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section !== 'wiki') return
+  const current = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (related && current?.contains(related)) return
+  if (wikiDropTarget.value === wikiGroupKey(baseId, WIKI_ROOT_DROP_TARGET)) wikiDropTarget.value = ''
+}
+const onWikiRootDragOver = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section !== 'wiki' || !wikiDragCandidatesForRoot(baseId).length) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  wikiDropTarget.value = wikiGroupKey(baseId, WIKI_ROOT_DROP_TARGET)
+}
+const onWikiRootDrop = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section !== 'wiki') return
+  event.preventDefault()
+  const candidates = wikiDragCandidatesForRoot(baseId)
+  wikiDragItems.value = []
+  wikiDropTarget.value = ''
+  if (!candidates.length) return
+  void moveWikiDragItems(candidates, '')
+}
+const onWikiGroupClick = (event: MouseEvent, baseId: string, groupName: string) => {
+  const item: WikiDragItem = { kind: 'group', groupName, baseId }
+  if (event.shiftKey) {
+    event.preventDefault()
+    selectWikiDragRange(baseId, item)
+    return
+  }
+  wikiDragAnchor.value = item
+  if (event.metaKey || event.ctrlKey) {
+    event.preventDefault()
+    toggleWikiDragSelection(item)
+    return
+  }
+  wikiDragItems.value = []
+  wikiDropTarget.value = ''
+  toggleWikiGroup(baseId, groupName)
+}
+const onWikiFileClick = (event: MouseEvent, wiki: KnowledgeWikiItem, baseId: string) => {
+  const item: WikiDragItem = { kind: 'wiki', wikiId: wiki.id, group: wikiGroupName(wiki), baseId }
+  if (event.shiftKey) {
+    event.preventDefault()
+    selectWikiDragRange(baseId, item)
+    return
+  }
+  wikiDragAnchor.value = item
+  if (event.metaKey || event.ctrlKey) {
+    event.preventDefault()
+    toggleWikiDragSelection(item)
+    return
+  }
+  wikiDragItems.value = []
+  wikiDropTarget.value = ''
+  showWikiItem(wiki, baseId)
+}
+const moveWikiDragItems = async (items: WikiDragItem[], targetGroup: string) => {
+  const baseId = items[0]?.baseId
+  if (!baseId || !items.length || items.some(item => item.baseId !== baseId)) return
+  wikiDragAnchor.value = null
+  let moved = 0
+  const failures: string[] = []
+  const newGroupPaths: string[] = []
+  for (const item of items) {
+    try {
+      if (item.kind === 'wiki') {
+        const response = await moveKnowledgeWiki(baseId, item.wikiId, targetGroup)
+        if (response.status !== 'success') throw new Error(response.msg || '移动 Wiki 失败')
+        moved += 1
+        continue
+      }
+      const leaf = item.groupName.split('/').filter(Boolean).pop() || item.groupName
+      const newPath = targetGroup ? `${targetGroup}/${leaf}` : leaf
+      const response = await moveKnowledgeWikiGroup(baseId, item.groupName, targetGroup)
+      if (response.status !== 'success') throw new Error(response.msg || '移动 Wiki 文件夹失败')
+      moved += 1
+      newGroupPaths.push(newPath)
+      const oldKey = wikiGroupKey(baseId, item.groupName)
+      const newKey = wikiGroupKey(baseId, newPath)
+      expandedWikiGroups.value = expandedWikiGroups.value.map(key => (
+        key === oldKey || key.startsWith(`${oldKey}/`) ? `${newKey}${key.slice(oldKey.length)}` : key
+      ))
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : '移动失败')
+    }
+  }
+  await refreshStateForBase(baseId)
+  for (const path of newGroupPaths) expandWikiGroupPath(baseId, path)
+  if (targetGroup) expandWikiGroupPath(baseId, targetGroup)
+  else if (items.some(item => item.kind === 'wiki')) expandWikiGroupPath(baseId, '未分组')
+  if (moved) ElMessage.success(`已移动 ${moved} 项`)
+  if (failures.length) ElMessage.error(failures[0] || '移动失败')
+}
+
+const rawParentDirectory = (raw: KnowledgeRawItem): string => {
+  const source = String(raw.source_path || raw.filename || '').replace(/^\/+|\/+$/g, '')
+  return source.includes('/') ? source.slice(0, source.lastIndexOf('/')) : ''
+}
+const rawPathParent = (path: string): string => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+
+const rawDragKey = (item: RawDragItem): string => (
+  `${item.baseId}:${item.kind === 'raw' ? `raw:${item.rawId}` : `raw-group:${item.path}`}`
+)
+const normalizeRawDragItems = (items: RawDragItem[]): RawDragItem[] => {
+  const deduped: RawDragItem[] = []
+  for (const item of items) {
+    if (!deduped.some(entry => rawDragKey(entry) === rawDragKey(item))) deduped.push(item)
+  }
+  const selectedGroups = deduped.flatMap(item => item.kind === 'raw-group' ? [{ baseId: item.baseId, name: item.path }] : [])
+  return deduped.filter(item => (
+    item.kind === 'raw'
+      ? !selectedGroups.some(group => group.baseId === item.baseId && (item.parent === group.name || item.parent.startsWith(`${group.name}/`)))
+      : !selectedGroups.some(group => group.baseId === item.baseId && group.name !== item.path && item.path.startsWith(`${group.name}/`))
+  ))
+}
+const isRawDragSelected = (item: RawDragItem): boolean => (
+  rawDragItems.value.some(entry => rawDragKey(entry) === rawDragKey(item))
+)
+const isRawFileDragSelected = (baseId: string, rawId: string): boolean => (
+  rawDragItems.value.some(item => item.kind === 'raw' && item.baseId === baseId && item.rawId === rawId)
+)
+const rawDragItemOf = (rawId: string, baseId = selectedKnowledgeBaseId.value): RawDragItem | null => {
+  const raw = stateForBase(baseId).raw.find(item => item.id === rawId)
+  return raw ? { kind: 'raw', rawId, parent: rawParentDirectory(raw), baseId } : null
+}
+const rawDragRangeItems = (baseId: string): RawDragItem[] => {
+  const rows: RawDragItem[] = []
+  for (const row of rawTreeRowsByBase.value[baseId] || []) {
+    if (row.folder && row.path) rows.push({ kind: 'raw-group', path: row.path, baseId })
+    else if (row.rawId) {
+      const item = rawDragItemOf(row.rawId, baseId)
+      if (item) rows.push(item)
+    }
+  }
+  return rows
+}
+const selectRawDragRange = (baseId: string, item: RawDragItem) => {
+  const rows = rawDragRangeItems(baseId)
+  const end = rows.findIndex(entry => rawDragKey(entry) === rawDragKey(item))
+  if (end < 0) {
+    rawDragAnchor.value = item
+    rawDragItems.value = [item]
+    rawDropTarget.value = ''
+    return
+  }
+  const anchorKey = rawDragAnchor.value ? rawDragKey(rawDragAnchor.value) : ''
+  let start = anchorKey ? rows.findIndex(entry => rawDragKey(entry) === anchorKey) : -1
+  if (start < 0) {
+    start = end
+    rawDragAnchor.value = item
+  }
+  rawDragItems.value = normalizeRawDragItems(start <= end ? rows.slice(start, end + 1) : rows.slice(end, start + 1))
+  rawDropTarget.value = ''
+}
+const toggleRawDragSelection = (item: RawDragItem) => {
+  const key = rawDragKey(item)
+  const sameBase = rawDragItems.value.filter(entry => entry.baseId === item.baseId)
+  const exists = sameBase.some(entry => rawDragKey(entry) === key)
+  rawDragItems.value = normalizeRawDragItems(exists
+    ? sameBase.filter(entry => rawDragKey(entry) !== key)
+    : [...sameBase, item])
+  rawDropTarget.value = ''
+}
+const rawDragCandidatesForDirectory = (baseId: string, path: string): RawDragItem[] => {
+  const items = rawDragItems.value
+  if (!items.length || items.some(item => item.baseId !== baseId)) return []
+  const blocked = items.some(item => item.kind === 'raw-group' && (
+    path === item.path || path.startsWith(`${item.path}/`)
+  ))
+  if (blocked) return []
+  return items.filter(item => (
+    item.kind === 'raw' ? item.parent !== path : path !== rawPathParent(item.path)
+  ))
+}
+const rawDragCandidatesForRoot = (baseId: string): RawDragItem[] => {
+  if (rawDragItems.value.some(item => item.baseId !== baseId)) return []
+  return rawDragItems.value.filter(item => (
+    item.kind === 'raw' ? Boolean(item.parent) : item.path.includes('/')
+  ))
+}
+const onRawDragStart = (event: DragEvent, rawId: string, baseId: string) => {
+  const item = rawDragItemOf(rawId, baseId)
+  if (!item) return
+  if (!isRawDragSelected(item)) rawDragItems.value = [item]
+  rawDragItems.value = normalizeRawDragItems(rawDragItems.value)
+  rawDropTarget.value = ''
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', rawDragKey(item))
+}
+const onRawFolderDragStart = (event: DragEvent, path: string, baseId: string) => {
+  const item: RawDragItem = { kind: 'raw-group', path, baseId }
+  if (!isRawDragSelected(item)) rawDragItems.value = [item]
+  rawDragItems.value = normalizeRawDragItems(rawDragItems.value)
+  rawDropTarget.value = ''
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', rawDragKey(item))
+}
+const onRawDragEnd = () => {
+  rawDragItems.value = []
+  rawDropTarget.value = ''
+}
+const onRawDirectoryDragOver = (event: DragEvent, baseId: string, path: string) => {
+  if (!rawDragCandidatesForDirectory(baseId, path).length) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  rawDropTarget.value = rawDirKey(baseId, path)
+}
+const onRawDirectoryDrop = (event: DragEvent, baseId: string, path: string) => {
+  event.preventDefault()
+  event.stopPropagation()
+  const candidates = rawDragCandidatesForDirectory(baseId, path)
+  rawDragItems.value = []
+  rawDropTarget.value = ''
+  if (!candidates.length) return
+  void moveRawDragItems(candidates, path)
+}
+const onRawDirectoryDragLeave = (event: DragEvent, baseId: string, path: string) => {
+  const current = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (related && current?.contains(related)) return
+  if (rawDropTarget.value === rawDirKey(baseId, path)) rawDropTarget.value = ''
+}
+const onRawRootDragLeave = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section !== 'raw') return
+  const current = event.currentTarget as HTMLElement | null
+  const related = event.relatedTarget as Node | null
+  if (related && current?.contains(related)) return
+  if (rawDropTarget.value === rawDirKey(baseId, RAW_ROOT_DROP_TARGET)) rawDropTarget.value = ''
+}
+const onRawRootDragOver = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section !== 'raw' || !rawDragCandidatesForRoot(baseId).length) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  rawDropTarget.value = rawDirKey(baseId, RAW_ROOT_DROP_TARGET)
+}
+const onRawRootDrop = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section !== 'raw') return
+  event.preventDefault()
+  const candidates = rawDragCandidatesForRoot(baseId)
+  rawDragItems.value = []
+  rawDropTarget.value = ''
+  if (!candidates.length) return
+  void moveRawDragItems(candidates, '')
+}
+const onRawFolderClick = (event: MouseEvent, baseId: string, path: string) => {
+  const item: RawDragItem = { kind: 'raw-group', path, baseId }
+  if (event.shiftKey) {
+    event.preventDefault()
+    selectRawDragRange(baseId, item)
+    return
+  }
+  rawDragAnchor.value = item
+  if (event.metaKey || event.ctrlKey) {
+    event.preventDefault()
+    toggleRawDragSelection(item)
+    return
+  }
+  rawDragItems.value = []
+  rawDropTarget.value = ''
+  toggleRawFolder(baseId, path)
+}
+const onRawFileClick = (event: MouseEvent, rawId: string, baseId: string) => {
+  const item = rawDragItemOf(rawId, baseId)
+  if (!item) return
+  if (event.shiftKey) {
+    event.preventDefault()
+    selectRawDragRange(baseId, item)
+    return
+  }
+  rawDragAnchor.value = item
+  if (event.metaKey || event.ctrlKey) {
+    event.preventDefault()
+    toggleRawDragSelection(item)
+    return
+  }
+  rawDragItems.value = []
+  rawDropTarget.value = ''
+  showRawItem(rawId, baseId)
+}
+const moveRawDragItems = async (items: RawDragItem[], targetParent: string) => {
+  const baseId = items[0]?.baseId
+  if (!baseId || !items.length || items.some(item => item.baseId !== baseId)) return
+  rawDragAnchor.value = null
+  let moved = 0
+  const failures: string[] = []
+  const newDirectoryPaths: string[] = []
+  for (const item of items) {
+    try {
+      if (item.kind === 'raw') {
+        const response = await moveKnowledgeRaw(baseId, item.rawId, targetParent)
+        if (response.status !== 'success') throw new Error(response.msg || '移动原始资料失败')
+        moved += 1
+        continue
+      }
+      const leaf = item.path.split('/').filter(Boolean).pop() || item.path
+      const newPath = targetParent ? `${targetParent}/${leaf}` : leaf
+      const response = await moveKnowledgeRawDirectory(baseId, item.path, targetParent)
+      if (response.status !== 'success') throw new Error(response.msg || '移动原始资料目录失败')
+      moved += 1
+      newDirectoryPaths.push(newPath)
+      const oldKey = rawDirKey(baseId, item.path)
+      const newKey = rawDirKey(baseId, newPath)
+      expandedRawDirs.value = expandedRawDirs.value.map(key => (
+        key === oldKey || key.startsWith(`${oldKey}/`) ? `${newKey}${key.slice(oldKey.length)}` : key
+      ))
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : '移动失败')
+    }
+  }
+  await refreshStateForBase(baseId)
+  for (const path of newDirectoryPaths) expandRawDirectoryPath(baseId, path)
+  if (targetParent) expandRawDirectoryPath(baseId, targetParent)
+  if (moved) ElMessage.success(`已移动 ${moved} 项`)
+  if (failures.length) ElMessage.error(failures[0] || '移动失败')
+}
+
+const onKnowledgeSectionDragOver = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section === 'wiki') onWikiRootDragOver(event, baseId, section)
+  else onRawRootDragOver(event, baseId, section)
+}
+const onKnowledgeSectionDrop = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section === 'wiki') onWikiRootDrop(event, baseId, section)
+  else onRawRootDrop(event, baseId, section)
+}
+const onKnowledgeSectionDragLeave = (event: DragEvent, baseId: string, section: KnowledgeSection) => {
+  if (section === 'wiki') onWikiRootDragLeave(event, baseId, section)
+  else onRawRootDragLeave(event, baseId, section)
+}
+const createRawDirectoryItem = async (parentPath = '') => {
+  const baseId = selectedKnowledgeBaseId.value
+  const title = parentPath ? `新建文件夹 · ${parentPath.split('/').pop() || parentPath}` : '新建原始资料文件夹'
+  const name = await promptManagedName(title, '')
+  if (!name) return
+  const path = parentPath ? `${parentPath}/${name}` : name
+  try {
+    await createKnowledgeRawDirectory(baseId, path)
+    await loadState()
+    expandRawDirectoryPath(baseId, path)
+    ElMessage.success('原始资料文件夹已创建')
+  } catch (error) {
+    reportActionError(error)
+  }
 }
 
 const runContextMenuItem = async (item: KnowledgeContextMenuItem) => {
   closeContextMenu()
   await item.handler()
 }
-const createWikiDirectoryItem = async () => {
-  const name = await promptManagedName('新建 Wiki 目录', '')
+const createWikiDirectoryItem = async (parentName = '') => {
+  const baseId = selectedKnowledgeBaseId.value
+  const title = parentName ? `新建文件夹 · ${wikiGroupLeafLabel(parentName)}` : '新建 Wiki 文件夹'
+  const name = await promptManagedName(title, '')
   if (!name) return
+  const path = parentName ? `${parentName}/${name}` : name
   try {
-    await createKnowledgeWikiDirectory(selectedKnowledgeBaseId.value, name)
+    await createKnowledgeWikiDirectory(baseId, path)
     await loadState()
-    ElMessage.success('Wiki 目录已创建')
+    expandWikiGroupPath(baseId, path)
+    ElMessage.success('Wiki 文件夹已创建')
   } catch (error) {
     reportActionError(error)
   }
@@ -1666,6 +2212,7 @@ const createWikiDirectoryItem = async () => {
 
 const openKnowledgeSectionContextMenu = (event: MouseEvent, base: KnowledgeBase, section: KnowledgeSection) => {
   event.preventDefault()
+  clearKnowledgeDragSelections()
   const expanded = isSectionSubtreeFullyExpanded(base.id, section)
   activateBaseFromTree(base.id, section)
   clearKnowledgeLeafSelection()
@@ -1678,23 +2225,16 @@ const openKnowledgeSectionContextMenu = (event: MouseEvent, base: KnowledgeBase,
   if (section === 'raw') {
     const items: KnowledgeContextMenuItem[] = [
       toggleItem,
-      { key: 'upload-raw-file', label: '上传文件', icon: 'fa-file-arrow-up', handler: chooseRawFile },
-      { key: 'upload-raw-dir', label: '上传目录', icon: 'fa-folder-open', handler: chooseRawDirectory },
+      { key: 'upload-raw-file', label: '上传文件', icon: 'fa-file-arrow-up', handler: () => chooseRawFile() },
+      { key: 'upload-raw-dir', label: '上传目录', icon: 'fa-folder-open', handler: () => chooseRawDirectory() },
+      { key: 'create-raw-dir', label: '新建文件夹', icon: 'fa-folder-plus', handler: () => createRawDirectoryItem() },
     ]
-    if (pendingRawIds.value.length) {
-      items.push({
-        key: 'compile-all-pending-raw',
-        label: `编译全部待编译 raw（${pendingRawIds.value.length}）`,
-        icon: 'fa-wand-magic-sparkles',
-        handler: () => compileRawIds(pendingRawIds.value),
-      })
-    }
     openContextMenu(event, items)
     return
   }
   openContextMenu(event, [
     toggleItem,
-    { key: 'create-wiki-dir', label: '新建目录', icon: 'fa-folder-plus', handler: createWikiDirectoryItem },
+    { key: 'create-wiki-dir', label: '新建文件夹', icon: 'fa-folder-plus', handler: createWikiDirectoryItem },
     { key: 'create-wiki-file', label: '新建文件', icon: 'fa-file-circle-plus', handler: () => openNewWiki() },
   ])
 }
@@ -1732,6 +2272,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', moveSidebarResize)
   window.removeEventListener('mouseup', stopSidebarResize)
 })
+
+watch([selectedKnowledgeBaseId, activeSection], () => {
+  wikiDragItems.value = []
+  rawDragItems.value = []
+  wikiDragAnchor.value = null
+  rawDragAnchor.value = null
+  wikiDropTarget.value = ''
+  rawDropTarget.value = ''
+})
 </script>
 
 <template>
@@ -1749,7 +2298,7 @@ onBeforeUnmount(() => {
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" :title="sortByName ? '恢复默认排序' : '按名称排序'" :aria-label="sortByName ? '恢复默认排序' : '按名称排序'" data-testid="knowledge-toggle-sort" @click="toggleKnowledgeSort"><Sort class="h-[14px] w-[14px]" aria-hidden="true" /></button>
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" :title="isKnowledgeTreeFullyExpanded ? '全部折叠' : '全部展开'" :aria-label="isKnowledgeTreeFullyExpanded ? '全部折叠' : '全部展开'" data-testid="knowledge-toggle-all" @click="toggleKnowledgeTree"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></button>
         </div>
-        <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto" aria-label="知识库目录" @click="showPrinciples = false">
+        <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto" aria-label="知识库目录" @click="showPrinciples = false" @click.self="clearKnowledgeDragSelections">
           <div v-for="base in displayedKnowledgeBases" :key="base.id" class="flex flex-col">
             <button
               type="button"
@@ -1772,13 +2321,20 @@ onBeforeUnmount(() => {
                   type="button"
                   class="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors"
                   :aria-expanded="item.key === 'raw' || item.key === 'wiki' ? isTreeSectionExpanded(base.id, item.key) : undefined"
-                  :class="base.id === selectedKnowledgeBaseId && item.key === activeSection
-                    ? 'bg-slate-200/50 font-medium text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-100'"
+                  :class="[
+                    base.id === selectedKnowledgeBaseId && item.key === activeSection
+                      ? 'bg-slate-200/50 font-medium text-slate-900'
+                      : 'text-slate-600 hover:bg-slate-100',
+                    wikiDropTarget === wikiGroupKey(base.id, WIKI_ROOT_DROP_TARGET) && item.key === 'wiki' ? 'ring-1 ring-inset ring-sky-300' : '',
+                    rawDropTarget === rawDirKey(base.id, RAW_ROOT_DROP_TARGET) && item.key === 'raw' ? 'ring-1 ring-inset ring-sky-300' : '',
+                  ]"
                   :aria-current="base.id === selectedKnowledgeBaseId && item.key === activeSection ? 'page' : undefined"
                   :data-testid="`knowledge-section-${base.id}-${item.key}`"
                   @click="handleKnowledgeSectionClick(base, item.key)"
                   @contextmenu.prevent.stop="openKnowledgeSectionContextMenu($event, base, item.key)"
+                  @dragover="onKnowledgeSectionDragOver($event, base.id, item.key)"
+                  @drop="onKnowledgeSectionDrop($event, base.id, item.key)"
+                  @dragleave="onKnowledgeSectionDragLeave($event, base.id, item.key)"
                 >
                   <i v-if="item.key === 'raw' || item.key === 'wiki'" class="fa-solid w-2.5 text-[9px] text-slate-400" :class="isTreeSectionExpanded(base.id, item.key) ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
                   <span>{{ item.label }}</span>
@@ -1787,11 +2343,11 @@ onBeforeUnmount(() => {
                   </span>
                 </button>
                 <div v-if="item.key === 'wiki' && isTreeSectionExpanded(base.id, 'wiki') && (wikiGroupsByBase[base.id] || []).length" class="ml-3 border-l border-slate-100 pl-1" data-testid="knowledge-wiki-tree">
-                  <div v-for="group in wikiGroupsByBase[base.id] || []" :key="group.name" class="py-0.5">
-                    <button type="button" class="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-600 hover:bg-slate-100 hover:text-slate-800" :data-testid="`knowledge-wiki-group-${group.name}`" :aria-expanded="isWikiGroupExpanded(base.id, group.name)" :title="group.summary ? `主题聚类：${group.summary}` : group.name" @click="toggleWikiGroup(base.id, group.name)" @mouseenter="openWikiGroupDetailCard($event, base, group)" @mouseleave="closeDetailCard" @contextmenu.prevent.stop="openWikiGroupContextMenu($event, group, base.id)">
+                  <div v-for="group in visibleWikiGroupsByBase[base.id] || []" :key="group.name" class="py-0.5" :style="{ paddingLeft: `${group.depth * 12}px` }">
+                    <button type="button" draggable="true" class="flex w-full cursor-grab items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-600 hover:bg-slate-100 hover:text-slate-800" :class="(wikiDropTarget === wikiGroupKey(base.id, group.name) || isWikiDragSelected({ kind: 'group', groupName: group.name, baseId: base.id })) ? 'bg-sky-50 ring-1 ring-inset ring-sky-300' : ''" :data-testid="`knowledge-wiki-group-${group.name}`" :aria-expanded="isWikiGroupExpanded(base.id, group.name)" :title="group.summary ? `主题聚类：${group.summary}` : group.name" @click="onWikiGroupClick($event, base.id, group.name)" @mouseenter="openWikiGroupDetailCard($event, base, group)" @mouseleave="closeDetailCard" @contextmenu.prevent.stop="openWikiGroupContextMenu($event, group, base.id)" @dragstart="onWikiDragStart($event, { kind: 'group', groupName: group.name, baseId: base.id })" @dragend="onWikiDragEnd" @dragover="onWikiGroupDragOver($event, base.id, group.name)" @drop="onWikiGroupDrop($event, base.id, group.name)" @dragleave="onWikiGroupDragLeave($event, base.id, group.name)">
                       <i class="fa-solid w-2.5 text-[9px] text-slate-400" :class="isWikiGroupExpanded(base.id, group.name) ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
                       <span class="font-medium">{{ group.label }}</span>
-                      <span class="ml-1 text-[10px] text-slate-400">{{ group.items.length }}</span>
+                      <span class="ml-1 text-[10px] text-slate-400">{{ group.totalItems }}</span>
                       <span v-if="showRowCreators && group.createdBy" class="ml-auto max-w-[72px] shrink-0 truncate text-[10px] font-normal text-slate-400" :title="`创建人：${group.createdBy}`">{{ group.createdBy }}</span>
                     </button>
                     <div v-if="isWikiGroupExpanded(base.id, group.name)" class="ml-2 flex flex-col gap-0.5 border-l border-slate-100 pl-1">
@@ -1799,14 +2355,20 @@ onBeforeUnmount(() => {
                         v-for="wiki in group.items"
                         :key="wiki.id"
                         type="button"
-                        class="flex min-w-0 items-center gap-1 rounded px-1.5 py-1 text-left text-[12px] transition-colors"
-                        :class="base.id === selectedKnowledgeBaseId && wiki.id === selectedWikiId && activeSection === 'wiki' ? 'bg-slate-200/50 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100'"
+                        draggable="true"
+                        class="flex min-w-0 cursor-grab items-center gap-1 rounded px-1.5 py-1 text-left text-[12px] transition-colors"
+                        :class="[
+                          base.id === selectedKnowledgeBaseId && wiki.id === selectedWikiId && activeSection === 'wiki' ? 'bg-slate-200/50 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100',
+                          isWikiDragSelected({ kind: 'wiki', wikiId: wiki.id, group: wikiGroupName(wiki), baseId: base.id }) ? 'bg-sky-50 ring-1 ring-inset ring-sky-300' : '',
+                        ]"
                         :data-testid="`knowledge-wiki-node-${wiki.id}`"
                         :title="wiki.title"
-                        @click="showWikiItem(wiki, base.id)"
+                        @click="onWikiFileClick($event, wiki, base.id)"
                         @mouseenter="openWikiDetailCard($event, wiki)"
                         @mouseleave="closeDetailCard"
                         @contextmenu.prevent.stop="openWikiContextMenu($event, wiki, base.id)"
+                        @dragstart="onWikiDragStart($event, { kind: 'wiki', wikiId: wiki.id, group: wikiGroupName(wiki), baseId: base.id })"
+                        @dragend="onWikiDragEnd"
                       >
                         <span class="truncate">{{ wikiDisplayTitle(wiki) }}</span>
                         <span v-if="wiki.has_pending_update" class="ml-1 shrink-0 text-[10px] text-amber-500" title="有新生成版本">●</span>
@@ -1815,7 +2377,7 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </div>
-                <div v-if="item.key === 'raw' && isTreeSectionExpanded(base.id, 'raw') && stateForBase(base.id).raw.length" class="ml-3 border-l border-slate-100 pl-1" data-testid="knowledge-raw-tree">
+                <div v-if="item.key === 'raw' && isTreeSectionExpanded(base.id, 'raw') && (stateForBase(base.id).raw.length || (stateForBase(base.id).raw_directories || []).length)" class="ml-3 border-l border-slate-100 pl-1" data-testid="knowledge-raw-tree">
                   <div
                     v-for="row in rawTreeRowsByBase[base.id] || []"
                     :key="row.key"
@@ -1825,12 +2387,19 @@ onBeforeUnmount(() => {
                     <button
                       v-if="row.folder"
                       type="button"
-                      class="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-600 hover:bg-slate-100"
+                      draggable="true"
+                      class="flex min-w-0 flex-1 cursor-grab items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-600 hover:bg-slate-100"
+                      :class="(row.path && (rawDropTarget === rawDirKey(base.id, row.path) || isRawDragSelected({ kind: 'raw-group', path: row.path, baseId: base.id }))) ? 'bg-sky-50 ring-1 ring-inset ring-sky-300' : ''"
                       :data-testid="`knowledge-raw-folder-${row.path}`"
-                      @click="toggleRawFolder(base.id, row.key.slice(4))"
+                      @click="onRawFolderClick($event, base.id, row.path || '')"
                       @mouseenter="openRawRowDetailCard($event, base, row)"
                       @mouseleave="closeDetailCard"
                       @contextmenu.prevent.stop="row.path && openRawDirectoryContextMenu($event, row.path, base.id)"
+                      @dragstart="onRawFolderDragStart($event, row.path || '', base.id)"
+                      @dragend="onRawDragEnd"
+                      @dragover="onRawDirectoryDragOver($event, base.id, row.path || '')"
+                      @drop="onRawDirectoryDrop($event, base.id, row.path || '')"
+                      @dragleave="onRawDirectoryDragLeave($event, base.id, row.path || '')"
                     >
                       <i class="fa-solid w-2.5 text-[9px] text-slate-400" :class="expandedRawDirs.includes(rawDirKey(base.id, row.key.slice(4))) ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
                       <span class="truncate">{{ row.name }}</span>
@@ -1839,13 +2408,19 @@ onBeforeUnmount(() => {
                     <button
                       v-else
                       type="button"
-                      class="flex min-w-0 flex-1 items-center gap-1 rounded px-1.5 py-0.5 text-left text-[12px]"
-                      :class="base.id === selectedKnowledgeBaseId && row.rawId === selectedRawId ? 'bg-slate-200/50 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100'"
+                      draggable="true"
+                      class="flex min-w-0 flex-1 cursor-grab items-center gap-1 rounded px-1.5 py-0.5 text-left text-[12px]"
+                      :class="[
+                        base.id === selectedKnowledgeBaseId && row.rawId === selectedRawId ? 'bg-slate-200/50 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100',
+                        row.rawId && isRawFileDragSelected(base.id, row.rawId) ? 'bg-sky-50 ring-1 ring-inset ring-sky-300' : '',
+                      ]"
                       :data-testid="`knowledge-raw-node-${row.rawId}`"
-                      @click="row.rawId && showRawItem(row.rawId, base.id)"
+                      @click="row.rawId && onRawFileClick($event, row.rawId, base.id)"
                       @mouseenter="openRawRowDetailCard($event, base, row)"
                       @mouseleave="closeDetailCard"
                       @contextmenu.prevent.stop="row.rawId && openRawFileContextMenu($event, row.rawId, base.id)"
+                      @dragstart="row.rawId && onRawDragStart($event, row.rawId, base.id)"
+                      @dragend="onRawDragEnd"
                     >
                       <span class="mr-1 inline-block h-1 w-1 shrink-0 rounded-full bg-slate-300"></span>
                       <span class="truncate">{{ row.name }}</span>
@@ -1858,8 +2433,9 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="!knowledgeBases.length" class="px-2 py-3 text-[11px] leading-5 text-slate-400">还没有知识库，先输入名称创建一个。</div>
         </nav>
-        <div class="mt-auto border-t border-slate-100 px-2 pt-3 text-[10px] leading-4 text-slate-400">
-          wiki/*.md 是权威层；图谱由引用与双链派生。
+        <div class="mt-auto border-t border-slate-100 px-2 pb-2 pt-3 text-[10px] leading-4 text-slate-400">
+          <div>wiki/*.md 是权威层；图谱由引用与双链派生。</div>
+          <div class="mt-1" data-testid="knowledge-sidebar-drag-hint">Ctrl/⌘ 点击多选 · Shift 连选 · 拖动到文件夹移动</div>
         </div>
       </aside>
 
@@ -1965,17 +2541,7 @@ onBeforeUnmount(() => {
                   data-testid="knowledge-raw-directory-input"
                   @change="uploadRawFiles($event, true)"
                 />
-                <button v-if="pendingRawIds.length || batchCompiling" type="button" class="ml-auto rounded-md border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="batchCompiling || Boolean(compilingRawId)" data-testid="knowledge-batch-compile-raw" @click="compileRawIds(pendingRawIds)">
-                  {{ batchCompiling ? `批量编译中 ${batchCompileDone}/${batchCompileTotal}` : `批量编译未生成 Wiki（${pendingRawIds.length}）` }}
-                </button>
             </div>
-
-            <div v-if="batchCompiling || batchCompileMessage" class="mt-2 flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-800" data-testid="knowledge-batch-compile-status" role="status" aria-live="polite">
-              <i v-if="batchCompiling" class="fa-solid fa-spinner fa-spin mt-0.5" aria-hidden="true"></i>
-              <span class="min-w-0 flex-1 break-words">{{ batchCompiling ? `正在批量编译 Wiki：${Math.min(batchCompileDone + 1, batchCompileTotal)} / ${batchCompileTotal} · ${batchCompileCurrent}` : batchCompileMessage }}</span>
-              <button v-if="!batchCompiling" type="button" class="shrink-0 text-[10px] text-sky-600 underline hover:text-sky-800" @click="batchCompileMessage = ''">关闭</button>
-            </div>
-
             <div class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-raw-content">
               <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
               <section v-else-if="selectedRaw" class="rounded-xl border border-slate-200 bg-white p-4" data-testid="knowledge-raw-detail">
@@ -1987,9 +2553,6 @@ onBeforeUnmount(() => {
                       <span>{{ selectedRaw.created_at.replace('T', ' ').slice(0, 19) }}</span>
                     </div>
                   </div>
-                  <div class="flex shrink-0 items-center gap-2">
-                    <button type="button" class="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="Boolean(compilingRawId)" :title="compilingRawId === selectedRaw.id ? '正在用 LLM 编译 Wiki' : '将这份原始资料编译为 Wiki 草稿'" data-testid="knowledge-compile-wiki" @click="compileSelectedRaw">{{ compilingRawId === selectedRaw.id ? 'LLM 编译中…' : '编译为 Wiki' }}</button>
-                  </div>
                 </div>
                 <a v-if="safeUrl(selectedRaw.source_url)" :href="safeUrl(selectedRaw.source_url)" target="_blank" rel="noopener noreferrer" class="mt-2 block truncate text-[11px] text-sky-600 hover:underline">{{ selectedRaw.source_url }}</a>
                 <KnowledgeRawPreview class="mt-4" :raw="selectedRaw" :knowledge-base-id="selectedKnowledgeBaseId" />
@@ -1997,8 +2560,8 @@ onBeforeUnmount(() => {
               <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="focusedGraph.nodes" :edges="focusedGraph.edges" :focus-label="graphFocusLabel" scope="原始资料" @select="openGraphNode" @clear-focus="clearKnowledgeLeafSelection">
                 <template #empty-action>
                   <div v-if="!state.raw.length" class="mt-3 flex flex-wrap items-center justify-center gap-2">
-                    <button type="button" class="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '支持一次选择多个文件'" data-testid="knowledge-import-raw" @click="chooseRawFile">{{ uploadingRaw ? '上传中…' : '导入文件' }}</button>
-                    <button type="button" class="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[12px] font-medium text-sky-700 hover:border-sky-300 hover:bg-sky-100 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '导入整个目录，保留相对路径'" data-testid="knowledge-import-raw-directory" @click="chooseRawDirectory">导入目录</button>
+                    <button type="button" class="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '支持一次选择多个文件'" data-testid="knowledge-import-raw" @click="chooseRawFile()">{{ uploadingRaw ? '上传中…' : '导入文件' }}</button>
+                    <button type="button" class="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[12px] font-medium text-sky-700 hover:border-sky-300 hover:bg-sky-100 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '导入整个目录，保留相对路径'" data-testid="knowledge-import-raw-directory" @click="chooseRawDirectory()">导入目录</button>
                   </div>
                 </template>
               </KnowledgeGraphDirectory>
@@ -2006,6 +2569,10 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="activeSection === 'wiki'">
+            <div v-if="extractingWikiGroup" class="mb-2 flex items-center gap-2 rounded-xl border border-sky-100 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-800" role="status" aria-live="polite" data-testid="knowledge-extract-wiki-status">
+              <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+              <span>正在按提示词抽取场景「{{ extractingWikiGroup }}」的 Wiki 草稿，请稍候…</span>
+            </div>
             <KnowledgeNodeDetail v-if="nodeDetailNode" :node="nodeDetailNode" :wiki="nodeDetailWiki" :raw="nodeDetailRaw" :nodes="nodeDetailGraphData.nodes" :edges="nodeDetailGraphData.edges" :focus-depth="GRAPH_FOCUS_DEPTH" :view-type="nodeDetailViewType" :option="nodeDetailGraphOption" :has-graph="nodeDetailGraphHasData" :graph-node-count="nodeDetailGraphNodeCount" :graph-edge-count="nodeDetailGraphEdgeCount" :views="nodeDetailViews" :active-view-id="nodeDetailActiveViewId" :generating-view="generatingView" :source-raws="nodeDetailSourceRaws" :knowledge-base-id="selectedKnowledgeBaseId" @update:active-view-id="nodeDetailViewId = $event" @generate-view="generateViewForSelectedWiki" @select-node="openGraphNode" @close="closeNodeDetail" @open-full="openNodeFullDetail" />
             <div v-else class="mt-2 flex min-h-0 flex-1 flex-col" data-testid="knowledge-wiki-browser">
 

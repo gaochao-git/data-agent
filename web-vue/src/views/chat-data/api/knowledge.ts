@@ -105,6 +105,18 @@ export function deleteKnowledgeRawDirectory(knowledgeBaseId: string, path: strin
   return request({ url: `${KNOWLEDGE_API_PREFIX}/raw/directories/delete`, method: 'post', data: { path }, params: { knowledge_base_id: knowledgeBaseId } })
 }
 
+export function createKnowledgeRawDirectory(knowledgeBaseId: string, name: string): Promise<ApiResponse<{ path: string }>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/raw/directories`, method: 'post', data: { name }, params: { knowledge_base_id: knowledgeBaseId } })
+}
+
+export function moveKnowledgeRaw(knowledgeBaseId: string, rawId: string, parent: string): Promise<ApiResponse<KnowledgeRawItem>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/raw/${rawId}/move`, method: 'post', data: { parent }, params: { knowledge_base_id: knowledgeBaseId } })
+}
+
+export function moveKnowledgeRawDirectory(knowledgeBaseId: string, path: string, parent: string): Promise<ApiResponse<{ path: string; moved: number }>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/raw/directories/move`, method: 'post', data: { path, parent }, params: { knowledge_base_id: knowledgeBaseId } })
+}
+
 export function deleteKnowledgeWiki(knowledgeBaseId: string, wikiId: string): Promise<ApiResponse<{ id: string }>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/${wikiId}`, method: 'delete', params: { knowledge_base_id: knowledgeBaseId } })
 }
@@ -119,6 +131,36 @@ export function deleteKnowledgeWikiGroup(knowledgeBaseId: string, name: string):
 
 export function createKnowledgeWikiDirectory(knowledgeBaseId: string, name: string): Promise<ApiResponse<{ name: string }>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/directories`, method: 'post', data: { name }, params: { knowledge_base_id: knowledgeBaseId } })
+}
+
+export interface KnowledgeWikiDirectoryExtractResult {
+  created: number
+  pages: Array<{ id: string; title: string }>
+  selected_source_ids: string[]
+  warnings: string[]
+  state: KnowledgeState
+}
+
+export function extractKnowledgeWikiDirectory(
+  knowledgeBaseId: string,
+  group: string,
+  instruction: string,
+): Promise<ApiResponse<KnowledgeWikiDirectoryExtractResult>> {
+  return request({
+    url: `${KNOWLEDGE_API_PREFIX}/wiki/directories/extract`,
+    method: 'post',
+    data: { group, instruction },
+    params: { knowledge_base_id: knowledgeBaseId },
+    timeout: 900000,
+  })
+}
+
+export function moveKnowledgeWiki(knowledgeBaseId: string, wikiId: string, group: string): Promise<ApiResponse<KnowledgeWikiItem>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/${wikiId}/move`, method: 'post', data: { group }, params: { knowledge_base_id: knowledgeBaseId } })
+}
+
+export function moveKnowledgeWikiGroup(knowledgeBaseId: string, path: string, parent: string): Promise<ApiResponse<{ name: string; updated: number }>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/directories/move`, method: 'post', data: { path, parent }, params: { knowledge_base_id: knowledgeBaseId } })
 }
 
 export function getKnowledgeGenerationProgress(knowledgeBaseId: string): Promise<ApiResponse<KnowledgeGenerationProgress>> {

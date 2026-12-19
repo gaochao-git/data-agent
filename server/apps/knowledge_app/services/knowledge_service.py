@@ -23,6 +23,7 @@ from utils.logger import get_logger
 
 from .archify_erd import ARCHIFY_NATIVE_FIELDS, ArchifyErdError, render_archify_view
 from .knowledge_flow_relations import extract_wiki_flow_relations
+from .knowledge_scenario_extractor import extract_scenario_wiki
 from .knowledge_views import (
     KnowledgeViewError,
     delete_views_for_wiki,
@@ -170,6 +171,11 @@ def _markdown_to_wiki(text: str) -> dict[str, Any] | None:
     }
 
 
+def _raw_directory(item: dict[str, Any]) -> str:
+    path = str(item.get("source_path") or "").replace("\\", "/").strip().strip("/")
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
 def _graph_nodes(raw: list[dict[str, Any]], wiki: list[dict[str, Any]]) -> list[dict[str, Any]]:
     nodes = [
         {
@@ -183,7 +189,10 @@ def _graph_nodes(raw: list[dict[str, Any]], wiki: list[dict[str, Any]]) -> list[
         }
         for item in wiki
     ]
-    nodes.extend({"id": f"raw:{item['id']}", "label": item["title"], "type": "raw"} for item in raw)
+    nodes.extend(
+        {"id": f"raw:{item['id']}", "label": item["title"], "type": "raw", "directory": _raw_directory(item)}
+        for item in raw
+    )
     return nodes
 
 
@@ -539,6 +548,37 @@ class KnowledgeService:
         tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
 
+    def _raw_directories_path(self) -> Path:
+        return self.root / "raw" / "directories.json"
+
+    def _load_raw_directories(self) -> list[str]:
+        path = self._raw_directories_path()
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return (
+            sorted({str(name).strip().strip("/") for name in data if str(name).strip().strip("/")})
+            if isinstance(data, list)
+            else []
+        )
+
+    def _save_raw_directories(self, names: list[str]) -> None:
+        path = self._raw_directories_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sorted(set(names)), ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _raw_directory_paths_unlocked(self, items: list[dict[str, Any]] | None = None) -> set[str]:
+        paths = set(self._load_raw_directories())
+        for item in items if items is not None else self._load_raw():
+            source = _safe_relative_path(str(item.get("source_path") or item.get("filename") or ""))
+            parts = source.split("/")
+            for index in range(1, len(parts)):
+                paths.add("/".join(parts[:index]))
+        return paths
+
     def get_raw_item(self, raw_id: str) -> dict[str, Any]:
         with self._lock():
             item = next((item for item in self._load_raw() if item.get("id") == raw_id), None)
@@ -658,6 +698,7 @@ class KnowledgeService:
         reviewed = sum(1 for item in wiki if item.get("status") == "reviewed")
         return {
             "raw": raw,
+            "raw_directories": self._load_raw_directories(),
             "wiki": wiki,
             "wiki_directories": self._load_wiki_directories(),
             "graph": graph,
@@ -765,6 +806,95 @@ class KnowledgeService:
             shutil.rmtree(self.root / "raw" / "files" / raw_id, ignore_errors=True)
             (self.root / "raw" / "extracted" / f"{raw_id}.json").unlink(missing_ok=True)
 
+    def create_raw_directory(self, name: str) -> dict[str, Any]:
+        directory_name = _normalize_managed_directory(name)
+        with self._lock():
+            items = self._load_raw()
+            directories = self._raw_directory_paths_unlocked(items)
+            file_paths = {
+                _safe_relative_path(str(item.get("source_path") or item.get("filename") or "")) for item in items
+            }
+            if directory_name in directories or directory_name in file_paths:
+                raise KnowledgeValidationError("同名原始资料目录已存在")
+            parent = directory_name.rsplit("/", 1)[0] if "/" in directory_name else ""
+            if parent and parent not in directories:
+                raise KnowledgeValidationError("上级原始资料目录不存在")
+            self._save_raw_directories([*self._load_raw_directories(), directory_name])
+        return {"path": directory_name}
+
+    def move_raw(self, raw_id: str, parent: str = "") -> dict[str, Any]:
+        target_parent = _normalize_managed_directory(parent) if parent.strip() else ""
+        with self._lock():
+            items = self._load_raw()
+            record = next((item for item in items if item.get("id") == raw_id), None)
+            if record is None:
+                raise KnowledgeNotFoundError("原始资料不存在")
+            directories = self._raw_directory_paths_unlocked(items)
+            if target_parent and target_parent not in directories:
+                raise KnowledgeValidationError("目标原始资料目录不存在")
+            filename = Path(str(record.get("filename") or record.get("source_path") or "")).name
+            if not filename:
+                raise KnowledgeValidationError("该资料没有可用文件名")
+            new_path = f"{target_parent}/{filename}" if target_parent else filename
+            if new_path == str(record.get("source_path") or ""):
+                return record
+            other_paths = {
+                _safe_relative_path(str(item.get("source_path") or item.get("filename") or ""))
+                for item in items
+                if item.get("id") != raw_id
+            }
+            if new_path in other_paths or new_path in directories:
+                raise KnowledgeValidationError("目标位置已有同名原始资料")
+            record["source_path"] = new_path
+            record["updated_at"] = _now()
+            self._save_raw(items)
+            return record
+
+    def move_raw_directory(self, path: str, parent: str = "") -> dict[str, Any]:
+        old_path = _normalize_managed_directory(path)
+        target_parent = _normalize_managed_directory(parent) if parent.strip() else ""
+        leaf = old_path.rsplit("/", 1)[-1]
+        new_path = f"{target_parent}/{leaf}" if target_parent else leaf
+        with self._lock():
+            items = self._load_raw()
+            directories = self._raw_directory_paths_unlocked(items)
+            old_prefix = f"{old_path}/"
+            if old_path not in directories:
+                raise KnowledgeNotFoundError("原始资料目录不存在")
+            if new_path == old_path:
+                return {"path": old_path, "moved": 0}
+            if target_parent and target_parent not in directories:
+                raise KnowledgeValidationError("目标原始资料目录不存在")
+            if target_parent == old_path or target_parent.startswith(old_prefix):
+                raise KnowledgeValidationError("不能把原始资料目录移动到自身或自身子目录")
+            old_paths = {item for item in directories if item == old_path or item.startswith(old_prefix)}
+            old_paths.update(
+                _safe_relative_path(str(item.get("source_path") or item.get("filename") or ""))
+                for item in items
+                if str(item.get("source_path") or item.get("filename") or "").startswith(old_prefix)
+            )
+            new_paths = {f"{new_path}{item[len(old_path) :]}" for item in old_paths}
+            existing = directories | {
+                _safe_relative_path(str(item.get("source_path") or item.get("filename") or "")) for item in items
+            }
+            if (new_paths - old_paths) & existing:
+                raise KnowledgeValidationError("目标位置已有同名原始资料")
+            for item in items:
+                source_path = str(item.get("source_path") or "")
+                if source_path.startswith(old_prefix):
+                    item["source_path"] = f"{new_path}{source_path[len(old_path) :]}"
+                    item["updated_at"] = _now()
+            new_directories = {
+                f"{new_path}{item[len(old_path) :]}" if item == old_path or item.startswith(old_prefix) else item
+                for item in directories
+            }
+            self._save_raw(items)
+            self._save_raw_directories(sorted(new_directories))
+            return {
+                "path": new_path,
+                "moved": sum(1 for item in items if str(item.get("source_path") or "").startswith(f"{new_path}/")),
+            }
+
     def rename_raw_directory(self, path: str, name: str) -> dict[str, Any]:
         old_path = _normalize_managed_directory(path)
         new_name = _clean_managed_name(name, "目录名")
@@ -775,19 +905,27 @@ class KnowledgeService:
         with self._lock():
             old_prefix = f"{old_path}/"
             items = self._load_raw()
+            directories = self._raw_directory_paths_unlocked(items)
             matched = [item for item in items if str(item.get("source_path") or "").startswith(old_prefix)]
-            if not matched:
+            matched_dirs = [item for item in directories if item == old_path or item.startswith(old_prefix)]
+            if not matched and not matched_dirs:
                 raise KnowledgeNotFoundError("原始资料目录不存在")
-            if any(
-                str(item.get("source_path") or "").startswith(f"{new_path}/")
-                and not str(item.get("source_path") or "").startswith(old_prefix)
-                for item in items
-            ):
+            existing = directories | {
+                _safe_relative_path(str(item.get("source_path") or item.get("filename") or "")) for item in items
+            }
+            old_paths = {item for item in existing if item == old_path or item.startswith(old_prefix)}
+            new_paths = {f"{new_path}{item[len(old_path) :]}" for item in old_paths}
+            if (new_paths - old_paths) & existing:
                 raise KnowledgeValidationError("同名目录已存在")
             for item in matched:
                 item["source_path"] = new_path + "/" + str(item["source_path"])[len(old_prefix) :]
                 item["updated_at"] = _now()
+            new_directories = {
+                f"{new_path}{item[len(old_path) :]}" if item == old_path or item.startswith(old_prefix) else item
+                for item in directories
+            }
             self._save_raw(items)
+            self._save_raw_directories(sorted(new_directories))
             return {"path": new_path, "renamed": len(matched)}
 
     def delete_raw_directory(self, path: str) -> dict[str, Any]:
@@ -795,25 +933,32 @@ class KnowledgeService:
             old_path = _normalize_managed_directory(path)
             prefix = f"{old_path}/"
             items = self._load_raw()
+            directories = self._raw_directory_paths_unlocked(items)
             matched = [item for item in items if str(item.get("source_path") or "").startswith(prefix)]
-            if not matched:
+            matched_dirs = [item for item in directories if item == old_path or item.startswith(prefix)]
+            if not matched and not matched_dirs:
                 raise KnowledgeNotFoundError("原始资料目录不存在")
             remaining = [item for item in items if not str(item.get("source_path") or "").startswith(prefix)]
             self._save_raw(remaining)
             for item in matched:
                 shutil.rmtree(self.root / "raw" / "files" / str(item["id"]), ignore_errors=True)
                 (self.root / "raw" / "extracted" / f"{item['id']}.json").unlink(missing_ok=True)
+            remaining_directories = {item for item in directories if item != old_path and not item.startswith(prefix)}
+            self._save_raw_directories(sorted(remaining_directories))
             return {"path": old_path, "deleted": len(matched)}
 
     def create_wiki_directory(self, name: str) -> dict[str, Any]:
-        directory_name = _clean_managed_name(name, "目录名")
-        if directory_name in ("未分组", "其他词条"):
+        directory_name = _normalize_managed_directory(name)
+        if any(part in ("未分组", "其他词条") for part in directory_name.split("/")):
             raise KnowledgeValidationError("该目录名称为系统保留名称")
+        parent = directory_name.rsplit("/", 1)[0] if "/" in directory_name else ""
         with self._lock():
             groups = {str(item.get("group") or "") for item in self._load_wiki() if str(item.get("group") or "")}
             groups.update(self._load_wiki_directories())
             if directory_name in groups:
                 raise KnowledgeValidationError("同名 Wiki 目录已存在")
+            if parent and parent not in groups:
+                raise KnowledgeValidationError("上级 Wiki 目录不存在")
             self._save_wiki_directories([*self._load_wiki_directories(), directory_name])
         return {"name": directory_name}
 
@@ -1145,6 +1290,15 @@ class KnowledgeService:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()
 
+    async def extract_wiki_directory(self, group: str, instruction: str, created_by: str = "") -> dict[str, Any]:
+        """按场景目录 + 提示词，从当前库 raw 资料抽取 Wiki 草稿。"""
+        handle = self._acquire_generation_lock()
+        try:
+            return await extract_scenario_wiki(self, group, instruction, created_by=created_by)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
     async def extract_flow_relations(self) -> dict[str, Any]:
         """从当前 Wiki 抽取 next/condition/approval 流程关系并保存。"""
         handle = self._acquire_generation_lock()
@@ -1357,39 +1511,129 @@ class KnowledgeService:
             (self._wiki_dir() / f"{wiki_id}.md").unlink(missing_ok=True)
             delete_views_for_wiki(self.root, wiki_id)
 
-    def rename_wiki_group(self, old_name: str, name: str) -> dict[str, Any]:
-        new_name = _clean_managed_name(name, "主题名称")
+    def move_wiki(self, wiki_id: str, group: str) -> dict[str, Any]:
+        target = group.strip().strip("/")
+        with self._lock():
+            items = self._load_wiki()
+            record = next((item for item in items if item["id"] == wiki_id), None)
+            if record is None:
+                raise KnowledgeNotFoundError("Wiki 页面不存在")
+            groups = {str(item.get("group") or "") for item in items if str(item.get("group") or "")}
+            groups.update(self._load_wiki_directories())
+            if target == "未分组":
+                target = ""
+            if target and target not in groups:
+                raise KnowledgeValidationError("目标 Wiki 文件夹不存在")
+            if str(record.get("group") or "") == target:
+                return record
+            record["group"] = target
+            record["updated_at"] = _now()
+            self._write_wiki(record)
+            return record
+
+    def move_wiki_group(self, path: str, parent: str = "") -> dict[str, Any]:
+        old_name = path.strip().strip("/")
+        target_parent = parent.strip().strip("/")
+        leaf_name = old_name.rsplit("/", 1)[-1]
+        new_name = f"{target_parent}/{leaf_name}" if target_parent else leaf_name
         with self._lock():
             items = self._load_wiki()
             directories = self._load_wiki_directories()
-            matched = [item for item in items if str(item.get("group") or "") == old_name]
-            if not matched and old_name not in directories:
+            prefix = f"{old_name}/"
+            matched = [
+                item
+                for item in items
+                if str(item.get("group") or "") == old_name or str(item.get("group") or "").startswith(prefix)
+            ]
+            matched_dirs = [item for item in directories if item == old_name or item.startswith(prefix)]
+            if not matched and not matched_dirs:
+                raise KnowledgeNotFoundError("Wiki 文件夹不存在")
+            existing = {str(item.get("group") or "") for item in items if str(item.get("group") or "")} | set(
+                directories
+            )
+            if new_name == old_name:
+                return {"name": old_name, "updated": 0}
+            if target_parent and target_parent not in existing:
+                raise KnowledgeValidationError("目标 Wiki 文件夹不存在")
+            if target_parent == old_name or target_parent.startswith(prefix):
+                raise KnowledgeValidationError("不能把 Wiki 文件夹移动到自身或自身子目录")
+            old_paths = {item for item in existing if item == old_name or item.startswith(prefix)}
+            new_paths = {f"{new_name}{item[len(old_name) :]}" for item in old_paths}
+            if new_paths - old_paths and (new_paths - old_paths) & existing:
+                raise KnowledgeValidationError("目标位置已有同名 Wiki 文件夹")
+            for item in matched:
+                old_group = str(item.get("group") or "")
+                item["group"] = f"{new_name}{old_group[len(old_name) :]}"
+                item["updated_at"] = _now()
+                self._write_wiki(item)
+            rewritten = [
+                f"{new_name}{item[len(old_name) :]}" if item == old_name or item.startswith(prefix) else item
+                for item in directories
+            ]
+            if matched_dirs:
+                self._save_wiki_directories(rewritten)
+            return {"name": new_name, "updated": len(matched)}
+
+    def rename_wiki_group(self, old_name: str, name: str) -> dict[str, Any]:
+        old_name = old_name.strip().strip("/")
+        leaf_name = _clean_managed_name(name, "主题名称")
+        parent = old_name.rsplit("/", 1)[0] if "/" in old_name else ""
+        new_name = f"{parent}/{leaf_name}" if parent else leaf_name
+        with self._lock():
+            items = self._load_wiki()
+            directories = self._load_wiki_directories()
+            old_prefix = f"{old_name}/"
+            matched = [
+                item
+                for item in items
+                if str(item.get("group") or "") == old_name or str(item.get("group") or "").startswith(old_prefix)
+            ]
+            matched_dirs = [item for item in directories if item == old_name or item.startswith(old_prefix)]
+            if not matched and not matched_dirs:
                 raise KnowledgeNotFoundError("Wiki 主题不存在")
             existing = {str(item.get("group") or "") for item in items if str(item.get("group") or "")} | set(
                 directories
             )
-            if new_name != old_name and new_name in existing:
+            old_paths = {path for path in existing if path == old_name or path.startswith(old_prefix)}
+            new_paths = {f"{new_name}{path[len(old_name) :]}" for path in old_paths}
+            if new_name != old_name and (new_paths & existing) - old_paths:
                 raise KnowledgeValidationError("同名 Wiki 目录已存在")
             for item in matched:
-                item["group"] = new_name
+                old_group = str(item.get("group") or "")
+                item["group"] = f"{new_name}{old_group[len(old_name) :]}"
                 item["updated_at"] = _now()
                 self._write_wiki(item)
-            if old_name in directories:
-                self._save_wiki_directories([new_name if item == old_name else item for item in directories])
+            updated_dirs = [
+                new_paths_suffix
+                for new_paths_suffix in directories
+                if not (new_paths_suffix == old_name or new_paths_suffix.startswith(old_prefix))
+            ]
+            updated_dirs.extend(f"{new_name}{path[len(old_name) :]}" for path in matched_dirs)
+            if matched_dirs:
+                self._save_wiki_directories(updated_dirs)
             return {"name": new_name, "updated": len(matched)}
 
     def delete_wiki_group(self, group_name: str) -> dict[str, Any]:
+        group_name = group_name.strip().strip("/")
+        prefix = f"{group_name}/"
         with self._lock():
             items = self._load_wiki()
             directories = self._load_wiki_directories()
-            matched = [item for item in items if str(item.get("group") or "") == group_name]
-            if not matched and group_name not in directories:
+            matched = [
+                item
+                for item in items
+                if str(item.get("group") or "") == group_name or str(item.get("group") or "").startswith(prefix)
+            ]
+            matched_dirs = [item for item in directories if item == group_name or item.startswith(prefix)]
+            if not matched and not matched_dirs:
                 raise KnowledgeNotFoundError("Wiki 主题不存在")
             for item in matched:
                 (self._wiki_dir() / f"{item['id']}.md").unlink(missing_ok=True)
                 delete_views_for_wiki(self.root, item["id"])
-            if group_name in directories:
-                self._save_wiki_directories([item for item in directories if item != group_name])
+            if matched_dirs:
+                self._save_wiki_directories(
+                    [item for item in directories if item != group_name and not item.startswith(prefix)]
+                )
             return {"name": group_name, "deleted": len(matched)}
 
     def review_wiki(self, wiki_id: str) -> dict[str, Any]:

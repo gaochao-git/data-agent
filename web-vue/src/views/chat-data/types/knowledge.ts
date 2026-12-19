@@ -106,13 +106,18 @@ export interface KnowledgeWikiItem {
 export interface KnowledgeGraphNode {
   id: string
   label: string
-  type: 'raw' | 'wiki' | 'step'
+  type: 'raw' | 'wiki' | 'step' | 'directory'
   status?: KnowledgeWikiStatus
   degree: number
   wiki_type?: string
   group?: string
   summary?: string
   wiki_id?: string
+  /** raw source_path 的父目录；全局图按其中的第一级目录聚簇。 */
+  directory?: string
+  directoryKind?: 'wiki' | 'raw'
+  itemCount?: number
+  internalEdgeCount?: number
 }
 
 export interface KnowledgeGraphEdge {
@@ -139,6 +144,7 @@ export interface KnowledgeStats {
 
 export interface KnowledgeState {
   raw: KnowledgeRawItem[]
+  raw_directories?: string[]
   wiki: KnowledgeWikiItem[]
   wiki_directories?: string[]
   graph: { nodes: KnowledgeGraphNode[]; edges: KnowledgeGraphEdge[] }

@@ -47,6 +47,19 @@ class KnowledgeRawRename(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
 
+class KnowledgeRawDirectoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=2000)
+
+
+class KnowledgeRawMove(BaseModel):
+    parent: str = Field(default="", max_length=2000)
+
+
+class KnowledgeRawDirectoryMove(BaseModel):
+    path: str = Field(min_length=1, max_length=2000)
+    parent: str = Field(default="", max_length=2000)
+
+
 class KnowledgeRawDirectoryRename(BaseModel):
     path: str = Field(min_length=1, max_length=2000)
     name: str = Field(min_length=1, max_length=200)
@@ -63,6 +76,20 @@ class KnowledgeWikiCreate(BaseModel):
     status: str = Field(default="draft", pattern="^(draft|reviewed)$")
     group: str = Field(default="", max_length=200)
     view_type: str = Field(default="knowledge", pattern="^(knowledge|mindmap)$")
+
+
+class KnowledgeWikiMove(BaseModel):
+    group: str = Field(default="", max_length=200)
+
+
+class KnowledgeWikiDirectoryMove(BaseModel):
+    path: str = Field(min_length=1, max_length=200)
+    parent: str = Field(default="", max_length=200)
+
+
+class KnowledgeWikiDirectoryExtract(BaseModel):
+    group: str = Field(min_length=1, max_length=200)
+    instruction: str = Field(min_length=1, max_length=2000)
 
 
 class KnowledgeWikiCompile(BaseModel):
@@ -206,6 +233,39 @@ async def delete_knowledge_raw_directory(
         return business_response(data=result, msg="原始资料目录已删除")
     except Exception as exc:
         return _error(exc, "删除原始资料目录")
+
+
+@router.post("/knowledge/raw/directories")
+async def create_knowledge_raw_directory(
+    payload: KnowledgeRawDirectoryCreate, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        result = _service(knowledge_base_id).create_raw_directory(payload.name)
+        return business_response(data=result, msg="原始资料目录已创建")
+    except Exception as exc:
+        return _error(exc, "创建原始资料目录")
+
+
+@router.post("/knowledge/raw/directories/move")
+async def move_knowledge_raw_directory(
+    payload: KnowledgeRawDirectoryMove, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        result = _service(knowledge_base_id).move_raw_directory(payload.path, payload.parent)
+        return business_response(data=result, msg="原始资料目录已移动")
+    except Exception as exc:
+        return _error(exc, "移动原始资料目录")
+
+
+@router.post("/knowledge/raw/{raw_id}/move")
+async def move_knowledge_raw(
+    raw_id: str, payload: KnowledgeRawMove, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        record = _service(knowledge_base_id).move_raw(raw_id, payload.parent)
+        return business_response(data=record, msg="原始资料已移动")
+    except Exception as exc:
+        return _error(exc, "移动原始资料")
 
 
 @router.post("/knowledge/raw/upload")
@@ -356,6 +416,43 @@ async def create_knowledge_wiki_directory(
         return business_response(data=result, msg="Wiki 目录已创建")
     except Exception as exc:
         return _error(exc, "创建 Wiki 目录")
+
+
+@router.post("/knowledge/wiki/directories/extract")
+async def extract_knowledge_wiki_directory(
+    payload: KnowledgeWikiDirectoryExtract, request: Request, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        result = await _service(knowledge_base_id).extract_wiki_directory(
+            payload.group, payload.instruction, created_by=_actor_name(request)
+        )
+        return business_response(data=result, msg=f"已抽取 {result['created']} 篇 Wiki 草稿")
+    except WikiCompileError as exc:
+        return business_response(msg=str(exc), code=ErrorCode.CHATDATA_BAD_REQUEST, status="error")
+    except Exception as exc:
+        return _error(exc, "按场景抽取 Wiki")
+
+
+@router.post("/knowledge/wiki/directories/move")
+async def move_knowledge_wiki_directory(
+    payload: KnowledgeWikiDirectoryMove, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        result = _service(knowledge_base_id).move_wiki_group(payload.path, payload.parent)
+        return business_response(data=result, msg="Wiki 文件夹已移动")
+    except Exception as exc:
+        return _error(exc, "移动 Wiki 文件夹")
+
+
+@router.post("/knowledge/wiki/{wiki_id}/move")
+async def move_knowledge_wiki(
+    wiki_id: str, payload: KnowledgeWikiMove, knowledge_base_id: str = Query(...)
+) -> JSONResponse:
+    try:
+        record = _service(knowledge_base_id).move_wiki(wiki_id, payload.group)
+        return business_response(data=record, msg="Wiki 已移动")
+    except Exception as exc:
+        return _error(exc, "移动 Wiki")
 
 
 @router.post("/knowledge/wiki/extract-flow-relations")
