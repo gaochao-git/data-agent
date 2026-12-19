@@ -1362,6 +1362,54 @@ describe('KnowledgeManagementPanel ER view', () => {
   })
 })
 
+describe('KnowledgeManagementPanel Archify native views', () => {
+  it('architecture / workflow 视图都走 Archify HTML，不走 ECharts', async () => {
+    const archView = {
+      id: 'view-arch-1', owner_type: 'wiki' as const, owner_id: 'wiki-arch-1', kind: 'architecture' as const,
+      title: '支付系统架构', summary: '', status: 'draft' as const, origin: 'llm' as const,
+      created_at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00',
+      data: {
+        nodes: [], edges: [],
+        components: [{ id: 'api', type: 'backend', label: 'API' }],
+        boundaries: [], connections: [],
+      },
+    }
+    const wfView = {
+      id: 'view-wf-1', owner_type: 'wiki' as const, owner_id: 'wiki-arch-1', kind: 'workflow' as const,
+      title: '支付审批工作流', summary: '', status: 'draft' as const, origin: 'llm' as const,
+      created_at: '2026-01-02T00:00:00+00:00', updated_at: '2026-01-02T00:00:00+00:00',
+      data: {
+        nodes: [], edges: [],
+        lanes: [{ id: 'app', label: '申请方' }], phases: [{ id: 'p1', label: '提交', nodeIds: ['apply'] }],
+        mainPath: ['apply'], components: undefined, boundaries: undefined, connections: undefined,
+      },
+    }
+    const wiki = {
+      id: 'wiki-arch-1', title: '支付系统', content: 'API 读写数据库', source_ids: [], status: 'draft' as const,
+      created_at: '', updated_at: '', view_type: 'knowledge' as const,
+    }
+    getKnowledgeState.mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: { ...state, wiki: [wiki], views: [archView, wfView], graph: { nodes: [{ id: 'wiki:wiki-arch-1', label: '支付系统', type: 'wiki' as const, status: 'draft' as const, degree: 0 }], edges: [] } },
+    })
+    vi.mocked(renderKnowledgeViewArchifyHtml).mockImplementation(async (_kb, _wikiId, viewId) => ({
+      status: 'success', msg: 'Archify 图已生成', code: 2000,
+      data: { view_id: viewId, html: `<!doctype html><html><body><svg>${viewId}</svg></body></html>` },
+    }))
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-arch-1')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-archify-erd-view"]').attributes('srcdoc')).toContain('view-wf-1')
+    await wrapper.find('[data-testid="knowledge-node-detail-view-view-arch-1"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(renderKnowledgeViewArchifyHtml)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa', 'wiki-arch-1', 'view-arch-1')
+    expect(wrapper.find('[data-testid="knowledge-archify-erd-view"]').attributes('srcdoc')).toContain('view-arch-1')
+    expect(wrapper.find('[data-testid="knowledge-er-table-select"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('KnowledgeManagementPanel batch Wiki compile', () => {
   it('批量编译未生成 raw：串行编译、显示进度并汇总', async () => {
     const makeRaw = (id: string, title: string, sourceType = 'sql') => ({

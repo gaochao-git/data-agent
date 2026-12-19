@@ -71,7 +71,7 @@ class KnowledgeWikiCompile(BaseModel):
 
 class KnowledgeViewGenerate(BaseModel):
     instruction: str = Field(min_length=1, max_length=2000)
-    kind: str | None = Field(default=None, pattern="^(mindmap|knowledge|er|html)$")
+    kind: str | None = Field(default=None, pattern="^(mindmap|knowledge|er|architecture|workflow|html)$")
 
 
 class KnowledgeWikiUpdate(BaseModel):
@@ -293,7 +293,7 @@ async def get_knowledge_view_archify_html(
 ) -> JSONResponse:
     try:
         data = await _service(knowledge_base_id).render_view_archify_html(wiki_id, view_id)
-        return business_response(data=data, msg="Archify ER 图已生成")
+        return business_response(data=data, msg="Archify 图已生成")
     except Exception as exc:
         return _error(exc, "渲染 ER 图")
 

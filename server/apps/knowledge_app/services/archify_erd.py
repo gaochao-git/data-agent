@@ -1,4 +1,4 @@
-"""把 ER view 数据映射成 Archify ERD JSON，并调用 vendored ERD renderer 生成独立 HTML。
+"""把 ER / architecture / workflow view 转成 Archify JSON，并调用 vendored renderer 生成独立 HTML。
 
 Archify 是独立的第三方渲染器（见 ``vendor/archify``）；这里只是在服务端通过 Node CLI
 生成 HTML，前端在 sandbox iframe 中展示，不会把模型输出直接插入主文档 DOM。
@@ -18,7 +18,16 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 _VENDOR_ARCHIFY = Path(__file__).resolve().parent.parent / "vendor" / "archify"
-_RENDERER = _VENDOR_ARCHIFY / "renderers" / "erd" / "render-erd.mjs"
+_ARCHIFY_LABELS = {"er": "Archify ERD", "architecture": "Archify 架构图", "workflow": "Archify 工作流图"}
+_RENDERERS = {
+    "er": _VENDOR_ARCHIFY / "renderers" / "erd" / "render-erd.mjs",
+    "architecture": _VENDOR_ARCHIFY / "renderers" / "architecture" / "render-architecture.mjs",
+    "workflow": _VENDOR_ARCHIFY / "renderers" / "workflow" / "render-workflow.mjs",
+}
+ARCHIFY_NATIVE_FIELDS: dict[str, tuple[str, ...]] = {
+    "architecture": ("components", "boundaries", "connections"),
+    "workflow": ("lanes", "phases", "mainPath", "nodes", "edges"),
+}
 _CARDINALITY = {
     "many_to_one": ("many", "one"),
     "one_to_many": ("one", "many"),
@@ -26,11 +35,11 @@ _CARDINALITY = {
     "many_to_many": ("many", "many"),
     "references": ("many", "one"),
 }
-_MAX_ERD_HTML_CHARS = 8 * 1024 * 1024
+_MAX_ARCHIFY_HTML_CHARS = 8 * 1024 * 1024
 
 
 class ArchifyErdError(Exception):
-    """Archify ERD 渲染失败或输入不可用。"""
+    """Archify 视图渲染失败或输入不可用。"""
 
 
 def _as_list(value: Any) -> list[str]:
@@ -193,33 +202,57 @@ def build_archify_erd(view: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def build_archify_native_document(view: dict[str, Any], *, output_name: str | None = None) -> dict[str, Any]:
+    """把 architecture/workflow view 的 data 转成 Archify 原生 JSON 文档。"""
+    kind = str(view.get("kind") or "")
+    if kind not in ARCHIFY_NATIVE_FIELDS:
+        raise ArchifyErdError("只有 ER / 系统架构图 / 工作流图视图支持 Archify 渲染")
+    raw_data = view.get("data")
+    data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+    title = str(view.get("title") or kind)
+    meta: dict[str, Any] = {
+        "title": title,
+        "locale": "zh-CN",
+        "feedback_links": False,
+        "output": output_name or f"{view.get('id') or 'knowledge-view'}.html",
+    }
+    if view.get("summary"):
+        meta["subtitle"] = str(view["summary"])
+    document: dict[str, Any] = {
+        "schema_version": 2 if kind == "workflow" else 1,
+        "diagram_type": kind,
+        "meta": meta,
+        "layout": {"mode": "auto"},
+    }
+    for field in ARCHIFY_NATIVE_FIELDS[kind]:
+        if field in data:
+            document[field] = data[field]
+    return document
+
+
 def _read_renderer_output(output: Path) -> str:
     try:
         html = output.read_text(encoding="utf-8")
     except OSError as exc:
-        raise ArchifyErdError("Archify ERD 未生成预览文件") from exc
-    if len(html) > _MAX_ERD_HTML_CHARS:
-        raise ArchifyErdError("Archify ERD 预览过大")
+        raise ArchifyErdError("Archify 未生成预览文件") from exc
+    if len(html) > _MAX_ARCHIFY_HTML_CHARS:
+        raise ArchifyErdError("Archify 预览过大")
     return html
 
 
-async def render_archify_erd(view: dict[str, Any]) -> str:
-    """调用 vendored Archify ERD Node CLI，返回独立 HTML 字符串。"""
-    if view.get("kind") != "er":
-        raise ArchifyErdError("只有 ER 视图支持 Archify 渲染")
+async def _run_renderer(document: dict[str, Any], renderer: Path, label: str) -> str:
     node_bin = shutil.which("node")
     if not node_bin:
-        raise ArchifyErdError("服务端未安装 Node.js，无法渲染 Archify ERD")
-    if not _RENDERER.is_file():
-        raise ArchifyErdError("Archify ERD renderer 文件缺失")
-    payload = build_archify_erd(view)
-    with tempfile.TemporaryDirectory(prefix="knowledge-archify-erd-") as tmp_dir:
-        input_path = Path(tmp_dir) / "erd.json"
-        output_path = Path(tmp_dir) / "erd.html"
-        input_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        raise ArchifyErdError(f"服务端未安装 Node.js，无法渲染 {label}")
+    if not renderer.is_file():
+        raise ArchifyErdError(f"{label} renderer 文件缺失")
+    with tempfile.TemporaryDirectory(prefix="knowledge-archify-") as tmp_dir:
+        input_path = Path(tmp_dir) / "diagram.json"
+        output_path = Path(tmp_dir) / "diagram.html"
+        input_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
         process = await asyncio.create_subprocess_exec(
             node_bin,
-            str(_RENDERER),
+            str(renderer),
             str(input_path),
             str(output_path),
             cwd=str(_VENDOR_ARCHIFY),
@@ -231,12 +264,36 @@ async def render_archify_erd(view: dict[str, Any]) -> str:
         except TimeoutError as exc:
             process.kill()
             await process.wait()
-            raise ArchifyErdError("Archify ERD 渲染超时") from exc
+            raise ArchifyErdError(f"{label} 渲染超时") from exc
         if process.returncode != 0:
             detail = (stderr or b"").decode("utf-8", errors="replace").strip()
-            logger.warning("Archify ERD 渲染失败: %s", detail[:2000])
-            raise ArchifyErdError("Archify ERD 渲染失败，请检查 ER 数据")
+            logger.warning("%s 渲染失败: %s", label, detail[:2000])
+            raise ArchifyErdError(f"{label} 渲染失败，请检查数据")
         return _read_renderer_output(output_path)
 
 
-__all__ = ["ArchifyErdError", "build_archify_erd", "render_archify_erd"]
+async def render_archify_erd(view: dict[str, Any]) -> str:
+    """调用 vendored Archify ERD Node CLI，返回独立 HTML 字符串。"""
+    if view.get("kind") != "er":
+        raise ArchifyErdError("只有 ER 视图支持此函数")
+    return await _run_renderer(build_archify_erd(view), _RENDERERS["er"], "Archify ERD")
+
+
+async def render_archify_view(view: dict[str, Any]) -> str:
+    """按 view.kind 调度 ER / architecture / workflow 的 Archify 渲染。"""
+    kind = str(view.get("kind") or "")
+    if kind == "er":
+        return await render_archify_erd(view)
+    if kind not in ARCHIFY_NATIVE_FIELDS:
+        raise ArchifyErdError("该视图类型不支持 Archify 渲染")
+    return await _run_renderer(build_archify_native_document(view), _RENDERERS[kind], _ARCHIFY_LABELS[kind])
+
+
+__all__ = [
+    "ArchifyErdError",
+    "ARCHIFY_NATIVE_FIELDS",
+    "build_archify_erd",
+    "build_archify_native_document",
+    "render_archify_erd",
+    "render_archify_view",
+]

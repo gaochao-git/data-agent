@@ -2,7 +2,7 @@
 /** 文件详情右侧的视图区：多视图切换、AI 生成与图表。 */
 import { computed, ref, watch, type PropType } from 'vue'
 import type { EChartsOption } from 'echarts'
-import type { KnowledgeGraphEdge, KnowledgeGraphNode, KnowledgeRawItem, KnowledgeViewRecord } from '../../types/knowledge'
+import type { KnowledgeGraphEdge, KnowledgeGraphNode, KnowledgeRawItem, KnowledgeViewKind, KnowledgeViewRecord } from '../../types/knowledge'
 import KnowledgeGraphCanvas from './KnowledgeGraphCanvas.vue'
 import KnowledgeArchifyErdView from './KnowledgeArchifyErdView.vue'
 import KnowledgeHtmlView from './KnowledgeHtmlView.vue'
@@ -33,30 +33,31 @@ const baseViewTypeLabel = computed(() => KNOWLEDGE_VIEW_KIND_LABELS[props.viewTy
 const effectiveKind = computed(() => activeView.value?.kind || props.viewType)
 const viewTypeLabel = computed(() => KNOWLEDGE_VIEW_KIND_LABELS[effectiveKind.value] || '知识图谱')
 const isHtmlView = computed(() => activeView.value?.kind === 'html')
-const isErView = computed(() => activeView.value?.kind === 'er')
-const archifyErdHtml = ref('')
-const archifyErdLoading = ref(false)
+const isArchifyKind = (kind: KnowledgeViewKind | undefined) => kind === 'er' || kind === 'architecture' || kind === 'workflow'
+const isArchifyView = computed(() => isArchifyKind(activeView.value?.kind))
+const archifyHtml = ref('')
+const archifyLoading = ref(false)
 let archifyRequestSeq = 0
 
-const loadArchifyErd = async (view: KnowledgeViewRecord | null) => {
+const loadArchifyHtml = async (view: KnowledgeViewRecord | null) => {
   const seq = ++archifyRequestSeq
-  archifyErdHtml.value = ''
-  archifyErdLoading.value = false
-  if (!view || view.kind !== 'er' || !props.knowledgeBaseId) return
-  archifyErdLoading.value = true
+  archifyHtml.value = ''
+  archifyLoading.value = false
+  if (!view || !isArchifyKind(view.kind) || !props.knowledgeBaseId) return
+  archifyLoading.value = true
   try {
     const response = await renderKnowledgeViewArchifyHtml(props.knowledgeBaseId, view.owner_id, view.id)
     if (seq !== archifyRequestSeq) return
-    if (response.status === 'success' && response.data?.html) archifyErdHtml.value = response.data.html
+    if (response.status === 'success' && response.data?.html) archifyHtml.value = response.data.html
   } catch {
-    // Archify 不可用（如服务端无 Node）时继续显示下方 ECharts ER，不影响原有能力。
+    // Archify 不可用（如服务端无 Node）时继续显示下方 ECharts ER 兜底。
   } finally {
-    if (seq === archifyRequestSeq) archifyErdLoading.value = false
+    if (seq === archifyRequestSeq) archifyLoading.value = false
   }
 }
 watch(
   () => [activeView.value?.id, activeView.value?.kind, activeView.value?.updated_at, props.knowledgeBaseId],
-  () => { void loadArchifyErd(activeView.value) },
+  () => { void loadArchifyHtml(activeView.value) },
   { immediate: true },
 )
 const erTables = computed(() => (activeView.value?.kind === 'er' ? activeView.value.data.nodes : []))
@@ -126,7 +127,7 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
       <button type="button" class="shrink-0 rounded-md border border-sky-200 px-2 py-0.5 text-sky-700 hover:border-sky-300 disabled:cursor-wait disabled:opacity-60" data-testid="knowledge-node-detail-generate-view-toggle" :disabled="generatingView" @click="showViewPrompt = !showViewPrompt">{{ generatingView ? '生成中…' : showViewPrompt ? '收起' : '＋ AI 生成视图' }}</button>
     </div>
     <div v-if="showViews && showViewPrompt" class="flex shrink-0 items-center gap-2 border-b border-slate-100 px-4 py-2" data-testid="knowledge-node-detail-generate-view">
-      <input v-model="viewPrompt" type="text" class="min-w-0 flex-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] outline-none focus:border-sky-300" placeholder="描述想要的视图，例如：把正文步骤生成流程图" data-testid="knowledge-node-detail-view-instruction" @keydown.enter.prevent="submitViewPrompt" />
+      <input v-model="viewPrompt" type="text" class="min-w-0 flex-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] outline-none focus:border-sky-300" placeholder="描述想要的视图，例如：把正文步骤生成工作流图" data-testid="knowledge-node-detail-view-instruction" @keydown.enter.prevent="submitViewPrompt" />
       <button type="button" class="shrink-0 rounded-md bg-sky-600 px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50" :disabled="generatingView || !viewPrompt.trim()" data-testid="knowledge-node-detail-generate-view-submit" @click="submitViewPrompt">{{ generatingView ? '生成中…' : '生成' }}</button>
     </div>
     <div v-if="generatingView" class="flex shrink-0 items-center gap-2 border-b border-sky-100 bg-sky-50/70 px-4 py-2 text-[11px] text-sky-700" role="status" aria-live="polite" data-testid="knowledge-view-generating">
@@ -138,9 +139,9 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
       <div v-else class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400">该页暂无 HTML 视图数据</div>
     </template>
     <template v-else>
-    <KnowledgeArchifyErdView v-if="isErView && archifyErdHtml" :html="archifyErdHtml" />
-    <div v-else-if="isErView && archifyErdLoading" class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400" role="status">
-      <i class="fa-solid fa-spinner fa-spin mr-1.5" aria-hidden="true"></i>正在生成 Archify ER 图…
+    <KnowledgeArchifyErdView v-if="isArchifyView && archifyHtml" :html="archifyHtml" />
+    <div v-else-if="isArchifyView && archifyLoading" class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400" role="status">
+      <i class="fa-solid fa-spinner fa-spin mr-1.5" aria-hidden="true"></i>正在生成 Archify 图…
     </div>
     <template v-else>
     <KnowledgeGraphCanvas v-if="hasGraph" :nodes="nodes" :edges="edges" :option="option" @select="handleGraphSelect" />

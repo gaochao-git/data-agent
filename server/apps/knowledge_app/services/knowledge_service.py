@@ -21,7 +21,7 @@ import yaml
 
 from utils.logger import get_logger
 
-from .archify_erd import ArchifyErdError, render_archify_erd
+from .archify_erd import ARCHIFY_NATIVE_FIELDS, ArchifyErdError, render_archify_view
 from .knowledge_flow_relations import extract_wiki_flow_relations
 from .knowledge_views import (
     KnowledgeViewError,
@@ -1176,14 +1176,15 @@ class KnowledgeService:
             handle.close()
 
     async def render_view_archify_html(self, wiki_id: str, view_id: str) -> dict[str, Any]:
-        """把已保存的 ER 视图转成 Archify 独立 HTML（只读派生，不修改 view）。"""
+        """把已保存的 ER / architecture / workflow 视图转成 Archify 独立 HTML（只读派生）。"""
         view = get_wiki_view(self.root, wiki_id, view_id)
         if view is None:
             raise KnowledgeNotFoundError("视图不存在")
-        if view.get("kind") != "er":
-            raise KnowledgeValidationError("只有 ER 视图支持 Archify 渲染")
+        kind = view.get("kind")
+        if kind != "er" and kind not in ARCHIFY_NATIVE_FIELDS:
+            raise KnowledgeValidationError("该视图不支持 Archify 渲染")
         try:
-            html = await render_archify_erd(view)
+            html = await render_archify_view(view)
         except ArchifyErdError as exc:
             raise KnowledgeValidationError(str(exc)) from exc
         return {"view_id": view_id, "html": html}

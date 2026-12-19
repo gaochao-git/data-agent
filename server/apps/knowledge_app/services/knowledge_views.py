@@ -9,17 +9,27 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
 from langchain_core.messages import HumanMessage, SystemMessage
+from referencing import Registry, Resource
 
 from utils import model_runtime
 from utils.llm_json import JSONParseError
 from utils.logger import get_logger
 
+from .archify_erd import ARCHIFY_NATIVE_FIELDS, build_archify_native_document
 from .knowledge_wiki_compiler import _normalize_quote, _parse_compiler_json, _response_text
 
 logger = get_logger(__name__)
 
-VIEW_KINDS = {"mindmap": "脑图", "knowledge": "知识图谱", "er": "ER 图", "html": "HTML 视图"}
+VIEW_KINDS = {
+    "mindmap": "脑图",
+    "knowledge": "知识图谱",
+    "er": "ER 图",
+    "architecture": "系统架构图",
+    "workflow": "工作流图",
+    "html": "HTML 视图",
+}
 FLOW_RELATION_LABELS = {"next": "下一步", "condition": "条件", "approval": "审批"}
 FLOW_RELATION_ALIASES = {"下一步": "next", "后续": "next", "条件": "condition", "审批": "approval"}
 MAX_VIEW_NODES = 60
@@ -28,6 +38,10 @@ MAX_ER_TABLES = 200
 MAX_ER_COLUMNS = 80
 MAX_ER_RELATIONS = 400
 MAX_HTML_VIEW_CHARS = 200_000
+MAX_ARCHITECTURE_COMPONENTS = 60
+MAX_ARCHITECTURE_CONNECTIONS = 160
+MAX_WORKFLOW_NODES = 80
+MAX_WORKFLOW_EDGES = 160
 ER_RELATION_LABELS = {
     "one_to_one": "1:1",
     "one_to_many": "1:N",
@@ -123,10 +137,12 @@ def _view_prompt(wiki: dict[str, Any], instruction: str, requested_kind: str | N
 - knowledge：概念/实体/知识关系——relation 用简短语义关系，如 depends_on / part_of / contains / related_to
 - er：数据库表结构 / ER 图——nodes 是表，必须带 columns（列名、类型、是否主键、是否可空、注释）；edges 是表间关系，带 source_columns/target_columns，relation 用 one_to_one / one_to_many / many_to_one / many_to_many / references
 - html：自定义 HTML 视图——不输出 nodes/edges，输出 html 字段；适合场景报告、审核清单、条件对照表、卡片式知识页、时间线等需要自由排版的展示
+- architecture：系统架构图——输出 components / boundaries / connections，由 Archify 自动布局
+- workflow：工作流图——输出 lanes / phases / mainPath / nodes / edges，由 Archify 自动布局
 
 统一输出 JSON：
 {{
-  "kind": "mindmap|knowledge|er|html",
+  "kind": "mindmap|knowledge|er|html|architecture|workflow",
   "title": "视图标题",
   "summary": "一句说明",
   "nodes": [{{"id": "n1", "label": "节点名", "summary": "可选说明"}}],
@@ -144,6 +160,45 @@ ER 的节点与边额外字段：
   "summary": "一句说明",
   "html": "<section>...</section>"
 }}
+如果 kind=architecture，则改为输出 Archify 架构数据：
+{{
+  "kind": "architecture",
+  "title": "视图标题",
+  "summary": "一句说明",
+  "components": [
+    {{"id": "api", "type": "backend", "label": "支付 API", "sublabel": "FastAPI", "detail": "负责准入审核"}},
+    {{"id": "db", "type": "database", "label": "业务数据库", "sublabel": "MySQL"}}
+  ],
+  "boundaries": [{{"kind": "region", "label": "业务内网", "wraps": ["api", "db"]}}],
+  "connections": [{{"from": "api", "to": "db", "label": "读写", "variant": "default"}}]
+}}
+architecture 约束：components 至少 1 个；component.type 只能是 frontend / backend / database / cloud / security / messagebus / external；boundary.kind 只能是 region / security-group 且 wraps 引用 components 的 id；connections 的 from/to 必须是 components 的 id；id 以英文字母开头，只能含字母、数字、_、-；不要输出 pos / size / col / layout，服务端用自动布局。
+
+如果 kind=workflow，则改为输出 Archify 工作流数据：
+{{
+  "kind": "workflow",
+  "title": "视图标题",
+  "summary": "一句说明",
+  "lanes": [
+    {{"id": "apply", "label": "申请方"}},
+    {{"id": "review", "label": "审核方"}}
+  ],
+  "phases": [
+    {{"id": "submit", "label": "提交", "nodeIds": ["n1", "n2"]}},
+    {{"id": "approve", "label": "审核", "nodeIds": ["n3"]}}
+  ],
+  "mainPath": ["n1", "n2", "n3"],
+  "nodes": [
+    {{"id": "n1", "lane": "apply", "type": "frontend", "label": "填写申请", "sublabel": "申请人"}},
+    {{"id": "n2", "lane": "apply", "type": "backend", "label": "提交材料"}},
+    {{"id": "n3", "lane": "review", "type": "security", "label": "合规审核"}}
+  ],
+  "edges": [
+    {{"from": "n1", "to": "n2", "role": "main", "label": "下一步"}},
+    {{"from": "n2", "to": "n3", "role": "main", "label": "进入审核"}}
+  ]
+}}
+workflow 约束：schema 自动布局；lanes 至少 1 个，nodes 的 lane 必须是 lanes 的 id；node.type 同 architecture；phases 按顺序分段，nodeIds 为节点 id 列表（每个节点最多出现一次，未列出的节点会自动排后）；mainPath 按顺序列出主线节点 id；edges 的 from/to 必须是 nodes 的 id，role 只能是 main / branch / async / return / error；id 以英文字母开头，只能含字母、数字、_、-；不要输出 col / fromCol / toCol / groups / layout。
 
 规则：
 - 只允许使用下面这一篇 Wiki 的标题、摘要和正文内容。禁止引用其他文档、其他 Wiki 标题、知识库全局图谱、引用来源或外部知识；不要生成跨文档关系
@@ -151,7 +206,7 @@ ER 的节点与边额外字段：
 - edges 只能引用 nodes 里已有的 id；不要自环；不要重复关系
 - mindmap 只能用 parent_of
 - evidence 必须逐字摘自下面的 Wiki 正文中的一句短句；找不到就省略 evidence，不得编造
-- 非 ER 最多 60 个节点、120 条边；ER 最多 200 张表、400 条关系、每表最多 80 列；尽可能保留所有表和字段
+- 非 ER 最多 60 个节点、120 条边；ER 最多 200 张表、400 条关系、每表最多 80 列；architecture 最多 60 个 components、160 条 connections；workflow 最多 80 个 nodes、160 条 edges；尽可能保留所有表和字段
 - 如果 content 不适合画图，也返回尽量小的合法图
 - html 必须是可直接放入沙箱 iframe 的静态 HTML 片段：允许内联 style 和 <style>，禁止 <script>、on* 事件属性、<iframe>、<form>、<object>、<embed>、<link>、<meta>、<base>、外部 URL/远程图片；不要引用外部资源
 - html 只能使用当前 Wiki 的标题、摘要和正文信息，并尽量保留关键字段、层级与表格
@@ -176,6 +231,10 @@ def _normalize_kind(value: Any, instruction: str, requested_kind: str | None) ->
     lowered = instruction.lower()
     if "html" in lowered:
         return "html"
+    if "架构" in instruction or "architecture" in lowered:
+        return "architecture"
+    if "工作流" in instruction or "泳道" in instruction or "workflow" in lowered:
+        return "workflow"
     if "er图" in lowered or "er 图" in lowered or "实体关系图" in instruction or "er diagram" in lowered:
         return "er"
     return "knowledge"
@@ -372,6 +431,63 @@ def _validate_html_view(raw: Any) -> str:
     return html
 
 
+_ARCHIFY_SCHEMA_DIR = Path(__file__).resolve().parent.parent / "vendor" / "archify" / "schemas"
+_ARCHIFY_VALIDATORS: dict[str, Draft202012Validator] = {}
+
+
+def _get_archify_validator(kind: str) -> Draft202012Validator:
+    validator = _ARCHIFY_VALIDATORS.get(kind)
+    if validator is None:
+        schema = json.loads((_ARCHIFY_SCHEMA_DIR / f"{kind}.schema.json").read_text(encoding="utf-8"))
+        common = json.loads((_ARCHIFY_SCHEMA_DIR / "common.schema.json").read_text(encoding="utf-8"))
+        registry = Registry().with_resource("common.schema.json", Resource.from_contents(common))
+        validator = Draft202012Validator(schema, registry=registry)
+        _ARCHIFY_VALIDATORS[kind] = validator
+    return validator
+
+
+def _format_schema_error(error: Any) -> str:
+    path = ".".join(str(part) for part in error.absolute_path)
+    message = str(error.message)[:240]
+    return f"{path}: {message}" if path else message
+
+
+def _validate_native_archify(kind: str, document: dict[str, Any]) -> None:
+    errors = sorted(
+        _get_archify_validator(kind).iter_errors(document),
+        key=lambda item: tuple(str(part) for part in item.absolute_path),
+    )
+    if errors:
+        details = "；".join(_format_schema_error(error) for error in errors[:3])
+        raise KnowledgeViewError(f"{VIEW_KINDS[kind]}数据结构不符合 Archify schema：{details}")
+
+
+def _normalize_archify_view(payload: dict[str, Any], kind: str, wiki: dict[str, Any]) -> dict[str, Any]:
+    fields = ARCHIFY_NATIVE_FIELDS[kind]
+    raw_nested = payload.get("data")
+    nested: dict[str, Any] = raw_nested if isinstance(raw_nested, dict) else {}
+    data: dict[str, Any] = {}
+    for field in fields:
+        value = payload[field] if field in payload else nested.get(field)
+        if value is not None:
+            data[field] = value
+    title = _clean(payload.get("title"), 160) or f"{wiki.get('title') or 'Wiki'} · {VIEW_KINDS[kind]}"
+    summary = _clean(payload.get("summary"), 500) or f"由 AI 根据 {wiki.get('title') or 'Wiki'} 生成"
+    normalized = {"kind": kind, "title": title, "summary": summary, "data": data}
+    _validate_native_archify(kind, build_archify_native_document(normalized))
+    if kind == "architecture":
+        limits = (
+            ("components", MAX_ARCHITECTURE_COMPONENTS, "架构组件"),
+            ("connections", MAX_ARCHITECTURE_CONNECTIONS, "架构连接"),
+        )
+    else:
+        limits = (("nodes", MAX_WORKFLOW_NODES, "工作流节点"), ("edges", MAX_WORKFLOW_EDGES, "工作流连线"))
+    for field, limit, label in limits:
+        if len(data.get(field, [])) > limit:
+            raise KnowledgeViewError(f"{VIEW_KINDS[kind]}的{label}过多，最多 {limit} 个")
+    return normalized
+
+
 def normalize_view_payload(
     payload: Any,
     *,
@@ -393,6 +509,8 @@ def normalize_view_payload(
         title = _clean(payload.get("title"), 160) or f"{wiki.get('title') or 'Wiki'} · {VIEW_KINDS[kind]}"
         summary = _clean(payload.get("summary"), 500) or f"由 AI 根据 {wiki.get('title') or 'Wiki'} 生成"
         return {"kind": kind, "title": title, "summary": summary, "data": {"nodes": [], "edges": [], "html": html}}
+    if kind in ARCHIFY_NATIVE_FIELDS:
+        return _normalize_archify_view(payload, kind, wiki)
     nodes, ids, labels = _normalize_nodes(payload.get("nodes"), kind=kind)
     if not nodes:
         raise KnowledgeViewError("模型返回的视图没有可用节点")
@@ -457,14 +575,22 @@ async def generate_wiki_view(
     """按用户对话要求让 LLM 生成一份新的 view record（尚未落盘）。"""
     if not instruction.strip():
         raise KnowledgeViewError("请描述想生成的视图")
-    if requested_kind == "flow" or "流程图" in instruction:
-        raise KnowledgeViewError("流程图视图已下线，请改为生成脑图、知识图谱、ER 图或 HTML 视图")
+    workflow_intent = requested_kind == "workflow" or "工作流" in instruction or "泳道" in instruction
+    if not workflow_intent and (requested_kind == "flow" or "流程图" in instruction):
+        raise KnowledgeViewError("流程图视图已下线，请改为生成脑图、知识图谱、ER 图、架构图、工作流图或 HTML 视图")
     if requested_kind and requested_kind not in VIEW_KINDS:
         raise KnowledgeViewError("不支持的视图类型")
     try:
-        html_budget = requested_kind == "html" or "html" in instruction.lower()
+        large_budget = (
+            requested_kind in {"html", "architecture", "workflow"}
+            or "html" in instruction.lower()
+            or "架构" in instruction
+            or "工作流" in instruction
+            or "architecture" in instruction.lower()
+            or "workflow" in instruction.lower()
+        )
         llm = model_runtime.create_llm(
-            temperature=0.15, max_tokens=12000 if html_budget else 6000, timeout=300, enable_thinking=False
+            temperature=0.15, max_tokens=12000 if large_budget else 6000, timeout=300, enable_thinking=False
         )
         response = await llm.ainvoke(
             [

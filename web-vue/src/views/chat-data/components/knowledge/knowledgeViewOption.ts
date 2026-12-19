@@ -12,6 +12,8 @@ export const KNOWLEDGE_VIEW_KIND_LABELS: Record<KnowledgeViewKind, string> = {
   mindmap: '脑图',
   knowledge: '知识图谱',
   er: 'ER 图',
+  architecture: '系统架构图',
+  workflow: '工作流图',
   html: 'HTML 视图',
 }
 
@@ -148,7 +150,7 @@ const buildConceptGraphOption = (view: KnowledgeViewRecord): EChartsOption => {
 
 export const buildKnowledgeViewRender = (view: KnowledgeViewRecord): KnowledgeViewRender => {
   const label = KNOWLEDGE_VIEW_KIND_LABELS[view.kind] || view.kind
-  if (view.kind === 'html') {
+  if (view.kind === 'html' || view.kind === 'architecture' || view.kind === 'workflow') {
     return { option: {}, nodeCount: 0, edgeCount: 0, hasGraph: false, label }
   }
   let option: EChartsOption = {}

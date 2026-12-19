@@ -77,7 +77,7 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
 ## 每篇 Wiki 的多视图（独立 JSON 数据）
 
 - 每篇 Wiki 可以有 0..N 份视图：`views/<view-id>.json`，每份独立，不写进 md 正文
-- view record 字段：`id / owner_type=wiki / owner_id / kind(mindmap|knowledge|er|html) / title / summary /
+- view record 字段：`id / owner_type=wiki / owner_id / kind(mindmap|knowledge|er|architecture|workflow|html) / title / summary /
   status=draft / origin=llm / instruction / created_at / updated_at / data{nodes,edges}`；html 的 data 为 `{nodes:[],edges:[],html}`
 - `state.views` 返回所有有效视图；节点详情右栏顶部可切换 page-local 推荐视图（mindmap）
   和已生成的每个 AI 视图，每份都有自己的 option/count；左侧正文始终同时可见
@@ -87,6 +87,9 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
   `kind=mindmap` 用 parent_of，`kind=knowledge` 用语义关系，`kind=er` 用表/列/外键
 - `kind=html`：LLM 输出静态 HTML 片段（最多 200k 字符，禁止 script/iframe/form/事件属性/外部资源）；
   前端用 sandbox iframe（sandbox=""）+ CSP 渲染，不进入主 DOM；适合场景报告/对照表/时间线等自由排版
+- `kind=architecture`：LLM 输出 `components / boundaries / connections`（Archify 自动布局），服务端用 Archify JSON schema 校验
+- `kind=workflow`：LLM 输出 `lanes / phases(nodeIds) / mainPath / nodes / edges`（schema_version=2 + layout.mode=auto），服务端用 Archify JSON schema 校验；"生成工作流程图"走此类型
+- architecture / workflow 与 ER 共用 `GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`，前端共用 `KnowledgeArchifyErdView` iframe；无 Node 或有错误时回退现有 ECharts 空态
 - 当前单个 `view_type` 仍保留为「推荐视图」兜底；`state.views` 中已保存视图才是多视图数据
 - 真实样例：`数据库运维管理平台体系` 生成了 `view-e19790c17059`（脑图，20 节点 / 19 边）
 
@@ -146,9 +149,9 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
 - 生成说“生成ER图 / 实体关系图”即可走 ER prompt；只基于当前 Wiki 的 SQL/表结构内容
 - 大量表：上限 200 表 / 400 关系 / 每表 80 列；旧 ECharts 兜底图只画「表名 + 字段数」表级总览，
   点击表节点或右上 select 看字段（列名/类型/PK/可空/说明）；>40 张表自动切圆形布局，避免力导向过重
-- **Archify ERD 渲染（默认）**：激活 ER 视图时 `GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`
-  把 view 转成 Archify ERD JSON（`columns→attributes`，PK/FK/`references`，关系 cardinality/optional），
-  服务端 Node 18+ 运行 `vendor/archify/renderers/erd/render-erd.mjs`，返独立 HTML；前端 `KnowledgeArchifyErdView`
+- **Archify 渲染（默认）**：激活 ER / architecture / workflow 视图时 `GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`
+  把 view 转成对应 Archify JSON（ER：`columns→attributes`，PK/FK/`references`，关系 cardinality/optional；architecture/workflow 直接用已校验的结构化数据并启用自动布局），
+  服务端 Node 18+ 运行 `vendor/archify/renderers/{erd,architecture,workflow}/render-*.mjs`，返独立 HTML；前端 `KnowledgeArchifyErdView`
   用 `iframe srcdoc sandbox="allow-scripts"` + CSP（禁网络/iframe/表单，允许 inline style/script 和 data/blob）
   展示，无 same-origin。恢复 Archify 大标题但隐藏副标题，标题与主题/风格/静态/全屏工具栏同一行垂直居中，隐藏 Export 菜单；容器 min-height 撑满 iframe，SVG 顶部对齐不拉伸，工具栏浮在右上。后端无 Node / 转换失败时自动回退 ECharts ER，
   旧字段表保留。相关：`services/archify_erd.py`、`vendor/archify/`

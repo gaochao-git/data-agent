@@ -25,7 +25,7 @@ export interface KnowledgeRawItem {
 }
 
 export type KnowledgeWikiViewType = 'knowledge' | 'mindmap'
-export type KnowledgeViewKind = KnowledgeWikiViewType | 'er' | 'html'
+export type KnowledgeViewKind = KnowledgeWikiViewType | 'er' | 'html' | 'architecture' | 'workflow'
 
 export interface KnowledgeViewColumn {
   name: string
@@ -57,6 +57,14 @@ export interface KnowledgeViewData {
   nodes: KnowledgeViewNode[]
   edges: KnowledgeViewEdge[]
   html?: string
+  /** Archify architecture view */
+  components?: Array<Record<string, unknown>>
+  boundaries?: Array<Record<string, unknown>>
+  connections?: Array<Record<string, unknown>>
+  /** Archify workflow view */
+  lanes?: Array<Record<string, unknown>>
+  phases?: Array<Record<string, unknown>>
+  mainPath?: string[]
 }
 
 export interface KnowledgeViewRecord {

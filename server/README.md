@@ -91,7 +91,7 @@ PORT=5003 gunicorn apps.knowledge_app.main:app -c gunicorn.conf.py
 ```
 
 接口仍为 `/api/chatdata/knowledge/**`；前端通过 `/dev-api/knowledge` 代理到 5003。主应用已不再挂载知识管理路由，模型管理/本体等其它接口仍在主应用。
-ER 视图默认经 vendored Archify ERD 渲染为独立 HTML（失败回退 ECharts），该路径需要服务端有 Node.js 18+。
+ER / architecture / workflow 视图默认经 vendored Archify 渲染为独立 HTML（失败回退），该路径需要服务端有 Node.js 18+。
 
 ## 生产运行
 

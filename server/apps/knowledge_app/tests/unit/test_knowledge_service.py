@@ -872,9 +872,10 @@ def test_view_prompt_is_scoped_to_current_wiki() -> None:
         "把正文生成 HTML 视图",
         "html",
     )
-    assert '"kind": "mindmap|knowledge|er|html"' in html_prompt
+    assert '"kind": "mindmap|knowledge|er|html|architecture|workflow"' in html_prompt
+    assert "如果 kind=architecture" in html_prompt
+    assert "如果 kind=workflow" in html_prompt
     assert "如果 kind=html" in html_prompt
-    assert "flow" not in html_prompt.lower()
     assert "禁止引用其他文档" in prompt
     assert "当前文档独有正文 BLOCK-ONLY-HERE" in prompt
 
