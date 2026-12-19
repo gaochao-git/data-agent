@@ -26,6 +26,7 @@ import type { ChatDataOptions, ViewMode } from '../types'
 import type { Dashboard } from '../api/dashboard'
 import ChatDataAdminManager from '../components/ChatDataAdminManager.vue'
 import OntologyAdminPanel from '../components/ontology/OntologyAdminPanel.vue'
+import KnowledgeManagementPanel from '../components/knowledge/KnowledgeManagementPanel.vue'
 import ChatDataConversation from '../components/conversation/ChatDataConversation.vue'
 import BuilderWorkspace from '../components/workspace/BuilderWorkspace.vue'
 import EditorWorkspace from '../components/workspace/EditorWorkspace.vue'
@@ -49,6 +50,7 @@ const DEFAULT_MODE_LABELS: Record<ViewMode, string> = {
   dashboard: '数据看板',
   admin: '后台管理',
   ontology: '本体建模',
+  knowledge: '知识管理',
 }
 
 const resolveModeLabels = (): Record<ViewMode, string> => {
@@ -67,6 +69,7 @@ const resolveModeLabels = (): Record<ViewMode, string> => {
     dashboard: labels.dashboard.trim(),
     admin: labels.admin?.trim() || DEFAULT_MODE_LABELS.admin,
     ontology: labels.ontology?.trim() || DEFAULT_MODE_LABELS.ontology,
+    knowledge: labels.knowledge?.trim() || DEFAULT_MODE_LABELS.knowledge,
   }
 }
 
@@ -102,6 +105,7 @@ const allModes = computed(() => {
   if (canManageAdmin.value) {
     modes.push({ key: 'admin' as ViewMode, label: modeLabels.value.admin })
     modes.push({ key: 'ontology' as ViewMode, label: modeLabels.value.ontology })
+    modes.push({ key: 'knowledge' as ViewMode, label: modeLabels.value.knowledge })
   }
   return modes
 })
@@ -125,6 +129,7 @@ const editorMounted = ref(viewMode.value === 'editor')
 const dashboardMounted = ref(viewMode.value === 'dashboard')
 const adminMounted = ref(viewMode.value === 'admin')
 const ontologyMounted = ref(viewMode.value === 'ontology')
+const knowledgeMounted = ref(viewMode.value === 'knowledge')
 
 // 页面级共享状态（数据源组 / 表结构 / 语义模型 / 执行对象 / 看板），向下 provide 给各工作区
 const workspace = provideChatDataWorkspace(() => props.options, viewMode)
@@ -141,7 +146,9 @@ const {
 const isNoDatasourceEmptyPage = computed(() => (
   workspace.noMatchedDatasource.value && SHOW_NO_DATASOURCE_EMPTY_PAGE
 ))
-const isManagementMode = computed(() => viewMode.value === 'admin' || viewMode.value === 'ontology')
+const isManagementMode = computed(() => (
+  viewMode.value === 'admin' || viewMode.value === 'ontology' || viewMode.value === 'knowledge'
+))
 
 const conversationRef = ref<InstanceType<typeof ChatDataConversation> | null>(null)
 
@@ -150,6 +157,7 @@ const changeMode = (mode: ViewMode) => {
   if (!visibleModes.value.some(item => item.key === mode)) return
   if (mode === 'admin') adminMounted.value = true
   if (mode === 'ontology') ontologyMounted.value = true
+  if (mode === 'knowledge') knowledgeMounted.value = true
   viewMode.value = mode
 }
 
@@ -168,6 +176,8 @@ watch(viewMode, (mode) => {
     dashboardMounted.value = true
   } else if (mode === 'ontology') {
     ontologyMounted.value = true
+  } else if (mode === 'knowledge') {
+    knowledgeMounted.value = true
   }
   if (mode === 'dashboard') {
     void workspace.ensureDefaultDashboard()
@@ -294,6 +304,17 @@ onMounted(async () => {
       style="height: calc(100vh - 130px)"
     >
       <OntologyAdminPanel class="h-full" />
+    </div>
+
+    <!-- 知识管理：独立页签承载，按知识库组织 raw → 人工审核 Markdown Wiki；目录右侧展示 ECharts 知识图谱 -->
+    <div
+      v-if="knowledgeMounted"
+      v-show="viewMode === 'knowledge'"
+      class="chatdata-tab-panel overflow-hidden bg-white"
+      :class="{ 'select-none': isResizingSidebar }"
+      style="height: calc(100vh - 130px)"
+    >
+      <KnowledgeManagementPanel />
     </div>
 
     <!-- 智能问数对话工作区（独立组件，保持存活以承载流式 Run） -->

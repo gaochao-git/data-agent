@@ -9,6 +9,7 @@ from apps.agent_app.routers.admin.plugins import router as plugins_router
 from apps.agent_app.routers.admin.projects import admin_router as projects_admin_router
 from apps.agent_app.routers.admin.projects import public_router as projects_public_router
 from apps.agent_app.routers.admin.skills import router as skills_router
+from apps.agent_app.routers.knowledge import router as knowledge_router
 from apps.agent_app.routers.runtime.agent_schedules import router as agent_schedules_router
 from apps.agent_app.routers.runtime.conversation_workspace import router as conversation_workspace_router
 from apps.agent_app.routers.runtime.conversations import router as conversations_router
@@ -58,3 +59,4 @@ router.include_router(meta_admin_router)
 router.include_router(model_admin_router)
 router.include_router(ontology_admin_router)
 router.include_router(ontology_modeling_admin_router)
+router.include_router(knowledge_router)

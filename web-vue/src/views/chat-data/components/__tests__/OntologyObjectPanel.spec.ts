@@ -344,3 +344,31 @@ describe('OntologyObjectPanel 左树宽度', () => {
     wrapper.unmount()
   })
 })
+
+
+describe('OntologyObjectPanel 侧栏折叠按钮', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    apiMocks.getAdminOntologies.mockResolvedValue({ status: 'success', data: { ontologies: [] } })
+    apiMocks.getAdminOntologyObjectTypes.mockResolvedValue({ status: 'success', data: { object_types: [] } })
+    apiMocks.getAdminOntologyRelationTypes.mockResolvedValue({ status: 'success', data: { relation_types: [] } })
+  })
+
+  it('使用共享侧栏的边缘圆形按钮并支持收起/展开', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.findAll('[aria-label="收起本体树"]').length).toBe(1)
+    const collapseButton = wrapper.get('[aria-label="收起本体树"]')
+    expect(collapseButton.classes()).toContain('rounded-full')
+    expect(collapseButton.classes()).toContain('right-[-10px]')
+    expect(collapseButton.classes()).toContain('top-1')
+    expect(collapseButton.classes()).toContain('h-5')
+    await collapseButton.trigger('click')
+    expect(wrapper.get('[data-testid="ontology-tree-panel"]').attributes('style')).toContain('display: none')
+    const expandButton = wrapper.get('[aria-label="展开本体树"]')
+    expect(expandButton.classes()).toContain('rounded-full')
+    await expandButton.trigger('click')
+    expect(wrapper.get('[data-testid="ontology-tree-panel"]').attributes('style') || '').not.toContain('display: none')
+    wrapper.unmount()
+  })
+})

@@ -14,6 +14,10 @@ export let isRelogin = { show: false }
 
 axios.defaults.headers['Content-Type'] = 'application/json;charset=utf-8'
 
+// FormData 不能参与 JSON 重复提交比对：JSON.stringify(new FormData()) 恒为 {}
+// 会让多文件上传的后续请求被误判为 1 秒内重复提交。
+export const isFormDataPayload = (data) => typeof FormData !== 'undefined' && data instanceof FormData
+
 // 创建 axios 实例
 const service = axios.create({
   baseURL: import.meta.env.VITE_APP_BASE_API,
@@ -42,7 +46,7 @@ service.interceptors.request.use(
       config.url = url
     }
 
-    if (!isRepeatSubmit && (config.method === 'post' || config.method === 'put')) {
+    if (!isRepeatSubmit && !isFormDataPayload(config.data) && (config.method === 'post' || config.method === 'put')) {
       const requestObj = {
         url: config.url,
         data: typeof config.data === 'object' ? JSON.stringify(config.data) : config.data,

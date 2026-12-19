@@ -1248,6 +1248,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
         data-testid="ontology-tree-panel"
         @contextmenu="openCtxMenu($event, null)"
       >
+        <button type="button" class="absolute right-[-10px] top-1 z-30 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-gray-400 shadow-sm transition-all duration-200 hover:border-slate-300 hover:text-gray-600" title="收起本体树" aria-label="收起本体树" @click.stop="treeCollapsed = true"><i class="fa-solid fa-chevron-left text-[10px]" aria-hidden="true"></i></button>
         <div class="min-h-0 flex-1 overflow-y-auto pt-1">
           <el-tree
             ref="treeRef"
@@ -1297,16 +1298,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
                       @click.stop="modelingImportVisible = true"
                     >
                       <i class="fa-solid fa-file-import"></i>
-                    </button>
-                  </el-tooltip>
-                  <el-tooltip content="收起本体树" placement="top">
-                    <button
-                      type="button"
-                      class="flex h-[18px] w-[18px] items-center justify-center rounded border border-slate-200 bg-white text-[8px] text-slate-400 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 max-[640px]:hidden"
-                      aria-label="收起本体树"
-                      @click.stop="treeCollapsed = true"
-                    >
-                      <i class="fa-solid fa-angles-left"></i>
                     </button>
                   </el-tooltip>
                 </span>
@@ -1440,18 +1431,9 @@ const onRelationSaved = (objectTypeNames: string[]) => {
 
       <div
         v-if="treeCollapsed"
-        class="flex w-8 shrink-0 items-start justify-center border-r border-slate-100 bg-slate-50 pt-2"
+        class="relative flex w-8 shrink-0 flex-col items-stretch gap-1 border-r border-slate-200 bg-white pb-3 pt-8"
       >
-        <el-tooltip content="展开本体树" placement="right">
-          <button
-            type="button"
-            class="flex h-7 w-7 items-center justify-center border-0 bg-white text-slate-500 shadow-sm hover:text-blue-600"
-            aria-label="展开本体树"
-            @click="treeCollapsed = false"
-          >
-            <i class="fa-solid fa-angles-right text-[10px]"></i>
-          </button>
-        </el-tooltip>
+        <button type="button" class="absolute right-[-10px] top-1 z-30 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-gray-400 shadow-sm transition-all duration-200 hover:border-slate-300 hover:text-gray-600" title="展开本体树" aria-label="展开本体树" @click="treeCollapsed = false"><i class="fa-solid fa-chevron-right text-[10px]" aria-hidden="true"></i></button>
       </div>
 
       <!-- 右：选中节点详情 -->

@@ -1,0 +1,875 @@
+"""独立知识库：raw 原始资料、Markdown Wiki 和派生图谱。"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import threading
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+import yaml
+
+WIKI_LINK_PATTERN = re.compile(r"\[\[([^\[\]|]+)(?:\|[^\]]+)?\]\]")
+MARKDOWN_WIKI_LINK_PATTERN = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
+WIKI_STATUSES = ("draft", "reviewed")
+
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+class KnowledgeStoreError(Exception):
+    """知识库存储错误。"""
+
+
+class KnowledgeNotFoundError(KnowledgeStoreError):
+    """知识库记录不存在。"""
+
+
+class KnowledgeValidationError(KnowledgeStoreError):
+    """知识库输入不合法。"""
+
+
+class KnowledgeBusyError(KnowledgeStoreError):
+    """同一知识库已有 Graphify 生成任务在运行。"""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _hash_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _graphify_wiki_id(filename: str) -> str:
+    return f"wiki-graphify-{hashlib.sha1(filename.encode('utf-8')).hexdigest()[:12]}"
+
+
+def _safe_relative_path(value: str) -> str:
+    parts = [part for part in value.replace("\\", "/").split("/") if part not in ("", ".", "..")]
+    return "/".join(parts)
+
+
+def _clean_managed_name(value: str, label: str) -> str:
+    name = value.strip()
+    if not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise KnowledgeValidationError(f"{label}不能为空且不能包含路径分隔符")
+    return name
+
+
+def _normalize_managed_directory(value: str) -> str:
+    normalized = value.replace("\\", "/").strip("/")
+    parts = [part for part in normalized.split("/") if part]
+    if not parts or any(part in (".", "..") for part in parts):
+        raise KnowledgeValidationError("目录路径不合法")
+    return "/".join(parts)
+
+
+def _lock_for(path: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        if path not in _LOCKS:
+            _LOCKS[path] = threading.Lock()
+        return _LOCKS[path]
+
+
+def _wiki_to_markdown(wiki: dict[str, Any]) -> str:
+    meta = {
+        "id": wiki["id"],
+        "title": wiki["title"],
+        "status": wiki["status"],
+        "source_ids": wiki["source_ids"],
+        "created_at": wiki["created_at"],
+        "updated_at": wiki["updated_at"],
+    }
+    if wiki.get("group"):
+        meta["group"] = wiki["group"]
+    for key in ("origin", "manually_edited", "generated_hash", "generated_file", "created_by"):
+        if key in wiki and wiki[key] not in (None, ""):
+            meta[key] = wiki[key]
+    return f"---\n{yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).strip()}\n---\n{wiki.get('content', '')}"
+
+
+def _markdown_to_wiki(text: str) -> dict[str, Any] | None:
+    if not text.startswith("---\n"):
+        return None
+    end = text.find("\n---", 4)
+    if end < 0:
+        return None
+    try:
+        meta = yaml.safe_load(text[4:end])
+    except yaml.YAMLError:
+        return None
+    if not isinstance(meta, dict) or not meta.get("id") or not meta.get("title"):
+        return None
+    content = text[end + 4 :].lstrip("\n")
+    wiki_id = str(meta["id"])
+    return {
+        "id": wiki_id,
+        "title": str(meta["title"]),
+        "status": str(meta.get("status") or "draft"),
+        "source_ids": [str(item) for item in (meta.get("source_ids") or [])],
+        "created_at": str(meta.get("created_at") or ""),
+        "updated_at": str(meta.get("updated_at") or ""),
+        "group": str(meta.get("group") or ""),
+        "origin": str(meta.get("origin") or ("graphify" if wiki_id.startswith("wiki-graphify-") else "manual")),
+        "manually_edited": meta.get("manually_edited") is True,
+        "generated_hash": str(meta.get("generated_hash") or ""),
+        "generated_file": str(meta.get("generated_file") or ""),
+        "created_by": str(meta.get("created_by") or ""),
+        "content": content,
+    }
+
+
+def _graph_nodes(raw: list[dict[str, Any]], wiki: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    nodes = [
+        {"id": f"wiki:{item['id']}", "label": item["title"], "type": "wiki", "status": item.get("status") or "draft"}
+        for item in wiki
+    ]
+    nodes.extend({"id": f"raw:{item['id']}", "label": item["title"], "type": "raw"} for item in raw)
+    return nodes
+
+
+def _citation_edges(wiki: list[dict[str, Any]], raw_ids: set[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": f"cite:{item['id']}:{source_id}",
+            "source": f"wiki:{item['id']}",
+            "target": f"raw:{source_id}",
+            "label": "引用",
+        }
+        for item in wiki
+        for source_id in item.get("source_ids") or []
+        if source_id in raw_ids
+    ]
+
+
+def _wiki_link_edges(wiki: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_title = {item["title"].strip(): item for item in wiki}
+    by_file = {str(item.get("generated_file") or ""): item for item in wiki if item.get("generated_file")}
+    for item in wiki:
+        by_file.setdefault(f"{item['title']}.md", item)
+    edges: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in wiki:
+        targets: list[dict[str, Any]] = []
+        for match in WIKI_LINK_PATTERN.finditer(str(item.get("content") or "")):
+            target = by_title.get(match.group(1).strip())
+            if target:
+                targets.append(target)
+        for match in MARKDOWN_WIKI_LINK_PATTERN.finditer(str(item.get("content") or "")):
+            href = match.group(1).strip()
+            if href.startswith(("http:", "https:", "mailto:", "#")):
+                continue
+            target_file = Path(unquote(href.split("#", 1)[0]).replace("\\", "/")).name
+            target = by_file.get(target_file)
+            if target:
+                targets.append(target)
+        for target in targets:
+            pair = (item["id"], target["id"])
+            if target["id"] == item["id"] or pair in seen:
+                continue
+            seen.add(pair)
+            edges.append(
+                {
+                    "id": f"link:{item['id']}:{target['id']}",
+                    "source": f"wiki:{item['id']}",
+                    "target": f"wiki:{target['id']}",
+                    "label": "关联",
+                }
+            )
+    return edges
+
+
+def build_knowledge_graph(raw: list[dict[str, Any]], wiki: list[dict[str, Any]]) -> dict[str, Any]:
+    """由 Wiki 的引用和 WikiLink 派生图谱，图谱本身不持久化。"""
+    nodes = _graph_nodes(raw, wiki)
+    edges = _citation_edges(wiki, {str(item.get("id") or "") for item in raw}) + _wiki_link_edges(wiki)
+    degree: dict[str, int] = {}
+    for edge in edges:
+        degree[edge["source"]] = degree.get(edge["source"], 0) + 1
+        degree[edge["target"]] = degree.get(edge["target"], 0) + 1
+    for node in nodes:
+        node["degree"] = degree.get(node["id"], 0)
+    return {"nodes": nodes, "edges": edges}
+
+
+def _bases_root() -> Path:
+    home = os.environ.get("CHAT_DATA_HOME")
+    if not home:
+        raise KnowledgeStoreError("CHAT_DATA_HOME 未配置")
+    return Path(home) / "knowledge" / "bases"
+
+
+def knowledge_base_dir(base_id: str) -> Path:
+    if not re.fullmatch(r"kb-[0-9a-f]{12}", base_id):
+        raise KnowledgeNotFoundError("知识库不存在")
+    return _bases_root() / base_id
+
+
+class KnowledgeBaseService:
+    """独立的多知识库注册表：每个知识库一个目录和 meta.json。"""
+
+    def list_bases(self) -> list[dict[str, Any]]:
+        root = _bases_root()
+        if not root.exists():
+            return []
+        bases: list[dict[str, Any]] = []
+        for directory in root.iterdir():
+            meta_path = directory / "meta.json"
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(meta, dict) and meta.get("id") and meta.get("name"):
+                try:
+                    stats = KnowledgeService(str(meta["id"])).get_state()["stats"]
+                    meta = {**meta, "raw_count": stats["raw_count"], "wiki_count": stats["wiki_count"]}
+                except KnowledgeStoreError:
+                    meta = {**meta, "raw_count": 0, "wiki_count": 0}
+                bases.append(meta)
+        return sorted(bases, key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+
+    def create_base(self, *, name: str, description: str = "", created_by: str = "") -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise KnowledgeValidationError("知识库名称不能为空")
+        if len(name) > 100:
+            raise KnowledgeValidationError("知识库名称不能超过 100 个字符")
+        if any(str(item.get("name") or "").casefold() == name.casefold() for item in self.list_bases()):
+            raise KnowledgeValidationError("同名知识库已存在")
+        base_id = f"kb-{uuid.uuid4().hex[:12]}"
+        directory = knowledge_base_dir(base_id)
+        (directory / "raw" / "files").mkdir(parents=True, exist_ok=True)
+        (directory / "wiki").mkdir(parents=True, exist_ok=True)
+        now = _now()
+        meta = {
+            "id": base_id,
+            "name": name,
+            "description": description.strip(),
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+        }
+        (directory / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return meta
+
+    def get_base(self, base_id: str) -> dict[str, Any]:
+        meta_path = knowledge_base_dir(base_id) / "meta.json"
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise KnowledgeNotFoundError("知识库不存在") from exc
+        if not isinstance(meta, dict) or not meta.get("name"):
+            raise KnowledgeNotFoundError("知识库不存在")
+        return meta
+
+    def rename_base(self, base_id: str, name: str) -> dict[str, Any]:
+        new_name = _clean_managed_name(name, "知识库名称")
+        if len(new_name) > 100:
+            raise KnowledgeValidationError("知识库名称不能超过 100 个字符")
+        meta = self.get_base(base_id)
+        if any(
+            item["id"] != base_id and str(item.get("name") or "").casefold() == new_name.casefold()
+            for item in self.list_bases()
+        ):
+            raise KnowledgeValidationError("同名知识库已存在")
+        meta["name"] = new_name
+        meta["updated_at"] = _now()
+        meta_path = knowledge_base_dir(base_id) / "meta.json"
+        temp_path = meta_path.with_suffix(".tmp")
+        temp_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp_path.replace(meta_path)
+        return meta
+
+    def delete_base(self, base_id: str) -> None:
+        self.get_base(base_id)
+        shutil.rmtree(knowledge_base_dir(base_id))
+
+
+class KnowledgeService:
+    """单个知识库的 raw / Wiki / Graphify 派生图谱。"""
+
+    def __init__(self, base_id: str) -> None:
+        self.base_id = base_id
+        self.root = knowledge_base_dir(base_id)
+
+    def _raw_manifest(self) -> Path:
+        return self.root / "raw" / "manifest.json"
+
+    def _wiki_dir(self) -> Path:
+        return self.root / "wiki"
+
+    def _lock(self) -> threading.Lock:
+        return _lock_for(str(self.root))
+
+    def _load_raw(self) -> list[dict[str, Any]]:
+        path = self._raw_manifest()
+        if not path.exists():
+            return []
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+
+    def _save_raw(self, items: list[dict[str, Any]]) -> None:
+        path = self._raw_manifest()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+
+    def get_raw_item(self, raw_id: str) -> dict[str, Any]:
+        with self._lock():
+            item = next((item for item in self._load_raw() if item.get("id") == raw_id), None)
+        if item is None:
+            raise KnowledgeNotFoundError("原始资料不存在")
+        return item
+
+    def raw_file(self, raw_id: str) -> tuple[Path, str]:
+        item = self.get_raw_item(raw_id)
+        filename = Path(str(item.get("filename") or "")).name
+        if not filename:
+            raise KnowledgeNotFoundError("该资料没有上传文件")
+        files_root = (self.root / "raw" / "files").resolve()
+        path = (files_root / raw_id / filename).resolve()
+        if not path.is_relative_to(files_root) or not path.is_file():
+            raise KnowledgeNotFoundError("原始文件不存在")
+        mime_type = str(item.get("mime_type") or mimetypes.guess_type(filename)[0] or "application/octet-stream")
+        return path, mime_type
+
+    def _load_wiki(self) -> list[dict[str, Any]]:
+        directory = self._wiki_dir()
+        if not directory.exists():
+            return []
+        wiki: list[dict[str, Any]] = []
+        for path in sorted(directory.glob("*.md")):
+            parsed = _markdown_to_wiki(path.read_text(encoding="utf-8"))
+            if parsed:
+                if not parsed.get("group"):
+                    match = re.search(r"\*\*Community:\*\*\s*\[([^\]]+)\]", parsed["content"])
+                    parsed["group"] = match.group(1).strip() if match else ""
+                wiki.append(parsed)
+        return wiki
+
+    def _generated_wiki_hashes(self) -> dict[str, str]:
+        source_dir = self.root / "graphify-out" / "wiki"
+        if not source_dir.exists():
+            return {}
+        return {
+            _graphify_wiki_id(path.name): _hash_text(path.read_text(encoding="utf-8"))
+            for path in source_dir.glob("*.md")
+        }
+
+    def _write_wiki(self, wiki: dict[str, Any]) -> None:
+        directory = self._wiki_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"{wiki['id']}.md").write_text(_wiki_to_markdown(wiki), encoding="utf-8")
+
+    def _wiki_directories_path(self) -> Path:
+        return self._wiki_dir() / ".directories.json"
+
+    def _load_wiki_directories(self) -> list[str]:
+        path = self._wiki_directories_path()
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return sorted({str(name).strip() for name in data if str(name).strip()}) if isinstance(data, list) else []
+
+    def _save_wiki_directories(self, names: list[str]) -> None:
+        path = self._wiki_directories_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sorted(set(names)), ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _state_unlocked(self) -> dict[str, Any]:
+        raw = self._load_raw()
+        wiki = self._load_wiki()
+        generated_hashes = self._generated_wiki_hashes()
+        for item in wiki:
+            generated_hash = generated_hashes.get(item["id"])
+            baseline = item.get("generated_hash") or _hash_text(item.get("content") or "")
+            item["has_pending_update"] = generated_hash is not None and generated_hash != baseline
+        graph = build_knowledge_graph(raw, wiki)
+        reviewed = sum(1 for item in wiki if item.get("status") == "reviewed")
+        return {
+            "raw": raw,
+            "wiki": wiki,
+            "wiki_directories": self._load_wiki_directories(),
+            "graph": graph,
+            "stats": {
+                "raw_count": len(raw),
+                "wiki_count": len(wiki),
+                "reviewed_count": reviewed,
+                "draft_count": len(wiki) - reviewed,
+                "node_count": len(graph["nodes"]),
+                "edge_count": len(graph["edges"]),
+                "uncited_count": sum(1 for item in wiki if not item.get("source_ids")),
+                "isolated_count": sum(1 for node in graph["nodes"] if node["degree"] == 0),
+                "pending_update_count": sum(1 for item in wiki if item.get("has_pending_update")),
+            },
+        }
+
+    def get_state(self) -> dict[str, Any]:
+        with self._lock():
+            return self._state_unlocked()
+
+    def create_raw_from_file(
+        self, *, filename: str, mime_type: str, content: bytes, relative_path: str = "", created_by: str = ""
+    ) -> dict[str, Any]:
+        safe_name = Path(filename).name.strip()
+        if not safe_name:
+            raise ValueError("文件名不能为空")
+        raw_id = f"raw-{os.urandom(6).hex()}"
+        suffix = Path(safe_name).suffix.lower().lstrip(".")
+        created_at = _now()
+        record = {
+            "id": raw_id,
+            "title": safe_name,
+            "source_type": suffix or "file",
+            "source_url": "",
+            "content": "",
+            "filename": safe_name,
+            "source_path": _safe_relative_path(relative_path) or safe_name,
+            "file_size": len(content),
+            "mime_type": mime_type or "application/octet-stream",
+            "content_hash": hashlib.sha256(content).hexdigest(),
+            "created_by": created_by.strip(),
+            "created_at": created_at,
+            "updated_at": created_at,
+        }
+        file_path = self.root / "raw" / "files" / raw_id / safe_name
+        with self._lock():
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_bytes(content)
+            items = self._load_raw()
+            items.append(record)
+            self._save_raw(items)
+        return record
+
+    def rename_raw(self, raw_id: str, name: str) -> dict[str, Any]:
+        new_name = _clean_managed_name(name, "文件名")
+        with self._lock():
+            items = self._load_raw()
+            record = next((item for item in items if item.get("id") == raw_id), None)
+            if record is None:
+                raise KnowledgeNotFoundError("原始资料不存在")
+            source_path = str(record.get("source_path") or "")
+            if source_path:
+                parent = source_path.rsplit("/", 1)[0] if "/" in source_path else ""
+                record["source_path"] = f"{parent}/{new_name}" if parent else new_name
+            record["title"] = new_name
+            record["updated_at"] = _now()
+            self._save_raw(items)
+            return record
+
+    def delete_raw(self, raw_id: str) -> None:
+        with self._lock():
+            items = self._load_raw()
+            remaining = [item for item in items if item.get("id") != raw_id]
+            if len(remaining) == len(items):
+                raise KnowledgeNotFoundError("原始资料不存在")
+            self._save_raw(remaining)
+            shutil.rmtree(self.root / "raw" / "files" / raw_id, ignore_errors=True)
+
+    def rename_raw_directory(self, path: str, name: str) -> dict[str, Any]:
+        old_path = _normalize_managed_directory(path)
+        new_name = _clean_managed_name(name, "目录名")
+        parent = old_path.rsplit("/", 1)[0] if "/" in old_path else ""
+        new_path = f"{parent}/{new_name}" if parent else new_name
+        if new_path == old_path:
+            return {"path": new_path, "renamed": 0}
+        with self._lock():
+            old_prefix = f"{old_path}/"
+            items = self._load_raw()
+            matched = [item for item in items if str(item.get("source_path") or "").startswith(old_prefix)]
+            if not matched:
+                raise KnowledgeNotFoundError("原始资料目录不存在")
+            if any(
+                str(item.get("source_path") or "").startswith(f"{new_path}/")
+                and not str(item.get("source_path") or "").startswith(old_prefix)
+                for item in items
+            ):
+                raise KnowledgeValidationError("同名目录已存在")
+            for item in matched:
+                item["source_path"] = new_path + "/" + str(item["source_path"])[len(old_prefix) :]
+                item["updated_at"] = _now()
+            self._save_raw(items)
+            return {"path": new_path, "renamed": len(matched)}
+
+    def delete_raw_directory(self, path: str) -> dict[str, Any]:
+        with self._lock():
+            old_path = _normalize_managed_directory(path)
+            prefix = f"{old_path}/"
+            items = self._load_raw()
+            matched = [item for item in items if str(item.get("source_path") or "").startswith(prefix)]
+            if not matched:
+                raise KnowledgeNotFoundError("原始资料目录不存在")
+            remaining = [item for item in items if not str(item.get("source_path") or "").startswith(prefix)]
+            self._save_raw(remaining)
+            for item in matched:
+                shutil.rmtree(self.root / "raw" / "files" / str(item["id"]), ignore_errors=True)
+            return {"path": old_path, "deleted": len(matched)}
+
+    def create_wiki_directory(self, name: str) -> dict[str, Any]:
+        directory_name = _clean_managed_name(name, "目录名")
+        if directory_name in ("未分组", "其他词条"):
+            raise KnowledgeValidationError("该目录名称为系统保留名称")
+        with self._lock():
+            groups = {str(item.get("group") or "") for item in self._load_wiki() if str(item.get("group") or "")}
+            groups.update(self._load_wiki_directories())
+            if directory_name in groups:
+                raise KnowledgeValidationError("同名 Wiki 目录已存在")
+            self._save_wiki_directories([*self._load_wiki_directories(), directory_name])
+        return {"name": directory_name}
+
+    def create_wiki(
+        self,
+        *,
+        title: str,
+        content: str,
+        source_ids: list[str],
+        status: str,
+        group: str = "",
+        created_by: str = "",
+    ) -> dict[str, Any]:
+        group_name = group.strip()
+        record = {
+            "id": f"wiki-{os.urandom(6).hex()}",
+            "title": title.strip(),
+            "content": content,
+            "source_ids": sorted(set(source_ids)),
+            "status": status if status in WIKI_STATUSES else "draft",
+            "created_at": _now(),
+            "updated_at": _now(),
+            "origin": "manual",
+            "manually_edited": True,
+            "created_by": created_by.strip(),
+        }
+        if group_name:
+            record["group"] = group_name
+        with self._lock():
+            self._write_wiki(record)
+            if group_name:
+                names = self._load_wiki_directories()
+                if group_name not in names:
+                    self._save_wiki_directories([*names, group_name])
+        return record
+
+    def update_wiki(
+        self, wiki_id: str, *, title: str | None, content: str | None, source_ids: list[str] | None, status: str | None
+    ) -> dict[str, Any]:
+        with self._lock():
+            wiki = {item["id"]: item for item in self._load_wiki()}
+            record = wiki.get(wiki_id)
+            if record is None:
+                raise KnowledgeNotFoundError("Wiki 页面不存在")
+            previous_content = str(record.get("content") or "")
+            previous_title = str(record.get("title") or "")
+            previous_sources = sorted(set(record.get("source_ids") or []))
+            if title is not None:
+                record["title"] = title.strip()
+            if content is not None:
+                record["content"] = content
+            if source_ids is not None:
+                record["source_ids"] = sorted(set(source_ids))
+            if status is not None:
+                record["status"] = status
+            content_changed = content is not None and content != previous_content
+            metadata_changed = bool(
+                (title is not None and record["title"] != previous_title)
+                or (source_ids is not None and sorted(set(record["source_ids"])) != previous_sources)
+            )
+            if record.get("origin") == "graphify" and (content_changed or metadata_changed):
+                if content_changed and not record.get("generated_hash"):
+                    record["generated_hash"] = _hash_text(previous_content)
+                record["manually_edited"] = True
+            record["updated_at"] = _now()
+            self._write_wiki(record)
+            return record
+
+    def _run_graphify(self, args: list[str]) -> None:
+        cli = os.environ.get("GRAPHIFY_CLI") or shutil.which("graphify")
+        if not cli or not Path(cli).exists():
+            raise KnowledgeStoreError("未配置可用的 Graphify CLI")
+        env = os.environ.copy()
+        if os.environ.get("GRAPHIFY_BASE_URL"):
+            env["OPENAI_BASE_URL"] = os.environ["GRAPHIFY_BASE_URL"]
+        if os.environ.get("GRAPHIFY_API_KEY"):
+            env["OPENAI_API_KEY"] = os.environ["GRAPHIFY_API_KEY"]
+        env.setdefault("OPENAI_MODEL", os.environ.get("GRAPHIFY_MODEL", ""))
+        result = subprocess.run([cli, *args], cwd=str(self.root), env=env, text=True, capture_output=True, timeout=900)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()[-1200:]
+            raise KnowledgeStoreError(f"Graphify 执行失败: {detail}")
+
+    def _graphify_input_dir(self, temp_root: Path) -> Path:
+        """Graphify 不识别旧版 .doc，先用 LibreOffice 转成 UTF-8 文本再抽取。"""
+        raw_dir = self.root / "raw" / "files"
+        converted: list[Path] = []
+        for source in raw_dir.rglob("*"):
+            if not source.is_file():
+                continue
+            rel = source.relative_to(raw_dir)
+            if source.suffix.lower() == ".doc":
+                converter = shutil.which("soffice") or shutil.which("libreoffice")
+                if not converter:
+                    raise KnowledgeStoreError("无法转换 .doc：未找到 LibreOffice / soffice")
+                out_dir = temp_root / rel.parent / ".converted"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                proc = subprocess.run(
+                    [
+                        converter,
+                        "--headless",
+                        "--convert-to",
+                        "txt:Text (encoded):UTF8",
+                        "--outdir",
+                        str(out_dir),
+                        str(source),
+                    ],
+                    text=True,
+                    capture_output=True,
+                    timeout=180,
+                )
+                output = out_dir / f"{source.stem}.txt"
+                if proc.returncode != 0 or not output.exists():
+                    raise KnowledgeStoreError(f".doc 转文本失败: {source.name}")
+                target = temp_root / rel.with_suffix(".txt")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                output.replace(target)
+                converted.append(target)
+                continue
+            target = temp_root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        if not converted and not any(temp_root.rglob("*")):
+            raise KnowledgeStoreError("还没有上传 raw 资料，无法生成 Wiki")
+        return temp_root
+
+    def _acquire_generation_lock(self):
+        lock_path = self.root / ".generate.lock"
+        handle = open(lock_path, "a+", encoding="utf-8")  # noqa: SIM115 - 锁句柄必须持有到整个生成流程结束
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            handle.close()
+            raise KnowledgeBusyError("该知识库正在生成 Wiki，请等待当前任务完成，不要重复点击") from exc
+        return handle
+
+    def generate_wiki(self, created_by: str = "") -> dict[str, Any]:
+        """同一知识库同一时间只允许一个 Graphify 生成任务。"""
+        handle = self._acquire_generation_lock()
+        try:
+            return self._generate_wiki_unlocked(created_by=created_by)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
+    def _generated_wiki_entries(self) -> list[dict[str, Any]]:
+        source_dir = self.root / "graphify-out" / "wiki"
+        if not source_dir.exists():
+            return []
+        raw = self._load_raw()
+        entries: list[dict[str, Any]] = []
+        for path in sorted(source_dir.glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
+            community = re.search(r"\*\*Community:\*\*\s*\[([^\]]+)\]", text)
+            group = (
+                community.group(1).strip() if community else (title if re.fullmatch(r"Community \d+", title) else "")
+            )
+            entries.append(
+                {
+                    "id": _graphify_wiki_id(path.name),
+                    "title": title,
+                    "group": group,
+                    "content": text,
+                    "source_ids": sorted(
+                        item["id"] for item in raw if item.get("filename") and item["filename"] in text
+                    ),
+                    "generated_hash": _hash_text(text),
+                    "generated_file": path.name,
+                }
+            )
+        return entries
+
+    def _merge_generated_wikis(self, created_by: str = "") -> dict[str, int]:
+        entries = self._generated_wiki_entries()
+        counts = {"created": 0, "updated": 0, "unchanged": 0, "skipped": 0}
+        with self._lock():
+            existing_by_id = {item["id"]: item for item in self._load_wiki()}
+            for entry in entries:
+                existing = existing_by_id.get(entry["id"])
+                now = _now()
+                if existing is None:
+                    self._write_wiki(
+                        {
+                            "id": entry["id"],
+                            "title": entry["title"],
+                            "group": entry["group"],
+                            "content": entry["content"],
+                            "source_ids": entry["source_ids"],
+                            "status": "draft",
+                            "created_at": now,
+                            "updated_at": now,
+                            "origin": "graphify",
+                            "manually_edited": False,
+                            "generated_hash": entry["generated_hash"],
+                            "generated_file": entry["generated_file"],
+                            "created_by": created_by.strip(),
+                        }
+                    )
+                    counts["created"] += 1
+                    continue
+                protected = (
+                    existing.get("status") == "reviewed"
+                    or existing.get("manually_edited")
+                    or existing.get("origin") == "manual"
+                )
+                if protected:
+                    counts["skipped"] += 1
+                    continue
+                baseline = existing.get("generated_hash") or _hash_text(existing.get("content") or "")
+                if baseline == entry["generated_hash"]:
+                    counts["unchanged"] += 1
+                    continue
+                record = {
+                    **existing,
+                    "title": entry["title"],
+                    "group": entry["group"],
+                    "content": entry["content"],
+                    "source_ids": entry["source_ids"],
+                    "status": "draft",
+                    "origin": "graphify",
+                    "manually_edited": False,
+                    "generated_hash": entry["generated_hash"],
+                    "generated_file": entry["generated_file"],
+                    "created_by": existing.get("created_by") or created_by.strip(),
+                    "updated_at": now,
+                }
+                self._write_wiki(record)
+                counts["updated"] += 1
+        return counts
+
+    def _backfill_generated_provenance(self, previous_entries: dict[str, dict[str, Any]]) -> None:
+        """旧版本生成的 Wiki 首次升级时，用上一轮 Graphify 输出补建生成基线。"""
+        with self._lock():
+            changed = False
+            for wiki in self._load_wiki():
+                previous = previous_entries.get(wiki["id"])
+                if wiki.get("origin") != "graphify" or wiki.get("generated_hash") or previous is None:
+                    continue
+                wiki["generated_hash"] = previous["generated_hash"]
+                wiki["generated_file"] = previous["generated_file"]
+                if wiki.get("content") != previous["content"]:
+                    wiki["manually_edited"] = True
+                self._write_wiki(wiki)
+                changed = True
+            if not changed:
+                return
+
+    def apply_generated_update(self, wiki_id: str) -> dict[str, Any]:
+        """用户明确选择后，才用最新 Graphify 版本覆盖人工修改过的正文。"""
+        entry = next((item for item in self._generated_wiki_entries() if item["id"] == wiki_id), None)
+        if entry is None:
+            raise KnowledgeNotFoundError("没有该 Wiki 的生成版本")
+        with self._lock():
+            wiki_by_id = {item["id"]: item for item in self._load_wiki()}
+            record = wiki_by_id.get(wiki_id)
+            if record is None:
+                raise KnowledgeNotFoundError("Wiki 页面不存在")
+            record.update(
+                {
+                    "title": entry["title"],
+                    "group": entry["group"],
+                    "content": entry["content"],
+                    "source_ids": entry["source_ids"],
+                    "status": "draft",
+                    "origin": "graphify",
+                    "manually_edited": False,
+                    "generated_hash": entry["generated_hash"],
+                    "generated_file": entry["generated_file"],
+                    "updated_at": _now(),
+                }
+            )
+            self._write_wiki(record)
+            return record
+
+    def _generate_wiki_unlocked(self, created_by: str = "") -> dict[str, Any]:
+        """从项目 raw 文件实际调用 Graphify，导出 Markdown Wiki 到 knowledge/wiki。"""
+        raw_dir = self.root / "raw" / "files"
+        if not raw_dir.exists() or not any(path.is_file() for path in raw_dir.rglob("*")):
+            raise KnowledgeStoreError("还没有上传 raw 资料，无法生成 Wiki")
+        previous_entries = {item["id"]: item for item in self._generated_wiki_entries()}
+        self._backfill_generated_provenance(previous_entries)
+        backend = os.environ.get("GRAPHIFY_BACKEND", "openai")
+        model = os.environ.get("GRAPHIFY_MODEL", "")
+        input_dir = self.root / ".graphify-input"
+        if input_dir.exists():
+            shutil.rmtree(input_dir)
+        input_dir.mkdir(parents=True, exist_ok=True)
+        self._graphify_input_dir(input_dir)
+        extract_args = ["extract", str(input_dir), "--out", str(self.root), "--backend", backend]
+        if model:
+            extract_args.extend(["--model", model])
+        self._run_graphify(extract_args)
+        graph_path = self.root / "graphify-out" / "graph.json"
+        self._run_graphify(["export", "wiki", "--graph", str(graph_path)])
+        counts = self._merge_generated_wikis(created_by=created_by)
+        report = {"generation_id": uuid.uuid4().hex[:12], "finished_at": _now(), **counts}
+        (self.root / ".generation.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        state = self.get_state()
+        return {**report, "generated": counts["created"] + counts["updated"], "state": state}
+
+    def delete_wiki(self, wiki_id: str) -> None:
+        with self._lock():
+            items = self._load_wiki()
+            if not any(item["id"] == wiki_id for item in items):
+                raise KnowledgeNotFoundError("Wiki 页面不存在")
+            (self._wiki_dir() / f"{wiki_id}.md").unlink(missing_ok=True)
+
+    def rename_wiki_group(self, old_name: str, name: str) -> dict[str, Any]:
+        new_name = _clean_managed_name(name, "主题名称")
+        with self._lock():
+            items = self._load_wiki()
+            directories = self._load_wiki_directories()
+            matched = [item for item in items if str(item.get("group") or "") == old_name]
+            if not matched and old_name not in directories:
+                raise KnowledgeNotFoundError("Wiki 主题不存在")
+            existing = {str(item.get("group") or "") for item in items if str(item.get("group") or "")} | set(
+                directories
+            )
+            if new_name != old_name and new_name in existing:
+                raise KnowledgeValidationError("同名 Wiki 目录已存在")
+            for item in matched:
+                item["group"] = new_name
+                item["updated_at"] = _now()
+                self._write_wiki(item)
+            if old_name in directories:
+                self._save_wiki_directories([new_name if item == old_name else item for item in directories])
+            return {"name": new_name, "updated": len(matched)}
+
+    def delete_wiki_group(self, group_name: str) -> dict[str, Any]:
+        with self._lock():
+            items = self._load_wiki()
+            directories = self._load_wiki_directories()
+            matched = [item for item in items if str(item.get("group") or "") == group_name]
+            if not matched and group_name not in directories:
+                raise KnowledgeNotFoundError("Wiki 主题不存在")
+            for item in matched:
+                (self._wiki_dir() / f"{item['id']}.md").unlink(missing_ok=True)
+            if group_name in directories:
+                self._save_wiki_directories([item for item in directories if item != group_name])
+            return {"name": group_name, "deleted": len(matched)}
+
+    def review_wiki(self, wiki_id: str) -> dict[str, Any]:
+        return self.update_wiki(wiki_id, title=None, content=None, source_ids=None, status="reviewed")
