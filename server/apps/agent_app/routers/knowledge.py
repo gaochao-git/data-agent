@@ -130,6 +130,14 @@ def _error(exc: Exception, action: str) -> JSONResponse:
     raise exc
 
 
+@router.get("/knowledge/generation-status")
+async def get_knowledge_generation_status(knowledge_base_id: str = Query(...)) -> JSONResponse:
+    try:
+        return business_response(data=_service(knowledge_base_id).generation_progress(), msg="获取生成状态成功")
+    except Exception as exc:
+        return _error(exc, "读取生成状态")
+
+
 @router.get("/knowledge/state")
 async def get_knowledge_state(request: Request, knowledge_base_id: str = Query(...)) -> JSONResponse:
     try:

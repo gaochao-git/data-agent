@@ -1,7 +1,7 @@
 /** 知识管理 API：raw 资料、Wiki 页面和派生图谱。 */
 import request from '@/utils/request'
 import type { ApiResponse } from '../types/shared'
-import type { KnowledgeBase, KnowledgeRawItem, KnowledgeState, KnowledgeWikiItem } from '../types/knowledge'
+import type { KnowledgeBase, KnowledgeGenerationProgress, KnowledgeRawItem, KnowledgeState, KnowledgeWikiItem } from '../types/knowledge'
 import { CHATDATA_API_PREFIX } from './constants'
 
 const KNOWLEDGE_API_PREFIX = `${CHATDATA_API_PREFIX}/knowledge`
@@ -118,4 +118,8 @@ export function deleteKnowledgeWikiGroup(knowledgeBaseId: string, name: string):
 
 export function createKnowledgeWikiDirectory(knowledgeBaseId: string, name: string): Promise<ApiResponse<{ name: string }>> {
   return request({ url: `${KNOWLEDGE_API_PREFIX}/wiki/directories`, method: 'post', data: { name }, params: { knowledge_base_id: knowledgeBaseId } })
+}
+
+export function getKnowledgeGenerationProgress(knowledgeBaseId: string): Promise<ApiResponse<KnowledgeGenerationProgress>> {
+  return request({ url: `${KNOWLEDGE_API_PREFIX}/generation-status`, method: 'get', params: { knowledge_base_id: knowledgeBaseId } })
 }

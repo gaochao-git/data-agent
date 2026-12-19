@@ -665,11 +665,43 @@ class KnowledgeService:
             raise KnowledgeBusyError("该知识库正在生成 Wiki，请等待当前任务完成，不要重复点击") from exc
         return handle
 
+    def _generation_progress_path(self) -> Path:
+        return self.root / ".generation-progress.json"
+
+    def generation_progress(self) -> dict[str, Any]:
+        path = self._generation_progress_path()
+        if not path.exists():
+            return {"status": "idle", "stage": ""}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"status": "idle", "stage": ""}
+        if not isinstance(data, dict):
+            return {"status": "idle", "stage": ""}
+        return {
+            "status": str(data.get("status") or "idle"),
+            "stage": str(data.get("stage") or ""),
+            "updated_at": str(data.get("updated_at") or ""),
+        }
+
+    def _write_generation_progress(self, status: str, stage: str) -> None:
+        path = self._generation_progress_path()
+        temp_path = path.with_suffix(".tmp")
+        temp_path.write_text(
+            json.dumps({"status": status, "stage": stage, "updated_at": _now()}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        temp_path.replace(path)
+
     def generate_wiki(self, created_by: str = "") -> dict[str, Any]:
         """同一知识库同一时间只允许一个 Graphify 生成任务。"""
         handle = self._acquire_generation_lock()
+        self._write_generation_progress("running", "正在准备输入")
         try:
             return self._generate_wiki_unlocked(created_by=created_by)
+        except Exception:
+            self._write_generation_progress("failed", "生成失败")
+            raise
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()
@@ -818,16 +850,20 @@ class KnowledgeService:
             shutil.rmtree(input_dir)
         input_dir.mkdir(parents=True, exist_ok=True)
         self._graphify_input_dir(input_dir)
+        self._write_generation_progress("running", "Graphify 正在抽取知识")
         extract_args = ["extract", str(input_dir), "--out", str(self.root), "--backend", backend]
         if model:
             extract_args.extend(["--model", model])
         self._run_graphify(extract_args)
+        self._write_generation_progress("running", "正在生成 Wiki 页面")
         graph_path = self.root / "graphify-out" / "graph.json"
         self._run_graphify(["export", "wiki", "--graph", str(graph_path)])
+        self._write_generation_progress("running", "正在合并 Wiki")
         counts = self._merge_generated_wikis(created_by=created_by)
         report = {"generation_id": uuid.uuid4().hex[:12], "finished_at": _now(), **counts}
         (self.root / ".generation.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         state = self.get_state()
+        self._write_generation_progress("completed", "生成完成")
         return {**report, "generated": counts["created"] + counts["updated"], "state": state}
 
     def delete_wiki(self, wiki_id: str) -> None:

@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import KnowledgeManagementPanel from '../knowledge/KnowledgeManagementPanel.vue'
-import { listKnowledgeBases } from '../../api/knowledge'
+import { generateKnowledgeWiki, getKnowledgeGenerationProgress, listKnowledgeBases, uploadKnowledgeRaw } from '../../api/knowledge'
 
 const contextMenuItem = (label: string): HTMLButtonElement => {
   const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="knowledge-context-menu"] button'))
@@ -37,6 +37,7 @@ const applyGeneratedWikiMock = vi.fn(async (_knowledgeBaseId: string, _wikiId: s
 
 vi.mock('../../api/knowledge', () => ({
   getKnowledgeState: (knowledgeBaseId: string) => getKnowledgeState(knowledgeBaseId),
+  getKnowledgeGenerationProgress: vi.fn(async () => ({ status: 'success', msg: '获取成功', code: 2000, data: { status: 'idle', stage: '' } })),
   getKnowledgeRawFile: vi.fn(async () => ({ size: 4, type: 'text/plain', text: async () => '预览原文' })),
   listKnowledgeBases: vi.fn(async () => ({ status: 'success', msg: '获取成功', code: 2000, data: { bases: [{ id: 'kb-aaaaaaaaaaaa', name: '测试知识库', created_by: '管理员' }] } })),
   createKnowledgeBase: vi.fn(),
@@ -94,6 +95,13 @@ describe('KnowledgeManagementPanel', () => {
     await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('暂无知识图谱数据')
+    expect(wrapper.find('[data-testid="knowledge-import-raw"]').exists()).toBe(true)
+    const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    await wrapper.find('[data-testid="knowledge-import-raw"]').trigger('click')
+    expect(inputClick).toHaveBeenCalledTimes(1)
+    await wrapper.find('[data-testid="knowledge-import-raw-directory"]').trigger('click')
+    expect(inputClick).toHaveBeenCalledTimes(2)
+    inputClick.mockRestore()
   })
 })
 
@@ -190,6 +198,7 @@ describe('KnowledgeManagementPanel raw directory hierarchy', () => {
     await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="knowledge-raw-tree"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-import-raw"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('docs')
     expect(wrapper.text()).not.toContain('子目录')
     expect(wrapper.find('[data-testid="knowledge-raw-node-raw-tree-1"]').exists()).toBe(false)
@@ -666,6 +675,72 @@ describe('KnowledgeManagementPanel all-base expand', () => {
     expect(wrapper.find('[aria-label="面包屑导航"]').text()).toContain('知识库 B')
     expect(wrapper.find('[aria-label="面包屑导航"]').text()).toContain('B 词条')
     expect(wrapper.find('[data-testid="knowledge-wiki-view"]').text()).toContain('B')
+    wrapper.unmount()
+  })
+})
+
+
+describe('KnowledgeManagementPanel upload hidden filtering', () => {
+  it('目录上传跳过隐藏目录和隐藏文件，只上传普通文件', async () => {
+    vi.mocked(uploadKnowledgeRaw).mockResolvedValue({
+      status: 'success', msg: '上传成功', code: 2000,
+      data: {} as never,
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    const input = wrapper.get('[data-testid="knowledge-raw-directory-input"]').element as HTMLInputElement
+    const hiddenDirFile = new File(['h'], 'config', { type: 'text/plain' })
+    Object.defineProperty(hiddenDirFile, 'webkitRelativePath', { value: '晋升/.git/config' })
+    const hiddenFile = new File(['h'], '.env', { type: 'text/plain' })
+    Object.defineProperty(hiddenFile, 'webkitRelativePath', { value: '晋升/.env' })
+    const visibleFile = new File(['v'], '材料.txt', { type: 'text/plain' })
+    Object.defineProperty(visibleFile, 'webkitRelativePath', { value: '晋升/材料.txt' })
+    Object.defineProperty(input, 'files', { value: [hiddenDirFile, hiddenFile, visibleFile], configurable: true })
+    await wrapper.get('[data-testid="knowledge-raw-directory-input"]').trigger('change')
+    await flushPromises()
+    expect(vi.mocked(uploadKnowledgeRaw)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(uploadKnowledgeRaw).mock.calls[0]?.[1]).toBe(visibleFile)
+    wrapper.unmount()
+  })
+})
+
+
+describe('KnowledgeManagementPanel generation stage progress', () => {
+  it('生成期间轮询后端阶段并显示在按钮上', async () => {
+    const progressState = {
+      ...state,
+      raw: [{
+        id: 'raw-progress-1', title: '资料.md', source_type: 'md', source_url: '', content: '正文',
+        content_hash: 'p', created_at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00',
+        filename: '资料.md', source_path: '资料.md', file_size: 4, mime_type: 'text/markdown',
+      }],
+    }
+    getKnowledgeState.mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: progressState,
+    })
+    let resolveGenerate!: (response: unknown) => void
+    vi.mocked(generateKnowledgeWiki).mockReturnValueOnce(new Promise(resolve => { resolveGenerate = resolve }) as never)
+    vi.mocked(getKnowledgeGenerationProgress).mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: { status: 'running', stage: 'Graphify 正在抽取知识' },
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-generate-wiki"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-generate-wiki"]').text()).toContain('Graphify 正在抽取知识')
+    expect(wrapper.find('[data-testid="knowledge-generate-wiki"]').text()).toContain('0s')
+
+    resolveGenerate({
+      status: 'success', msg: '成功', code: 2000,
+      data: { created: 0, updated: 0, unchanged: 0, skipped: 0, generated: 0, state: progressState },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-generate-wiki"]').text()).toContain('从 raw 生成 Wiki')
     wrapper.unmount()
   })
 })

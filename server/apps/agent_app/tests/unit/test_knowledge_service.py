@@ -10,6 +10,7 @@ from apps.agent_app.agent_admin.services.knowledge_service import (
     KnowledgeBusyError,
     KnowledgeNotFoundError,
     KnowledgeService,
+    KnowledgeStoreError,
     KnowledgeValidationError,
     build_knowledge_graph,
 )
@@ -351,3 +352,29 @@ def test_creator_name_is_kept_for_raw_and_wiki(tmp_path, monkeypatch) -> None:
     state = service.get_state()
     assert next(item for item in state["raw"] if item["id"] == raw["id"])["created_by"] == "张三"
     assert next(item for item in state["wiki"] if item["id"] == wiki["id"])["created_by"] == "张三"
+
+
+def test_generate_wiki_reports_stage_progress(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    service.create_raw_from_file(filename="source.md", mime_type="text/markdown", content=b"# source")
+    seen: list[tuple[str, str]] = []
+
+    def fake_run_graphify(args):
+        seen.append((args[0], service.generation_progress()["stage"]))
+        if args[0] == "extract":
+            _write_generated_pages(service, {"A.md": _generated_text("A", "body")})
+
+    monkeypatch.setattr(service, "_run_graphify", fake_run_graphify)
+    assert service.generation_progress()["status"] == "idle"
+    service.generate_wiki()
+    assert "抽取" in seen[0][1]
+    assert "生成 Wiki" in seen[1][1]
+    assert service.generation_progress()["status"] == "completed"
+
+    def fail_run_graphify(args):
+        raise KnowledgeStoreError("boom")
+
+    monkeypatch.setattr(service, "_run_graphify", fail_run_graphify)
+    with pytest.raises(KnowledgeStoreError):
+        service.generate_wiki()
+    assert service.generation_progress()["status"] == "failed"

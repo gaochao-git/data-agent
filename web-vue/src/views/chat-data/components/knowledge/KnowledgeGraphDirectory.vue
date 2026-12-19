@@ -28,6 +28,7 @@ const emit = defineEmits(['select'])
       <i class="fa-solid fa-diagram-project text-2xl text-slate-300" aria-hidden="true"></i>
       <div class="mt-2 text-[13px]">暂无知识图谱数据</div>
       <div class="mt-1 text-[11px]">先上传原始材料并生成 Wiki，图谱关系会显示在这里。</div>
+      <slot name="empty-action" />
     </div>
   </div>
 </template>

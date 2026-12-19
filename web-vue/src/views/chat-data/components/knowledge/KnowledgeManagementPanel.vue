@@ -17,6 +17,7 @@ import {
   deleteKnowledgeWiki,
   deleteKnowledgeWikiGroup,
   generateKnowledgeWiki,
+  getKnowledgeGenerationProgress,
   getKnowledgeRawFile,
   getKnowledgeState,
   listKnowledgeBases,
@@ -98,6 +99,7 @@ const showWikiEditor = ref(false)
 const savingWiki = ref(false)
 const generatingWiki = ref(false)
 const generatingSeconds = ref(0)
+const generatingStage = ref('')
 let generatingTimer: ReturnType<typeof setInterval> | undefined
 const selectedWikiId = ref('')
 const applyingWikiId = ref('')
@@ -407,7 +409,7 @@ const uploadRawFiles = async (event: Event, withPath = false) => {
       const relativePath = withPath
         ? ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name)
         : file.name
-      if (relativePath.split('/').some(part => part === '.git' || part === 'node_modules' || part === '.DS_Store')) continue
+      if (relativePath.split('/').some(part => part.startsWith('.') || part === 'node_modules')) continue
       if (file.size > 50 * 1024 * 1024) {
         ElMessage.warning(`${file.name} 超过 50MB，已跳过`)
         continue
@@ -506,17 +508,33 @@ const editWiki = (wiki: KnowledgeWikiItem) => {
   showWikiEditor.value = true
 }
 
+const refreshGenerationStage = async (baseId: string) => {
+  try {
+    const response = await getKnowledgeGenerationProgress(baseId)
+    if (response.status !== 'success' || !generatingWiki.value) return
+    if (response.data?.status === 'running' && response.data.stage) generatingStage.value = response.data.stage
+  } catch {
+    // 进度轮询失败不打断正在进行的生成请求
+  }
+}
+
 const generateWiki = async () => {
-  if (!selectedKnowledgeBaseId.value) return
+  if (!selectedKnowledgeBaseId.value || generatingWiki.value) return
+  const baseId = selectedKnowledgeBaseId.value
   generatingWiki.value = true
   generatingSeconds.value = 0
-  generatingTimer = setInterval(() => { generatingSeconds.value += 1 }, 1000)
+  generatingStage.value = '正在准备输入'
+  generatingTimer = setInterval(() => {
+    generatingSeconds.value += 1
+    void refreshGenerationStage(baseId)
+  }, 1000)
+  void refreshGenerationStage(baseId)
   try {
-    const response = await generateKnowledgeWiki(selectedKnowledgeBaseId.value)
+    const response = await generateKnowledgeWiki(baseId)
     if (response.status !== 'success') throw new Error(response.msg || '生成 Wiki 失败')
-    state.value = response.data.state
-    stateByBase.value = { ...stateByBase.value, [selectedKnowledgeBaseId.value]: response.data.state }
-    syncBaseCounts(selectedKnowledgeBaseId.value, response.data.state)
+    stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
+    if (selectedKnowledgeBaseId.value === baseId) state.value = response.data.state
+    syncBaseCounts(baseId, response.data.state)
     const created = response.data.created ?? response.data.generated
     const updated = response.data.updated ?? 0
     const pendingCount = response.data.state.stats.pending_update_count ?? 0
@@ -532,6 +550,7 @@ const generateWiki = async () => {
   } finally {
     generatingWiki.value = false
     generatingSeconds.value = 0
+    generatingStage.value = ''
     if (generatingTimer !== undefined) { clearInterval(generatingTimer); generatingTimer = undefined }
   }
 }
@@ -1577,7 +1596,7 @@ onBeforeUnmount(() => {
               </div>
               <div v-else-if="!showWikiEditor && !breadcrumbLeaf && state.raw.length" class="flex shrink-0 items-center gap-1.5">
                 <button type="button" class="rounded-md border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:border-sky-300 disabled:opacity-50" :disabled="generatingWiki" data-testid="knowledge-generate-wiki" @click="generateWiki">
-                  {{ generatingWiki ? `Graphify 生成中… ${generatingSeconds}s` : '从 raw 生成 Wiki' }}
+                  {{ generatingWiki ? `Graphify ${generatingStage || '生成中'}… ${generatingSeconds}s` : '从 raw 生成 Wiki' }}
                 </button>
               </div>
             </template>
@@ -1643,7 +1662,14 @@ onBeforeUnmount(() => {
                   <div v-if="rawPreview.truncated" class="mt-1 text-[10px] text-amber-600">原文较大，仅显示前 512KB 内容。</div>
                 </div>
               </section>
-              <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" scope="原始资料" @select="openGraphNode" />
+              <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" scope="原始资料" @select="openGraphNode">
+                <template #empty-action>
+                  <div v-if="!state.raw.length" class="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <button type="button" class="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '支持一次选择多个文件'" data-testid="knowledge-import-raw" @click="chooseRawFile">{{ uploadingRaw ? '上传中…' : '导入文件' }}</button>
+                    <button type="button" class="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[12px] font-medium text-sky-700 hover:border-sky-300 hover:bg-sky-100 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '导入整个目录，保留相对路径'" data-testid="knowledge-import-raw-directory" @click="chooseRawDirectory">导入目录</button>
+                  </div>
+                </template>
+              </KnowledgeGraphDirectory>
             </div>
           </template>
 

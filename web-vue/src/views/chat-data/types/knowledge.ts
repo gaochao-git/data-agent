@@ -78,3 +78,9 @@ export interface KnowledgeBase {
   raw_count?: number
   wiki_count?: number
 }
+
+export interface KnowledgeGenerationProgress {
+  status: string
+  stage: string
+  updated_at?: string
+}
