@@ -725,6 +725,18 @@ class KnowledgeService:
             self._save_raw(items)
         return record
 
+    def save_raw_extraction(self, raw_id: str, payload: dict[str, Any]) -> None:
+        """保存按类型 adapter 产出的结构化 sidecar，供后续视图/检索复用。"""
+        target = self.root / "raw" / "extracted" / f"{raw_id}.json"
+        with self._lock():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_suffix(".tmp")
+            temp.write_text(
+                json.dumps({"raw_id": raw_id, "created_at": _now(), **payload}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            temp.replace(target)
+
     def rename_raw(self, raw_id: str, name: str) -> dict[str, Any]:
         new_name = _clean_managed_name(name, "文件名")
         with self._lock():
@@ -749,6 +761,7 @@ class KnowledgeService:
                 raise KnowledgeNotFoundError("原始资料不存在")
             self._save_raw(remaining)
             shutil.rmtree(self.root / "raw" / "files" / raw_id, ignore_errors=True)
+            (self.root / "raw" / "extracted" / f"{raw_id}.json").unlink(missing_ok=True)
 
     def rename_raw_directory(self, path: str, name: str) -> dict[str, Any]:
         old_path = _normalize_managed_directory(path)
@@ -787,6 +800,7 @@ class KnowledgeService:
             self._save_raw(remaining)
             for item in matched:
                 shutil.rmtree(self.root / "raw" / "files" / str(item["id"]), ignore_errors=True)
+                (self.root / "raw" / "extracted" / f"{item['id']}.json").unlink(missing_ok=True)
             return {"path": old_path, "deleted": len(matched)}
 
     def create_wiki_directory(self, name: str) -> dict[str, Any]:

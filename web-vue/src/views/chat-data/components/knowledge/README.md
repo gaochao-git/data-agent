@@ -4,13 +4,25 @@
 
 当前支持：
 
-- raw 原始资料：支持直接上传多个文件（文章、论文、代码、PDF、图片、音视频等），保存文件本体和元数据；点击目录文件后在右侧按文件类型预览：Markdown/文本、图片、PDF，docx/xlsx/pptx 走 OfficeCLI HTML 预览（`GET /knowledge/raw/{id}/office-preview`），其他格式下载；
+- raw 原始资料：支持上传文章、代码、PDF、图片、Office 文档等（白名单 54 种），保存文件本体和元数据；点击目录文件后在右侧按文件类型预览：Markdown/文本、图片、PDF，docx/xlsx/pptx 走 OfficeCLI HTML 预览（`GET /knowledge/raw/{id}/office-preview`），其他格式下载；
 - raw 上传/目录导入按**能力白名单**（54 个扩展名）：`knowledge_wiki_compiler.RAW_UPLOAD_EXTENSIONS` = 可编译的文本/代码/文档/图片 + 预览专用 `.css/.svg`；前端 `accept` 与过滤使用同一集合，后端 `create_raw_from_file` 也会拒绝白名单外类型（压缩包、音视频、旧版 Office、epub 不再接收）。目录扫描还跳过隐藏路径（`.` 开头）、`node_modules`/`__pycache__`/`venv`/`dist`/`build`/`target`/`__MACOSX`、`Thumbs.db`/`desktop.ini`、`~$*` 和超过 50MB 的文件；只影响跳过的文件，不删除已有 raw。
 - Wiki 页面创建/编辑：草稿、审核通过状态、绑定 raw 来源、`[[另一个 Wiki 标题]]` 双向关联；
 - 目录级引用/双链图：点击原始资料/Wiki 目录时用 ECharts 展示节点与关系，不作为单独一级导航；脑图、流程图只在文件详情内部；
 
 知识库独立于项目，按多个知识库管理；每个知识库存放在 `CHAT_DATA_HOME/knowledge/bases/<knowledge_base_id>/` 下：`raw/manifest.json`、`raw/files/` 和 `wiki/*.md`。Wiki 是 Markdown 文件并带 frontmatter，图谱不单独持久化，始终由 Wiki 与 raw 资料派生。
 接口前缀为 `/api/chatdata/knowledge`；知识库列表/创建接口为 `/knowledge/bases`，其余接口必须带 `knowledge_base_id`，前端 API 客户端在 `api/knowledge.ts`。
+
+## 按类型抽取 adapter（knowledge_source_adapters.py）
+
+LLM 之前先做确定性抽取，结构不交给模型猜：
+
+- `.sql` → `sqlglot`：表、列、类型、主键/复合主键、外键（含 `ALTER TABLE ADD CONSTRAINT`）、注释、默认值；结果 `kind=sql_schema`
+- 代码 → `tree-sitter` AST：定义（函数/类/方法）、导入、调用频率；支持 py/js/ts/go/java/rust/c/cpp/c#/ruby/php/swift/scala/bash/powershell/kotlin/lua（`.vue/.r/.dart` 无 grammar 时回退文本）
+- `.csv` → 列画像：推断类型、空值率、样例、前 5 行；`.xlsx` → 每个 sheet 的列画像；结果 `kind=tabular_profile / spreadsheet_profile`
+- 其它（PDF/Office/图片/文本）走原 `extract_source_evidence` 通用路径
+- 抽取结果同时写入 `raw/extracted/<raw_id>.json` 结构化 sidecar（adapter、structured、notes），删除 raw 时清理
+- 原文 `quote_text` 单独保留，SQL/代码/CSV 的引文仍按原文做 substring 校验
+- SQL/代码/CSV adapter 失败会回退原通用抽取并产生 warnings；任何 adapter 都不能改变 raw 原文件
 
 ## LLM Wiki 第一版编译
 
@@ -87,6 +99,7 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
 - Wiki frontmatter 新增 `view_type`：`knowledge`（默认）/ `flow` / `mindmap`；编辑表单的「图谱类型」可改，随 Wiki 保存提交
 - **节点详情是双栏笔记**：左侧始终显示 Wiki 正文 / raw 文本，右侧显示当前视图（可独立滚动）；
   不再用图谱/文本 tab 切换。推荐视图按 `view_type` 兜底，已生成的多视图在右栏顶部切换：
+- Wiki 引用了 raw 时，右栏顶部增加 **「视图 | 原文」Tab**：原文按 `source_ids` 显示 raw 预览（PDF/Office/图片/文本），多个 source 用下拉切换；无 source 时不显示 Tab
   - `flow` → 本页 step 节点之间的 next/condition/approval 流程图（按 `wiki_id` 过滤，不再显示全局 2 跳）
   - `mindmap` → 当前 Wiki 正文 H1–H6 标题大纲生成的页内脑图（忽略代码块中的 #）
   - `knowledge` / 未设置 → 当前节点 2 跳知识关系图

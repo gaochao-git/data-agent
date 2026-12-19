@@ -4,7 +4,8 @@ import { nextTick } from 'vue'
 import KnowledgeManagementPanel from '../knowledge/KnowledgeManagementPanel.vue'
 import KnowledgeGraphDirectory from '../knowledge/KnowledgeGraphDirectory.vue'
 import KnowledgeNodeDetail from '../knowledge/KnowledgeNodeDetail.vue'
-import { compileKnowledgeWiki, extractKnowledgeFlowRelations, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawOfficePreview, listKnowledgeBases, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
+import KnowledgeRawPreview from '../knowledge/KnowledgeRawPreview.vue'
+import { compileKnowledgeWiki, extractKnowledgeFlowRelations, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawFile, getKnowledgeRawOfficePreview, listKnowledgeBases, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
 
 const contextMenuItem = (label: string): HTMLButtonElement => {
   const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="knowledge-context-menu"] button'))
@@ -718,6 +719,32 @@ describe('KnowledgeManagementPanel all-base expand', () => {
 })
 
 
+describe('KnowledgeRawPreview PDF sidebar', () => {
+  it('PDF 预览 iframe 默认折叠侧边栏', async () => {
+    const raw = {
+      id: 'raw-pdf-sidebar-1', title: '法规.pdf', source_type: 'pdf', source_url: '', content: '',
+      content_hash: 'p', created_at: '', filename: '法规.pdf', source_path: '法规.pdf', file_size: 100, mime_type: 'application/pdf',
+    }
+    vi.mocked(getKnowledgeRawFile).mockResolvedValueOnce({ size: 100, type: 'application/pdf', text: async () => '' } as never)
+    const createObjectURL = vi.fn(() => 'blob:mock-pdf')
+    const originalCreate = URL.createObjectURL
+    const originalRevoke = URL.revokeObjectURL
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = vi.fn()
+    try {
+      const wrapper = mount(KnowledgeRawPreview, { props: { raw, knowledgeBaseId: 'kb-aaaaaaaaaaaa' } })
+      await flushPromises()
+      const frame = wrapper.find('iframe[title="原始资料 PDF 预览"]')
+      expect(frame.exists()).toBe(true)
+      expect(frame.attributes('src')).toBe('blob:mock-pdf#navpanes=0&pagemode=none')
+      wrapper.unmount()
+    } finally {
+      URL.createObjectURL = originalCreate
+      URL.revokeObjectURL = originalRevoke
+    }
+  })
+})
+
 describe('KnowledgeManagementPanel upload hidden filtering', () => {
   it('目录上传跳过隐藏目录/文件、压缩包和缓存构建垃圾，只上传普通文件', async () => {
     vi.mocked(uploadKnowledgeRaw).mockResolvedValue({
@@ -915,6 +942,60 @@ describe('KnowledgeManagementPanel raw graph node', () => {
     expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="knowledge-raw-detail"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="knowledge-raw-text"]').text()).toContain('图片资料原文')
+    wrapper.unmount()
+  })
+})
+
+describe('KnowledgeManagementPanel wiki source preview tab', () => {
+  it('Wiki 右栏支持 视图/原文 切换，并按 source_ids 显示和切换原始资料', async () => {
+    const sourceOne = {
+      id: 'raw-source-pane-1', title: '制度原文.txt', source_type: 'txt', source_url: '', content: '第一份原文',
+      content_hash: 's1', created_at: '2026-01-01T00:00:00+00:00', filename: '制度原文.txt',
+      source_path: 'docs/制度原文.txt', file_size: 12, mime_type: 'text/plain',
+    }
+    const sourceTwo = { ...sourceOne, id: 'raw-source-pane-2', title: '补充原文.txt', content: '第二份原文', filename: '补充原文.txt' }
+    const wiki = {
+      id: 'wiki-source-pane-1', title: '制度解读', content: '## 解读\n\nWiki 正文。', source_ids: [sourceOne.id, sourceTwo.id],
+      status: 'draft' as const, created_at: '', updated_at: '', group: '知识文档', origin: 'llm_wiki' as const, wiki_type: 'document',
+    }
+    getKnowledgeState.mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: {
+        ...state, raw: [sourceOne, sourceTwo], wiki: [wiki],
+        graph: {
+          nodes: [
+            { id: 'wiki:wiki-source-pane-1', label: '制度解读', type: 'wiki' as const, status: 'draft' as const, degree: 2 },
+            { id: 'raw:raw-source-pane-1', label: '制度原文.txt', type: 'raw' as const, degree: 1 },
+            { id: 'raw:raw-source-pane-2', label: '补充原文.txt', type: 'raw' as const, degree: 1 },
+          ],
+          edges: [
+            { id: 'cite:1', source: 'wiki:wiki-source-pane-1', target: 'raw:raw-source-pane-1', label: '引用', relation: 'cites' as const },
+            { id: 'cite:2', source: 'wiki:wiki-source-pane-1', target: 'raw:raw-source-pane-2', label: '引用', relation: 'cites' as const },
+          ],
+        },
+      },
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-source-pane-1')
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-view-source-tabs"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-view-source-pane"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="knowledge-view-tab-source"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-node-detail-views"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="knowledge-raw-text"]').text()).toContain('第一份原文')
+    const sourceSelect = wrapper.find('[data-testid="knowledge-view-source-select"]')
+    expect(sourceSelect.exists()).toBe(true)
+    await sourceSelect.setValue('raw-source-pane-2')
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-raw-text"]').text()).toContain('第二份原文')
+
+    await wrapper.find('[data-testid="knowledge-view-tab-view"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-node-detail-views"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-view-source-pane"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

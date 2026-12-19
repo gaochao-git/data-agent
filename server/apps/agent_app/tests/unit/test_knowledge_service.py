@@ -564,6 +564,16 @@ async def test_compile_raw_to_llm_wiki_disambiguates_duplicate_file_stem(tmp_pat
     assert result["created"] == 1
 
 
+def test_source_prompt_preserves_long_source_details() -> None:
+    from apps.agent_app.agent_admin.services import knowledge_wiki_compiler
+
+    evidence = knowledge_wiki_compiler.SourceEvidence(text="第一条 法规正文。" * 500, kind="document")
+    prompt = knowledge_wiki_compiler._source_prompt({"title": "法规.pdf"}, evidence, [])
+    assert "1200 字以内" not in prompt
+    assert "不要压缩成摘要" in prompt
+    assert "12000 字" in prompt
+
+
 @pytest.mark.asyncio
 async def test_extract_source_evidence_handles_image_and_rejects_video(tmp_path) -> None:
     from PIL import Image

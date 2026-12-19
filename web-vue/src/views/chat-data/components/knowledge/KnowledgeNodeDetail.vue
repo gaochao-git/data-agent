@@ -23,6 +23,8 @@ const props = defineProps({
   views: { type: Array as PropType<KnowledgeViewRecord[]>, default: () => [] },
   activeViewId: { type: String, default: '' },
   generatingView: { type: Boolean, default: false },
+  sourceRaws: { type: Array as PropType<KnowledgeRawItem[]>, default: () => [] },
+  knowledgeBaseId: { type: String, default: '' },
 })
 
 const emit = defineEmits(['close', 'select-node', 'open-full', 'extract-flow', 'update:activeViewId', 'generate-view'])
@@ -94,6 +96,8 @@ const kindLabel = computed(() => {
         :graph-node-count="graphNodeCount"
         :graph-edge-count="graphEdgeCount"
         :flow-loading="flowLoading"
+        :source-raws="sourceRaws"
+        :knowledge-base-id="knowledgeBaseId"
         @update:active-view-id="emit('update:activeViewId', $event)"
         @generate-view="emit('generate-view', $event)"
         @extract-flow="emit('extract-flow')"

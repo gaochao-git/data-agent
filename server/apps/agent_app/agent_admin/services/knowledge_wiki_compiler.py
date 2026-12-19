@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -28,9 +29,11 @@ from utils import model_runtime
 from utils.llm_json import JSONParseError, parse_llm_json
 from utils.logger import get_logger
 
+from .knowledge_source_adapters import AdapterResult, extract_with_adapter
+
 logger = get_logger(__name__)
 
-MAX_SOURCE_CHARS = 24000
+MAX_SOURCE_CHARS = 48000
 MAX_QUOTE_CHARS = 500
 
 CODE_EXTENSIONS = {
@@ -111,6 +114,9 @@ class SourceEvidence:
     image_data_url: str = ""
     notes: list[str] = field(default_factory=list)
     can_verify_quotes: bool = True
+    quote_text: str = ""
+    structured: dict[str, Any] = field(default_factory=dict)
+    adapter: str = ""
 
 
 @dataclass
@@ -174,6 +180,21 @@ async def extract_source_evidence(path: Path) -> SourceEvidence:
         return SourceEvidence(kind="image", image_data_url=_image_data_url(path), can_verify_quotes=False)
     if suffix in LEGACY_OFFICE_EXTENSIONS:
         raise WikiCompileError("旧版 Office 格式暂不支持，请另存为 docx、pptx 或 xlsx 后再编译")
+    fallback_notes: list[str] = []
+    if suffix in (".sql", ".csv", ".xlsx") or suffix in CODE_EXTENSIONS:
+        try:
+            adapter_result = await asyncio.to_thread(extract_with_adapter, path, suffix)
+        except Exception as exc:  # noqa: BLE001 - 专用抽取失败回退通用文本解析
+            logger.warning(
+                "知识源专用抽取失败，回退通用抽取: path=%s suffix=%s error=%s",
+                path.name,
+                suffix,
+                exc,
+            )
+            adapter_result = None
+            fallback_notes.append("专用抽取失败，已回退通用文本抽取")
+        if adapter_result is not None:
+            return _evidence_from_adapter(adapter_result, path)
     if suffix in SUPPORTED_DOCUMENT_EXTENSIONS:
         try:
             text = await parse_uploaded_file_to_markdown(path)
@@ -184,13 +205,26 @@ async def extract_source_evidence(path: Path) -> SourceEvidence:
             return SourceEvidence(
                 text=_clip_text(text),
                 kind="document",
-                notes=["PDF 无文本层，已用视觉转写；引用定位需人工复核"],
+                notes=["PDF 无文本层，已用视觉转写；引用定位需人工复核", *fallback_notes],
                 can_verify_quotes=False,
             )
-        return SourceEvidence(text=_clip_text(text), kind="document")
+        return SourceEvidence(text=_clip_text(text), kind="document", notes=fallback_notes)
     if suffix in SUPPORTED_TEXT_EXTENSIONS:
-        return SourceEvidence(text=_clip_text(_decode_text_bytes(path.read_bytes())), kind="text")
+        return SourceEvidence(text=_clip_text(_decode_text_bytes(path.read_bytes())), kind="text", notes=fallback_notes)
     raise WikiCompileError(f"第一版暂不支持此文件类型: {suffix or '无扩展名'}")
+
+
+def _evidence_from_adapter(result: AdapterResult, path: Path) -> SourceEvidence:
+    quote_text = _decode_text_bytes(path.read_bytes()) if result.can_verify_quotes else ""
+    return SourceEvidence(
+        text=_clip_text(result.text),
+        kind=result.kind,
+        notes=list(result.notes),
+        can_verify_quotes=result.can_verify_quotes,
+        quote_text=quote_text,
+        structured=result.structured,
+        adapter=result.adapter,
+    )
 
 
 def _source_prompt(raw: dict[str, Any], evidence: SourceEvidence, existing_titles: list[str]) -> str:
@@ -213,7 +247,7 @@ def _source_prompt(raw: dict[str, Any], evidence: SourceEvidence, existing_title
 {{
   "document": {{
     "summary": "不超过 160 字的中文摘要",
-    "content": "Markdown 正文，不使用一级标题",
+    "content": "Markdown 正文，不使用一级标题，尽量完整保留原文信息",
     "evidence": ["逐字摘自资料原文的短句"],
     "warnings": ["无法确认或资料缺失的点"]
   }}
@@ -226,7 +260,7 @@ def _source_prompt(raw: dict[str, Any], evidence: SourceEvidence, existing_title
    JSON 字符串里的 ASCII 双引号必须写成转义形式 \"；正文优先使用中文引号“”。
 4. 正文可以使用 [[已有 Wiki 标题]] 建立内部链接；不要链接不存在的标题。
 5. 保留原文的主要章节结构；表格结构请保留列名、类型、主键/外键、约束；代码请说明作用、输入输出与依赖，不要逐行抄代码。
-6. content 不要写与资料名称相同的一级标题；正文控制在 1200 字以内。"""
+6. content 不要写与资料名称相同的一级标题。正文要完整保留资料的实质信息：章节/条款编号、条件、例外、数字、日期、人名、表格和关键细节不要省略或自行合并，不要压缩成摘要；源资料较长时应写长文，单篇不超过 12000 字，确实无法放入的内容写到 warnings。"""
 
 
 def _repair_unescaped_json_quotes(text: str) -> str:
@@ -376,7 +410,7 @@ def _valid_quotes(quotes: Any, evidence: SourceEvidence) -> list[str]:
     if not isinstance(quotes, list):
         return []
     result: list[str] = []
-    source = _normalize_quote(evidence.text)
+    source = _normalize_quote(evidence.quote_text or evidence.text)
     for quote in quotes:
         text = str(quote or "").strip()[:MAX_QUOTE_CHARS]
         if len(text) < 4:
@@ -463,6 +497,16 @@ async def compile_raw_to_pages(
     ]
     if compiled_for_raw:
         raise WikiCompileError("该资料已有 LLM Wiki 编译稿，第一版暂不支持覆盖，请先删除旧的编译稿")
+    if evidence.adapter:
+        service.save_raw_extraction(
+            raw_id,
+            {
+                "adapter": evidence.adapter,
+                "kind": evidence.kind,
+                "notes": evidence.notes,
+                "structured": evidence.structured,
+            },
+        )
     existing_titles = [str(item.get("title") or "") for item in existing]
     plan = await _invoke_compiler_llm(raw, evidence, existing_titles)
     pages = _build_pages(plan, raw, evidence)
@@ -498,6 +542,7 @@ async def compile_raw_to_pages(
         "created": len(created),
         "skipped": skipped,
         "warnings": [*evidence.notes, *plan_warnings],
+        "adapter": evidence.adapter,
         "pages": [{"id": item["id"], "title": item["title"]} for item in created],
         "state": service.get_state(),
     }

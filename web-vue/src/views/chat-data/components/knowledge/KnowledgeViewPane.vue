@@ -2,8 +2,9 @@
 /** 文件详情右侧的视图区：多视图切换、AI 生成与图表。 */
 import { computed, ref, watch, type PropType } from 'vue'
 import type { EChartsOption } from 'echarts'
-import type { KnowledgeGraphEdge, KnowledgeGraphNode, KnowledgeViewRecord } from '../../types/knowledge'
+import type { KnowledgeGraphEdge, KnowledgeGraphNode, KnowledgeRawItem, KnowledgeViewRecord } from '../../types/knowledge'
 import KnowledgeGraphCanvas from './KnowledgeGraphCanvas.vue'
+import KnowledgeRawPreview from './KnowledgeRawPreview.vue'
 import { KNOWLEDGE_VIEW_KIND_LABELS } from './knowledgeViewOption'
 
 const props = defineProps({
@@ -19,6 +20,8 @@ const props = defineProps({
   graphNodeCount: { type: Number, default: 0 },
   graphEdgeCount: { type: Number, default: 0 },
   flowLoading: { type: Boolean, default: false },
+  sourceRaws: { type: Array as PropType<KnowledgeRawItem[]>, default: () => [] },
+  knowledgeBaseId: { type: String, default: '' },
 })
 
 const emit = defineEmits(['select-node', 'extract-flow', 'update:activeViewId', 'generate-view'])
@@ -61,10 +64,31 @@ watch(() => props.views.length, count => {
   }
 })
 watch(() => props.activeViewId, () => { erTableId.value = '' })
+
+const rightTab = ref<'view' | 'source'>('view')
+const sourceId = ref('')
+const activeSource = computed(() => props.sourceRaws.find(raw => raw.id === sourceId.value) || props.sourceRaws[0] || null)
+const selectedSourceId = computed({
+  get: () => activeSource.value?.id || '',
+  set: (id: string) => { sourceId.value = id },
+})
+watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
+  sourceId.value = ''
+  rightTab.value = 'view'
+})
 </script>
 
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="knowledge-view-pane">
+    <div v-if="sourceRaws.length" class="flex shrink-0 items-center gap-1 border-b border-slate-100 px-4 py-1.5 text-[11px]" data-testid="knowledge-view-source-tabs">
+      <button type="button" class="rounded-md px-2 py-0.5 font-medium" :class="rightTab !== 'source' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="rightTab !== 'source'" data-testid="knowledge-view-tab-view" @click="rightTab = 'view'">视图</button>
+      <button type="button" class="rounded-md px-2 py-0.5 font-medium" :class="rightTab === 'source' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="rightTab === 'source'" data-testid="knowledge-view-tab-source" @click="rightTab = 'source'">原文</button>
+      <select v-if="rightTab === 'source' && sourceRaws.length > 1" v-model="selectedSourceId" class="ml-auto min-w-0 max-w-[240px] rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] text-slate-600 outline-none" data-testid="knowledge-view-source-select">
+        <option v-for="source in sourceRaws" :key="source.id" :value="source.id">{{ source.title }}</option>
+      </select>
+      <span v-else-if="rightTab === 'source' && activeSource" class="ml-auto min-w-0 truncate text-[10px] text-slate-400" :title="activeSource.source_path || activeSource.title">{{ activeSource.title }}</span>
+    </div>
+    <template v-if="rightTab !== 'source'">
     <div v-if="showViews" class="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-100 px-4 py-1.5 text-[10px]" data-testid="knowledge-node-detail-views">
       <span class="mr-1 text-slate-400">视图</span>
       <button v-if="viewType !== 'knowledge'" type="button" class="rounded-md px-2 py-0.5" :class="!activeViewId ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="!activeViewId" data-testid="knowledge-node-detail-view-recommended" @click="emit('update:activeViewId', '')">推荐 · {{ baseViewTypeLabel }}</button>
@@ -120,6 +144,13 @@ watch(() => props.activeViewId, () => { erTableId.value = '' })
         </table>
         <div v-else class="text-[11px] text-[#9a846b]">该表暂无字段信息</div>
       </div>
+    </div>
+    </template>
+    <div v-else class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="knowledge-view-source-pane">
+      <div v-if="activeSource" class="min-h-0 flex-1 overflow-auto p-4">
+        <KnowledgeRawPreview :raw="activeSource" :knowledge-base-id="knowledgeBaseId" />
+      </div>
+      <div v-else class="flex min-h-[320px] flex-1 items-center justify-center text-[12px] text-slate-400">该 Wiki 还没有引用 raw 原文</div>
     </div>
   </div>
 </template>
