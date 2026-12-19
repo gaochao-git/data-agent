@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 
 import pytest
 
@@ -369,7 +370,9 @@ def test_generate_wiki_reports_stage_progress(tmp_path, monkeypatch) -> None:
     service.generate_wiki()
     assert "抽取" in seen[0][1]
     assert "生成 Wiki" in seen[1][1]
-    assert service.generation_progress()["status"] == "completed"
+    progress = service.generation_progress()
+    assert progress["status"] == "completed"
+    assert "正在抽取知识" in progress["logs"]
 
     def fail_run_graphify(args):
         raise KnowledgeStoreError("boom")
@@ -378,3 +381,79 @@ def test_generate_wiki_reports_stage_progress(tmp_path, monkeypatch) -> None:
     with pytest.raises(KnowledgeStoreError):
         service.generate_wiki()
     assert service.generation_progress()["status"] == "failed"
+
+
+def test_concept_graph_payload_cleans_links_degrees_and_truncates(monkeypatch) -> None:
+    payload = knowledge_service._concept_graph_payload(
+        {
+            "nodes": [
+                {
+                    "id": "n1",
+                    "label": "概念 A",
+                    "file_type": "document",
+                    "community_name": "主题一",
+                    "source_file": "a.md",
+                },
+                {
+                    "id": "n2",
+                    "label": "概念 B",
+                    "file_type": "concept",
+                    "community_name": "主题一",
+                    "source_file": "b.md",
+                },
+                {"id": "n3", "label": "孤立", "file_type": "image"},
+            ],
+            "links": [
+                {"source": "n1", "target": "n2", "relation": "cites", "confidence": "EXTRACTED", "confidence_score": 1},
+                {"source": "n1", "target": "missing", "relation": "references", "confidence": "INFERRED"},
+                {
+                    "source": "n2",
+                    "target": "n1",
+                    "relation": "semantically_similar_to",
+                    "confidence": "AMBIGUOUS",
+                    "confidence_score": 0.4,
+                },
+            ],
+        }
+    )
+    assert payload["available"] is True
+    assert payload["stats"]["node_count"] == 3 and payload["stats"]["edge_count"] == 2
+    assert {node["id"]: node["degree"] for node in payload["nodes"]} == {"n1": 2, "n2": 2, "n3": 0}
+    assert payload["edges"][0]["confidence"] == "EXTRACTED"
+
+    monkeypatch.setattr(knowledge_service, "CONCEPT_GRAPH_NODE_LIMIT", 2)
+    truncated = knowledge_service._concept_graph_payload(
+        {
+            "nodes": [{"id": "n1", "label": "概念 A"}, {"id": "n2", "label": "概念 B"}, {"id": "n3", "label": "孤立"}],
+            "links": [{"source": "n1", "target": "n2", "relation": "cites"}],
+        }
+    )
+    assert truncated["stats"]["truncated"] is True
+    assert truncated["stats"]["total_node_count"] == 3 and truncated["stats"]["node_count"] == 2
+    assert {node["id"] for node in truncated["nodes"]} == {"n1", "n2"}
+
+
+def test_graphify_concept_graph_is_unavailable_before_generation_and_available_after(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    assert service.graphify_concept_graph()["available"] is False
+    graph_dir = service.root / "graphify-out"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "graph.json").write_text(
+        json.dumps({"nodes": [{"id": "n1", "label": "概念 A"}], "links": []}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    payload = service.graphify_concept_graph()
+    assert payload["available"] is True and payload["nodes"][0]["label"] == "概念 A"
+
+
+def test_run_graphify_streams_stdout_and_stderr_to_generation_log(tmp_path, monkeypatch) -> None:
+    service, _ = _service(tmp_path, monkeypatch)
+    script = tmp_path / "fake-graphify"
+    script.write_text("#!/bin/sh\necho 'stdout line'\necho 'stderr line' >&2\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("GRAPHIFY_CLI", str(script))
+    service._reset_generation_log()
+    service._run_graphify(["extract"])
+    logs = service.generation_progress()["logs"]
+    assert "stdout line" in logs
+    assert "stderr line" in logs

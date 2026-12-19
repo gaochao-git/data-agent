@@ -83,4 +83,41 @@ export interface KnowledgeGenerationProgress {
   status: string
   stage: string
   updated_at?: string
+  logs?: string
+}
+
+
+export interface KnowledgeConceptGraphNode {
+  id: string
+  label: string
+  type: string
+  community: string
+  source_file: string
+  source_location: string
+  degree: number
+}
+
+export interface KnowledgeConceptGraphEdge {
+  source: string
+  target: string
+  relation: string
+  confidence: string
+  confidence_score: number
+  source_file: string
+}
+
+export interface KnowledgeConceptGraphStats {
+  node_count: number
+  edge_count: number
+  community_count: number
+  truncated: boolean
+  total_node_count: number
+  total_edge_count: number
+}
+
+export interface KnowledgeConceptGraph {
+  available: boolean
+  nodes: KnowledgeConceptGraphNode[]
+  edges: KnowledgeConceptGraphEdge[]
+  stats: KnowledgeConceptGraphStats
 }

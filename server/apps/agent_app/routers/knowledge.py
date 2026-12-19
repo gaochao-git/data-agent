@@ -130,6 +130,14 @@ def _error(exc: Exception, action: str) -> JSONResponse:
     raise exc
 
 
+@router.get("/knowledge/concept-graph")
+async def get_knowledge_concept_graph(knowledge_base_id: str = Query(...)) -> JSONResponse:
+    try:
+        return business_response(data=_service(knowledge_base_id).graphify_concept_graph(), msg="获取概念图成功")
+    except Exception as exc:
+        return _error(exc, "读取概念图")
+
+
 @router.get("/knowledge/generation-status")
 async def get_knowledge_generation_status(knowledge_base_id: str = Query(...)) -> JSONResponse:
     try:

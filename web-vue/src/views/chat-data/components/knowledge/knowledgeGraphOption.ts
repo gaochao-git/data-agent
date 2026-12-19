@@ -18,9 +18,10 @@ const graphLabel = (params: unknown): string => {
 }
 
 const graphTooltip = (params: unknown): string => {
-  const item = (Array.isArray(params) ? params[0] : params) as GraphTooltipData | undefined
-  if (!item) return ''
-  if (item.dataType === 'edge') return String(item.name || '')
+  const param = (Array.isArray(params) ? params[0] : params) as (GraphTooltipData & { data?: GraphTooltipData }) | undefined
+  if (!param) return ''
+  const item = param.data ?? param
+  if (param.dataType === 'edge') return String(item.name || '')
   const typeName = item.nodeType === 'wiki' ? 'Wiki 词条' : '原始资料'
   return `${item.displayName || item.name || ''}<br/>${typeName} · 连接 ${item.degree ?? 0}`
 }

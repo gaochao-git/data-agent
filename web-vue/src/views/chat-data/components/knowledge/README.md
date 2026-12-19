@@ -36,9 +36,17 @@ Wiki 区域的“从 raw 生成 Wiki”会调用 `POST /api/chatdata/knowledge/w
 ## 目录级知识图谱
 
 点击「原始资料」或「Wiki 知识」目录（不选具体文件/词条）时，右侧使用 ECharts 力导向图展示当前知识库的
-节点和关系；Wiki 词条、原始资料分色，已审核 Wiki 带边框，支持拖动画布、滚轮缩放、节点提示，点击节点可进入
-对应原文或 Wiki 详情。无数据时由 `KnowledgeGraphDirectory` 显示空态。实现位于
-`knowledgeGraphOption.ts`、`KnowledgeGraphCanvas.vue`、`KnowledgeGraphDirectory.vue`。
+节点和关系。目录图卡顶部可在「引用/双链」与「Graphify 概念图」两个视图之间切换：
+
+- 引用/双链：Wiki 词条、原始资料分色，已审核 Wiki 带边框；点击节点可进入对应原文或 Wiki 详情。
+  数据来自 `state.graph`，由 `source_ids` 引用和 Wiki 双链实时派生。
+- Graphify 概念图：按需调用 `GET /knowledge/concept-graph?knowledge_base_id=...`，读取
+  `graphify-out/graph.json` 的 `nodes` / `links`（不使用 Graphify 自带的 graph.html），按
+  `file_type` 分类着色，节点大小按 degree，悬停展示 community/来源文件，关系标注 relation 与
+  confidence。超过 2000 节点时按连接度截断并标注。该接口只读，不触发 Graphify。
+
+无数据时由 `KnowledgeGraphDirectory` 显示空态。实现位于 `knowledgeGraphOption.ts`、
+`knowledgeConceptGraphOption.ts`、`KnowledgeGraphCanvas.vue`、`KnowledgeGraphDirectory.vue`。
 
 ## Wiki 双链
 

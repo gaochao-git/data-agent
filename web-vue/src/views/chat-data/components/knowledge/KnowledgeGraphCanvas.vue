@@ -2,12 +2,15 @@
 /** 知识图谱的 ECharts 渲染画布，只负责绘制、视口适配和节点点击。 */
 import { nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 import * as echarts from 'echarts'
+import type { EChartsOption } from 'echarts'
 import type { KnowledgeGraphEdge, KnowledgeGraphNode } from '../../types/knowledge'
 import { buildKnowledgeGraphOption } from './knowledgeGraphOption'
 
 const props = defineProps({
   nodes: { type: Array as PropType<KnowledgeGraphNode[]>, default: () => [] },
   edges: { type: Array as PropType<KnowledgeGraphEdge[]>, default: () => [] },
+  option: { type: Object as PropType<EChartsOption>, default: undefined },
+  selectable: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['select'])
@@ -19,7 +22,7 @@ const resizeChart = () => chart?.resize()
 
 const handleClick = (params: unknown) => {
   const event = params as { dataType?: string; data?: { name?: string } }
-  if (event.dataType === 'node' && event.data?.name) emit('select', event.data.name)
+  if (props.selectable && event.dataType === 'node' && event.data?.name) emit('select', event.data.name)
 }
 
 const observeContainer = (container: HTMLElement) => {
@@ -39,7 +42,7 @@ const renderChart = () => {
     chart.on('click', handleClick)
     observeContainer(container)
   }
-  chart.setOption(buildKnowledgeGraphOption(props.nodes, props.edges), true)
+  chart.setOption(props.option ?? buildKnowledgeGraphOption(props.nodes, props.edges), true)
 }
 
 const disposeChart = () => {
@@ -50,7 +53,7 @@ const disposeChart = () => {
   chart = null
 }
 
-watch(() => [props.nodes, props.edges], renderChart, { deep: true })
+watch(() => [props.option, props.nodes, props.edges], renderChart, { deep: true })
 
 onMounted(() => {
   void nextTick(renderChart)

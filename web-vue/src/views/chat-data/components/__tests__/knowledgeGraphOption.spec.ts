@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildKnowledgeGraphOption } from '../knowledge/knowledgeGraphOption'
-import type { KnowledgeGraphEdge, KnowledgeGraphNode } from '../../types/knowledge'
+import { buildKnowledgeConceptGraphOption } from '../knowledge/knowledgeConceptGraphOption'
+import type { KnowledgeConceptGraphEdge, KnowledgeConceptGraphNode, KnowledgeGraphEdge, KnowledgeGraphNode } from '../../types/knowledge'
 
 const nodes: KnowledgeGraphNode[] = [
   { id: 'wiki:概念一', label: '概念一', type: 'wiki', status: 'reviewed', degree: 3 },
@@ -32,6 +33,9 @@ describe('buildKnowledgeGraphOption', () => {
     expect(categories.map(item => item.name)).toEqual(['Wiki 词条', '原始资料'])
     expect(series.roam).toBe(true)
     expect(series.draggable).toBe(true)
+    const tooltip = option.tooltip as { formatter: (params: unknown) => string }
+    expect(tooltip.formatter({ dataType: 'node', data: data[0] })).toContain('Wiki 词条')
+    expect(tooltip.formatter({ dataType: 'edge', data: links[0] })).toContain('引用')
   })
 
   it('没有节点时返回空 option 并过滤断边', () => {
@@ -39,5 +43,32 @@ describe('buildKnowledgeGraphOption', () => {
     const option = buildKnowledgeGraphOption(nodes, [edges[2]!])
     const series = (option.series as Array<Record<string, unknown>>)[0]!
     expect(series.links).toEqual([])
+  })
+})
+
+
+const conceptNodes: KnowledgeConceptGraphNode[] = [
+  { id: 'a', label: '概念 A', type: 'document', community: '主题', source_file: 'a.md', source_location: 'L1', degree: 1 },
+  { id: 'b', label: '概念 B', type: 'concept', community: '主题', source_file: 'b.md', source_location: '', degree: 1 },
+]
+const conceptEdges: KnowledgeConceptGraphEdge[] = [
+  { source: 'a', target: 'b', relation: 'semantically_similar_to', confidence: 'AMBIGUOUS', confidence_score: 0.4, source_file: 'a.md' },
+  { source: 'a', target: 'missing', relation: 'references', confidence: 'EXTRACTED', confidence_score: 1, source_file: 'a.md' },
+]
+
+describe('buildKnowledgeConceptGraphOption', () => {
+  it('按实体类型分类、按置信度区分关系线，并生成实体/关系 tooltip', () => {
+    const option = buildKnowledgeConceptGraphOption(conceptNodes, conceptEdges)
+    const series = (option.series as Array<Record<string, unknown>>)[0]!
+    const data = series.data as Array<Record<string, unknown>>
+    const links = series.links as Array<Record<string, unknown>>
+    expect(data.map(item => item.category)).toEqual([0, 1])
+    expect((series.categories as Array<{ name: string }>).map(item => item.name)).toEqual(['文档', '概念'])
+    expect(links).toHaveLength(1)
+    expect(links[0]?.lineStyle).toMatchObject({ type: 'dashed', color: '#fbbf24' })
+    const tooltip = option.tooltip as { formatter: (params: unknown) => string }
+    expect(tooltip.formatter({ dataType: 'node', data: data[0] })).toContain('文档')
+    expect(tooltip.formatter({ dataType: 'edge', data: links[0] })).toContain('semantically_similar_to')
+    expect(buildKnowledgeConceptGraphOption([], conceptEdges)).toEqual({})
   })
 })

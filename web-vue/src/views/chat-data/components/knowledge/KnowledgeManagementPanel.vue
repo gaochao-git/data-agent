@@ -17,6 +17,7 @@ import {
   deleteKnowledgeWiki,
   deleteKnowledgeWikiGroup,
   generateKnowledgeWiki,
+  getKnowledgeConceptGraph,
   getKnowledgeGenerationProgress,
   getKnowledgeRawFile,
   getKnowledgeState,
@@ -28,7 +29,7 @@ import {
   uploadKnowledgeRaw,
   updateKnowledgeWiki,
 } from '../../api/knowledge'
-import type { KnowledgeBase, KnowledgeRawItem, KnowledgeState, KnowledgeWikiItem } from '../../types/knowledge'
+import type { KnowledgeBase, KnowledgeConceptGraph, KnowledgeRawItem, KnowledgeState, KnowledgeWikiItem } from '../../types/knowledge'
 import MarkdownFilePreview from '../conversation/MarkdownFilePreview.vue'
 import KnowledgeGraphDirectory from './KnowledgeGraphDirectory.vue'
 import { linkifyWikiMentions, parseWikiLinkHref } from '../../utils/wikiLinks'
@@ -85,6 +86,11 @@ const syncBaseCounts = (baseId: string, stateData: KnowledgeState) => {
   }
 }
 const loading = ref(false)
+const graphView = ref<'relations' | 'concept'>('relations')
+const conceptGraph = ref<KnowledgeConceptGraph | null>(null)
+const conceptGraphLoading = ref(false)
+const conceptGraphBaseId = ref('')
+let conceptGraphRequestId = 0
 const expandingAllKnowledgeTree = ref(false)
 const loadError = ref('')
 const activeItem = computed(() => sections.find(item => item.key === activeSection.value) || sections[0]!)
@@ -100,6 +106,8 @@ const savingWiki = ref(false)
 const generatingWiki = ref(false)
 const generatingSeconds = ref(0)
 const generatingStage = ref('')
+const generatingLogs = ref('')
+const generationLogOpen = ref(false)
 let generatingTimer: ReturnType<typeof setInterval> | undefined
 const selectedWikiId = ref('')
 const applyingWikiId = ref('')
@@ -364,6 +372,28 @@ const loadKnowledgeBases = async () => {
   }
 }
 
+const loadKnowledgeConceptGraph = async (baseId: string, force = false) => {
+  if (!baseId) return
+  if (!force && conceptGraphBaseId.value === baseId && conceptGraph.value) return
+  const requestId = ++conceptGraphRequestId
+  conceptGraphLoading.value = true
+  try {
+    const response = await getKnowledgeConceptGraph(baseId)
+    if (requestId !== conceptGraphRequestId || selectedKnowledgeBaseId.value !== baseId) return
+    if (response.status !== 'success') throw new Error(response.msg || '加载 Graphify 概念图失败')
+    conceptGraph.value = response.data
+    conceptGraphBaseId.value = baseId
+  } catch (error) {
+    if (requestId === conceptGraphRequestId) {
+      conceptGraph.value = null
+      conceptGraphBaseId.value = ''
+      ElMessage.error(error instanceof Error ? error.message : '加载 Graphify 概念图失败')
+    }
+  } finally {
+    if (requestId === conceptGraphRequestId) conceptGraphLoading.value = false
+  }
+}
+
 const loadState = async () => {
   if (!selectedKnowledgeBaseId.value) {
     state.value = EMPTY_STATE
@@ -508,10 +538,15 @@ const editWiki = (wiki: KnowledgeWikiItem) => {
   showWikiEditor.value = true
 }
 
+const handleGenerationLogToggle = (event: Event) => {
+  generationLogOpen.value = (event.target as HTMLDetailsElement).open
+}
+
 const refreshGenerationStage = async (baseId: string) => {
   try {
     const response = await getKnowledgeGenerationProgress(baseId)
     if (response.status !== 'success' || !generatingWiki.value) return
+    if (typeof response.data?.logs === 'string') generatingLogs.value = response.data.logs
     if (response.data?.status === 'running' && response.data.stage) generatingStage.value = response.data.stage
   } catch {
     // 进度轮询失败不打断正在进行的生成请求
@@ -524,6 +559,8 @@ const generateWiki = async () => {
   generatingWiki.value = true
   generatingSeconds.value = 0
   generatingStage.value = '正在准备输入'
+  generatingLogs.value = ''
+  generationLogOpen.value = true
   generatingTimer = setInterval(() => {
     generatingSeconds.value += 1
     void refreshGenerationStage(baseId)
@@ -535,6 +572,11 @@ const generateWiki = async () => {
     stateByBase.value = { ...stateByBase.value, [baseId]: response.data.state }
     if (selectedKnowledgeBaseId.value === baseId) state.value = response.data.state
     syncBaseCounts(baseId, response.data.state)
+    if (conceptGraphBaseId.value === baseId) {
+      conceptGraph.value = null
+      conceptGraphBaseId.value = ''
+      if (graphView.value === 'concept') void loadKnowledgeConceptGraph(baseId, true)
+    }
     const created = response.data.created ?? response.data.generated
     const updated = response.data.updated ?? 0
     const pendingCount = response.data.state.stats.pending_update_count ?? 0
@@ -933,6 +975,18 @@ const loadRawPreview = async (rawId: string) => {
     }
   }
 }
+
+watch(graphView, view => {
+  if (view === 'concept') void loadKnowledgeConceptGraph(selectedKnowledgeBaseId.value)
+})
+
+watch(selectedKnowledgeBaseId, baseId => {
+  conceptGraphRequestId += 1
+  conceptGraph.value = null
+  conceptGraphBaseId.value = ''
+  conceptGraphLoading.value = false
+  if (graphView.value === 'concept' && baseId) void loadKnowledgeConceptGraph(baseId)
+})
 
 watch(selectedRawId, rawId => { void loadRawPreview(rawId) })
 
@@ -1602,6 +1656,14 @@ onBeforeUnmount(() => {
             </template>
           </div>
 
+          <details v-if="generatingWiki || generatingLogs" :open="generationLogOpen" class="mt-2 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100" data-testid="knowledge-generation-logs" @toggle="handleGenerationLogToggle">
+            <summary class="flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800/70">
+              <span>Graphify 输出日志</span>
+              <span class="text-[10px] text-slate-400">{{ generatingWiki ? `${generatingStage || '生成中'} · ${generatingSeconds}s` : '已结束' }}</span>
+            </summary>
+            <pre class="max-h-40 overflow-auto whitespace-pre-wrap break-all border-t border-slate-700/70 px-3 py-2 font-mono text-[10px] leading-4 text-slate-300">{{ generatingLogs || '等待 Graphify 输出…' }}</pre>
+          </details>
+
           <div v-if="loadError" class="mt-4 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">
             <span>{{ loadError }}</span>
             <button type="button" class="shrink-0 text-[11px] underline hover:text-rose-900" :disabled="loading" @click="loadState">{{ loading ? '重试中…' : '重试' }}</button>
@@ -1662,7 +1724,7 @@ onBeforeUnmount(() => {
                   <div v-if="rawPreview.truncated" class="mt-1 text-[10px] text-amber-600">原文较大，仅显示前 512KB 内容。</div>
                 </div>
               </section>
-              <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" scope="原始资料" @select="openGraphNode">
+              <KnowledgeGraphDirectory v-else v-model:graphView="graphView" class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" :concept-graph="conceptGraph" :concept-loading="conceptGraphLoading" scope="原始资料" @select="openGraphNode">
                 <template #empty-action>
                   <div v-if="!state.raw.length" class="mt-3 flex flex-wrap items-center justify-center gap-2">
                     <button type="button" class="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-700 disabled:opacity-50" :disabled="uploadingRaw" :title="uploadingRaw ? '正在导入原始材料' : '支持一次选择多个文件'" data-testid="knowledge-import-raw" @click="chooseRawFile">{{ uploadingRaw ? '上传中…' : '导入文件' }}</button>
@@ -1723,7 +1785,7 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </template>
-                <KnowledgeGraphDirectory v-else class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" scope="Wiki 知识" @select="openGraphNode" />
+                <KnowledgeGraphDirectory v-else v-model:graphView="graphView" class="min-h-0 flex-1" :nodes="state.graph.nodes" :edges="state.graph.edges" :concept-graph="conceptGraph" :concept-loading="conceptGraphLoading" scope="Wiki 知识" @select="openGraphNode" />
               </section>
             </div>
           </template>

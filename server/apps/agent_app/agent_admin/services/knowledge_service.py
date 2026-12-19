@@ -19,9 +19,13 @@ from urllib.parse import unquote
 
 import yaml
 
+from utils.logger import get_logger
+
 WIKI_LINK_PATTERN = re.compile(r"\[\[([^\[\]|]+)(?:\|[^\]]+)?\]\]")
 MARKDOWN_WIKI_LINK_PATTERN = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 WIKI_STATUSES = ("draft", "reviewed")
+
+logger = get_logger(__name__)
 
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
@@ -201,6 +205,107 @@ def build_knowledge_graph(raw: list[dict[str, Any]], wiki: list[dict[str, Any]])
     for node in nodes:
         node["degree"] = degree.get(node["id"], 0)
     return {"nodes": nodes, "edges": edges}
+
+
+CONCEPT_GRAPH_NODE_LIMIT = 2000
+
+
+def _empty_concept_graph(available: bool = False) -> dict[str, Any]:
+    return {
+        "available": available,
+        "nodes": [],
+        "edges": [],
+        "stats": {
+            "node_count": 0,
+            "edge_count": 0,
+            "community_count": 0,
+            "truncated": False,
+            "total_node_count": 0,
+            "total_edge_count": 0,
+        },
+    }
+
+
+def _concept_graph_payload(data: Any) -> dict[str, Any]:
+    """把 Graphify 的 graph.json 裁成前端 ECharts 需要的实体/关系子集。"""
+    if not isinstance(data, dict):
+        return _empty_concept_graph()
+    raw_nodes_value = data.get("nodes")
+    raw_nodes: list[Any] = raw_nodes_value if isinstance(raw_nodes_value, list) else []
+    raw_links_value = data.get("links")
+    raw_links: list[Any] = raw_links_value if isinstance(raw_links_value, list) else []
+    edges_value = data.get("edges")
+    if not raw_links and isinstance(edges_value, list):
+        raw_links = edges_value
+    nodes: dict[str, dict[str, Any]] = {}
+    for raw in raw_nodes:
+        if not isinstance(raw, dict):
+            continue
+        node_id = str(raw.get("id") or "").strip()
+        if not node_id:
+            continue
+        community = raw.get("community_name") or raw.get("community") or ""
+        nodes[node_id] = {
+            "id": node_id,
+            "label": str(raw.get("label") or node_id),
+            "type": str(raw.get("file_type") or "concept"),
+            "community": str(community),
+            "source_file": str(raw.get("source_file") or ""),
+            "source_location": str(raw.get("source_location") or ""),
+            "degree": 0,
+        }
+    edges: list[dict[str, Any]] = []
+    for raw in raw_links:
+        if not isinstance(raw, dict):
+            continue
+        source, target = str(raw.get("source") or ""), str(raw.get("target") or "")
+        if source not in nodes or target not in nodes:
+            continue
+        score = raw.get("confidence_score")
+        try:
+            confidence_score = float(score) if score is not None else 1.0
+        except (TypeError, ValueError):
+            confidence_score = 0.0
+        edges.append(
+            {
+                "source": source,
+                "target": target,
+                "relation": str(raw.get("relation") or "related"),
+                "confidence": str(raw.get("confidence") or ""),
+                "confidence_score": confidence_score,
+                "source_file": str(raw.get("source_file") or ""),
+            }
+        )
+        nodes[source]["degree"] += 1
+        nodes[target]["degree"] += 1
+    total_node_count, total_edge_count = len(nodes), len(edges)
+    truncated = total_node_count > CONCEPT_GRAPH_NODE_LIMIT
+    if truncated:
+        kept = sorted(nodes.values(), key=lambda node: (-node["degree"], node["label"], node["id"]))[
+            :CONCEPT_GRAPH_NODE_LIMIT
+        ]
+        kept_ids = {node["id"] for node in kept}
+        edges = [edge for edge in edges if edge["source"] in kept_ids and edge["target"] in kept_ids]
+        nodes = {node["id"]: node for node in kept}
+        for node in nodes.values():
+            node["degree"] = 0
+        for edge in edges:
+            nodes[edge["source"]]["degree"] += 1
+            nodes[edge["target"]]["degree"] += 1
+    community_count = len({node["community"] for node in nodes.values() if node["community"]})
+    return {
+        "available": True,
+        "nodes": list(nodes.values()),
+        "edges": edges,
+        "stats": {
+            "node_count": len(nodes),
+            "edge_count": len(edges),
+            "community_count": community_count,
+            "truncated": truncated,
+            "total_node_count": total_node_count,
+            "total_edge_count": total_edge_count,
+        },
+    }
 
 
 def _bases_root() -> Path:
@@ -419,6 +524,16 @@ class KnowledgeService:
             },
         }
 
+    def graphify_concept_graph(self) -> dict[str, Any]:
+        graph_path = self.root / "graphify-out" / "graph.json"
+        if not graph_path.is_file():
+            return _empty_concept_graph()
+        try:
+            data = json.loads(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return _empty_concept_graph()
+        return _concept_graph_payload(data)
+
     def get_state(self) -> dict[str, Any]:
         with self._lock():
             return self._state_unlocked()
@@ -607,9 +722,42 @@ class KnowledgeService:
         if os.environ.get("GRAPHIFY_API_KEY"):
             env["OPENAI_API_KEY"] = os.environ["GRAPHIFY_API_KEY"]
         env.setdefault("OPENAI_MODEL", os.environ.get("GRAPHIFY_MODEL", ""))
-        result = subprocess.run([cli, *args], cwd=str(self.root), env=env, text=True, capture_output=True, timeout=900)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout or "").strip()[-1200:]
+        env["PYTHONUNBUFFERED"] = "1"
+        process = subprocess.Popen(
+            [cli, *args],
+            cwd=str(self.root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=1,
+        )
+
+        def stream_output() -> None:
+            if process.stdout is None:
+                return
+            try:
+                for raw_line in process.stdout:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    logger.info("Graphify[%s] %s", self.root.name, line)
+                    self._append_generation_log(line)
+            except OSError as exc:
+                logger.warning("读取 Graphify 输出失败: %s", exc)
+
+        reader = threading.Thread(target=stream_output, name=f"graphify-log-{self.root.name}", daemon=True)
+        reader.start()
+        try:
+            returncode = process.wait(timeout=900)
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            process.wait()
+            raise KnowledgeStoreError("Graphify 执行超时（900 秒）") from exc
+        finally:
+            reader.join(timeout=2)
+        if returncode != 0:
+            detail = self._generation_log_tail(40)[-1200:]
             raise KnowledgeStoreError(f"Graphify 执行失败: {detail}")
 
     def _graphify_input_dir(self, temp_root: Path) -> Path:
@@ -668,20 +816,42 @@ class KnowledgeService:
     def _generation_progress_path(self) -> Path:
         return self.root / ".generation-progress.json"
 
+    def _generation_log_path(self) -> Path:
+        return self.root / ".generation-log.txt"
+
+    def _reset_generation_log(self) -> None:
+        self._generation_log_path().write_text("", encoding="utf-8")
+
+    def _append_generation_log(self, line: str) -> None:
+        text = line.replace("\r", "").strip()
+        if not text:
+            return
+        with self._generation_log_path().open("a", encoding="utf-8") as handle:
+            handle.write(text[:2000] + "\n")
+
+    def _generation_log_tail(self, max_lines: int = 120) -> str:
+        try:
+            lines = self._generation_log_path().read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return ""
+        return "\n".join(lines[-max_lines:])
+
     def generation_progress(self) -> dict[str, Any]:
         path = self._generation_progress_path()
+        logs = self._generation_log_tail()
         if not path.exists():
-            return {"status": "idle", "stage": ""}
+            return {"status": "idle", "stage": "", "logs": logs}
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"status": "idle", "stage": ""}
+            return {"status": "idle", "stage": "", "logs": logs}
         if not isinstance(data, dict):
-            return {"status": "idle", "stage": ""}
+            return {"status": "idle", "stage": "", "logs": logs}
         return {
             "status": str(data.get("status") or "idle"),
             "stage": str(data.get("stage") or ""),
             "updated_at": str(data.get("updated_at") or ""),
+            "logs": logs,
         }
 
     def _write_generation_progress(self, status: str, stage: str) -> None:
@@ -692,15 +862,19 @@ class KnowledgeService:
             encoding="utf-8",
         )
         temp_path.replace(path)
+        self._append_generation_log(f"[知识管理] {stage}")
+        logger.info("知识库 %s 生成阶段: %s", self.root.name, stage)
 
     def generate_wiki(self, created_by: str = "") -> dict[str, Any]:
         """同一知识库同一时间只允许一个 Graphify 生成任务。"""
         handle = self._acquire_generation_lock()
+        self._reset_generation_log()
         self._write_generation_progress("running", "正在准备输入")
         try:
             return self._generate_wiki_unlocked(created_by=created_by)
         except Exception:
             self._write_generation_progress("failed", "生成失败")
+            logger.exception("知识库 %s 生成 Wiki 失败", self.root.name)
             raise
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

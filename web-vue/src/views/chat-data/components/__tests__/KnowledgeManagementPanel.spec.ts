@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import KnowledgeManagementPanel from '../knowledge/KnowledgeManagementPanel.vue'
-import { generateKnowledgeWiki, getKnowledgeGenerationProgress, listKnowledgeBases, uploadKnowledgeRaw } from '../../api/knowledge'
+import { generateKnowledgeWiki, getKnowledgeConceptGraph, getKnowledgeGenerationProgress, listKnowledgeBases, uploadKnowledgeRaw } from '../../api/knowledge'
 
 const contextMenuItem = (label: string): HTMLButtonElement => {
   const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="knowledge-context-menu"] button'))
@@ -37,6 +37,7 @@ const applyGeneratedWikiMock = vi.fn(async (_knowledgeBaseId: string, _wikiId: s
 
 vi.mock('../../api/knowledge', () => ({
   getKnowledgeState: (knowledgeBaseId: string) => getKnowledgeState(knowledgeBaseId),
+  getKnowledgeConceptGraph: vi.fn(async () => ({ status: 'success', msg: '获取成功', code: 2000, data: { available: false, nodes: [], edges: [], stats: { node_count: 0, edge_count: 0, community_count: 0, truncated: false, total_node_count: 0, total_edge_count: 0 } } })),
   getKnowledgeGenerationProgress: vi.fn(async () => ({ status: 'success', msg: '获取成功', code: 2000, data: { status: 'idle', stage: '' } })),
   getKnowledgeRawFile: vi.fn(async () => ({ size: 4, type: 'text/plain', text: async () => '预览原文' })),
   listKnowledgeBases: vi.fn(async () => ({ status: 'success', msg: '获取成功', code: 2000, data: { bases: [{ id: 'kb-aaaaaaaaaaaa', name: '测试知识库', created_by: '管理员' }] } })),
@@ -723,7 +724,7 @@ describe('KnowledgeManagementPanel generation stage progress', () => {
     vi.mocked(generateKnowledgeWiki).mockReturnValueOnce(new Promise(resolve => { resolveGenerate = resolve }) as never)
     vi.mocked(getKnowledgeGenerationProgress).mockResolvedValueOnce({
       status: 'success', msg: '获取成功', code: 2000,
-      data: { status: 'running', stage: 'Graphify 正在抽取知识' },
+      data: { status: 'running', stage: 'Graphify 正在抽取知识', logs: '[graphify extract] scanning…' },
     })
     const wrapper = mount(KnowledgeManagementPanel)
     await flushPromises()
@@ -734,6 +735,7 @@ describe('KnowledgeManagementPanel generation stage progress', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="knowledge-generate-wiki"]').text()).toContain('Graphify 正在抽取知识')
     expect(wrapper.find('[data-testid="knowledge-generate-wiki"]').text()).toContain('0s')
+    expect(wrapper.find('[data-testid="knowledge-generation-logs"]').text()).toContain('scanning')
 
     resolveGenerate({
       status: 'success', msg: '成功', code: 2000,
@@ -741,6 +743,39 @@ describe('KnowledgeManagementPanel generation stage progress', () => {
     })
     await flushPromises()
     expect(wrapper.find('[data-testid="knowledge-generate-wiki"]').text()).toContain('从 raw 生成 Wiki')
+    wrapper.unmount()
+  })
+})
+
+
+describe('KnowledgeManagementPanel Graphify concept graph view', () => {
+  it('目录图可在引用/双链图和 Graphify 概念图之间切换', async () => {
+    vi.mocked(getKnowledgeConceptGraph).mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: {
+        available: true,
+        nodes: [
+          { id: 'n1', label: '晋升概念', type: 'document', community: '主题一', source_file: '晋升.md', source_location: 'L1', degree: 1 },
+        ],
+        edges: [
+          { source: 'n1', target: 'n1', relation: 'references', confidence: 'EXTRACTED', confidence_score: 1, source_file: '晋升.md' },
+        ],
+        stats: { node_count: 1, edge_count: 1, community_count: 1, truncated: false, total_node_count: 1, total_edge_count: 1 },
+      },
+    })
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-graph-tab-relations"]').attributes('aria-selected')).toBe('true')
+    await wrapper.find('[data-testid="knowledge-graph-tab-concept"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(getKnowledgeConceptGraph)).toHaveBeenCalledWith('kb-aaaaaaaaaaaa')
+    expect(wrapper.find('[data-testid="knowledge-concept-graph-placeholder"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="knowledge-graph-chart"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('1 个节点 · 1 条关系')
+
+    await wrapper.find('[data-testid="knowledge-graph-tab-relations"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-directory-graph-placeholder"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })
