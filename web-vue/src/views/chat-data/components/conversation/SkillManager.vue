@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import DocumentPreviewBody from '../preview/DocumentPreviewBody.vue'
 import { useMermaidRenderer } from '../../composables/useMermaidRenderer'
 import {
   copySkill,
@@ -25,6 +26,7 @@ import {
 } from '../../api'
 import type { SkillInfo, SkillVersionInfo } from '../../types'
 import { getPreviewFileKind, getSkillCreatorLabel, IMAGE_PREVIEW_MIME, renderMarkdown } from '../../utils'
+import type { DocumentPreviewState } from '../../utils/documentPreview'
 
 // 平台技能固定目录只有 references 与 assets；scripts（可执行脚本）因安全顾虑已整体移除
 type SkillFileDir = 'references' | 'assets'
@@ -132,6 +134,21 @@ const binaryPreviewLoading = ref(false)
 const binaryPreview = ref<{ kind: 'image' | 'pdf'; url: string } | null>(null)
 const officePreviewHtml = ref<string | null>(null)
 const officePreviewReason = ref<string | null>(null)
+const skillDocumentPreviewState = computed<DocumentPreviewState>(() => {
+  const fileName = selectedFileTitle.value
+  if (binaryPreviewLoading.value) return { kind: 'loading' }
+  if (selectedFileKind.value === 'image' && binaryPreview.value?.url) {
+    return { kind: 'image', url: binaryPreview.value.url, fileName }
+  }
+  if (selectedFileKind.value === 'pdf' && binaryPreview.value?.url) {
+    return { kind: 'pdf', url: binaryPreview.value.url, fileName }
+  }
+  if (selectedFileKind.value === 'office' && officePreviewHtml.value) {
+    return { kind: 'office', html: officePreviewHtml.value, filePath: selectedFileNode.value?.file_path || fileName, fileName }
+  }
+  if (officePreviewReason.value === 'preview_too_large') return { kind: 'empty', message: '文件过大，暂不支持预览。' }
+  return { kind: 'empty', message: '当前环境不能预览该文件。' }
+})
 
 const clearBinaryPreview = () => {
   if (binaryPreview.value) {
@@ -1120,27 +1137,12 @@ watch(() => props.initialSkillId, (skillId) => {
           </div>
         </div>
         <!-- 二进制 / Office 预览：渲染方式与主对话工作区预览一致（blob img/iframe、office srcdoc sandbox） -->
-        <div v-if="selectedFileIsBinary" class="min-h-[420px] overflow-auto rounded-lg border border-slate-200 bg-white">
-          <div v-if="binaryPreviewLoading" class="flex h-[420px] items-center justify-center text-xs text-slate-400">文件加载中...</div>
-          <div v-else-if="selectedFileKind === 'image' && binaryPreview?.url" class="flex h-[420px] items-center justify-center overflow-auto p-2">
-            <img :src="binaryPreview.url" :alt="selectedFileTitle" class="max-h-full max-w-full object-contain" />
-          </div>
-          <iframe
-            v-else-if="selectedFileKind === 'pdf' && binaryPreview?.url"
-            :src="binaryPreview.url"
-            class="m-0 h-[420px] min-w-0 w-full rounded-md border-0 bg-white"
-            title="PDF 预览"
-          ></iframe>
-          <iframe
-            v-else-if="selectedFileKind === 'office' && officePreviewHtml"
-            :srcdoc="officePreviewHtml"
-            sandbox="allow-scripts"
-            class="h-[420px] min-w-0 w-full border-0 bg-white"
-            title="Office 文件预览"
-          ></iframe>
-          <div v-else-if="officePreviewReason === 'preview_too_large'" class="flex h-[420px] items-center justify-center text-xs text-slate-400">文件过大，暂不支持预览。</div>
-          <div v-else class="flex h-[420px] items-center justify-center text-xs text-slate-400">当前环境不能预览该文件。</div>
-        </div>
+        <DocumentPreviewBody
+          v-if="selectedFileIsBinary"
+          :state="skillDocumentPreviewState"
+          :office-hide-document-title="true"
+          class="min-h-[420px] overflow-auto rounded-lg border border-slate-200 bg-white"
+        />
         <div
           v-else-if="contentViewMode === 'markdown'"
           ref="skillMarkdownRef"

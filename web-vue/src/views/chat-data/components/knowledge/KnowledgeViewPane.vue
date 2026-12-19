@@ -109,7 +109,7 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
 
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="knowledge-view-pane">
-    <div v-if="sourceRaws.length" class="flex shrink-0 items-center gap-1 border-b border-slate-100 px-4 py-1.5 text-[11px]" data-testid="knowledge-view-source-tabs">
+    <div v-if="sourceRaws.length" class="flex shrink-0 items-center gap-1 border-b border-slate-100 px-3 py-1 text-[11px]" data-testid="knowledge-view-source-tabs">
       <button type="button" class="rounded-md px-2 py-0.5 font-medium" :class="rightTab !== 'source' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="rightTab !== 'source'" data-testid="knowledge-view-tab-view" @click="rightTab = 'view'">视图</button>
       <button type="button" class="rounded-md px-2 py-0.5 font-medium" :class="rightTab === 'source' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="rightTab === 'source'" data-testid="knowledge-view-tab-source" @click="rightTab = 'source'">原文</button>
       <select v-if="rightTab === 'source' && sourceRaws.length > 1" v-model="selectedSourceId" class="ml-auto min-w-0 max-w-[240px] rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] text-slate-600 outline-none" data-testid="knowledge-view-source-select">
@@ -118,11 +118,12 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
       <span v-else-if="rightTab === 'source' && activeSource" class="ml-auto min-w-0 truncate text-[10px] text-slate-400" :title="activeSource.source_path || activeSource.title">{{ activeSource.title }}</span>
     </div>
     <template v-if="rightTab !== 'source'">
-    <div v-if="showViews" class="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-100 px-4 py-1.5 text-[10px]" data-testid="knowledge-node-detail-views">
-      <span class="mr-1 text-slate-400">视图</span>
-      <button v-if="viewType !== 'knowledge'" type="button" class="rounded-md px-2 py-0.5" :class="!activeViewId ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="!activeViewId" data-testid="knowledge-node-detail-view-recommended" @click="emit('update:activeViewId', '')">推荐 · {{ baseViewTypeLabel }}</button>
-      <button v-for="view in views" :key="view.id" type="button" class="max-w-[260px] truncate rounded-md px-2 py-0.5" :class="activeViewId === view.id ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="activeViewId === view.id" :title="view.title" :data-testid="`knowledge-node-detail-view-${view.id}`" @click="emit('update:activeViewId', view.id)">{{ view.title }}</button>
-      <button type="button" class="ml-auto rounded-md border border-sky-200 px-2 py-0.5 text-sky-700 hover:border-sky-300 disabled:cursor-wait disabled:opacity-60" data-testid="knowledge-node-detail-generate-view-toggle" :disabled="generatingView" @click="showViewPrompt = !showViewPrompt">{{ generatingView ? '生成中…' : showViewPrompt ? '收起' : '＋ AI 生成视图' }}</button>
+    <div v-if="showViews" class="flex shrink-0 items-center gap-2 border-b border-slate-100 px-3 py-1 text-[10px]" data-testid="knowledge-node-detail-views">
+      <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+        <button v-if="viewType !== 'knowledge'" type="button" class="shrink-0 rounded-md px-2 py-0.5" :class="!activeViewId ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="!activeViewId" data-testid="knowledge-node-detail-view-recommended" @click="emit('update:activeViewId', '')">推荐 · {{ baseViewTypeLabel }}</button>
+        <button v-for="view in views" :key="view.id" type="button" class="max-w-[260px] shrink-0 truncate rounded-md px-2 py-0.5" :class="activeViewId === view.id ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:bg-slate-50'" :aria-pressed="activeViewId === view.id" :title="view.title" :data-testid="`knowledge-node-detail-view-${view.id}`" @click="emit('update:activeViewId', view.id)">{{ view.title }}</button>
+      </div>
+      <button type="button" class="shrink-0 rounded-md border border-sky-200 px-2 py-0.5 text-sky-700 hover:border-sky-300 disabled:cursor-wait disabled:opacity-60" data-testid="knowledge-node-detail-generate-view-toggle" :disabled="generatingView" @click="showViewPrompt = !showViewPrompt">{{ generatingView ? '生成中…' : showViewPrompt ? '收起' : '＋ AI 生成视图' }}</button>
     </div>
     <div v-if="showViews && showViewPrompt" class="flex shrink-0 items-center gap-2 border-b border-slate-100 px-4 py-2" data-testid="knowledge-node-detail-generate-view">
       <input v-model="viewPrompt" type="text" class="min-w-0 flex-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] outline-none focus:border-sky-300" placeholder="描述想要的视图，例如：把正文步骤生成流程图" data-testid="knowledge-node-detail-view-instruction" @keydown.enter.prevent="submitViewPrompt" />
@@ -131,13 +132,6 @@ watch(() => props.sourceRaws.map(raw => raw.id).join('|'), () => {
     <div v-if="generatingView" class="flex shrink-0 items-center gap-2 border-b border-sky-100 bg-sky-50/70 px-4 py-2 text-[11px] text-sky-700" role="status" aria-live="polite" data-testid="knowledge-view-generating">
       <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
       <span>AI 正在读取当前页面并生成视图，请稍候…</span>
-    </div>
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-2 text-[10px] text-slate-400">
-      <span v-if="isHtmlView">{{ viewTypeLabel }} · AI 自定义页面</span>
-      <span v-else>{{ viewTypeLabel }} · {{ graphNodeCount }} 个节点 · {{ graphEdgeCount }} 条关系</span>
-      <div class="flex items-center gap-2">
-        <span>{{ isErView ? (archifyErdHtml ? 'Archify ER 图 · 滚轮缩放' : archifyErdLoading ? '正在生成 Archify ER 图…' : '点击表节点看字段 · 滚轮缩放') : isHtmlView ? 'AI 生成的只读 HTML 视图' : '点击节点切换中心' }}</span>
-      </div>
     </div>
     <template v-if="isHtmlView">
       <KnowledgeHtmlView v-if="activeView?.data.html" :html="activeView.data.html" />

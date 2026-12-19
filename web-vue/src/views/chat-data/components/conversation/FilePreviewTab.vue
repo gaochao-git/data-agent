@@ -5,20 +5,17 @@
  * 状态仍由 ConversationWorkspacePanel 持有，通过 WorkspaceFilesContextKey 提供，
  * 这里只做「粗粒度 tab 组件」拆分，不做更细的状态重组。
  */
-import { defineComponent, inject, unref } from 'vue'
+import { computed, defineComponent, inject, unref } from 'vue'
 import ChartSpecRenderer from '../ChartSpecRenderer.vue'
-import MarkdownFilePreview from './MarkdownFilePreview.vue'
-import HtmlPagePreview from './HtmlPagePreview.vue'
-import CodeFilePreview from './CodeFilePreview.vue'
-import MermaidFilePreview from './MermaidFilePreview.vue'
-import OfficePreviewFrame from './OfficePreviewFrame.vue'
+import DocumentPreviewBody from '../preview/DocumentPreviewBody.vue'
 import OntologyGraphPreview from './OntologyGraphPreview.vue'
 import { formatToolTableCell } from '../../utils/messageArtifacts'
 import { WorkspaceFilesContextKey } from '../../composables/workspaceFilesContext'
+import type { DocumentPreviewState } from '../../utils/documentPreview'
 
 export default defineComponent({
   name: 'FilePreviewTab',
-  components: { ChartSpecRenderer, MarkdownFilePreview, HtmlPagePreview, CodeFilePreview, MermaidFilePreview, OfficePreviewFrame, OntologyGraphPreview },
+  components: { ChartSpecRenderer, DocumentPreviewBody, OntologyGraphPreview },
   setup() {
     const context = inject(WorkspaceFilesContextKey)
     if (!context) throw new Error('FilePreviewTab 必须在 ConversationWorkspacePanel 内使用')
@@ -34,8 +31,40 @@ export default defineComponent({
       const update = context.updateDocumentAnnotationDraft
       if (typeof update === 'function') update(value)
     }
+
+    const workspaceBinaryPreviewState = computed<DocumentPreviewState | null>(() => {
+      const isOffice = Boolean(unref(context.selectedConsoleIsOfficeFile))
+      const isPdf = Boolean(unref(context.selectedConsoleIsPdf))
+      const isImage = Boolean(unref(context.selectedConsoleIsImage))
+      const path = String(unref(context.selectedConsoleFilePath) || '')
+      const parts = unref(context.selectedConsolePathParts) as { name?: string } | undefined
+      const fileName = String(parts?.name || path.split('/').pop() || path)
+      const blob = unref(context.selectedConsoleBinaryBlob) as { url?: string; error?: string } | null
+      if (isOffice) {
+        const html = String(unref(context.selectedConsoleOfficeHtml) || '')
+        if (html) return { kind: 'office', html, filePath: path, fileName }
+        if (unref(context.loadingOfficePreviewKey) === `${unref(context.conversationId)}:${path}`) {
+          return { kind: 'loading', message: 'Office 文件加载中...' }
+        }
+        return {
+          kind: 'empty',
+          message: unref(context.selectedConsoleOfficePreviewReason) === 'preview_too_large'
+            ? '文件过大，暂不支持预览，请下载查看。'
+            : '当前环境不能预览 Office 文件，请下载查看。',
+        }
+      }
+      if (isPdf || isImage) {
+        const url = String(isPdf ? unref(context.selectedConsolePdfUrl) : blob?.url || '')
+        if (url) return { kind: isPdf ? 'pdf' : 'image', url, filePath: path, fileName }
+        if (unref(context.loadingWorkspaceFilePath) === path) {
+          return { kind: 'loading', message: isPdf ? 'PDF 加载中...' : '图片加载中...' }
+        }
+      }
+      if (blob?.error) return { kind: 'error', message: '文件加载失败，请重试。' }
+      return null
+    })
     // 注入的是同一个面板作用域：key 由面板保证齐全，这里按原变量名暴露给模板
-    return { ...context, formatToolTableCell, handleOfficeAnnotation, updateDocumentAnnotationDraft } as Record<string, any>
+    return { ...context, formatToolTableCell, handleOfficeAnnotation, updateDocumentAnnotationDraft, workspaceBinaryPreviewState } as Record<string, any>
   },
 })
 </script>
@@ -220,19 +249,19 @@ export default defineComponent({
             v-else-if="selectedConsoleChartSpec && consoleFilePreviewMode === 'render'"
             :spec="selectedConsoleChartSpec"
           />
-          <MarkdownFilePreview
+          <DocumentPreviewBody
             v-else-if="selectedConsoleIsMarkdown && consoleFilePreviewMode === 'render'"
-            :content="selectedConsoleFileText"
+            :state="{ kind: 'markdown', text: selectedConsoleFileText }"
             :class="workspaceFilePreviewHeightClass"
           />
-          <MermaidFilePreview
+          <DocumentPreviewBody
             v-else-if="selectedConsoleIsMermaid && consoleFilePreviewMode === 'render'"
-            :content="selectedConsoleFileText"
+            :state="{ kind: 'mermaid', text: selectedConsoleFileText }"
             :class="workspaceFilePreviewHeightClass"
           />
-          <HtmlPagePreview
+          <DocumentPreviewBody
             v-else-if="selectedConsoleIsHtml && consoleFilePreviewMode === 'render'"
-            :html="selectedConsoleHtmlDocument"
+            :state="{ kind: 'html', html: selectedConsoleHtmlDocument }"
             :class="workspaceFilePreviewHeightClass"
           />
           <div v-else-if="hasSelectedConsoleTable && consoleFilePreviewMode === 'table'" :class="isWorkspaceFilePreviewFullscreen ? 'h-[calc(100vh-48px)] overflow-auto rounded-md border border-slate-100 bg-white' : 'min-h-0 flex-1 overflow-auto rounded-md border border-slate-100 bg-white'">
@@ -278,53 +307,27 @@ export default defineComponent({
               :load-file-texts="loadWorkspaceFileTextsByPath"
             />
           </div>
-          <CodeFilePreview
+          <DocumentPreviewBody
             v-else-if="selectedConsoleIsCodePreview && consoleFilePreviewMode === 'render'"
-            :content="selectedConsoleFileText"
+            :state="{ kind: 'code', text: selectedConsoleFileText }"
             :class="workspaceFilePreviewHeightClass"
           />
-          <iframe
-            v-else-if="selectedConsoleIsPdf && selectedConsolePdfUrl"
-            :src="selectedConsolePdfUrl"
-            :class="isWorkspaceFilePreviewFullscreen ? 'm-0 h-[calc(100vh-48px)] min-w-0 w-full rounded-md border border-slate-100 bg-white' : 'm-0 min-h-0 flex-1 min-w-0 w-full rounded-md border border-slate-100 bg-white'"
-          ></iframe>
-          <div
-            v-else-if="selectedConsoleIsPdf && loadingWorkspaceFilePath === selectedConsoleFilePath"
-            :class="isWorkspaceFilePreviewFullscreen ? 'flex h-[calc(100vh-48px)] items-center justify-center text-xs text-slate-400' : 'flex min-h-0 flex-1 items-center justify-center text-xs text-slate-400'"
-          >PDF 加载中...</div>
-          <OfficePreviewFrame
-            v-else-if="selectedConsoleIsOfficeFile && selectedConsoleOfficeHtml"
-            :html="selectedConsoleOfficeHtml"
-            :file-path="selectedConsoleFilePath"
-            :file-name="selectedConsolePathParts.name"
-            :draft-text="documentAnnotationDraft"
-            :fullscreen="isWorkspaceFilePreviewFullscreen"
-            @add="handleOfficeAnnotation"
-            @update:draft-text="updateDocumentAnnotationDraft"
+          <DocumentPreviewBody
+            v-else-if="workspaceBinaryPreviewState"
+            :state="workspaceBinaryPreviewState"
+            :class="workspaceFilePreviewHeightClass"
+            :pdf-title="selectedConsoleFilePath"
+            :office-draft-text="documentAnnotationDraft"
+            :office-fullscreen="isWorkspaceFilePreviewFullscreen"
+            :office-annotations-enabled="true"
+            @office-add="handleOfficeAnnotation"
+            @update:officeDraftText="updateDocumentAnnotationDraft"
           />
-          <div
-            v-else-if="selectedConsoleIsOfficeFile && loadingOfficePreviewKey === `${conversationId}:${selectedConsoleFilePath}`"
-            :class="isWorkspaceFilePreviewFullscreen ? 'flex h-[calc(100vh-48px)] items-center justify-center text-xs text-slate-400' : 'flex min-h-0 flex-1 items-center justify-center text-xs text-slate-400'"
-          >Office 文件加载中...</div>
-          <div
-            v-else-if="selectedConsoleIsOfficeFile && selectedConsoleOfficePreviewReason"
-            :class="isWorkspaceFilePreviewFullscreen ? 'flex h-[calc(100vh-48px)] flex-col items-center justify-center gap-2 text-xs text-slate-400' : 'flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-xs text-slate-400'"
-          >
-            <span v-if="selectedConsoleOfficePreviewReason === 'preview_too_large'">文件过大，暂不支持预览，请下载查看。</span>
-            <span v-else>当前环境不能预览 Office 文件，请下载查看。</span>
-          </div>
-          <div
-            v-else-if="selectedConsoleIsImage && selectedConsoleBinaryBlob?.url"
-            :class="isWorkspaceFilePreviewFullscreen ? 'flex h-[calc(100vh-48px)] items-center justify-center overflow-auto rounded-md border border-slate-100 bg-white p-2' : 'flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-md border border-slate-100 bg-white p-2'"
-          >
-            <img :src="selectedConsoleBinaryBlob.url" :alt="selectedConsoleFilePath || ''" class="max-h-full max-w-full object-contain" />
-          </div>
-          <div
-            v-else-if="selectedConsoleIsImage && loadingWorkspaceFilePath === selectedConsoleFilePath"
-            :class="isWorkspaceFilePreviewFullscreen ? 'flex h-[calc(100vh-48px)] items-center justify-center text-xs text-slate-400' : 'flex min-h-0 flex-1 items-center justify-center text-xs text-slate-400'"
-          >图片加载中...</div>
-          <div v-else-if="selectedConsoleBinaryBlob?.error" :class="isWorkspaceFilePreviewFullscreen ? 'flex h-[calc(100vh-48px)] items-center justify-center text-xs text-red-400' : 'flex min-h-0 flex-1 items-center justify-center text-xs text-red-400'">文件加载失败，请重试。</div>
-          <pre v-else :class="isWorkspaceFilePreviewFullscreen ? 'm-0 h-[calc(100vh-48px)] overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700' : 'm-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700'">{{ selectedConsoleFileText || '暂无可预览内容' }}</pre>
+          <DocumentPreviewBody
+            v-else
+            :state="{ kind: 'text', text: selectedConsoleFileText || '暂无可预览内容' }"
+            :class="workspaceFilePreviewHeightClass"
+          />
         </div>
       </div>
       <div v-else-if="activePanelTab.kind === 'workspace' && SHOW_CONSOLE_FILE_PLACEHOLDER" class="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-400">

@@ -1,9 +1,9 @@
 /**
  * 文件预览类型常量（唯一来源）。
  *
- * 主对话工作区预览（conversation/Conversation.vue）与技能管理预览（SkillManager.vue）
- * 共用这份定义：新增可预览类型只改这里，两处行为自动保持一致。
- * 后端对应的预览能力：工作区 raw / office-html 端点，技能版本 files/raw / files/office-preview 端点。
+ * 各文档上传预览入口（工作区、项目、技能、知识 raw）共用这份类型分类，
+ * 并通过 DocumentPreviewBody 统一展示 loading/error/图片/PDF/Office/Markdown/Code。
+ * 后端对应的预览能力仍按业务域分开：workspace / project / skill / knowledge 各自 API。
  */
 
 /** 可用 <img> 直接预览的图片扩展名。 */

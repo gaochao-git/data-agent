@@ -135,6 +135,7 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
 - 生成 prompt 限定在单篇 Wiki 的标题/摘要/正文，禁止引用其它文档、全局图谱或知识库节点；knowledge 不再展示跨文档引用图
 
 - raw Office 预览复用仓库现有 OfficePreviewFrame + OfficeCLI HTML 引擎（docx/xlsx/pptx）；旧 `.doc/.ppt/.xls` 提示另存；PDF 走 iframe，图片走 img
+- 知识 raw 的两个预览位置（raw 详情、Wiki 右栏原文）共用 `KnowledgeRawPreview`，内部渲染统一走 `components/preview/DocumentPreviewBody.vue`；与工作区、项目、技能预览共用展示内核，但保留 knowledge 自己的 API/缓存/加载状态
 
 
 ## ER 图（`er`）view
@@ -148,7 +149,8 @@ LLM 使用 `utils.model_runtime` 的默认模型；视频转写、增量更新�
 - **Archify ERD 渲染（默认）**：激活 ER 视图时 `GET /knowledge/wiki/{wiki_id}/views/{view_id}/archify-html`
   把 view 转成 Archify ERD JSON（`columns→attributes`，PK/FK/`references`，关系 cardinality/optional），
   服务端 Node 18+ 运行 `vendor/archify/renderers/erd/render-erd.mjs`，返独立 HTML；前端 `KnowledgeArchifyErdView`
-  用 `iframe srcdoc sandbox="allow-scripts"` 展示（无 same-origin）。后端无 Node / 转换失败时自动回退 ECharts ER，
+  用 `iframe srcdoc sandbox="allow-scripts"` + CSP（禁网络/iframe/表单，允许 inline style/script 和 data/blob）
+  展示，无 same-origin。恢复 Archify 大标题但隐藏副标题，标题与主题/风格/静态/全屏工具栏同一行垂直居中，隐藏 Export 菜单；容器 min-height 撑满 iframe，SVG 顶部对齐不拉伸，工具栏浮在右上。后端无 Node / 转换失败时自动回退 ECharts ER，
   旧字段表保留。相关：`services/archify_erd.py`、`vendor/archify/`
 - 相关：`knowledgeErOption.ts`、`knowledgeViewOption.ts`、`KnowledgeViewPane.vue` 的 `knowledge-er-table-detail`
 

@@ -7,9 +7,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Delete, Download, EditPen, MoreFilled, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectEditorDialog from './ProjectEditorDialog.vue'
-import CodeFilePreview from './conversation/CodeFilePreview.vue'
-import MarkdownFilePreview from './conversation/MarkdownFilePreview.vue'
-import OfficePreviewFrame from './conversation/OfficePreviewFrame.vue'
+import DocumentPreviewBody from './preview/DocumentPreviewBody.vue'
 import {
   createProjectDirectory,
   deleteProject,
@@ -59,6 +57,7 @@ import {
 import type { ProjectFileTreeNode } from '../utils/projectFileTree'
 import { formatFileSize } from '../utils/consoleFileTree'
 import { getPreviewFileKind } from '../utils'
+import type { DocumentPreviewState } from '../utils/documentPreview'
 
 type DetailTab = 'overview' | 'members'
 type UploadResultStatus = 'success' | 'failed' | 'skipped'
@@ -323,6 +322,22 @@ const selectedProjectOfficePreviewKey = computed(() =>
     ? `${selectedProjectId.value}:${selectedProjectFilePath.value}`
     : ''
 )
+const projectDocumentPreviewState = computed<DocumentPreviewState>(() => {
+  const filePath = selectedProjectFilePath.value
+  const fileName = filePath.split('/').pop() || filePath
+  if (selectedProjectFileIsOffice.value) {
+    if (projectOfficePreviewHtml.value) return { kind: 'office', html: projectOfficePreviewHtml.value, filePath, fileName }
+    if (loadingProjectOfficePreviewKey.value === selectedProjectOfficePreviewKey.value) return { kind: 'loading', message: 'Office 文件加载中...' }
+    return {
+      kind: 'empty',
+      message: projectOfficePreviewReason.value === 'preview_too_large' ? '文件过大，暂不支持预览。' : '当前环境不能预览 Office 文件。',
+    }
+  }
+  if (selectedProjectFileIsImage.value && selectedProjectFileDataUrl.value) return { kind: 'image', url: selectedProjectFileDataUrl.value, filePath, fileName }
+  if (selectedProjectFileIsPdf.value && selectedProjectFileDataUrl.value) return { kind: 'pdf', url: selectedProjectFileDataUrl.value, filePath, fileName }
+  if (selectedProjectFileIsMarkdown.value && projectFileViewMode.value === 'preview') return { kind: 'markdown', text: selectedProjectFileContent.value, filePath, fileName }
+  return { kind: 'code', text: selectedProjectFileContent.value, language: selectedProjectFileLanguage.value, filePath, fileName }
+})
 const canManageProject = computed(() => Boolean(project.value))
 const canManageProjectFiles = computed(() => Boolean(project.value))
 
@@ -1714,57 +1729,10 @@ defineExpose({ ensureLoaded })
                       spellcheck="false"
                       data-qa="admin-project-file-editor"
                     ></textarea>
-                    <OfficePreviewFrame
-                      v-else-if="selectedProjectFileIsOffice && projectOfficePreviewHtml"
-                      :html="projectOfficePreviewHtml"
-                      :file-path="selectedProjectFilePath"
-                      :file-name="selectedProjectFilePath.split('/').pop() || selectedProjectFilePath"
-                      :annotations-enabled="false"
-                    />
-                    <div
-                      v-else-if="
-                        selectedProjectFileIsOffice &&
-                        loadingProjectOfficePreviewKey === selectedProjectOfficePreviewKey
-                      "
-                      class="flex min-h-0 flex-1 items-center justify-center bg-slate-50 text-xs text-slate-400"
-                    >
-                      Office 文件加载中...
-                    </div>
-                    <div
-                      v-else-if="selectedProjectFileIsOffice"
-                      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-slate-50 text-xs text-slate-400"
-                    >
-                      <span v-if="projectOfficePreviewReason === 'preview_too_large'">
-                        文件过大，暂不支持预览。
-                      </span>
-                      <span v-else>当前环境不能预览 Office 文件。</span>
-                    </div>
-                    <div
-                      v-else-if="selectedProjectFileIsImage && selectedProjectFileDataUrl"
-                      class="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-slate-50 p-2"
-                    >
-                      <img
-                        :src="selectedProjectFileDataUrl"
-                        :alt="selectedProjectFilePath"
-                        class="max-h-full max-w-full object-contain"
-                      />
-                    </div>
-                    <iframe
-                      v-else-if="selectedProjectFileIsPdf && selectedProjectFileDataUrl"
-                      :src="selectedProjectFileDataUrl"
-                      class="m-0 min-h-0 w-full flex-1 border-0 bg-white"
-                      :title="selectedProjectFilePath"
-                    ></iframe>
-                    <div
-                      v-else-if="selectedProjectFileIsMarkdown && projectFileViewMode === 'preview'"
-                      class="min-h-0 flex-1 overflow-y-auto bg-white"
-                    >
-                      <MarkdownFilePreview :content="selectedProjectFileContent" />
-                    </div>
-                    <CodeFilePreview
+                    <DocumentPreviewBody
                       v-else
-                      :content="selectedProjectFileContent"
-                      :language="selectedProjectFileLanguage"
+                      :state="projectDocumentPreviewState"
+                      :pdf-title="selectedProjectFilePath"
                       class="min-h-0 flex-1"
                     />
                   </div>

@@ -3,9 +3,9 @@
 import { computed, onBeforeUnmount, ref, watch, type PropType } from 'vue'
 import type { KnowledgeRawItem } from '../../types/knowledge'
 import { getKnowledgeRawFile, getKnowledgeRawOfficePreview } from '../../api/knowledge'
-import OfficePreviewFrame from '../conversation/OfficePreviewFrame.vue'
-import MarkdownFilePreview from '../conversation/MarkdownFilePreview.vue'
+import DocumentPreviewBody from '../preview/DocumentPreviewBody.vue'
 import { getPreviewFileKind } from '../../utils/filePreview'
+import type { DocumentPreviewState } from '../../utils/documentPreview'
 
 type RawPreviewKind = 'empty' | 'loading' | 'text' | 'markdown' | 'image' | 'pdf' | 'office' | 'binary' | 'error'
 interface RawPreviewState {
@@ -32,6 +32,22 @@ const pdfViewerSrc = computed(() => {
   if (!url) return ''
   return `${url}${url.includes('#') ? '&' : '#'}${PDF_VIEWER_PARAMS}`
 })
+const previewState = computed<DocumentPreviewState>(() => {
+  const fileName = rawPreview.value.fileName || props.raw?.filename || props.raw?.title || ''
+  if (rawPreview.value.kind === 'empty') return { kind: 'empty', message: '选择文件后在这里查看原文。' }
+  if (rawPreview.value.kind === 'pdf') return { ...rawPreview.value, url: pdfViewerSrc.value, fileName }
+  return { ...rawPreview.value, fileName }
+})
+const previewClass = computed(() => {
+  if (rawPreview.value.kind === 'pdf' || rawPreview.value.kind === 'office') return 'h-[70vh]'
+  if (rawPreview.value.kind === 'text' || rawPreview.value.kind === 'image') return 'max-h-[70vh]'
+  return ''
+})
+const previewTestId = computed(() => {
+  if (rawPreview.value.kind === 'text') return 'knowledge-raw-text'
+  if (rawPreview.value.kind === 'office') return 'knowledge-raw-office-preview'
+  return undefined
+})
 
 const clearRawPreview = () => {
   if (rawPreviewUrl) {
@@ -55,7 +71,7 @@ const loadRawPreview = async () => {
     return
   }
   if (!raw.filename) return
-  rawPreview.value = { kind: 'loading' }
+  rawPreview.value = { kind: 'loading', message: '正在读取原文…' }
   const name = raw.filename || raw.title
   try {
     if (getPreviewFileKind(name) === 'office') {
@@ -106,18 +122,14 @@ onBeforeUnmount(clearRawPreview)
 
 <template>
   <div class="min-h-0 min-w-0" data-testid="knowledge-raw-preview">
-    <div v-if="rawPreview.kind === 'loading'" class="rounded-lg bg-slate-50 px-3 py-8 text-center text-[12px] text-slate-400">正在读取原文…</div>
-    <MarkdownFilePreview v-else-if="rawPreview.kind === 'markdown'" :content="rawPreview.text || ''" />
-    <pre v-else-if="rawPreview.kind === 'text'" class="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-[12px] leading-6 text-slate-600" data-testid="knowledge-raw-text">{{ rawPreview.text }}</pre>
-    <img v-else-if="rawPreview.kind === 'image'" :src="rawPreview.url" :alt="raw?.title || ''" class="max-h-[70vh] max-w-full rounded-lg border border-slate-200" />
-    <iframe v-else-if="rawPreview.kind === 'pdf'" :src="pdfViewerSrc" class="h-[70vh] w-full rounded-lg border border-slate-200" title="原始资料 PDF 预览"></iframe>
-    <OfficePreviewFrame v-else-if="rawPreview.kind === 'office'" data-testid="knowledge-raw-office-preview" class="h-[70vh]" :html="rawPreview.html || ''" :file-path="rawPreview.filePath || ''" :file-name="rawPreview.fileName || ''" :annotations-enabled="false" :hide-document-title="true" />
-    <div v-else-if="rawPreview.kind === 'binary'" class="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-[12px] text-slate-500">
-      <div>{{ rawPreview.message }}</div>
-      <a v-if="rawPreview.url" :href="rawPreview.url" :download="raw?.filename || raw?.title || ''" class="mt-2 inline-block text-sky-600 hover:underline">下载原文件</a>
-    </div>
-    <div v-else-if="rawPreview.kind === 'error'" class="rounded-lg bg-rose-50 p-4 text-[12px] text-rose-600">{{ rawPreview.message }}</div>
-    <div v-else class="rounded-lg bg-slate-50 p-4 text-[12px] text-slate-400">选择文件后在这里查看原文。</div>
+    <DocumentPreviewBody
+      :state="previewState"
+      :class="previewClass"
+      :data-testid="previewTestId"
+      :office-annotations-enabled="false"
+      :office-hide-document-title="true"
+      pdf-title="原始资料 PDF 预览"
+    />
     <div v-if="rawPreview.truncated" class="mt-1 text-[10px] text-amber-600">{{ rawPreview.kind === 'office' ? '文档较大，预览内容已截断。' : '原文较大，仅显示前 512KB 内容。' }}</div>
   </div>
 </template>
