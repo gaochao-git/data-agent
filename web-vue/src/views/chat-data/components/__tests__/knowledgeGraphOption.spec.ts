@@ -66,6 +66,32 @@ describe('buildKnowledgeGraphOption', () => {
     expect(links.find(link => link.name === '包含')?.lineStyle).toMatchObject({ color: '#94a3b8', type: 'dashed' })
   })
 
+  it('目录标签优先显示，并在 tooltip 展示完整多层目录路径', () => {
+    const directory: KnowledgeGraphNode = {
+      id: 'directory:raw:gaochao/非现场管理项目/技能说明', label: '技能说明', type: 'directory',
+      directoryKind: 'raw', degree: 0, itemCount: 1,
+    }
+    const file: KnowledgeGraphNode = {
+      id: 'raw:skill', label: '测试2.docx', type: 'raw', degree: 1,
+      directory: 'gaochao/非现场管理项目/技能说明',
+    }
+    const option = buildKnowledgeGraphOption(
+      [directory, file],
+      [{ id: 'contains-skill', source: directory.id, target: file.id, label: '包含', relation: 'contains' }],
+    )
+    const series = (option.series as Array<Record<string, unknown>>)[0]!
+    const data = series.data as Array<Record<string, unknown>>
+    const directoryIndex = data.findIndex(item => item.name === directory.id)
+    const fileIndex = data.findIndex(item => item.name === file.id)
+    expect(data[directoryIndex]?.directoryPath).toBe('gaochao/非现场管理项目/技能说明')
+    const labelLayout = series.labelLayout as (params: { dataIndex?: number }) => { hideOverlap?: boolean }
+    expect(labelLayout({ dataIndex: directoryIndex })).toEqual({ hideOverlap: false })
+    expect(labelLayout({ dataIndex: fileIndex })).toEqual({ hideOverlap: true })
+    const tooltip = option.tooltip as { formatter: (params: unknown) => string }
+    expect(tooltip.formatter({ dataType: 'node', data: data[directoryIndex] }))
+      .toContain('目录路径：gaochao/非现场管理项目/技能说明')
+  })
+
   it('没有节点时返回空 option 并过滤断边', () => {
     expect(buildKnowledgeGraphOption([], edges)).toEqual({})
     const option = buildKnowledgeGraphOption(nodes, [edges[2]!])

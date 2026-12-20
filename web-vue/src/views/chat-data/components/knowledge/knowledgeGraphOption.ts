@@ -19,6 +19,15 @@ interface GraphTooltipData {
   directoryKind?: 'wiki' | 'raw'
   itemCount?: number
   internalEdgeCount?: number
+  directoryPath?: string
+}
+
+const directoryPathFromId = (id: string): string => {
+  const rawPrefix = 'directory:raw:'
+  if (id.startsWith(rawPrefix)) return id.slice(rawPrefix.length) || '根目录'
+  const wikiPrefix = 'directory:wiki:'
+  if (id.startsWith(wikiPrefix)) return `Wiki 知识 / ${id.slice(wikiPrefix.length)}`
+  return ''
 }
 
 const graphLabel = (params: unknown): string => {
@@ -34,7 +43,7 @@ const graphTooltip = (params: unknown): string => {
   if (param.dataType === 'edge') return String(item.name || '')
   if (item.nodeType === 'directory') {
     const typeName = item.directoryKind === 'wiki' ? 'Wiki 目录' : '原始资料目录'
-    return `${item.displayName || item.name || ''}<br/>${typeName} · 簇内 ${item.internalEdgeCount ?? 0} 条关系 · 跨目录 ${item.degree ?? 0} 条关系`
+    return `${item.displayName || item.name || ''}<br/>${typeName} · 簇内 ${item.internalEdgeCount ?? 0} 条关系 · 跨目录 ${item.degree ?? 0} 条关系${item.directoryPath ? `<br/>目录路径：${item.directoryPath}` : ''}`
   }
   const typeName = item.nodeType === 'wiki' ? 'Wiki 词条' : item.nodeType === 'step' ? '流程步骤' : '原始资料'
   return `${item.displayName || item.name || ''}<br/>${typeName} · 连接 ${item.degree ?? 0}`
@@ -72,6 +81,7 @@ export const buildKnowledgeGraphOption = (
       displayName: directory ? `${node.label} · ${node.itemCount ?? 0} 项` : node.label,
       nodeType: node.type,
       directoryKind: node.directoryKind,
+      directoryPath: directory ? directoryPathFromId(node.id) : '',
       degree: node.degree,
       itemCount: node.itemCount,
       internalEdgeCount: node.internalEdgeCount,
@@ -141,7 +151,9 @@ export const buildKnowledgeGraphOption = (
           borderRadius: 4,
           padding: [1, 3],
         },
-        labelLayout: { hideOverlap: true },
+        labelLayout: (params: { dataIndex?: number }) => ({
+          hideOverlap: (params.dataIndex === undefined ? undefined : data[params.dataIndex])?.nodeType !== 'directory',
+        }),
         edgeSymbol: ['none', 'arrow'],
         edgeSymbolSize: 4,
         lineStyle: { color: '#cbd5e1', curveness: 0.1, opacity: 0.55, width: 1 },

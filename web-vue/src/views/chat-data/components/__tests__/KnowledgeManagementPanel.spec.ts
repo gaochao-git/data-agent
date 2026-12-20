@@ -1097,6 +1097,35 @@ describe('KnowledgeManagementPanel raw 目录上传文件', () => {
   })
 })
 
+describe('KnowledgeManagementPanel raw 跨分区上传', () => {
+  it('在 Wiki 分区右键 raw 目录上传目录会切到 raw 并触发隐藏 input', async () => {
+    getKnowledgeState.mockResolvedValueOnce({
+      status: 'success', msg: '获取成功', code: 2000,
+      data: { ...state, raw: [], raw_directories: ['法规'] },
+    })
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    const wrapper = mount(KnowledgeManagementPanel)
+    await flushPromises()
+    await wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-raw"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-raw-folder-法规"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="knowledge-raw-content"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="knowledge-raw-folder-法规"]').trigger('contextmenu', { clientX: 100, clientY: 100 })
+    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-raw-content"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-raw-directory-input"]').exists()).toBe(true)
+    contextMenuItem('上传目录').click()
+    await flushPromises()
+    expect(clickSpy).toHaveBeenCalled()
+    clickSpy.mockRestore()
+    wrapper.unmount()
+  })
+})
+
 describe('KnowledgeManagementPanel 多选 raw 拖拽', () => {
   it('Ctrl/⌘ 点击多选两个 raw 文件后拖动会移动全部选中项', async () => {
     vi.mocked(moveKnowledgeRaw).mockReset()

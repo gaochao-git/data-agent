@@ -685,7 +685,12 @@ const openNewWiki = (group = '') => {
 }
 
 const activateBaseFromTree = (baseId: string, section: KnowledgeSection) => {
-  if (selectedKnowledgeBaseId.value === baseId) return
+  if (selectedKnowledgeBaseId.value === baseId) {
+    if (activeSection.value === section) return
+    activeSection.value = section
+    clearKnowledgeLeafSelection()
+    return
+  }
   clearGraphNodeFocus()
   selectedKnowledgeBaseId.value = baseId
   activeSection.value = section
