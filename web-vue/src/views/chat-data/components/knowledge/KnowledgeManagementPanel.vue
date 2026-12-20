@@ -771,7 +771,7 @@ const openGraphNode = (nodeId: string) => {
   } else {
     return
   }
-  if (kind === 'raw') {
+  if (kind === 'raw' || kind === 'wiki') {
     clearGraphNodeFocus()
   } else {
     graphFocusNodeId.value = nodeId

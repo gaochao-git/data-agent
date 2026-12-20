@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import KnowledgeManagementPanel from '../knowledge/KnowledgeManagementPanel.vue'
 import KnowledgeGraphDirectory from '../knowledge/KnowledgeGraphDirectory.vue'
-import KnowledgeNodeDetail from '../knowledge/KnowledgeNodeDetail.vue'
+import KnowledgeViewPane from '../knowledge/KnowledgeViewPane.vue'
 import KnowledgeRawPreview from '../knowledge/KnowledgeRawPreview.vue'
 import { createKnowledgeRawDirectory, createKnowledgeWiki, createKnowledgeWikiDirectory, extractKnowledgeFlowRelations, extractKnowledgeWikiDirectory, moveKnowledgeRaw, moveKnowledgeRawDirectory, moveKnowledgeWiki, moveKnowledgeWikiGroup, generateKnowledgeView, generateKnowledgeWiki, getKnowledgeGenerationProgress, getKnowledgeRawFile, getKnowledgeRawOfficePreview, listKnowledgeBases, renderKnowledgeViewArchifyHtml, updateKnowledgeWiki, uploadKnowledgeRaw } from '../../api/knowledge'
 
@@ -1460,7 +1460,7 @@ describe('KnowledgeManagementPanel raw 不展示编译为 Wiki', () => {
 })
 
 describe('KnowledgeManagementPanel node detail and focused subgraph', () => {
-  it('点图谱节点后显示双栏笔记并联动侧栏，关闭后返回聚焦子图', async () => {
+  it('点图谱节点后使用与侧栏一致的 Wiki 文件布局并联动侧栏', async () => {
     const graphRaw = {
       id: 'raw-focus-1', title: '动态资料.txt', source_type: 'txt', source_url: '', content: '原文',
       content_hash: 'focus', created_at: '2026-01-01T00:00:00+00:00',
@@ -1489,25 +1489,19 @@ describe('KnowledgeManagementPanel node detail and focused subgraph', () => {
     await flushPromises()
     wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-focus-1')
     await nextTick()
-    expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="knowledge-node-detail"]').text()).toContain('动态主题')
-    expect(wrapper.find('[data-testid="knowledge-node-detail"]').text()).toContain('动态摘要')
-    expect(wrapper.find('[data-testid="knowledge-node-detail-tab-graph"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="knowledge-node-detail-text"]').text()).toContain('这是动态主题正文')
-    expect(wrapper.find('[data-testid="knowledge-node-detail-open-full"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="knowledge-node-detail-graph"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="knowledge-wiki-browser"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-view"]').text()).toContain('这是动态主题正文')
+    expect(wrapper.find('[data-testid="knowledge-wiki-view-graph"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="knowledge-graph-chart"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="knowledge-view-empty"]').text()).toContain('还没有生成视图')
     expect(wrapper.find('[data-testid="knowledge-wiki-group-主题词条"]').attributes('aria-expanded')).toBe('true')
     const selectedSidebarWiki = wrapper.find('[data-testid="knowledge-wiki-node-wiki-focus-1"]')
     expect(selectedSidebarWiki.exists()).toBe(true)
     expect(selectedSidebarWiki.classes()).toContain('bg-slate-200/50')
-    await wrapper.find('[data-testid="knowledge-node-detail-close"]').trigger('click')
+    await wrapper.find('[data-testid="knowledge-section-kb-aaaaaaaaaaaa-wiki"]').trigger('click')
     await nextTick()
-    expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(false)
-    expect(wrapper.findComponent(KnowledgeGraphDirectory).props('focusLabel')).toBe('动态主题')
-    await wrapper.find('[data-testid="knowledge-graph-clear-focus"]').trigger('click')
-    await nextTick()
+    expect(wrapper.find('[data-testid="knowledge-wiki-view"]').exists()).toBe(false)
     expect(wrapper.findComponent(KnowledgeGraphDirectory).props('focusLabel')).toBe('')
     wrapper.unmount()
   })
@@ -1615,10 +1609,11 @@ describe('KnowledgeManagementPanel file-level view uses saved views only', () =>
     expect(wrapper.find('[data-testid="knowledge-graph-tab-mindmap"]').exists()).toBe(false)
     wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-mind-1')
     await nextTick()
-    const detail = wrapper.find('[data-testid="knowledge-node-detail"]')
-    expect(detail.text()).toContain('脑图主题 A')
+    expect(wrapper.find('[data-testid="knowledge-node-detail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="knowledge-wiki-detail"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="knowledge-wiki-view"]').text()).toContain('分支 A')
     expect(wrapper.find('[data-testid="knowledge-view-empty"]').text()).toContain('还没有生成视图')
-    expect(wrapper.findComponent(KnowledgeNodeDetail).props('option')).toBeUndefined()
+    expect(wrapper.findComponent(KnowledgeViewPane).props('option')).toBeUndefined()
     expect(wrapper.find('[data-testid="knowledge-graph-chart"]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -1755,7 +1750,7 @@ describe('KnowledgeManagementPanel Wiki view_type', () => {
     expect(directoryNodes.some(node => node.type === 'step')).toBe(false)
     directory.vm.$emit('select', 'wiki:wiki-flow-page')
     await nextTick()
-    const detail = wrapper.find('[data-testid="knowledge-node-detail"]')
+    const detail = wrapper.find('[data-testid="knowledge-wiki-detail"]')
     expect(wrapper.find('[data-testid="knowledge-view-empty"]').text()).toContain('还没有生成视图')
     expect(detail.text()).not.toContain('流程图')
     expect(wrapper.find('[data-testid="knowledge-node-detail-extract-flow"]').exists()).toBe(false)
@@ -1800,7 +1795,6 @@ describe('KnowledgeManagementPanel multi-view records', () => {
     await flushPromises()
     wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-views-1')
     await nextTick()
-    const detail = wrapper.find('[data-testid="knowledge-node-detail"]')
     expect(wrapper.find('[data-testid="knowledge-node-detail-view-recommended"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="knowledge-node-detail-view-view-mind-1"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-testid="knowledge-node-detail-view-view-knowledge-1"]').exists()).toBe(true)
@@ -1808,11 +1802,11 @@ describe('KnowledgeManagementPanel multi-view records', () => {
     await wrapper.find('[data-testid="knowledge-node-detail-view-view-knowledge-1"]').trigger('click')
     await nextTick()
     expect(wrapper.find('[data-testid="knowledge-node-detail-view-view-knowledge-1"]').attributes('aria-pressed')).toBe('true')
-    expect(JSON.stringify(wrapper.findComponent(KnowledgeNodeDetail).props('option'))).toContain('关联')
+    expect(JSON.stringify(wrapper.findComponent(KnowledgeViewPane).props('option'))).toContain('关联')
 
     await wrapper.find('[data-testid="knowledge-node-detail-view-view-mind-1"]').trigger('click')
     await nextTick()
-    expect(JSON.stringify(wrapper.findComponent(KnowledgeNodeDetail).props('option'))).toContain('执行')
+    expect(JSON.stringify(wrapper.findComponent(KnowledgeViewPane).props('option'))).toContain('执行')
     wrapper.unmount()
   })
 
@@ -1836,13 +1830,13 @@ describe('KnowledgeManagementPanel multi-view records', () => {
     expect(html.attributes('srcdoc')).toContain('支付准入')
     expect(html.attributes('srcdoc')).toContain("default-src 'none'")
     expect(html.attributes('srcdoc')).toContain('Content-Security-Policy')
-    const paneText = wrapper.find('[data-testid="knowledge-node-detail-graph"]').text()
+    const paneText = wrapper.find('[data-testid="knowledge-wiki-view-graph"]').text()
     expect(paneText).not.toContain('HTML 视图 · AI 自定义页面')
     expect(paneText).not.toContain('AI 生成的只读 HTML 视图')
     const viewBar = wrapper.find('[data-testid="knowledge-node-detail-views"]')
     expect(viewBar.text()).not.toContain('视图 视图')
     expect(viewBar.classes()).not.toContain('flex-wrap')
-    expect(wrapper.findComponent(KnowledgeNodeDetail).props('hasGraph')).toBe(false)
+    expect(wrapper.findComponent(KnowledgeViewPane).props('hasGraph')).toBe(false)
     wrapper.unmount()
   })
 
@@ -1963,7 +1957,7 @@ describe('KnowledgeManagementPanel ER view', () => {
     await flushPromises()
     wrapper.findComponent(KnowledgeGraphDirectory).vm.$emit('select', 'wiki:wiki-er-1')
     await flushPromises()
-    const detail = wrapper.find('[data-testid="knowledge-node-detail"]')
+    const detail = wrapper.find('[data-testid="knowledge-wiki-detail"]')
     expect(detail.text()).toContain('订单库 ER')
     expect(detail.text()).toContain('orders')
     expect(detail.text()).toContain('user_id')
