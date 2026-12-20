@@ -2,6 +2,13 @@ import type { EChartsOption } from 'echarts'
 import type { KnowledgeGraphEdge, KnowledgeGraphNode } from '../../types/knowledge'
 
 const CATEGORY_NAMES = ['Wiki 词条', '原始资料']
+const CATEGORY_COLORS: Record<string, string> = {
+  'Wiki 词条': '#3b82f6',
+  '原始资料': '#f59e0b',
+  'Wiki 目录': '#8b5cf6',
+  '原始资料目录': '#14b8a6',
+  '流程步骤': '#e11d48',
+}
 
 interface GraphTooltipData {
   dataType?: string
@@ -41,12 +48,22 @@ export const buildKnowledgeGraphOption = (
   const nodeIds = new Set(nodes.map(node => node.id))
   const hasStep = nodes.some(node => node.type === 'step')
   const hasDirectory = nodes.some(node => node.type === 'directory')
-  const categoryNames = hasDirectory ? ['Wiki 词条', '原始资料', 'Wiki 目录', '原始资料目录'] : hasStep ? [...CATEGORY_NAMES, '流程步骤'] : CATEGORY_NAMES
-  const categoryColors = hasDirectory ? ['#0ea5e9', '#94a3b8', '#38bdf8', '#64748b'] : ['#0ea5e9', '#94a3b8', '#7c3aed']
-  const categories = categoryNames.map((name, index) => ({
+  const categoryNames = [...CATEGORY_NAMES]
+  if (hasDirectory) categoryNames.push('Wiki 目录', '原始资料目录')
+  if (hasStep) categoryNames.push('流程步骤')
+  const categories = categoryNames.map(name => ({
     name,
-    itemStyle: { color: categoryColors[index] },
+    itemStyle: { color: CATEGORY_COLORS[name] || '#64748b' },
   }))
+  const categoryIndex = (node: KnowledgeGraphNode): number => (
+    node.type === 'directory'
+      ? (node.directoryKind === 'wiki' ? 2 : 3)
+      : node.type === 'wiki'
+        ? 0
+        : node.type === 'raw'
+          ? 1
+          : categoryNames.indexOf('流程步骤')
+  )
   const data = nodes.map(node => {
     const reviewed = node.type === 'wiki' && node.status === 'reviewed'
     const directory = node.type === 'directory'
@@ -58,7 +75,7 @@ export const buildKnowledgeGraphOption = (
       degree: node.degree,
       itemCount: node.itemCount,
       internalEdgeCount: node.internalEdgeCount,
-      category: directory ? (node.directoryKind === 'wiki' ? 2 : 3) : node.type === 'wiki' ? 0 : node.type === 'raw' ? 1 : 2,
+      category: categoryIndex(node),
       symbolSize: directory ? Math.min(72, 30 + Math.sqrt(Math.max(1, node.itemCount ?? 1)) * 8) : Math.min(56, 16 + Math.sqrt(Math.max(0, node.degree)) * 10),
       itemStyle: reviewed ? { borderColor: '#10b981', borderWidth: 2.5 } : undefined,
       label: { show: true },
@@ -66,11 +83,18 @@ export const buildKnowledgeGraphOption = (
   })
   const links = edges
     .filter(edge => nodeIds.has(edge.source) && nodeIds.has(edge.target))
-    .map(edge => (
-      edge.relation === 'contains'
-        ? { source: edge.source, target: edge.target, name: edge.label, lineStyle: { type: 'dashed', width: 1, opacity: 0.65 } }
+    .map(edge => {
+      const lineStyle = edge.relation === 'contains'
+        ? { type: 'dashed', width: 1.2, opacity: 0.55, color: '#94a3b8' }
+        : edge.relation === 'cites'
+          ? { width: 1.25, opacity: 0.7, color: '#60a5fa' }
+          : edge.relation === 'links'
+            ? { width: 1.25, opacity: 0.7, color: '#a78bfa' }
+            : undefined
+      return lineStyle
+        ? { source: edge.source, target: edge.target, name: edge.label, lineStyle }
         : { source: edge.source, target: edge.target, name: edge.label }
-    ))
+    })
 
   return {
     animationDuration: 500,

@@ -20,11 +20,11 @@ const nodes: KnowledgeGraphNode[] = [
   { id: 'raw:root', label: '根目录文件', type: 'raw', degree: 1, directory: '' },
 ]
 const edges: KnowledgeGraphEdge[] = [
-  { id: 'cite1', source: 'wiki:a', target: 'raw:r1', label: '引用' },
-  { id: 'cite2', source: 'wiki:a', target: 'raw:r2', label: '引用' },
-  { id: 'internal', source: 'wiki:a', target: 'wiki:b', label: '关联' },
-  { id: 'wiki-cross', source: 'wiki:b', target: 'wiki:c', label: '关联' },
-  { id: 'root-cross', source: 'wiki:c', target: 'raw:root', label: '引用' },
+  { id: 'cite1', source: 'wiki:a', target: 'raw:r1', label: '引用', relation: 'cites' },
+  { id: 'cite2', source: 'wiki:a', target: 'raw:r2', label: '引用', relation: 'cites' },
+  { id: 'internal', source: 'wiki:a', target: 'wiki:b', label: '关联', relation: 'links' },
+  { id: 'wiki-cross', source: 'wiki:b', target: 'wiki:c', label: '关联', relation: 'links' },
+  { id: 'root-cross', source: 'wiki:c', target: 'raw:root', label: '引用', relation: 'cites' },
 ]
 
 describe('knowledgeDirectoryGraph', () => {
@@ -42,6 +42,7 @@ describe('knowledgeDirectoryGraph', () => {
     expect(financeNode).toMatchObject({ type: 'directory', directoryKind: 'wiki', itemCount: 2, internalEdgeCount: 1, degree: 3 })
     const aggregateEdge = graph.edges.find(edge => edge.source === 'directory:wiki:财务' && edge.target === 'directory:raw:ER示例')
     expect(aggregateEdge?.label).toBe('引用 ×2')
+    expect(aggregateEdge?.relation).toBe('cites')
     expect(graph.edges).toHaveLength(3)
     expect(graph.edges).not.toContainEqual(expect.objectContaining({ source: 'directory:wiki:财务', target: 'directory:wiki:财务' }))
   })

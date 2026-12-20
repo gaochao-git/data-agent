@@ -37,7 +37,6 @@ import {
 import type { KnowledgeBase, KnowledgeRawItem, KnowledgeState, KnowledgeViewRecord, KnowledgeWikiItem } from '../../types/knowledge'
 import MarkdownFilePreview from '../conversation/MarkdownFilePreview.vue'
 import KnowledgeGraphDirectory from './KnowledgeGraphDirectory.vue'
-import KnowledgeMethodFlow from './KnowledgeMethodFlow.vue'
 import KnowledgeNodeDetail from './KnowledgeNodeDetail.vue'
 import KnowledgeRawPreview from './KnowledgeRawPreview.vue'
 import KnowledgeNoteSpread from './KnowledgeNoteSpread.vue'
@@ -81,7 +80,6 @@ const selectedKnowledgeBaseId = ref('')
 const expandedBaseIds = ref<string[]>([])
 const expandedTreeSections = ref<string[]>([])
 const sidebarCollapsed = ref(false)
-const showPrinciples = ref(false)
 const sortByName = ref(false)
 const displayedKnowledgeBases = computed(() => sortByName.value
   ? [...knowledgeBases.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
@@ -2251,17 +2249,15 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
     <div class="flex min-h-0 flex-1">
       <div v-if="sidebarCollapsed" class="relative flex w-8 shrink-0 flex-col items-stretch gap-1 border-r border-slate-200 bg-white pb-3 pt-8">
         <button type="button" class="absolute right-[-10px] top-1 z-30 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-gray-400 shadow-sm transition-all duration-200 hover:border-slate-300 hover:text-gray-600" title="展开侧边栏" aria-label="展开侧边栏" data-testid="knowledge-expand-sidebar" @click="sidebarCollapsed = false"><i class="fa-solid fa-chevron-right text-[10px]" aria-hidden="true"></i></button>
-        <button type="button" class="absolute right-[-22px] top-7 z-30 h-5 rounded-full border border-slate-200 bg-white px-1.5 text-[10px] font-medium text-slate-500 shadow-sm transition-colors hover:border-sky-300 hover:text-sky-700" :class="showPrinciples ? 'border-sky-300 text-sky-700' : ''" title="查看知识库原理" aria-label="知识库原理" data-testid="knowledge-principle-toggle-collapsed" @click="showPrinciples = true">原理</button>
       </div>
       <aside v-show="!sidebarCollapsed" class="relative flex shrink-0 flex-col border-r border-slate-200 bg-[#fafaf8] p-2.5" :style="{ width: `${sidebarWidth}px` }">
         <button type="button" class="absolute right-[-10px] top-1 z-30 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-gray-400 shadow-sm transition-all duration-200 hover:border-slate-300 hover:text-gray-600" title="收起侧边栏" aria-label="收起侧边栏" data-testid="knowledge-toggle-sidebar" @click="sidebarCollapsed = true"><i class="fa-solid fa-chevron-left text-[10px]" aria-hidden="true"></i></button>
-        <button type="button" class="absolute right-3 top-1 z-20 h-5 rounded-full border border-slate-200 bg-white px-2 text-[10px] font-medium text-slate-500 shadow-sm transition-colors hover:border-sky-300 hover:text-sky-700" :class="showPrinciples ? 'border-sky-300 text-sky-700' : ''" title="查看知识库原理" aria-label="知识库原理" data-testid="knowledge-principle-toggle" @click="showPrinciples = true">原理</button>
         <div class="flex items-center justify-center gap-1 px-1 pb-1.5 text-slate-400">
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" title="新建知识库" aria-label="新建知识库" data-testid="knowledge-create-base" @click="createBase"><FolderAdd class="h-[14px] w-[14px]" aria-hidden="true" /></button>
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" :title="sortByName ? '恢复默认排序' : '按名称排序'" :aria-label="sortByName ? '恢复默认排序' : '按名称排序'" data-testid="knowledge-toggle-sort" @click="toggleKnowledgeSort"><Sort class="h-[14px] w-[14px]" aria-hidden="true" /></button>
           <button type="button" class="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-600" :title="isKnowledgeTreeFullyExpanded ? '全部折叠' : '全部展开'" :aria-label="isKnowledgeTreeFullyExpanded ? '全部折叠' : '全部展开'" data-testid="knowledge-toggle-all" @click="toggleKnowledgeTree"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg></button>
         </div>
-        <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto" aria-label="知识库目录" @click="showPrinciples = false" @click.self="clearKnowledgeDragSelections">
+        <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto" aria-label="知识库目录" @click.self="clearKnowledgeDragSelections">
           <div v-for="base in displayedKnowledgeBases" :key="base.id" class="flex flex-col">
             <button
               type="button"
@@ -2423,10 +2419,7 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
       </div>
 
       <main class="flex min-w-0 flex-1 flex-col overflow-auto px-4 pb-4 pt-2">
-        <div v-if="showPrinciples" class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
-          <KnowledgeMethodFlow @back="showPrinciples = false" />
-        </div>
-        <div v-else class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
+        <div class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
           <div v-if="!selectedKnowledgeBaseId" class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
             <div class="text-sm font-medium text-slate-600">还没有知识库</div>
             <div class="mt-1 text-[12px] text-slate-400">输入知识库名称，创建一个独立的知识库后开始管理原始材料。</div>
@@ -2556,7 +2549,7 @@ watch([selectedKnowledgeBaseId, activeSection], () => {
                         <div class="text-[11px] font-medium text-slate-500">引用 raw 来源</div>
                         <span v-if="wikiForm.source_ids.length" class="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] text-sky-700">已选 {{ wikiForm.source_ids.length }}</span>
                       </div>
-                      <div v-if="state.raw.length" class="mt-2 flex max-h-[440px] min-h-0 flex-1 flex-col gap-1 overflow-auto pr-1">
+                      <div v-if="state.raw.length" class="mt-2 flex min-h-0 flex-1 flex-col gap-1 overflow-auto pr-1" data-testid="knowledge-wiki-source-list">
                         <label v-for="source in state.raw" :key="source.id" class="flex w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-left text-[11px] text-slate-600" :title="source.title">
                           <input v-model="wikiForm.source_ids" type="checkbox" :value="source.id" />
                           <span class="truncate">{{ source.title }}</span>

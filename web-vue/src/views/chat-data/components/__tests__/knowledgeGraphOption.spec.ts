@@ -29,13 +29,41 @@ describe('buildKnowledgeGraphOption', () => {
       { source: 'wiki:概念一', target: 'raw:raw-1', name: '引用' },
       { source: 'wiki:概念一', target: 'wiki:概念二', name: '关联' },
     ])
-    const categories = series.categories as Array<{ name: string }>
+    const categories = series.categories as Array<{ name: string; itemStyle: { color: string } }>
     expect(categories.map(item => item.name)).toEqual(['Wiki 词条', '原始资料'])
+    expect(categories.map(item => item.itemStyle.color)).toEqual(['#3b82f6', '#f59e0b'])
     expect(series.roam).toBe(true)
     expect(series.draggable).toBe(true)
     const tooltip = option.tooltip as { formatter: (params: unknown) => string }
     expect(tooltip.formatter({ dataType: 'node', data: data[0] })).toContain('Wiki 词条')
     expect(tooltip.formatter({ dataType: 'edge', data: links[0] })).toContain('引用')
+  })
+
+  it('补齐目录与步骤分类色，并按引用/双链/包含关系给边分色', () => {
+    const paletteNodes: KnowledgeGraphNode[] = [
+      { id: 'wiki:a', label: 'A', type: 'wiki', status: 'draft', degree: 2, group: '主题' },
+      { id: 'wiki:b', label: 'B', type: 'wiki', status: 'draft', degree: 1, group: '主题' },
+      { id: 'raw:r', label: 'R', type: 'raw', degree: 1, directory: '资料' },
+      { id: 'directory:raw:资料', label: '资料', type: 'directory', directoryKind: 'raw', degree: 1, itemCount: 1 },
+      { id: 'step:1', label: '步骤', type: 'step', degree: 1 },
+    ]
+    const paletteEdges: KnowledgeGraphEdge[] = [
+      { id: 'c', source: 'wiki:a', target: 'raw:r', label: '引用', relation: 'cites' },
+      { id: 'l', source: 'wiki:a', target: 'wiki:b', label: '关联', relation: 'links' },
+      { id: 'h', source: 'directory:raw:资料', target: 'raw:r', label: '包含', relation: 'contains' },
+    ]
+    const option = buildKnowledgeGraphOption(paletteNodes, paletteEdges)
+    const series = (option.series as Array<Record<string, unknown>>)[0]!
+    const categories = series.categories as Array<{ name: string; itemStyle: { color: string } }>
+    expect(categories.map(item => item.name)).toEqual(['Wiki 词条', '原始资料', 'Wiki 目录', '原始资料目录', '流程步骤'])
+    expect(categories.map(item => item.itemStyle.color)).toEqual(['#3b82f6', '#f59e0b', '#8b5cf6', '#14b8a6', '#e11d48'])
+    const data = series.data as Array<Record<string, unknown>>
+    expect(data.find(item => item.name === 'directory:raw:资料')?.category).toBe(3)
+    expect(data.find(item => item.name === 'step:1')?.category).toBe(4)
+    const links = series.links as Array<{ name: string; lineStyle?: Record<string, unknown> }>
+    expect(links.find(link => link.name === '引用')?.lineStyle).toMatchObject({ color: '#60a5fa', width: 1.25 })
+    expect(links.find(link => link.name === '关联')?.lineStyle).toMatchObject({ color: '#a78bfa', width: 1.25 })
+    expect(links.find(link => link.name === '包含')?.lineStyle).toMatchObject({ color: '#94a3b8', type: 'dashed' })
   })
 
   it('没有节点时返回空 option 并过滤断边', () => {

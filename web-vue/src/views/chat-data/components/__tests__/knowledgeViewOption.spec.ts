@@ -23,6 +23,47 @@ const erView: KnowledgeViewRecord = {
   },
 }
 
+describe('knowledgeViewOption mindmap root', () => {
+  it('生成脑图只有一个顶层根时不再额外包同名虚拟根', () => {
+    const view: KnowledgeViewRecord = {
+      id: 'view-mind-root', owner_type: 'wiki', owner_id: 'wiki-mind-root', kind: 'mindmap', title: '备付金管理制度与风险分析要点',
+      status: 'draft', origin: 'llm', created_at: '', updated_at: '',
+      data: {
+        nodes: [
+          { id: 'root', label: '备付金管理制度与风险分析要点' },
+          { id: 'def', label: '法律定义与性质' },
+        ],
+        edges: [{ id: 'e1', source: 'root', target: 'def', relation: 'parent_of', label: '包含' }],
+      },
+    }
+    const render = buildKnowledgeViewRender(view)
+    const series = (render.option.series as Array<Record<string, unknown>>)[0]!
+    const data = series.data as Array<Record<string, unknown>>
+    expect(data).toHaveLength(1)
+    expect(data[0]?.name).toBe('root')
+    expect(data[0]?.displayName).toBe('备付金管理制度与风险分析要点')
+    expect((data[0]?.children as Array<Record<string, unknown>>).map(child => child.displayName)).toEqual(['法律定义与性质'])
+    expect(JSON.stringify(data)).not.toContain('mindmap:view:view-mind-root')
+  })
+
+  it('多个顶层节点的脑图仍保留一个 view 根，避免多根 tree 渲染', () => {
+    const view: KnowledgeViewRecord = {
+      id: 'view-mind-multi', owner_type: 'wiki', owner_id: 'wiki-mind-root', kind: 'mindmap', title: '两个顶层',
+      status: 'draft', origin: 'llm', created_at: '', updated_at: '',
+      data: {
+        nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+        edges: [],
+      },
+    }
+    const render = buildKnowledgeViewRender(view)
+    const series = (render.option.series as Array<Record<string, unknown>>)[0]!
+    const data = series.data as Array<Record<string, unknown>>
+    expect(data).toHaveLength(1)
+    expect(data[0]?.name).toBe('mindmap:view:view-mind-multi')
+    expect(data[0]?.displayName).toBe('两个顶层')
+  })
+})
+
 describe('knowledgeViewOption ER', () => {
   it('ER view 只渲染表级总览，节点带字段数，边带外键列', () => {
     const render = buildKnowledgeViewRender(erView)

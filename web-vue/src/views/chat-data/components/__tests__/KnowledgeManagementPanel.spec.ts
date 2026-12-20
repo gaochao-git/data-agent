@@ -1459,30 +1459,6 @@ describe('KnowledgeManagementPanel raw 不展示编译为 Wiki', () => {
   })
 })
 
-describe('KnowledgeManagementPanel principle flowchart', () => {
-  it('侧栏原理按钮在主内容区显示 HTML 流程图并可返回', async () => {
-    const wrapper = mount(KnowledgeManagementPanel)
-    await flushPromises()
-    expect(wrapper.find('[data-testid="knowledge-principle-page"]').exists()).toBe(false)
-    await wrapper.find('[data-testid="knowledge-principle-toggle"]').trigger('click')
-    const page = wrapper.find('[data-testid="knowledge-principle-page"]')
-    expect(page.exists()).toBe(true)
-    expect(page.text()).toContain('raw 原始资料')
-    expect(page.text()).toContain('大模型做什么')
-    expect(page.text()).toContain('Graphify 做什么')
-    expect(page.text()).toContain('我们的代码做什么')
-    await wrapper.find('[data-testid="knowledge-principle-back"]').trigger('click')
-    expect(wrapper.find('[data-testid="knowledge-principle-page"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="knowledge-base-folder-kb-aaaaaaaaaaaa"]').exists()).toBe(true)
-
-    await wrapper.find('[data-testid="knowledge-toggle-sidebar"]').trigger('click')
-    await wrapper.find('[data-testid="knowledge-principle-toggle-collapsed"]').trigger('click')
-    expect(wrapper.find('[data-testid="knowledge-principle-page"]').exists()).toBe(true)
-    wrapper.unmount()
-  })
-})
-
-
 describe('KnowledgeManagementPanel node detail and focused subgraph', () => {
   it('点图谱节点后显示双栏笔记并联动侧栏，关闭后返回聚焦子图', async () => {
     const graphRaw = {
@@ -1739,6 +1715,10 @@ describe('KnowledgeManagementPanel Wiki view_type', () => {
     expect(sourcePanel.exists()).toBe(true)
     expect(editorMain.element.parentElement).toBe(sourcePanel.element.parentElement)
     expect(editorMain.element.parentElement?.classList.contains('lg:flex-row')).toBe(true)
+    expect(sourcePanel.classes()).not.toContain('lg:self-start')
+    const sourceList = sourcePanel.find('[data-testid="knowledge-wiki-source-list"]')
+    expect(sourceList.classes()).toContain('flex-1')
+    expect(sourceList.classes()).not.toContain('max-h-[440px]')
     expect(editorMain.find('textarea').exists()).toBe(true)
     expect(editorMain.find('input[type="checkbox"]').exists()).toBe(false)
     expect(sourcePanel.text()).toContain('引用 raw 来源')

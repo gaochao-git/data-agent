@@ -99,7 +99,7 @@ export const buildKnowledgeDirectoryExpansionGraph = (
   const clusterById = new Map(clusterNodes.map(node => [node.id, node]))
   const leafNodes = nodes.filter(node => endpointByNode.get(node.id) === node.id)
 
-  const pairMap = new Map<string, { source: string; target: string; count: number; labels: string[] }>()
+  const pairMap = new Map<string, { source: string; target: string; count: number; labels: string[]; relation?: string }>()
   for (const edge of edges) {
     const source = endpointByNode.get(edge.source) ?? edge.source
     const target = endpointByNode.get(edge.target) ?? edge.target
@@ -107,11 +107,12 @@ export const buildKnowledgeDirectoryExpansionGraph = (
     const key = `${source}\u0000${target}`
     let pair = pairMap.get(key)
     if (!pair) {
-      pair = { source, target, count: 0, labels: [] }
+      pair = { source, target, count: 0, labels: [], relation: edge.relation }
       pairMap.set(key, pair)
     }
     pair.count += 1
     pair.labels.push(edge.label)
+    if (pair.relation !== edge.relation) pair.relation = undefined
   }
   const visibleEdges: KnowledgeGraphEdge[] = []
   for (const pair of pairMap.values()) {
@@ -128,6 +129,7 @@ export const buildKnowledgeDirectoryExpansionGraph = (
       source: pair.source,
       target: pair.target,
       label: aggregateEdgeLabel(pair.labels, pair.count),
+      ...(pair.relation ? { relation: pair.relation } : {}),
     })
   }
 

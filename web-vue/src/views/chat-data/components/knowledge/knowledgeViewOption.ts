@@ -83,6 +83,7 @@ const buildMindmapTreeFromView = (view: KnowledgeViewRecord): KnowledgeMindmapTr
     const orphan = build(node.id)
     if (orphan) children.push(orphan)
   }
+  if (children.length === 1) return { ...children[0]!, kind: 'root' }
   return { name: `mindmap:view:${view.id}`, displayName: view.title, kind: 'root', children }
 }
 
