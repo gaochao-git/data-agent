@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# 推送前门禁：完整本地校验通过后再执行 Git LFS 的 pre-push。
+set -euo pipefail
+
+# Git 通过 stdin 传入待推送的 refs，先保存下来，防止校验命令消耗 stdin。
+ref_updates="$(mktemp)"
+trap 'rm -f "$ref_updates"' EXIT
+cat > "$ref_updates"
+
+if ! command -v git-lfs >/dev/null 2>&1; then
+  printf >&2 '\n%s\n\n' "This repository is configured for Git LFS but 'git-lfs' was not found on your PATH. Install git-lfs and run scripts/install-git-hooks.sh again."
+  exit 2
+fi
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+fail_pre_push() {
+  cat >&2 <<'EOF'
+
+[pre-push] 校验失败，已阻止 push。
+修复后重新提交再推送；确需跳过请使用 git push --no-verify（仅限紧急情况）。
+EOF
+  exit 1
+}
+
+# 当前 conda 环境自带的 hydra pytest 插件与 antlr 不兼容，项目不使用 hydra。
+export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }-p no:hydra_pytest"
+
+echo "==> [pre-push] 运行 scripts/verify --fast（后端全量测试/静态检查 + 前端类型检查）"
+bash scripts/verify --fast || fail_pre_push
+
+echo "==> [pre-push] 运行前端单测"
+(cd web-vue && npm run test:unit -- --run) || fail_pre_push
+
+echo "==> [pre-push] 运行前端构建"
+(cd web-vue && npm run build-only) || fail_pre_push
+
+git lfs pre-push "$@" < "$ref_updates"

@@ -54,6 +54,7 @@
 - 后端 lint：规则集与豁免见仓库根 `ruff.toml`（bug 级 `F`/`B`/`SIM` + 格式类 `I` import 排序、`W` 行尾空白与文件末行换行；风格类 E501/UP/E402 暂不纳入），**存量必须为零**（不设 baseline）；本地跑 `python scripts/checks/ruff.py`（`--statistics` 看分布）。注意：**F401 不要用 `--fix` 批量删**——本仓存在「为测试 monkeypatch 而有意重导出」的导入，ruff 认不出来，误删会打断测试打桩；确属重导出的加 `# noqa: F401` 并写明理由。同理，`--fix` 只修格式类时必须限定规则（`--select I`），不要裸跑全规则 `--fix`
 - lint 手工对拍必须在仓库根执行：`ruff.toml` 的 `src` 按调用方 cwd 解析，换目录会让 `I` 的首方包分类漂移；门禁脚本已钉死 `cwd=REPO_ROOT`，手工复现用 `python -m ruff check --config ruff.toml --no-cache <path>`（不加 `--no-cache` 会读到旧结果，误以为已修）
 - 以上检查的唯一本地入口：`scripts/verify`（`--fast` 为改完必跑，`--all` 追加覆盖率/openapi 快照/前端单测与构建）
+- 克隆仓库后先执行 `bash scripts/install-git-hooks.sh` 启用 `.githooks/`：`pre-push` 会自动运行 `scripts/verify --fast`、前端单测和构建（保留 Git LFS 钩子）；校验失败会阻止推送，紧急情况才用 `git push --no-verify`
 
 ## 4. 代码风格
 

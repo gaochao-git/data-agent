@@ -73,6 +73,14 @@ npm run build
 
 说明：`npm run build` 会同时执行 `vue-tsc` 类型检查与 Vite 打包，当前可完整通过；仅需快速验证打包时可用 `npm run build-only`。
 
+### 推送前检查（克隆后必做）
+
+```bash
+bash scripts/install-git-hooks.sh
+```
+
+该脚本设置 `core.hooksPath=.githooks`，启用仓库共享的 Git hooks：`git push` 前自动运行 `scripts/verify --fast`、前端单测（`npm run test:unit -- --run`）和前端构建（`npm run build-only`），失败会阻止推送；Git LFS 的钩子仍然保留。紧急情况下可用 `git push --no-verify` 跳过，不建议常规绕过。
+
 ## 远程仓库
 
 当前独立仓库使用 ModelScope：
