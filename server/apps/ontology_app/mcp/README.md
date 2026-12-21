@@ -19,6 +19,20 @@
 插件 `plugin.json` 的 `mcp_servers[].id` 全局唯一且等于 JWT audience；因此共用 `/mcp/ontology`
 的两个插件会冲突，需要独立工具时单独挂 server（如本体建模的 bundle 契约校验）。
 
+### 本体目录工具
+
+`/mcp/ontology` 除查询执行外，还提供数据库活跃本体目录，智能体不必依赖项目物化文件：
+
+- `mcp_ontology_list_datasources`：列出当前用户有权访问的数据源组；
+- `mcp_ontology_list_object_types(datasource_id)`：列出该组可查询的活跃对象类型（轻量清单）；
+- `mcp_ontology_describe_object_type(datasource_id, object_type)`：返回对象属性、关系、
+  物理列与源表绑定。
+
+目录工具复用 `services/ontology/query_mode.load_domain_ontology_bundle_async` 的活跃对象、
+属性、关系与绑定口径，纯投影在 `mcp/catalog.py`；权限仍由各工具入口的
+`_require_datasource_access` 校验。查询执行工具（`list_targets` / `query_dsl` /
+`object_detail` / `query_sql`）保持原契约。项目有 `_catalog.yaml` 等本体文件时仍可辅助确认。
+
 ### 专家工具：建模包校验按目录读文件
 
 `mcp_ontology_modeling_validate_bundle` 只收 `bundle_dir`（会话虚拟路径，如
@@ -75,5 +89,5 @@ python main.py
 
 ```bash
 cd server
-pytest apps/ontology_app/tests/unit/test_mcp_direct_tools.py -q
+pytest apps/ontology_app/tests/unit/test_mcp_direct_tools.py apps/ontology_app/tests/unit/test_mcp_catalog.py -q
 ```

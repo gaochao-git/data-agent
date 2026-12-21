@@ -11,21 +11,26 @@
 
 ## 关系来源
 
-关系不再由工具返回，统一读取项目根下的 `relation_types.yaml`：
+关系定义由 `mcp_ontology_describe_object_type(datasource_id=..., object_type=...)` 返回的
+`relations[]` 提供；项目提供本体文件时也可读取项目根下的 `relation_types.yaml`。
 
 ```text
 relation_type_name           关系名，关系聚合 metrics[].relation_type_name 引用它
-from_object_type_name        起点对象类型
-to_object_type_name          对端对象类型
-from_columns / to_columns    本体内属性名
-from_physical_columns        起点对象绑定的物理列
-to_physical_columns          对端对象绑定的物理列
+from_object_type / to_object_type
+                             起点与对端对象类型
+direction                    outgoing / incoming / self（相对当前对象类型）
+related_object_type          当前对象沿该关系查看时的对端对象类型
+from_properties / to_properties
+                             本体内属性名
+physical_join.from_columns / to_columns
+                             两端绑定的物理列
+physical_join.unresolved     true 时需回读两端对象详情与 source_binding 核对映射
 multiplicity                 many_to_one / one_to_many / one_to_one
-unresolved                   true 时需回读两端对象文件与 table 文件核对映射
 ```
 
-运行期一跳 links 通过 `mcp_ontology_object_detail` 的 `links` 获取；关系定义本身只以
-`relation_types.yaml` 为准，不存在独立的 `relations` 工具。
+运行期一跳 links 通过 `mcp_ontology_object_detail` 的 `links` 获取；关系定义以
+`mcp_ontology_describe_object_type` 的返回（或项目 `relation_types.yaml`）为准，
+不存在独立的 `relations` 工具。
 
 ## 一跳关系
 
@@ -62,7 +67,7 @@ relations.<name>.limit / has_more：该关系返回的对端引用上限（20）
 ```text
 每轮只解决一跳，不要试图一次拿到整条链路
 扇出大时只对前 N 个对象继续推进，回答里说明“只覆盖部分对象”
-关系未在 relation_types.yaml 中定义时先说明缺失，不自行拼外键
+目录（或 relation_types.yaml）未定义的关系先说明缺失，不自行拼外键
 ```
 
 不要声称“全量链路无断点”：要回答“有没有断点”，必须逐跳核对，不能凭一跳结果外推。

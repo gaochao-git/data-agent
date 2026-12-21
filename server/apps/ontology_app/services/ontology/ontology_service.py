@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from collections.abc import Callable
 from typing import Any, cast
+from urllib.parse import quote
 
 from sqlalchemy.exc import IntegrityError
 
@@ -48,6 +50,17 @@ _REVIVED_OBJECT_RESET = {
     "status": "draft",
     "successor_object_type_name": "",
 }
+
+ONTOLOGY_MCP_SERVER_BASE_URL_ENV = "ONTOLOGY_MCP_SERVER_BASE_URL"
+
+
+def build_ontology_mcp_server_url(ontology_name: str) -> str:
+    """组装管理端展示的本体 MCP Server 地址：{base}/ontology/{本体API名}/mcp。"""
+    base_url = str(os.getenv(ONTOLOGY_MCP_SERVER_BASE_URL_ENV) or "").strip().rstrip("/")
+    name = str(ontology_name or "").strip()
+    if not base_url or not name:
+        return ""
+    return f"{base_url}/ontology/{quote(name, safe='')}/mcp"
 
 
 def _transactional(method: Callable[..., Any]) -> Callable[..., Any]:
@@ -200,7 +213,11 @@ class OntologyService:
     # ---------- 本体 ----------
 
     async def list_ontologies_async(self) -> list[dict[str, Any]]:
-        return await self._dao.list_ontologies_async()
+        items = await self._dao.list_ontologies_async()
+        return [
+            {**item, "mcp_server_url": build_ontology_mcp_server_url(str(item.get("ontology_name") or ""))}
+            for item in items
+        ]
 
     @_transactional
     async def upsert_ontology_async(

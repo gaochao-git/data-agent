@@ -179,6 +179,10 @@ def _is_stale_transport_error(exc: BaseException) -> bool:
     """识别网络切换后连接池里残留的半开/已关闭连接。"""
     if isinstance(exc, RedisConnectionError):
         return True
+    # asyncio 在连接断开后会把 socket transport 的 _write_ready 置为 None；
+    # redis-py 仍复用该连接写命令时会以 TypeError 暴露出来，属于死连接而非业务错误。
+    if isinstance(exc, TypeError) and str(exc) == "'NoneType' object is not callable":
+        return True
     if isinstance(exc, RuntimeError):
         message = str(exc)
         return any(marker in message for marker in _STALE_TRANSPORT_MARKERS)

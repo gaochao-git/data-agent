@@ -45,6 +45,13 @@ ontology_app/
   本体管理请求模型、`ontology_query` 入参契约和查询运行时请求模型在
   `apps/ontology_app/schema.py`。
 
+## 本体 MCP Server 连接信息
+
+管理端本体详情展示的 MCP Server 地址来自环境变量 `ONTOLOGY_MCP_SERVER_BASE_URL`（实际运行配置见
+`server/conf/.env-<env>`，示例值 `http://127.0.0.1:5001`），由后端按
+`{base}/ontology/{本体API名}/mcp` 拼接。该地址是管理端展示的外部连接信息；内置查询 MCP 端点仍为
+`/mcp/ontology`。
+
 ## 依赖边界
 
 `ontology_app` 生产代码不 import `chat_data_app` 或 `agent_app`，也不依赖带全局 provider

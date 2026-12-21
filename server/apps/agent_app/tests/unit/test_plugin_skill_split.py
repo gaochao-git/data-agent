@@ -42,7 +42,7 @@ def test_builtin_skill_uses_builtin_tool_names_only():
         assert '"sql"' in example
 
 
-def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
+def test_ontology_plugin_manifest_declares_required_mcp_and_catalog_tools():
     manifest = load_plugin_manifest(ONTOLOGY_PLUGIN_DIR)
 
     assert manifest.name == "ontology-query"
@@ -54,6 +54,8 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_five_tools():
     assert server["id"] == "ontology"
     assert set(server["tools"]) == {
         "mcp_ontology_list_datasources",
+        "mcp_ontology_list_object_types",
+        "mcp_ontology_describe_object_type",
         "mcp_ontology_list_targets",
         "mcp_ontology_query_dsl",
         "mcp_ontology_query_sql",
@@ -75,6 +77,8 @@ def test_ontology_skill_reads_project_ontology_files():
     assert "mcp_ontology_query_dsl" in combined
     assert "mcp_ontology_query_sql" in combined
     assert "mcp_ontology_object_detail" in combined
+    assert "mcp_ontology_list_object_types" in combined
+    assert "mcp_ontology_describe_object_type" in combined
     assert "mcp_chatdata_ontology" not in combined
 
 
