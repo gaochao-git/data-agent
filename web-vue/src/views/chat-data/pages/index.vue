@@ -49,8 +49,8 @@ const DEFAULT_MODE_LABELS: Record<ViewMode, string> = {
   editor: 'SQL查询',
   dashboard: '数据看板',
   admin: '后台管理',
-  ontology: '本体建模',
-  knowledge: '知识管理',
+  ontology: '本体',
+  knowledge: '知识库',
 }
 
 const resolveModeLabels = (): Record<ViewMode, string> => {

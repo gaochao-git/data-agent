@@ -9,8 +9,8 @@ const ALL_MODES: ViewModeItem[] = [
   { key: 'editor', label: 'SQL查询' },
   { key: 'dashboard', label: '数据看板' },
   { key: 'admin', label: '后台管理' },
-  { key: 'ontology', label: '本体建模' },
-  { key: 'knowledge', label: '知识管理' },
+  { key: 'ontology', label: '本体' },
+  { key: 'knowledge', label: '知识库' },
 ]
 
 const keysOf = (items: ViewModeItem[]) => items.map(item => item.key)
@@ -34,9 +34,9 @@ describe('resolveVisibleModes', () => {
     expect(keysOf(resolveVisibleModes(ALL_MODES, ['admin']))).not.toContain('admin')
     expect(keysOf(resolveVisibleModes(ALL_MODES, ['后台管理']))).not.toContain('admin')
     expect(keysOf(resolveVisibleModes(ALL_MODES, ['ontology']))).not.toContain('ontology')
-    expect(keysOf(resolveVisibleModes(ALL_MODES, ['本体建模']))).not.toContain('ontology')
+    expect(keysOf(resolveVisibleModes(ALL_MODES, ['本体']))).not.toContain('ontology')
     expect(keysOf(resolveVisibleModes(ALL_MODES, ['knowledge']))).not.toContain('knowledge')
-    expect(keysOf(resolveVisibleModes(ALL_MODES, ['知识管理']))).not.toContain('knowledge')
+    expect(keysOf(resolveVisibleModes(ALL_MODES, ['知识库']))).not.toContain('knowledge')
   })
 
   it('展示名随 modeLabels 联动，未知值忽略', () => {
