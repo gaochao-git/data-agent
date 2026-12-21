@@ -77,9 +77,9 @@ const floatRef = ref<InstanceType<typeof ChatDataFloat> | null>(null)
 
 > 用户自定义语义模型功能已下线，「语义模型配置」主模式不再提供；旧宿主配置中残留的 `metricConfig` 展示名或隐藏项会被忽略。
 
-「后台管理」「本体建模」「知识管理」是独立主模式页签（依次排在数据看板之后），仅具备 `agents:chatData:admin`（或 `*:*:*`）权限时出现，正文占满整页宽度。
+「后台管理」「本体」「知识库」是独立主模式页签（依次排在数据看板之后），仅具备 `agents:chatData:admin`（或 `*:*:*`）权限时出现，正文占满整页宽度。
 
-「本体建模」已从后台管理左侧菜单提升为顶部主模式页签，正文保持左侧本体树、右侧详情面板的布局；其后的「知识管理」按 raw 资料、Wiki 知识两层结构组织，目录右侧使用 ECharts 展示派生知识图谱，支持 Wiki 内部链接跳转和反向链接。`hideTabs: ['admin']` / `hideTabs: ['ontology']` / `hideTabs: ['knowledge']` 可分别隐藏这三个页签。
+「本体」已从后台管理左侧菜单提升为顶部主模式页签，正文保持左侧本体树、右侧详情面板的布局；其后的「知识库」按 raw 资料、Wiki 知识两层结构组织，目录右侧使用 ECharts 展示派生知识图谱，支持 Wiki 内部链接跳转和反向链接。`hideTabs: ['admin']` / `hideTabs: ['ontology']` / `hideTabs: ['knowledge']` 可分别隐藏这三个页签。
 
 未传 `parentComponentName` 时，组件仍会正常展示，但不会显示任何数据源；该规则对页面模式、弹窗模式、悬浮窗模式都生效。
 
