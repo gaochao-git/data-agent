@@ -556,6 +556,8 @@ export interface OntologyItem {
   ontology_name: string
   display_name: string
   description: string
+  // 服务端按 ONTOLOGY_MCP_SERVER_BASE_URL + /ontology/{ontology_name}/mcp 组装的展示地址
+  mcp_server_url?: string
   create_time?: string
   update_time?: string
   update_by_name?: string

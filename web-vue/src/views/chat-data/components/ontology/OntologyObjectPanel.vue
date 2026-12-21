@@ -153,6 +153,7 @@ interface OntologyNode {
   ontology_name: string
   ontology_label: string
   description: string
+  mcp_server_url: string
   is_ungrouped: boolean
   /** 本体下对象数（本体行直接展示，不必展开「对象」分组） */
   object_type_count: number
@@ -336,6 +337,7 @@ const treeData = computed<RootNode[]>(() => {
     ontology_name: ontology.ontology_name,
     ontology_label: ontology.display_name || ontology.ontology_name,
     description: ontology.description || '',
+    mcp_server_url: ontology.mcp_server_url || '',
     is_ungrouped: false,
     object_type_count: (grouped.get(ontology.id) || []).length,
     children: buildOntologyChildren(ontology.id, grouped.get(ontology.id) || [])
@@ -348,6 +350,7 @@ const treeData = computed<RootNode[]>(() => {
       ontology_name: '',
       ontology_label: UNGROUPED_ONTOLOGY,
       description: '未挂本体的对象：建议补齐本体归属（纯导航归属，不影响取数）。',
+      mcp_server_url: '',
       is_ungrouped: true,
       object_type_count: ungrouped.length,
       children: buildOntologyChildren(null, ungrouped)
@@ -682,6 +685,12 @@ const ontologyDetailRows = computed(() => {
   const node = selectedNode.value
   if (!node || node.kind !== 'ontology') return []
   return [
+    {
+      label: 'MCP Server',
+      value: node.is_ungrouped ? '-' : node.mcp_server_url || '-',
+      mono: true,
+      muted: false
+    },
     {
       label: '本体 API 名',
       value: node.is_ungrouped ? '-' : node.ontology_name,

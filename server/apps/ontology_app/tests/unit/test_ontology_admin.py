@@ -948,6 +948,17 @@ def test_ontology_crud_lifecycle(harness, deps_ok):
         asyncio.run(ontology_service.delete_ontology_async("ecommerce_trade"))
 
 
+def test_ontology_list_builds_mcp_server_url(harness, deps_ok, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_MCP_SERVER_BASE_URL", "http://127.0.0.1:5001/")
+    asyncio.run(ontology_service.upsert_ontology_async("mcp_demo", _ontology_payload()))
+    rows = asyncio.run(ontology_service.list_ontologies_async())
+    assert rows[0]["mcp_server_url"] == "http://127.0.0.1:5001/ontology/mcp_demo/mcp"
+
+    monkeypatch.delenv("ONTOLOGY_MCP_SERVER_BASE_URL", raising=False)
+    rows = asyncio.run(ontology_service.list_ontologies_async())
+    assert rows[0]["mcp_server_url"] == ""
+
+
 def test_ontology_delete_blocked_when_objects_attached(harness, deps_ok):
     ontology = asyncio.run(ontology_service.upsert_ontology_async("ecommerce_trade", _ontology_payload()))
     asyncio.run(

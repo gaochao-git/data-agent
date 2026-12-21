@@ -2,7 +2,7 @@
   "name": "ontology-query",
   "version": "1.0.0",
   "display_name": "本体查询",
-  "description": "读取项目根下本体文件中的对象类型、关系与物理表口径，通过本体 MCP 执行对象只读查询。",
+  "description": "通过本体 MCP 发现数据库中的活跃对象类型与关系，也支持读取项目根下本体文件，并执行对象只读查询。",
   "skills": [
     "ontology-query"
   ],
@@ -15,6 +15,22 @@
       "tools": {
         "mcp_ontology_list_datasources": {
           "label": "查询可用数据源组",
+          "approval": "allow",
+          "timeout_ms": 30000,
+          "required_skills": [
+            "ontology-query"
+          ]
+        },
+        "mcp_ontology_list_object_types": {
+          "label": "查看本体对象类型",
+          "approval": "allow",
+          "timeout_ms": 30000,
+          "required_skills": [
+            "ontology-query"
+          ]
+        },
+        "mcp_ontology_describe_object_type": {
+          "label": "查看对象类型结构",
           "approval": "allow",
           "timeout_ms": 30000,
           "required_skills": [

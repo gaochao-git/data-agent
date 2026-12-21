@@ -384,20 +384,31 @@ async def _mount_project_files(
     """把项目源目录映射到 workspace/.system/<项目目录名>，不复制文件正文。"""
     if project_context is None:
         return
-    try:
-        await asyncio.to_thread(
-            prepare_project_mount,
-            workspace_root,
-            project_context.project_root,
-            project_context.project_directory_name or project_context.project_name,
-        )
-    except Exception as err:
-        logger.error(
-            "项目文件映射失败: project_id=%s error=%s",
-            project_context.project_id,
-            err,
-        )
-        raise _AgentRunPreparationError("项目文件挂载失败，请稍后重试。") from None
+    for attempt in range(2):
+        try:
+            await asyncio.to_thread(
+                prepare_project_mount,
+                workspace_root,
+                project_context.project_root,
+                project_context.project_directory_name or project_context.project_name,
+            )
+            return
+        except Exception as err:
+            if attempt == 0:
+                logger.warning(
+                    "项目文件映射失败，准备重试: project_id=%s error=%s",
+                    project_context.project_id,
+                    err,
+                )
+                await asyncio.sleep(0.1)
+                continue
+            logger.error(
+                "项目文件映射失败: project_id=%s error=%s",
+                project_context.project_id,
+                err,
+                exc_info=True,
+            )
+            raise _AgentRunPreparationError("项目文件挂载失败，请稍后重试。") from None
 
 
 async def _load_runtime_skills_xml(

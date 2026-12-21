@@ -49,6 +49,11 @@ def test_stale_transport_classification_only_matches_closed_transport():
     assert _is_stale_transport_error(RuntimeError("real logic error")) is False
 
 
+def test_stale_transport_classification_accepts_closed_asyncio_writer():
+    assert _is_stale_transport_error(TypeError("'NoneType' object is not callable")) is True
+    assert _is_stale_transport_error(TypeError("other type error")) is False
+
+
 @pytest.mark.asyncio
 async def test_claim_owner_rebuilds_closed_transport_and_retries(monkeypatch):
     class StaleRedis:
@@ -59,6 +64,37 @@ async def test_claim_owner_rebuilds_closed_transport_and_retries(monkeypatch):
         async def eval(self, *_args, **_kwargs):
             self.calls += 1
             raise RuntimeError("unable to perform operation on <TCPTransport closed=True>")
+
+        async def aclose(self):
+            self.closed = True
+            current["client"] = GoodRedis()
+
+    class GoodRedis:
+        async def eval(self, *_args, **_kwargs):
+            return 1
+
+    current = {"client": StaleRedis()}
+    bus = RedisEventBus()
+    bus._redis = current["client"]
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.run.redis_event_bus.RedisEventBus.redis",
+        property(lambda _self: current["client"]),
+    )
+
+    await bus.claim_run_owner("run-1", "1:token")
+
+    assert current["client"].__class__ is GoodRedis
+    assert bus._redis is None
+
+
+@pytest.mark.asyncio
+async def test_claim_owner_rebuilds_closed_asyncio_writer_and_retries(monkeypatch):
+    class StaleRedis:
+        def __init__(self):
+            self.closed = False
+
+        async def eval(self, *_args, **_kwargs):
+            raise TypeError("'NoneType' object is not callable")
 
         async def aclose(self):
             self.closed = True

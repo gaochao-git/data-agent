@@ -314,6 +314,7 @@ describe('OntologyObjectPanel 左树宽度', () => {
       ontology_name: 'payment',
       ontology_label: '支付领域本体',
       description: '支付业务领域',
+      mcp_server_url: 'http://127.0.0.1:5001/ontology/payment/mcp',
       is_ungrouped: false,
       object_type_count: 2,
       children: [],
@@ -328,6 +329,12 @@ describe('OntologyObjectPanel 左树宽度', () => {
     const rows = (wrapper.vm as unknown as { ontologyDetailRows: Array<{ label: string; value: string }> })
       .ontologyDetailRows
     expect(rows).toEqual([
+      {
+        label: 'MCP Server',
+        value: 'http://127.0.0.1:5001/ontology/payment/mcp',
+        mono: true,
+        muted: false
+      },
       { label: '本体 API 名', value: 'payment', mono: true, muted: false },
       { label: '对象类型数', value: '2 个', mono: false, muted: false },
       { label: '描述', value: '支付业务领域', mono: false, muted: false },

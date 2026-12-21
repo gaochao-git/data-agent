@@ -430,6 +430,38 @@ async def test_project_mount_uses_original_directory_name(tmp_path):
     )
 
 
+@pytest.mark.asyncio
+async def test_project_mount_retries_transient_failure(tmp_path, monkeypatch):
+    source = tmp_path / "projects" / "retry-project"
+    source.mkdir(parents=True)
+    project_context = ProjectRuntimeContext(
+        project_id="p1",
+        project_name="重试项目",
+        owner_user_id="u1",
+        project_root=str(source),
+    )
+    workspace_root = tmp_path / "user-data"
+    (workspace_root / "workspace" / ".system").mkdir(parents=True)
+    calls = {"count": 0}
+    real_prepare = prepare_project_mount
+
+    def flaky_prepare(workspace_root_arg, source_root_arg, project_name_arg):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise OSError("transient filesystem error")
+        return real_prepare(workspace_root_arg, source_root_arg, project_name_arg)
+
+    monkeypatch.setattr(
+        "apps.agent_app.agent_service.conversation.agent_run_support.prepare_project_mount",
+        flaky_prepare,
+    )
+
+    await _mount_project_files(str(workspace_root), project_context)
+
+    assert calls["count"] == 2
+    assert (workspace_root / "workspace" / ".system" / "重试项目").is_symlink()
+
+
 def test_build_project_runtime_context_uses_project_directory(tmp_path, monkeypatch):
     root = tmp_path / "projects" / "ontology"
     monkeypatch.setattr(project_service, "project_dir", lambda _name: root)

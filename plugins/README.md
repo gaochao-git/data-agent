@@ -37,15 +37,17 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
 `ontology-query/plugin.json` 提供独立的 `ontology-query` 技能，并声明本体查询 MCP
 （server id 为 `ontology`，工具完整名由 server 定义，形如 `mcp_ontology_<tool>`）。
 
-- 对象类型、属性、关系与物理表口径由项目根下的本体文件提供，智能体按
-  `_catalog.yaml` 自行探索；MCP 不提供 `catalog` / `relations` 工具；
-- 工具：`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
-  `mcp_ontology_object_detail` / `mcp_ontology_help`；
+- 对象类型、属性、关系与物理表口径可以通过 MCP 目录工具从数据库活跃本体实时发现，
+  智能体也可以用项目根下 `_catalog.yaml` 等本体文件辅助确认；
+- 工具：`mcp_ontology_list_datasources` / `mcp_ontology_list_object_types` /
+  `mcp_ontology_describe_object_type` / `mcp_ontology_list_targets` /
+  `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` / `mcp_ontology_object_detail` /
+  `mcp_ontology_help`；
 - 端点（默认 `http://127.0.0.1:5001/mcp/ontology`）与独立 JWT `audience`（`ontology`），
   与其它内置 MCP 端点共用主 API 端口、按路径区分；
-- 数据源组由工具参数 `datasource_id` 传入（取 `_catalog.yaml` 的 `datasource_group_id`），
-  服务端校验当前用户访问权限，同一实例可服务多个数据源组；未启用本体时工具直接报错，
-  不回退语义查询。
+- 数据源组由工具参数 `datasource_id` 传入（取 `list_datasources` 返回或项目
+  `_catalog.yaml` 的 `datasource_group_id`），服务端校验当前用户访问权限，
+  同一实例可服务多个数据源组；未启用本体时工具直接报错，不回退语义查询。
 
 ## fault-analysis 示例的 MCP 接入
 

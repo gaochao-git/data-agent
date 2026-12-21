@@ -1,27 +1,29 @@
 # 本体查询插件
 
 `ontology-query` 提供独立的 `ontology-query` 技能，并声明一个只读本体 MCP server。
-对象类型、属性、关系与物理表口径保存在项目根下的本体文件中，由智能体自行读取探索；
-MCP 只负责执行对象查询。
+对象类型、属性、关系与物理表口径可以从数据库活跃本体实时发现；项目根下已有本体文件时，
+智能体也可以读取文件作为补充。MCP 负责目录发现与对象查询。
 
 ## MCP server
 
 - server `id`：`ontology`（同时是 JWT `audience`；工具完整名以 `mcp_ontology_` 开头）；
-- 工具在 server 定义时即使用完整名：`mcp_ontology_list_targets` / `mcp_ontology_query_dsl` /
-  `mcp_ontology_query_sql` / `mcp_ontology_object_detail` / `mcp_ontology_help`；
+- 工具在 server 定义时即使用完整名：`mcp_ontology_list_datasources` /
+  `mcp_ontology_list_object_types` / `mcp_ontology_describe_object_type` /
+  `mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
+  `mcp_ontology_object_detail` / `mcp_ontology_help`；
+- `list_object_types` / `describe_object_type` 读取当前数据源组的活跃对象、属性、关系与绑定；
+  不提供 Action 工具；
 - `query_sql` 只在对象视图无法覆盖时使用，执行单条只读 SQL，复用成员授权；
-- 不提供 `catalog`、`relations` 和 Action 工具：对象目录、属性、关系与绑定只从项目
-  `_catalog.yaml`、`object_types/*.yaml`、`tables/*.yaml`、`relation_types.yaml` 读取；
 - 端点：`plugin.json` 的 `mcp_servers[].url`，默认 `http://127.0.0.1:5001/mcp/ontology`；
-- 数据源组由调用时传入的 `datasource_id` 指定（取 `_catalog.yaml` 的
-  `datasource_group_id`），服务端按当前用户校验访问权限，同一实例可服务多个数据源组。
+- 数据源组由调用时传入的 `datasource_id` 指定（取 `list_datasources` 返回或项目
+  `_catalog.yaml` 的 `datasource_group_id`），服务端按当前用户校验访问权限，同一实例可服务多个数据源组。
 
 该端点由主进程内置 MCP 提供（`server/apps/ontology_app/mcp`），JWT audience 为 `ontology`；
 工具直接调用 ChatData service，不经过独立 MCP 进程。
 
-## 项目文件
+## 项目文件（可选）
 
-本体查询项目按以下结构保存语义：
+项目也可以按以下结构提供本体文件，供智能体辅助确认属性、关系和物理字段：
 
 ```text
 AGENTS.md（可选，由用户自行维护）
@@ -33,7 +35,7 @@ query-guide.md
 ```
 
 `_catalog.yaml` 是轻量根索引；对象文件保存 `properties` 与 `source_tables[].file`；
-table 文件是物理字段的唯一详情；`relation_types.yaml` 保存关系方向与 join 列。
+table 文件保存物理字段详情；`relation_types.yaml` 保存关系方向与 join 列。
 
 ## 部署约束
 

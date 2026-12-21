@@ -93,19 +93,22 @@
 
 ## 只读查询 MCP 链路（2026-12-05）
 
-本体模式下的查询工具走独立 MCP，对象发现由项目文件负责：
+本体模式下的查询工具走独立 MCP，对象发现默认由 MCP 数据库目录工具负责，项目文件可选：
 
 ```text
-Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_types.yaml
-      -> plugins/ontology-query 技能
-      -> mcp_ontology_query_dsl / mcp_ontology_object_detail（主进程内置 MCP /mcp/ontology）
-      -> apps/ontology_app/mcp/tools.py（直调 dispatch）
+Agent -> plugins/ontology-query 技能
+      -> mcp_ontology_list_datasources
+      -> mcp_ontology_list_object_types / mcp_ontology_describe_object_type（主进程内置 MCP /mcp/ontology）
+         （项目提供 _catalog.yaml/object_types/tables/relation_types.yaml 时也可辅助读取）
+      -> mcp_ontology_list_targets / query_dsl / object_detail / query_sql
+      -> apps/ontology_app/mcp/tools.py
       -> services/ontology/query_actions.py
 ```
 
 - 参数契约在 `query_models.py`（operation + params，`operation="help"` 现算字段上限）；
-- 分派在 `query_actions.py`：object_detail / object_dsl / targets / help；
-  MCP 不注册 `catalog`、`relations` 工具，对象类型、属性与关系只从项目本体文件读取；
+- 分派在 `query_actions.py`：object_detail / object_dsl / targets / help；对象目录与关系详情由
+  `mcp/ontology` 的 `mcp_ontology_list_object_types` / `mcp_ontology_describe_object_type`
+  从数据库活跃本体读取；
 - 对象视图无法覆盖时，本体 MCP 另有 `query_sql` 工具，经本地 `services/query/execution.py` 的 `execute_readonly_sql` 执行单条只读 SQL，
   成员范围同样收敛到当前用户授权集合；
 - `object_dsl` 明细与聚合分别返回 `query_mode=ontology_find_objects` /
@@ -113,7 +116,7 @@ Agent -> 读取项目根下 _catalog.yaml、object_types/、tables/、relation_t
 - `targets` 复用 `services/query/access.py` 的 `list_execution_targets`，成员范围最终由数据源组授权决定；
 - 显式只读 action 不依赖部署级 `CHAT_DATA_QUERY_MODE`，按数据源组是否有活跃本体对象类型工作；
   未命中时返回“对象类型不存在”等业务错误，不回退语义查询；
-- 对象类型/属性/关系/表结构由本体查询项目物化到项目根下的本体文件，MCP 不再返回对象目录与关系清单。
+- 对象类型/属性/关系/表结构以当前数据源组的数据库活跃本体目录为准；项目本体文件（若存在）作为辅助导航信息。
 
 ## 三层计算边界（2026-11-27）
 
