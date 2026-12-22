@@ -320,6 +320,40 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .al-tag { display: block; color: var(--ink3); font-size: 8.5px; line-height: 1.25; }
 .al-card b { display: block; margin: 1px 0 2px; font-size: 10.5px; line-height: 1.35; }
 .al-card p { margin: 0; color: var(--muted); font-size: 9.6px; line-height: 1.45; }
+.agent-flow { margin: 4px 0 12px; }
+.af-entry { width: 100%; text-align: left; font: inherit; color: var(--text); border: 1px solid #cfdef1; border-radius: 10px; background: linear-gradient(180deg,#f9fcff,#f2f8ff); padding: 8px 11px; cursor: pointer; }
+.af-entry:hover { border-color: #9bb8e2; }
+.af-kicker { display: block; color: var(--ink3); font-family: var(--mono); font-size: 8.5px; font-weight: 600; letter-spacing: .06em; line-height: 1.35; }
+.af-entryline { display: flex; align-items: baseline; gap: 10px; }
+.af-entryline b { font-size: 14px; }
+.af-entryline span { color: var(--muted); font-size: 10px; }
+.af-arrow { margin: 3px 0 4px; text-align: center; color: #7d9ac1; font-size: 10px; line-height: 1.35; }
+.af-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) 0.72fr 0.9fr; gap: 16px; align-items: center; }
+.af-input-col { display: flex; flex-direction: column; gap: 6px; position: relative; }
+.af-card { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-left: 3px solid #2563eb; border-radius: 8px; background: rgba(255,255,255,.88); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.af-card:hover { border-color: #adc2de; border-left-color: var(--flow); background: #fff; }
+.af-card.explain { --flow: #2563eb; }
+.af-card.locate { --flow: #7c5ce0; border-left-color: #7c5ce0; }
+.af-card.verify { --flow: #0f766e; border-left-color: #0f766e; }
+.af-card b { display: block; font-size: 11px; line-height: 1.35; margin: 1px 0 1px; }
+.af-card span:not(.af-kicker) { display: block; color: var(--muted); font-size: 9.3px; line-height: 1.4; }
+.af-provide { position: absolute; right: -12px; top: 50%; transform: translateY(-50%); color: var(--ink3); writing-mode: vertical-rl; font-size: 8px; letter-spacing: 1px; }
+.af-center { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.af-orb { width: 104px; height: 104px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 1px solid #efd6a8; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #fffaf0, #f5e7cb); box-shadow: 0 0 0 4px rgba(245,231,203,.25); }
+.af-orb b { font-size: 17px; line-height: 1.2; }
+.af-orb span:not(.af-kicker) { color: #8a6936; font-size: 8.5px; }
+.af-skills { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; width: 100%; }
+.af-skills span { padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,.78); color: var(--ink3); font-size: 8px; text-align: center; white-space: nowrap; }
+.af-output { display: flex; flex-direction: column; gap: 4px; }
+.af-generate { color: var(--ink3); font-size: 8px; text-align: center; }
+.af-report { padding: 10px 10px 8px; border: 1px solid #bfd6ef; border-radius: 9px; background: linear-gradient(180deg,#f8fbff,#eff7ff); }
+.af-report b { display: block; margin: 2px 0 5px; font-size: 11px; line-height: 1.35; }
+.af-report span:not(.af-kicker) { display: block; margin-top: 3px; padding: 3px 5px; border-bottom: 1px solid #d7e4f3; color: #315277; font-size: 9.5px; }
+.af-data-arrow { margin: 3px 0; text-align: center; color: var(--ink3); font-size: 9px; }
+.af-data { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.78); text-align: left; font: inherit; cursor: pointer; }
+.af-data:hover { border-color: #adc2de; }
+.af-data-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.af-data-tags span { padding: 2px 6px; border: 1px solid var(--line); border-radius: 20px; background: rgba(248,251,255,.85); color: var(--muted); font-size: 9px; }
 .guide-list { display: flex; flex-direction: column; gap: 8px; margin: 15px 0 17px; }
 .guide-item { display: flex; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.77); }
 .guide-num { color: var(--blue); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
@@ -735,37 +769,46 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       <div class="flow-stages" aria-hidden="true">
         <span class="st st-blue">解释触发</span><i>→</i><span class="st st-purple">业务下钻</span><i>→</i><span class="st st-teal">对账验证</span><i>→</i><span class="st st-slate">结论处置</span>
       </div>
-      <div class="analysis-flow">
-        <button class="flow-step explain" type="button" data-object-id="alert-event">
-          <span class="flow-no">01</span><div><b>读取预警事件</b><span>涉及机构 · 触发时间 · 观测值 · 阈值 · 状态</span></div>
+      <div class="agent-flow">
+        <button class="af-entry" type="button" data-object-id="alert-event">
+          <span class="af-kicker">TASK ENTRY · 任务入口</span>
+          <div class="af-entryline"><b>预警事件</b><span>规则命中实例 · 涉及机构 · 时间窗 · 观测值 / 阈值</span></div>
         </button>
-        <div class="flow-arrow" aria-hidden="true"></div>
-        <button class="flow-step explain" type="button" data-object-id="alert-rule">
-          <span class="flow-no">02</span><div><b>还原预警规则</b><span>条件表达式 · 阈值 · 聚合方式 · 检查频率 · 严重级别</span></div>
-        </button>
-        <div class="flow-arrow" aria-hidden="true"></div>
-        <button class="flow-step explain" type="button" data-object-id="metric-definition">
-          <span class="flow-no">03</span><div><b>确认指标口径</b><span>shared_code · 业务定义 · 单位 · 来源字段 · 时间窗口</span></div>
-        </button>
-        <div class="flow-arrow" aria-hidden="true"></div>
-        <button class="flow-step locate" type="button" data-object-id="payment-institution">
-          <span class="flow-no">04</span><div><b>定位支付机构</b><span>org_code · 分析时间窗 · 机构范围</span></div>
-        </button>
-        <div class="flow-arrow" aria-hidden="true"></div>
-        <div class="flow-step static drill">
-          <span class="flow-no">05</span><div><b>业务本体下钻</b><span>分类账 / 分户账入金、出金、调账 → 客户 · 账户 · 流水</span><em>找资金路径与关联主体</em></div>
+        <div class="af-arrow">派发 ↓</div>
+        <div class="af-grid">
+          <div class="af-input-col">
+            <button class="af-card explain" type="button" data-object-id="alert-rule">
+              <span class="af-kicker">01 解释原因</span><b>预警规则</b><span>条件表达式 · 阈值 · 聚合方式 · 检查频率</span>
+            </button>
+            <button class="af-card explain" type="button" data-object-id="metric-definition">
+              <span class="af-kicker">02 对齐口径</span><b>指标定义</b><span>shared_code · 业务定义 · 来源字段 · 时间窗口</span>
+            </button>
+            <button class="af-card locate" type="button" data-object-id="payment-institution">
+              <span class="af-kicker">03 业务下钻</span><b>支付机构 × 业务本体</b><span>分类账 / 分户账 · 客户 · 账户 · 流水</span>
+            </button>
+            <button class="af-card verify" type="button" data-object-id="clearing-reconciliation">
+              <span class="af-kicker">04 外部验证</span><b>清算对账批次</b><span>支付机构侧 · 清算机构侧 · 差异金额 / 笔数</span>
+            </button>
+            <div class="af-provide">输入 → 提供给智能体</div>
+          </div>
+          <div class="af-center">
+            <div class="af-orb"><span class="af-kicker">AGENT</span><b>智能体</b><span>解释 · 下钻 · 取证</span></div>
+            <div class="af-skills"><span>定性研判</span><span>量化监测</span><span>规则筛查</span><span>下钻核查</span></div>
+          </div>
+          <div class="af-output">
+            <div class="af-generate">生成 →</div>
+            <div class="af-report">
+              <span class="af-kicker">REPORT · 分析报告</span>
+              <b>备付金风险分析报告</b>
+              <span>异常指标</span><span>变化趋势</span><span>核心结论</span>
+            </div>
+          </div>
         </div>
-        <div class="flow-arrow" aria-hidden="true"></div>
-        <button class="flow-step verify" type="button" data-object-id="clearing-reconciliation">
-          <span class="flow-no">06</span><div><b>清算对账验证</b><span>支付机构侧 · 清算机构侧 · 差异金额 · 差异笔数</span></div>
+        <div class="af-data-arrow">↑ 查询 · 证据</div>
+        <button class="af-data" type="button" data-object-id="reserve-fund-account-flow">
+          <span class="af-kicker">DATA · 业务数据</span>
+          <div class="af-data-tags"><span>分类账</span><span>分户账</span><span>备付金流水</span><span>收单交易</span><span>对账批次</span></div>
         </button>
-        <div class="flow-outcome">
-          <span class="fo ok">一致 → 支撑</span><span class="fo warn">差异 → 升级</span><span class="fo gap">缺数据 → 待核实</span>
-        </div>
-        <div class="flow-arrow" aria-hidden="true"></div>
-        <div class="flow-step static final">
-          <span class="flow-no">07</span><div><b>输出风险结论</b><span>风险定级 · 证据链 · 待核实事项 · 处置</span></div>
-        </div>
       </div>
       <div class="analysis-logic">
         <div class="al-head">后续分析逻辑 · 假设 / 验证 / 反馈</div>
@@ -776,7 +819,7 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
           <div class="al-card feedback"><span class="al-tag">反馈</span><b>处置反馈</b><p>确认 / 忽略 / 关闭 → 结果回流 → 驱动规则阈值优化</p></div>
         </div>
       </div>
-      <div class="detail-footer"><b>怎么用：</b>点击流程步骤跳到对应对象；点击图谱节点或连线看属性与证据；按 <code>Esc</code> 或 <code>×</code> 返回分析路径。</div>
+      <div class="detail-footer"><b>怎么用：</b>点击输入卡片或任务入口跳到对应对象；点击图谱节点或连线看属性与证据；按 <code>Esc</code> 或 <code>×</code> 返回分析路径。</div>
     `;
   }
 
