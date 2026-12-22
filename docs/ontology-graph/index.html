@@ -691,19 +691,19 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
     const s = DATA.stats;
     return `
       <div class="detail-top"><div class="eyebrow">READING GUIDE · 读图导览</div>${closeButton()}</div>
-      <h2 class="overview-title">业务运行本体<br>Object Type Map</h2>
-      <p class="overview-lead">这张图只展示备付金业务的运行本体：5 个实体 + 8 个事件（收单交易、备付金账户流水、分类账与分户账的入金/出金/调账）。对象按实际业务语义建模，源表只是后续 ETL 的抽取映射来源；预警规则和预警事件不在主模型，余额/月报等观测指标另属指标层。</p>
+      <h2 class="overview-title">备付金本体<br>Object Type Map</h2>
+      <p class="overview-lead">这张图同时展示核心业务本体与风险分析层：13 个核心业务对象（5 个实体 + 8 个事件）+ 4 个风险分析对象（指标定义、预警规则、预警事件、清算对账批次）。风险分析对象通过 rule_code、shared_code、org_code 等关系进入业务本体；余额快照、月报等观测指标仍不在此图。</p>
       <div class="overview-stats">
-        <div class="overview-stat"><b>${s.objectTypeCount}</b><span>业务对象</span></div>
-        <div class="overview-stat"><b>${s.businessPropertyCount}</b><span>业务属性</span></div>
+        <div class="overview-stat"><b>${s.objectTypeCount}</b><span>对象类型</span></div>
+        <div class="overview-stat"><b>${s.propertyCount}</b><span>属性（${s.businessPropertyCount} 业务 / ${s.reservedPropertyCount} 预留）</span></div>
         <div class="overview-stat"><b>${s.verifiedLinkCount}<small style="font-size:12px;color:var(--dim)"> / ${DATA.linkTypes.length}</small></b><span>已验证关系 / 全部关系</span></div>
         <div class="overview-stat"><b>${s.candidateKeyFailCount}</b><span>候选主键待治理</span></div>
       </div>
       <div class="guide-list">
-        <div class="guide-item"><div class="guide-num">01</div><div><b>业务对象 Business Object</b><span>从实际业务语义出发：支付机构、客户、特约商户、清算机构、备付金账户 5 个实体；收单交易、备付金账户流水、分类账入金/出金/调账、分户账入金/出金/调账 8 个事件。</span></div></div>
-        <div class="guide-item"><div class="guide-num">02</div><div><b>业务属性 / 业务键</b><span>每个对象带说明、候选主键、title property、来源表或派生依据；业务键通过 Hive 快照唯一性校验。</span></div></div>
-        <div class="guide-item"><div class="guide-num">03</div><div><b>业务关系</b><span>${s.verifiedLinkCount} 条已验证业务关系按 join key 对齐到快照；${s.linkCandidateCount} 条原表级候选关系默认隐藏，可勾选“仅看已验证关系”取消查看。</span></div></div>
-        <div class="guide-item"><div class="guide-num">04</div><div><b>分层边界</b><span>业务本体只描述业务运行。预警规则属于规则/逻辑层，预警事件属于观察/决策层；二者不在主图中，供后续下钻分析使用。</span></div></div>
+        <div class="guide-item"><div class="guide-num">01</div><div><b>业务对象与风险分析对象</b><span>核心业务本体：支付机构、客户、特约商户、清算机构、备付金账户 5 个实体；收单交易、备付金账户流水、分类账入金/出金/调账、分户账入金/出金/调账 8 个事件。风险分析层：指标定义、预警规则（实体类型），预警事件、清算对账批次（事件类型）。</span></div></div>
+        <div class="guide-item"><div class="guide-num">02</div><div><b>属性 / 业务键</b><span>每个对象带说明、候选主键、title property、来源表或派生依据；业务键通过 Hive 快照唯一性校验。</span></div></div>
+        <div class="guide-item"><div class="guide-num">03</div><div><b>关系与下钻</b><span>${s.verifiedLinkCount} 条已验证关系按 join key 对齐到快照；${s.linkCandidateCount} 条候选关系（4 条流水分流、2 条对账待验证）同图显示，验证状态见关系详情。</span></div></div>
+        <div class="guide-item"><div class="guide-num">04</div><div><b>分层与下钻</b><span>核心业务本体描述业务运行；风险分析层承载指标、规则、预警与对账，二者通过 rule_code、shared_code、org_code 等连接。智能体从预警出发，先还原规则与指标，再进入支付机构本体与对账证据。</span></div></div>
       </div>
       <button class="primary-button" type="button" data-object-id="payment-institution">从「支付机构」开始看 →</button>
       <div class="detail-footer"><b>怎么用：</b>点击节点看对象属性与关联；点击连线看 join key 和证据；拖拽节点调整布局；按 <code>Esc</code> 或 <code>×</code> 回到导览。</div>
