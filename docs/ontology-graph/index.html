@@ -115,7 +115,7 @@ code { font-family: var(--mono); }
 main { height: calc(100vh - 72px); min-height: 0; }
 .view { height: 100%; min-height: 0; }
 .view[hidden] { display: none !important; }
-.graph-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(540px, 38vw, 700px); min-height: 0; }
+.graph-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(600px, 42vw, 720px); min-height: 0; }
 .graph-pane { min-width: 0; min-height: 0; padding: 20px 22px 16px 24px; display: flex; flex-direction: column; gap: 13px; }
 .graph-pane .filter-row { display: none !important; }
 .graph-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; min-height: 58px; }
@@ -354,6 +354,47 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .af-data:hover { border-color: #adc2de; }
 .af-data-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .af-data-tags span { padding: 2px 6px; border: 1px solid var(--line); border-radius: 20px; background: rgba(248,251,255,.85); color: var(--muted); font-size: 9px; }
+.ref-flow { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(140px, .98fr) minmax(115px, .82fr); column-gap: 18px; align-items: start; margin: 7px 0 12px; }
+.rf-left { display: grid; grid-template-columns: 17px minmax(0, 1fr); grid-template-rows: auto auto; gap: 8px 6px; }
+.rf-v { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 9px; letter-spacing: 2px; border-right: 1px solid #d6e3f2; background: linear-gradient(180deg,rgba(37,99,235,.05),rgba(37,99,235,0)); border-radius: 5px; }
+.rf-v.know { grid-column: 1; grid-row: 1; }
+.rf-ontology { grid-column: 2; grid-row: 1; }
+.rf-v.experience { grid-column: 1; grid-row: 2; }
+.rf-skills { grid-column: 2; grid-row: 2; }
+.rf-panel { position: relative; padding: 8px 9px; border: 1px solid #c9dbee; border-radius: 9px; background: linear-gradient(180deg,#f9fcff,#eff7ff); }
+.rf-ontology::after, .rf-skills::after { content: "提供 →"; position: absolute; right: -31px; top: 56%; z-index: 2; color: #6e8eae; font-size: 8px; line-height: 1; white-space: nowrap; pointer-events: none; background: rgba(250,252,255,.9); padding: 1px 0; }
+.rf-skills::after { top: 45%; }
+.rf-head { display: flex; align-items: center; gap: 5px; color: #1b3e65; font-size: 11px; font-weight: 700; line-height: 1.35; }
+.rf-head i { width: 6px; height: 6px; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
+.rf-head small { margin-left: auto; color: var(--ink3); font-family: var(--mono); font-size: 7.5px; font-weight: 400; letter-spacing: .06em; }
+.rf-onto-body { display: flex; gap: 5px; margin-top: 6px; }
+.rf-quad { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex: 1; min-width: 0; }
+.rf-q { display: block; width: 100%; padding: 4px 5px; border: 1px solid #d2e1f1; border-radius: 5px; background: rgba(255,255,255,.8); color: #274c72; text-align: left; font: inherit; cursor: pointer; }
+.rf-q:hover { background: #fff; border-color: #93b4d8; }
+.rf-q.static { cursor: default; }
+.rf-q b { display: block; font-size: 8.5px; line-height: 1.3; }
+.rf-q span { display: block; margin-top: 1px; color: #67819a; font-size: 7.3px; line-height: 1.35; }
+.rf-mini { flex: 0 0 86px; width: 86px; height: 78px; margin-top: 3px; }
+.rf-skill-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
+.rf-skill-grid span { padding: 4px 5px; border: 1px solid #d3e1f0; border-radius: 5px; background: rgba(255,255,255,.75); color: #4d6682; font-size: 8px; line-height: 1.35; white-space: nowrap; }
+.rf-center { display: flex; flex-direction: column; align-items: stretch; }
+.rf-entry { padding: 7px 7px 6px; border: 1px solid #c9dbee; border-radius: 9px; background: linear-gradient(180deg,#f9fcff,#f1f8ff); }
+.rf-tabs { display: grid; grid-template-columns: 1.2fr .9fr .9fr; gap: 3px; margin-top: 5px; }
+.rf-tabs button, .rf-tabs span { border: 1px solid #c4d8ee; border-radius: 4px; background: #fff; color: #476a94; padding: 3px 2px; font: inherit; font-size: 7.5px; text-align: center; white-space: nowrap; }
+.rf-tabs button { background: #2f6df6; border-color: #2f6df6; color: #fff; cursor: pointer; font-weight: 600; }
+.rf-arrow { padding: 2px 0; color: #89a5c4; font-size: 8px; text-align: center; line-height: 1.3; }
+.rf-agent { width: 108px; height: 108px; margin: 3px auto 2px; padding: 12px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 1px solid #e7cd9a; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #fffbf2, #f4e3bf); box-shadow: 0 0 0 4px rgba(240,220,179,.22); }
+.rf-agent > span { color: #b18a4f; font-family: var(--mono); font-size: 7.5px; letter-spacing: .08em; }
+.rf-agent b { font-size: 18px; line-height: 1.2; }
+.rf-agent small { color: #866836; font-size: 8px; }
+.rf-data { padding: 7px; border: 1px solid #c9dbee; border-radius: 9px; background: #f9fcff; }
+.rf-data-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+.rf-data-tags span { padding: 2px 4px; border: 1px solid #d3e1f0; border-radius: 4px; background: rgba(255,255,255,.75); color: #53708e; font-size: 7.1px; line-height: 1.3; }
+.rf-right { padding-top: 70px; }
+.rf-generate { margin-bottom: 4px; color: #5e84aa; font-size: 9px; text-align: center; }
+.rf-report { padding: 10px 9px; border: 1px solid #bfd6ef; border-radius: 9px; background: linear-gradient(180deg,#f8fbff,#eef7ff); }
+.rf-report-body { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.rf-report-body span { padding: 4px 5px; border-bottom: 1px solid #cbdff2; color: #315277; font-size: 9px; }
 .guide-list { display: flex; flex-direction: column; gap: 8px; margin: 15px 0 17px; }
 .guide-item { display: flex; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.77); }
 .guide-num { color: var(--blue); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
@@ -766,49 +807,51 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       <div class="detail-top"><div class="eyebrow">ANALYSIS FLOW · 分析路径</div>${closeButton()}</div>
       <h2 class="overview-title">备付金风险分析流程</h2>
       <p class="overview-lead">从预警事件进入：先用规则和指标解释“为什么触发”，再进入支付机构本体下钻，最后用清算对账数据验证。</p>
-      <div class="flow-stages" aria-hidden="true">
-        <span class="st st-blue">解释触发</span><i>→</i><span class="st st-purple">业务下钻</span><i>→</i><span class="st st-teal">对账验证</span><i>→</i><span class="st st-slate">结论处置</span>
-      </div>
-      <div class="agent-flow">
-        <button class="af-entry" type="button" data-object-id="alert-event">
-          <span class="af-kicker">TASK ENTRY · 任务入口</span>
-          <div class="af-entryline"><b>预警事件</b><span>规则命中实例 · 涉及机构 · 时间窗 · 观测值 / 阈值</span></div>
-        </button>
-        <div class="af-arrow">派发 ↓</div>
-        <div class="af-grid">
-          <div class="af-input-col">
-            <button class="af-card explain" type="button" data-object-id="alert-rule">
-              <span class="af-kicker">01 解释原因</span><b>预警规则</b><span>条件表达式 · 阈值 · 聚合方式 · 检查频率</span>
-            </button>
-            <button class="af-card explain" type="button" data-object-id="metric-definition">
-              <span class="af-kicker">02 对齐口径</span><b>指标定义</b><span>shared_code · 业务定义 · 来源字段 · 时间窗口</span>
-            </button>
-            <button class="af-card locate" type="button" data-object-id="payment-institution">
-              <span class="af-kicker">03 业务下钻</span><b>支付机构 × 业务本体</b><span>分类账 / 分户账 · 客户 · 账户 · 流水</span>
-            </button>
-            <button class="af-card verify" type="button" data-object-id="clearing-reconciliation">
-              <span class="af-kicker">04 外部验证</span><b>清算对账批次</b><span>支付机构侧 · 清算机构侧 · 差异金额 / 笔数</span>
-            </button>
-            <div class="af-provide">输入 → 提供给智能体</div>
-          </div>
-          <div class="af-center">
-            <div class="af-orb"><span class="af-kicker">AGENT</span><b>智能体</b><span>解释 · 下钻 · 取证</span></div>
-            <div class="af-skills"><span>定性研判</span><span>量化监测</span><span>规则筛查</span><span>下钻核查</span></div>
-          </div>
-          <div class="af-output">
-            <div class="af-generate">生成 →</div>
-            <div class="af-report">
-              <span class="af-kicker">REPORT · 分析报告</span>
-              <b>备付金风险分析报告</b>
-              <span>异常指标</span><span>变化趋势</span><span>核心结论</span>
+      <div class="ref-flow">
+        <div class="rf-left">
+          <div class="rf-v know">业务知识</div>
+          <div class="rf-panel rf-ontology">
+            <div class="rf-head"><i></i>备付金业务本体<small>ONTOLOGY</small></div>
+            <div class="rf-onto-body">
+              <div class="rf-quad">
+                <button class="rf-q" type="button" data-object-id="payment-institution"><b>对象 / 属性</b><span>机构 · 客户 · 账户 · 流水</span></button>
+                <button class="rf-q" type="button" data-object-id="payment-institution"><b>关系</b><span>服务的客户 · 执行的分类账</span></button>
+                <button class="rf-q" type="button" data-object-id="alert-rule"><b>规则 / 指标</b><span>预警规则 · 指标定义</span></button>
+                <div class="rf-q static"><b>行动</b><span>确认 · 忽略 · 关闭</span></div>
+              </div>
+              <svg class="rf-mini" viewBox="0 0 120 100" aria-hidden="true">
+                <g stroke="#b7c8dc" stroke-width="1"><path d="M60 50 L40 18 M60 50 L82 18 M60 50 L16 50 M60 50 L104 50 M60 50 L42 84 M60 50 L82 84"/></g>
+                <g fill="#f8fbff" stroke="#9bb5d3" stroke-width="1"><circle cx="60" cy="50" r="18" fill="#eaf2ff"/><circle cx="40" cy="18" r="13"/><circle cx="82" cy="18" r="13"/><circle cx="16" cy="50" r="13"/><circle cx="104" cy="50" r="13"/><circle cx="42" cy="84" r="13"/><circle cx="82" cy="84" r="13"/></g>
+                <g fill="#40617f" text-anchor="middle" font-size="6.5"><text x="60" y="52">支付机构</text><text x="40" y="20">客户</text><text x="82" y="20">商户</text><text x="16" y="52">账户</text><text x="104" y="52">清算</text><text x="42" y="86">流水</text><text x="82" y="86">交易</text></g>
+              </svg>
             </div>
           </div>
+          <div class="rf-v experience">专家经验</div>
+          <div class="rf-panel rf-skills">
+            <div class="rf-head"><i></i>分析技能<small>SKILLS</small></div>
+            <div class="rf-skill-grid"><span>定性研判 · 要点口径</span><span>量化监测 · 指标阈值</span><span>规则筛查 · 命中判定</span><span>下钻核查 · 溯源方法</span></div>
+          </div>
         </div>
-        <div class="af-data-arrow">↑ 查询 · 证据</div>
-        <button class="af-data" type="button" data-object-id="reserve-fund-account-flow">
-          <span class="af-kicker">DATA · 业务数据</span>
-          <div class="af-data-tags"><span>分类账</span><span>分户账</span><span>备付金流水</span><span>收单交易</span><span>对账批次</span></div>
-        </button>
+        <div class="rf-center">
+          <div class="rf-entry">
+            <div class="rf-head">任务入口<small>TASK ENTRY</small></div>
+            <div class="rf-tabs"><button type="button" data-object-id="alert-event">预警事件</button><span>定时触发</span><span>用户提问</span></div>
+          </div>
+          <div class="rf-arrow">派发 ↓</div>
+          <div class="rf-agent"><span>AGENT</span><b>智能体</b><small>解释 · 下钻 · 取证</small></div>
+          <div class="rf-arrow">↑ SQL · 查询</div>
+          <div class="rf-data">
+            <div class="rf-head"><i></i>业务数据<small>DATA</small></div>
+            <div class="rf-data-tags"><span>分类账 / 分户账</span><span>备付金流水</span><span>收单交易</span><span>指标定义</span><span>规则 / 对账</span></div>
+          </div>
+        </div>
+        <div class="rf-right">
+          <div class="rf-generate">生成 →</div>
+          <div class="rf-report">
+            <div class="rf-head"><i></i>分析报告<small>REPORT</small></div>
+            <div class="rf-report-body"><span>异常指标</span><span>变化趋势</span><span>核心结论</span></div>
+          </div>
+        </div>
       </div>
       <div class="analysis-logic">
         <div class="al-head">后续分析逻辑 · 假设 / 验证 / 反馈</div>
