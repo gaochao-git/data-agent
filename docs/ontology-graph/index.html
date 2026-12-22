@@ -526,7 +526,7 @@ button.flow-step:hover { border-color: var(--line-strong); background: rgba(255,
         <div class="graph-head">
           <div>
             <div class="eyebrow">ONTOLOGY · OBJECT TYPE MAP</div>
-            <h2>备付金本体：对象与关系</h2>
+            <h2>备付金风险分析业务本体</h2>
             <p><span id="graphSummary">17 个对象类型 · 26 条关系（20 条已验证） · 201 个属性</span>　·　点击节点或连线，查看对象、业务键与关系</p>
           </div>
           <label class="searchbox" title="搜索对象、源表或属性">
@@ -704,7 +704,7 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
   function renderOverview() {
     return `
       <div class="detail-top"><div class="eyebrow">ANALYSIS FLOW · 分析路径</div>${closeButton()}</div>
-      <h2 class="overview-title">预警驱动的<br>风险分析流程</h2>
+      <h2 class="overview-title">备付金风险分析流程</h2>
       <p class="overview-lead">从预警事件进入：先用规则和指标解释“为什么触发”，再进入支付机构本体下钻，最后用清算对账数据验证。</p>
       <div class="analysis-flow">
         <button class="flow-step" type="button" data-object-id="alert-event">
