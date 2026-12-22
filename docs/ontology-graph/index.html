@@ -404,6 +404,10 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .rf-data-table td { padding: 5px 6px; border-bottom: 1px solid #dce8f4; color: var(--muted); }
 .rf-data-table tr:last-child td { border-bottom: 0; }
 .rf-data-table td:first-child { width: 27%; color: var(--text-soft); font-weight: 600; white-space: nowrap; }
+.rf-data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.rf-data-item { padding: 6px 8px; border: 1px solid #cee0f1; border-radius: 7px; background: rgba(255,255,255,.72); }
+.rf-data-item b { display: block; margin-bottom: 2px; color: var(--text-soft); font-size: 10px; line-height: 1.35; }
+.rf-data-item span { display: block; color: var(--muted); font-size: 9px; line-height: 1.4; }
 .rf-report { padding: 10px 9px; border: 1px solid #bfd6ef; border-radius: 9px; background: linear-gradient(180deg,#f8fbff,#eef7ff); }
 .rf-report-body { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 .rf-report-body span { padding: 5px 5px; border-bottom: 1px solid #cbdff2; color: #315277; font-size: 10px; }
@@ -943,15 +947,12 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
         <div class="rf-data-row">
           <div class="rf-data">
             <div class="rf-head"><i></i>业务数据<small>DATA</small></div>
-            <table class="rf-data-table">
-              <thead><tr><th>数据类别</th><th>内容</th></tr></thead>
-              <tbody>
-                <tr><td>支付机构上报数据</td><td>分类账 / 分户账 / 备付金账户流水 / 收单交易</td></tr>
-                <tr><td>清算机构对账数据</td><td>清算对账批次 · 两侧金额 · 差异</td></tr>
-                <tr><td>指标规则数据</td><td>指标定义 · 预警规则</td></tr>
-                <tr><td>预警数据</td><td>预警事件</td></tr>
-              </tbody>
-            </table>
+            <div class="rf-data-grid">
+              <div class="rf-data-item"><b>支付机构上报数据</b><span>分类账 / 分户账 / 备付金账户流水 / 收单交易</span></div>
+              <div class="rf-data-item"><b>清算机构对账数据</b><span>清算对账批次 · 两侧金额 · 差异</span></div>
+              <div class="rf-data-item"><b>指标规则数据</b><span>指标定义 · 预警规则</span></div>
+              <div class="rf-data-item"><b>预警数据</b><span>预警事件</span></div>
+            </div>
           </div>
         </div>
       </div>
