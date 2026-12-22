@@ -115,7 +115,7 @@ code { font-family: var(--mono); }
 main { height: calc(100vh - 72px); min-height: 0; }
 .view { height: 100%; min-height: 0; }
 .view[hidden] { display: none !important; }
-.graph-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 426px; min-height: 0; }
+.graph-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(540px, 38vw, 700px); min-height: 0; }
 .graph-pane { min-width: 0; min-height: 0; padding: 20px 22px 16px 24px; display: flex; flex-direction: column; gap: 13px; }
 .graph-pane .filter-row { display: none !important; }
 .graph-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; min-height: 58px; }
@@ -280,6 +280,20 @@ main { height: calc(100vh - 72px); min-height: 0; }
 .detail-footer { margin-top: 24px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.55; }
 .overview-title { font-size: 26px; line-height: 1.25; margin: 10px 0 10px; letter-spacing: -.03em; }
 .overview-lead { color: var(--text-soft); font-size: 13px; line-height: 1.75; margin: 0 0 18px; }
+.analysis-flow { display: flex; flex-direction: column; margin: 12px 0 8px; }
+.flow-step { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.78); color: var(--text); text-align: left; font: inherit; }
+button.flow-step { cursor: pointer; }
+button.flow-step:hover { border-color: var(--line-strong); background: rgba(255,255,255,.97); }
+.flow-step.static { cursor: default; }
+.flow-no { flex: 0 0 22px; color: var(--blue); font-family: var(--mono); font-size: 10px; line-height: 1.85; padding-top: 1px; }
+.flow-step b { display: block; font-size: 12px; line-height: 1.35; margin-bottom: 2px; }
+.flow-step span:not(.flow-no) { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.flow-step em { display: block; margin-top: 3px; color: var(--blue); font-style: normal; font-size: 10px; line-height: 1.45; }
+.flow-arrow { height: 13px; color: var(--dim); text-align: center; font-size: 11px; line-height: 13px; }
+.analysis-logic { margin: 4px 0 12px; padding: 10px 12px; border: 1px dashed #bfd2e6; border-radius: 10px; background: rgba(248,251,255,.85); }
+.al-head { margin-bottom: 5px; color: #2b5b90; font-size: 11px; font-weight: 700; }
+.al-row { margin-top: 4px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.al-row b { display: inline-block; margin-right: 5px; color: var(--text-soft); font-weight: 600; }
 .guide-list { display: flex; flex-direction: column; gap: 8px; margin: 15px 0 17px; }
 .guide-item { display: flex; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.77); }
 .guide-num { color: var(--blue); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
@@ -604,7 +618,7 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
 
   const state = {
     tab: 'graph',
-    selection: { type: 'object', id: 'reserve-fund-account-flow' },
+    selection: null,
     query: '',
     group: 'all',
     onlyVerified: false,
@@ -688,25 +702,47 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
   }
 
   function renderOverview() {
-    const s = DATA.stats;
     return `
-      <div class="detail-top"><div class="eyebrow">READING GUIDE · 读图导览</div>${closeButton()}</div>
-      <h2 class="overview-title">备付金本体<br>Object Type Map</h2>
-      <p class="overview-lead">这张图同时展示核心业务本体与风险分析层：13 个核心业务对象（5 个实体 + 8 个事件）+ 4 个风险分析对象（指标定义、预警规则、预警事件、清算对账批次）。风险分析对象通过 rule_code、shared_code、org_code 等关系进入业务本体；余额快照、月报等观测指标仍不在此图。</p>
-      <div class="overview-stats">
-        <div class="overview-stat"><b>${s.objectTypeCount}</b><span>对象类型</span></div>
-        <div class="overview-stat"><b>${s.propertyCount}</b><span>属性（${s.businessPropertyCount} 业务 / ${s.reservedPropertyCount} 预留）</span></div>
-        <div class="overview-stat"><b>${s.verifiedLinkCount}<small style="font-size:12px;color:var(--dim)"> / ${DATA.linkTypes.length}</small></b><span>已验证关系 / 全部关系</span></div>
-        <div class="overview-stat"><b>${s.candidateKeyFailCount}</b><span>候选主键待治理</span></div>
+      <div class="detail-top"><div class="eyebrow">ANALYSIS FLOW · 分析路径</div>${closeButton()}</div>
+      <h2 class="overview-title">预警驱动的<br>风险分析流程</h2>
+      <p class="overview-lead">从预警事件进入：先用规则和指标解释“为什么触发”，再进入支付机构本体下钻，最后用清算对账数据验证。</p>
+      <div class="analysis-flow">
+        <button class="flow-step" type="button" data-object-id="alert-event">
+          <span class="flow-no">01</span><div><b>读取预警事件</b><span>涉及机构 · 触发时间 · 观测值 · 阈值 · 状态</span></div>
+        </button>
+        <div class="flow-arrow">↓</div>
+        <button class="flow-step" type="button" data-object-id="alert-rule">
+          <span class="flow-no">02</span><div><b>还原预警规则</b><span>条件表达式 · 阈值 · 聚合方式 · 检查频率 · 严重级别</span></div>
+        </button>
+        <div class="flow-arrow">↓</div>
+        <button class="flow-step" type="button" data-object-id="metric-definition">
+          <span class="flow-no">03</span><div><b>确认指标口径</b><span>shared_code · 业务定义 · 单位 · 来源字段 · 时间窗口</span></div>
+        </button>
+        <div class="flow-arrow">↓</div>
+        <button class="flow-step" type="button" data-object-id="payment-institution">
+          <span class="flow-no">04</span><div><b>定位支付机构</b><span>org_code · 分析时间窗 · 机构范围</span></div>
+        </button>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step static">
+          <span class="flow-no">05</span><div><b>业务本体下钻</b><span>分类账 / 分户账入金、出金、调账 → 客户 · 账户 · 流水</span><em>找资金路径与关联主体</em></div>
+        </div>
+        <div class="flow-arrow">↓</div>
+        <button class="flow-step" type="button" data-object-id="clearing-reconciliation">
+          <span class="flow-no">06</span><div><b>清算对账验证</b><span>支付机构侧 · 清算机构侧 · 差异金额 · 差异笔数</span></div>
+        </button>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step static">
+          <span class="flow-no">07</span><div><b>输出风险结论</b><span>风险定级 · 证据链 · 待核实事项 · 处置</span></div>
+        </div>
       </div>
-      <div class="guide-list">
-        <div class="guide-item"><div class="guide-num">01</div><div><b>业务对象与风险分析对象</b><span>核心业务本体：支付机构、客户、特约商户、清算机构、备付金账户 5 个实体；收单交易、备付金账户流水、分类账入金/出金/调账、分户账入金/出金/调账 8 个事件。风险分析层：指标定义、预警规则（实体类型），预警事件、清算对账批次（事件类型）。</span></div></div>
-        <div class="guide-item"><div class="guide-num">02</div><div><b>属性 / 业务键</b><span>每个对象带说明、候选主键、title property、来源表或派生依据；业务键通过 Hive 快照唯一性校验。</span></div></div>
-        <div class="guide-item"><div class="guide-num">03</div><div><b>关系与下钻</b><span>${s.verifiedLinkCount} 条已验证关系按 join key 对齐到快照；${s.linkCandidateCount} 条候选关系（4 条流水分流、2 条对账待验证）同图显示，验证状态见关系详情。</span></div></div>
-        <div class="guide-item"><div class="guide-num">04</div><div><b>分层与下钻</b><span>核心业务本体描述业务运行；风险分析层承载指标、规则、预警与对账，二者通过 rule_code、shared_code、org_code 等连接。智能体从预警出发，先还原规则与指标，再进入支付机构本体与对账证据。</span></div></div>
+      <div class="analysis-logic">
+        <div class="al-head">后续分析逻辑 · 假设驱动与反馈</div>
+        <div class="al-row"><b>实质风险</b><span>业务事实与预警方向一致 → 追资金路径 → 对账差异成立 → 升级重大线索</span></div>
+        <div class="al-row"><b>规则误报</b><span>口径、时窗或聚合错误 → 复算指标 → 回写规则，不作为风险结论</span></div>
+        <div class="al-row"><b>证据缺口</b><span>对账或备注缺失 → 列入待核实 → 不提前定性</span></div>
+        <div class="al-row"><b>处置反馈</b><span>确认 / 忽略 / 关闭 → 结果回流 → 驱动规则阈值优化</span></div>
       </div>
-      <button class="primary-button" type="button" data-object-id="payment-institution">从「支付机构」开始看 →</button>
-      <div class="detail-footer"><b>怎么用：</b>点击节点看对象属性与关联；点击连线看 join key 和证据；拖拽节点调整布局；按 <code>Esc</code> 或 <code>×</code> 回到导览。</div>
+      <div class="detail-footer"><b>怎么用：</b>点击流程步骤跳到对应对象；点击图谱节点或连线看属性与证据；按 <code>Esc</code> 或 <code>×</code> 返回分析路径。</div>
     `;
   }
 
