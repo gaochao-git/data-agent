@@ -354,7 +354,9 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .af-data:hover { border-color: #adc2de; }
 .af-data-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .af-data-tags span { padding: 2px 6px; border: 1px solid var(--line); border-radius: 20px; background: rgba(248,251,255,.85); color: var(--muted); font-size: 9px; }
-.ref-flow { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(140px, .98fr) minmax(115px, .82fr); column-gap: 18px; align-items: start; margin: 7px 0 12px; }
+.ref-flow { position: relative; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(140px, .98fr) minmax(115px, .82fr); column-gap: 18px; align-items: start; margin: 7px 0 12px; }
+.rf-connectors { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; overflow: visible; pointer-events: none; }
+.rf-left, .rf-center, .rf-right { position: relative; z-index: 2; }
 .rf-left { display: grid; grid-template-columns: 17px minmax(0, 1fr); grid-template-rows: auto auto; gap: 8px 6px; }
 .rf-v { writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 9px; letter-spacing: 2px; border-right: 1px solid #d6e3f2; background: linear-gradient(180deg,rgba(37,99,235,.05),rgba(37,99,235,0)); border-radius: 5px; }
 .rf-v.know { grid-column: 1; grid-row: 1; }
@@ -362,7 +364,7 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .rf-v.experience { grid-column: 1; grid-row: 2; }
 .rf-skills { grid-column: 2; grid-row: 2; }
 .rf-panel { position: relative; padding: 8px 9px; border: 1px solid #c9dbee; border-radius: 9px; background: linear-gradient(180deg,#f9fcff,#eff7ff); }
-.rf-ontology::after, .rf-skills::after { content: "提供 →"; position: absolute; right: -31px; top: 56%; z-index: 2; color: #6e8eae; font-size: 8px; line-height: 1; white-space: nowrap; pointer-events: none; background: rgba(250,252,255,.9); padding: 1px 0; }
+.rf-ontology::after, .rf-skills::after { content: "提供"; position: absolute; right: -31px; top: 56%; z-index: 2; color: #6e8eae; font-size: 8px; line-height: 1; white-space: nowrap; pointer-events: none; background: rgba(250,252,255,.9); padding: 1px 0; }
 .rf-skills::after { top: 45%; }
 .rf-head { display: flex; align-items: center; gap: 5px; color: #1b3e65; font-size: 11px; font-weight: 700; line-height: 1.35; }
 .rf-head i { width: 6px; height: 6px; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
@@ -395,6 +397,12 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .rf-report { padding: 10px 9px; border: 1px solid #bfd6ef; border-radius: 9px; background: linear-gradient(180deg,#f8fbff,#eef7ff); }
 .rf-report-body { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 .rf-report-body span { padding: 4px 5px; border-bottom: 1px solid #cbdff2; color: #315277; font-size: 9px; }
+.rf-conn { fill: none; stroke: #7898b9; stroke-width: 1.5; stroke-linecap: round; }
+.rf-conn.rf-provide { stroke: #90a7c2; }
+.rf-conn.rf-sql { stroke: #55a395; }
+.rf-conn.rf-generate { stroke: #5b93d2; }
+.rf-arrow { position: relative; z-index: 3; width: max-content; margin: 2px auto; padding: 0 4px; background: rgba(255,255,255,.92); border-radius: 4px; }
+.rf-generate { position: relative; z-index: 3; width: max-content; margin-left: auto; margin-right: auto; padding: 0 4px; background: rgba(255,255,255,.92); border-radius: 4px; }
 .guide-list { display: flex; flex-direction: column; gap: 8px; margin: 15px 0 17px; }
 .guide-item { display: flex; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.77); }
 .guide-num { color: var(--blue); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
@@ -792,6 +800,7 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
     const sel = state.selection;
     if (!sel) {
       detailPane.innerHTML = renderOverview();
+      requestAnimationFrame(drawFlowConnectors);
     } else if (sel.type === 'object') {
       const obj = objectById.get(sel.id);
       if (obj) detailPane.innerHTML = renderObjectDetail(obj);
@@ -800,6 +809,59 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       if (link) detailPane.innerHTML = renderLinkDetail(link);
     }
     detailPane.scrollTop = 0;
+  }
+
+  window.addEventListener('resize', () => { if (!state.selection) requestAnimationFrame(drawFlowConnectors); });
+
+  function drawFlowConnectors() {
+    const flow = document.querySelector('.ref-flow');
+    if (!flow) return;
+    let svg = flow.querySelector('.rf-connectors');
+    if (!svg) {
+      svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'rf-connectors');
+      svg.setAttribute('aria-hidden', 'true');
+      flow.insertBefore(svg, flow.firstChild);
+    }
+    const fb = flow.getBoundingClientRect();
+    svg.setAttribute('viewBox', `0 0 ${fb.width} ${fb.height}`);
+    svg.setAttribute('width', fb.width);
+    svg.setAttribute('height', fb.height);
+
+    const local = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left - fb.left, y: r.top - fb.top, width: r.width, height: r.height };
+    };
+    const center = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+    const edge = (r, toward, isCircle) => {
+      const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+      if (isCircle) {
+        const ang = Math.atan2(toward.y - cy, toward.x - cx);
+        const radius = Math.min(r.width, r.height) / 2 - 2;
+        return { x: cx + Math.cos(ang) * radius, y: cy + Math.sin(ang) * radius };
+      }
+      const dx = toward.x - cx || 0.001, dy = toward.y - cy || 0.001;
+      const t = Math.min((r.width / 2 - 2) / Math.abs(dx), (r.height / 2 - 2) / Math.abs(dy));
+      return { x: cx + dx * t, y: cy + dy * t };
+    };
+    const pairs = [
+      ['.rf-entry', '.rf-agent', 'dispatch'],
+      ['.rf-ontology', '.rf-agent', 'provide'],
+      ['.rf-skills', '.rf-agent', 'provide'],
+      ['.rf-agent', '.rf-report', 'generate'],
+      ['.rf-agent', '.rf-data', 'sql']
+    ];
+    let paths = '';
+    for (const [fromSel, toSel, kind] of pairs) {
+      const fromEl = flow.querySelector(fromSel), toEl = flow.querySelector(toSel);
+      if (!fromEl || !toEl) continue;
+      const a = local(fromEl), b = local(toEl);
+      const ac = center(a), bc = center(b);
+      const start = edge(a, bc, fromEl.classList.contains('rf-agent'));
+      const end = edge(b, ac, toEl.classList.contains('rf-agent'));
+      paths += `<path class="rf-conn rf-${kind}" d="M ${start.x.toFixed(1)} ${start.y.toFixed(1)} L ${end.x.toFixed(1)} ${end.y.toFixed(1)}" marker-end="url(#rf-conn-arrow)"/>`;
+    }
+    svg.innerHTML = `<defs><marker id="rf-conn-arrow" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#7898b9"/></marker></defs>${paths}`;
   }
 
   function renderOverview() {
@@ -837,16 +899,16 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
             <div class="rf-head">任务入口<small>TASK ENTRY</small></div>
             <div class="rf-tabs"><button type="button" data-object-id="alert-event">预警事件</button><span>定时触发</span><span>用户提问</span></div>
           </div>
-          <div class="rf-arrow">派发 ↓</div>
+          <div class="rf-arrow">派发</div>
           <div class="rf-agent"><span>AGENT</span><b>智能体</b><small>解释 · 下钻 · 取证</small></div>
-          <div class="rf-arrow">↓ SQL 查询</div>
+          <div class="rf-arrow">SQL 查询</div>
           <div class="rf-data">
             <div class="rf-head"><i></i>业务数据<small>DATA</small></div>
             <div class="rf-data-tags"><span>分类账 / 分户账</span><span>备付金流水</span><span>收单交易</span><span>指标定义</span><span>规则 / 对账</span></div>
           </div>
         </div>
         <div class="rf-right">
-          <div class="rf-generate">生成 →</div>
+          <div class="rf-generate">生成</div>
           <div class="rf-report">
             <div class="rf-head"><i></i>分析报告<small>REPORT</small></div>
             <div class="rf-report-body"><span>异常指标</span><span>变化趋势</span><span>核心结论</span></div>
