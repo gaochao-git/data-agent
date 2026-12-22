@@ -749,6 +749,12 @@ class SkillService:
         include_all_plugin_skills: bool = False,
     ) -> dict[str, Any] | None:
         if str(name).startswith("plugin:"):
+            if include_all_plugin_skills:
+                # 管理端列表会先 refresh；详情请求可能打到另一个 gunicorn worker，
+                # 该 worker 的内存启用缓存为空，必须先刷新再查插件技能。
+                source = get_skill_source()
+                if source is not None:
+                    await source.refresh_plugin_state()
             return await self._get_plugin_skill_detail_async(
                 str(name),
                 username=username,

@@ -554,7 +554,7 @@ defineExpose({ ensureLoaded })
           <span
             v-if="node.creatorName"
             class="ml-auto shrink-0 truncate pl-2 text-[10px] font-normal text-slate-400"
-          >创建人：{{ node.creatorName }}</span>
+          >{{ node.creatorName }}</span>
         </button>
         </div>
       </div>

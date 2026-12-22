@@ -311,3 +311,23 @@ async def test_admin_skill_routes_reraise_http_exception(admin_context, monkeypa
         await skills_routes.get_admin_skill("weekly-report", request)
     with pytest.raises(HTTPException):
         await skills_routes.read_admin_skill_file("s1", "references", "a.md", request)
+
+
+@pytest.mark.asyncio
+async def test_admin_plugin_skill_detail_refreshes_plugin_state(monkeypatch):
+    """详情请求可能落到未刷新内存插件缓存的 gunicorn worker，管理端详情必须自己 refresh。"""
+    service = SkillService()
+    state = {"refreshed": False}
+
+    class FakeSkillSource:
+        async def refresh_plugin_state(self):
+            state["refreshed"] = True
+
+    async def fake_detail(name, *, username="", include_all_plugins=False):
+        return {"name": name, "refreshed": state["refreshed"]} if state["refreshed"] else None
+
+    monkeypatch.setattr(service_module, "get_skill_source", lambda: FakeSkillSource())
+    monkeypatch.setattr(service, "_get_plugin_skill_detail_async", fake_detail)
+
+    detail = await service.get_skill_async("plugin:fault-analysis", include_all_plugin_skills=True)
+    assert detail == {"name": "plugin:fault-analysis", "refreshed": True}
