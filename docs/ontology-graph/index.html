@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>备付金监管本体知识图谱 · Palantir-style Ontology</title>
+<title>基于本体的备付金风险分析智能体</title>
 <style>
 :root {
   color-scheme: light;
@@ -90,7 +90,7 @@ code { font-family: var(--mono); }
 .brand-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .brand-kicker { font-size: 9px; letter-spacing: .17em; color: var(--dim); font-weight: 700; white-space: nowrap; }
 .brand-copy h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
-.tabs { display: flex; align-items: center; gap: 3px; flex: 1; min-width: 0; }
+.tabs { display: none; }
 .tab {
   display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; cursor: pointer;
   padding: 9px 12px; border-radius: 10px; color: var(--muted); font-size: 13px; white-space: nowrap;
@@ -115,7 +115,8 @@ code { font-family: var(--mono); }
 main { height: calc(100vh - 72px); min-height: 0; }
 .view { height: 100%; min-height: 0; }
 .view[hidden] { display: none !important; }
-.graph-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(600px, 42vw, 720px); min-height: 0; }
+.graph-layout { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(600px, 42vw, 720px); min-height: 0; }
+.graph-layout.has-title-rule::after { content: ""; position: absolute; z-index: 9; pointer-events: none; left: 24px; right: 24px; top: var(--title-rule-top, 0px); height: 1px; background: linear-gradient(90deg, var(--line), var(--line-strong), var(--line)); }
 .graph-pane { min-width: 0; min-height: 0; padding: 20px 22px 16px 24px; display: flex; flex-direction: column; gap: 13px; }
 .graph-pane .filter-row { display: none !important; }
 .graph-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; min-height: 58px; }
@@ -278,10 +279,12 @@ main { height: calc(100vh - 72px); min-height: 0; }
 .detail-link-arrow { color: var(--blue); font-family: var(--mono); font-size: 12px; }
 .detail-link .badge { grid-column: 2; grid-row: 1; }
 .detail-footer { margin-top: 24px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.55; }
-.overview-title { font-size: 24px; line-height: 1.25; margin: 6px 0 7px; letter-spacing: -.03em; }
-.detail-pane.is-overview { display: flex; flex-direction: column; }
+.overview-title { font-size: 24px; line-height: 1.15; margin: 4px 0 5px; letter-spacing: -.03em; }
+.detail-pane.is-overview { position: relative; display: flex; flex-direction: column; }
+.detail-pane.is-overview .detail-top { height: 11px; min-height: 0; align-items: center; }
+.detail-pane.is-overview .detail-top .icon-button { position: absolute; top: 20px; right: 23px; }
 .detail-pane.is-overview .detail-footer { margin-top: auto; }
-.overview-lead { color: var(--text-soft); font-size: 13px; line-height: 1.7; margin: 0 0 12px; }
+.overview-lead { color: var(--text-soft); font-size: 13px; line-height: 1.5; margin: 0 0 12px; }
 .flow-stages { display: flex; align-items: center; gap: 5px; margin: 1px 0 5px; font-size: 9px; font-weight: 600; }
 .flow-stages .st { padding: 2px 5px; border-radius: 5px; }
 .flow-stages i { color: #b0bdd0; font-style: normal; font-size: 10px; }
@@ -393,6 +396,13 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
 .rf-data-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
 .rf-data-tags span { padding: 3px 4px; border: 1px solid #d3e1f0; border-radius: 4px; background: rgba(255,255,255,.75); color: #53708e; font-size: 8.2px; line-height: 1.3; }
 .rf-right { padding-top: 78px; }
+.detail-pane.is-overview .ref-flow { flex: 1 1 auto; align-content: center; }
+.rf-data-row { grid-column: 1 / -1; margin-top: 5px; }
+.rf-data-table { border-collapse: collapse; margin-top: 6px; width: 100%; font-size: 10px; line-height: 1.4; }
+.rf-data-table th { padding: 3px 6px; border-bottom: 1px solid #c8daee; color: var(--ink3); font-size: 9px; font-weight: 600; text-align: left; }
+.rf-data-table td { padding: 5px 6px; border-bottom: 1px solid #dce8f4; color: var(--muted); }
+.rf-data-table tr:last-child td { border-bottom: 0; }
+.rf-data-table td:first-child { width: 27%; color: var(--text-soft); font-weight: 600; white-space: nowrap; }
 .rf-report { padding: 10px 9px; border: 1px solid #bfd6ef; border-radius: 9px; background: linear-gradient(180deg,#f8fbff,#eef7ff); }
 .rf-report-body { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 .rf-report-body span { padding: 5px 5px; border-bottom: 1px solid #cbdff2; color: #315277; font-size: 10px; }
@@ -609,13 +619,12 @@ button.flow-step:hover { border-color: var(--line-strong); border-left-color: va
       </svg>
     </div>
     <div class="brand-copy">
-      <span class="brand-kicker">ONTOLOGY · KNOWLEDGE GRAPH</span>
-      <h1>备付金监管知识图谱</h1>
+      <span class="brand-kicker">ONTOLOGY · RISK ANALYSIS AGENT</span>
+      <h1>基于本体的备付金风险分析智能体</h1>
     </div>
   </div>
 
   <nav class="tabs" aria-label="视图">
-    <button class="tab is-active" data-tab="graph" type="button">本体图谱 <em id="tabGraphCount">17</em></button>
     <button class="tab" data-tab="shared" type="button">共享属性 <em id="tabSharedCount">27</em></button>
     <button class="tab" data-tab="health" type="button">建模体检 <em class="warn" id="tabHealthCount">6</em></button>
     <button class="tab" data-tab="actions" type="button">Action Types <em id="tabActionCount">4</em></button>
@@ -809,9 +818,22 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       if (link) detailPane.innerHTML = renderLinkDetail(link);
     }
     detailPane.scrollTop = 0;
+    requestAnimationFrame(syncTitleDivider);
   }
 
-  window.addEventListener('resize', () => { if (!state.selection) requestAnimationFrame(drawFlowConnectors); });
+  window.addEventListener('resize', () => { requestAnimationFrame(() => { if (!state.selection) drawFlowConnectors(); syncTitleDivider(); }); });
+
+  function syncTitleDivider() {
+    const gl = document.querySelector('.graph-layout');
+    if (!gl) return;
+    if (state.selection) { gl.classList.remove('has-title-rule'); return; }
+    const gh = gl.querySelector('.graph-head'), lead = gl.querySelector('.overview-lead');
+    if (!gh || !lead) { gl.classList.remove('has-title-rule'); return; }
+    const base = gl.getBoundingClientRect();
+    const bottom = Math.max(gh.getBoundingClientRect().bottom, lead.getBoundingClientRect().bottom);
+    gl.style.setProperty('--title-rule-top', Math.round(bottom - base.top + 10) + 'px');
+    gl.classList.add('has-title-rule');
+  }
 
   function drawFlowConnectors() {
     const flow = document.querySelector('.ref-flow');
@@ -858,7 +880,8 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       const a = local(fromEl), b = local(toEl);
       const ac = center(a), bc = center(b);
       const start = edge(a, bc, fromEl.classList.contains('rf-agent'));
-      const end = edge(b, ac, toEl.classList.contains('rf-agent'));
+      let end = edge(b, ac, toEl.classList.contains('rf-agent'));
+      if (kind === 'sql') end = { x: ac.x, y: b.y + 2 };
       paths += `<path class="rf-conn rf-${kind}" d="M ${start.x.toFixed(1)} ${start.y.toFixed(1)} L ${end.x.toFixed(1)} ${end.y.toFixed(1)}" marker-end="url(#rf-conn-arrow)"/>`;
       const lx = start.x + (end.x - start.x) * ratio;
       const ly = start.y + (end.y - start.y) * ratio;
@@ -906,10 +929,6 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
           <div class="rf-arrow" aria-hidden="true"></div>
           <div class="rf-agent"><span>AGENT</span><b>智能体</b><small>解释 · 下钻 · 取证</small></div>
           <div class="rf-arrow" aria-hidden="true"></div>
-          <div class="rf-data">
-            <div class="rf-head"><i></i>业务数据<small>DATA</small></div>
-            <div class="rf-data-tags"><span>分类账 / 分户账</span><span>备付金流水</span><span>收单交易</span><span>指标定义</span><span>规则 / 对账</span></div>
-          </div>
         </div>
         <div class="rf-right">
           <div class="rf-report">
@@ -917,14 +936,19 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
             <div class="rf-report-body"><span>异常指标</span><span>变化趋势</span><span>核心结论</span></div>
           </div>
         </div>
-      </div>
-      <div class="analysis-logic">
-        <div class="al-head">后续分析逻辑 · 假设 / 验证 / 反馈</div>
-        <div class="al-grid">
-          <div class="al-card risk"><span class="al-tag">假设 01</span><b>实质风险</b><p>业务事实与预警方向一致 → 追资金路径 → 对账差异成立 → 升级重大线索</p></div>
-          <div class="al-card false"><span class="al-tag">假设 02</span><b>规则误报</b><p>口径、时窗或聚合错误 → 复算指标 → 回写规则，不作为风险结论</p></div>
-          <div class="al-card gap"><span class="al-tag">假设 03</span><b>证据缺口</b><p>对账或备注缺失 → 列入待核实 → 不提前定性</p></div>
-          <div class="al-card feedback"><span class="al-tag">反馈</span><b>处置反馈</b><p>确认 / 忽略 / 关闭 → 结果回流 → 驱动规则阈值优化</p></div>
+        <div class="rf-data-row">
+          <div class="rf-data">
+            <div class="rf-head"><i></i>业务数据<small>DATA</small></div>
+            <table class="rf-data-table">
+              <thead><tr><th>数据类别</th><th>内容</th></tr></thead>
+              <tbody>
+                <tr><td>支付机构上报数据</td><td>分类账 / 分户账 / 备付金账户流水 / 收单交易</td></tr>
+                <tr><td>清算机构对账数据</td><td>清算对账批次 · 两侧金额 · 差异</td></tr>
+                <tr><td>指标规则数据</td><td>指标定义 · 预警规则</td></tr>
+                <tr><td>预警数据</td><td>预警事件</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
       <div class="detail-footer"><b>怎么用：</b>点击输入卡片或任务入口跳到对应对象；点击图谱节点或连线看属性与证据；按 <code>Esc</code> 或 <code>×</code> 返回分析路径。</div>
@@ -1827,7 +1851,6 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
 
   // ---------- Init ----------
   function init() {
-    $('#tabGraphCount').textContent = DATA.objectTypes.length;
     $('#tabSharedCount').textContent = DATA.sharedProperties.length;
     $('#tabHealthCount').textContent = DATA.stats.candidateKeyFailCount;
     $('#tabActionCount').textContent = DATA.actionTypes.length;
