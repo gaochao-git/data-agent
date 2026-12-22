@@ -450,6 +450,32 @@ def _plugin_name_by_skill() -> dict[str, str]:
         return {}
 
 
+def _format_plugin_audit_time(value: Any) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S") if hasattr(value, "strftime") else str(value or "")
+
+
+async def _plugin_audit_map_async() -> dict[str, dict[str, str]]:
+    """插件名 → 创建人/创建时间/修改时间，供管理端技能总览追溯插件技能来源。
+
+    插件审计表读取失败时降级为空映射，不影响只读技能列表展示。
+    """
+    try:
+        from apps.agent_app.agent_admin.daos.plugin_dao import PluginDao
+
+        rows = await PluginDao().list_active()
+    except Exception as err:
+        logger.warning("读取插件审计信息失败: %s", err)
+        return {}
+    return {
+        str(row.plugin_name): {
+            "creator_name": str(row.create_by_name or "").strip(),
+            "create_time": _format_plugin_audit_time(row.create_time),
+            "update_time": _format_plugin_audit_time(row.update_time),
+        }
+        for row in rows
+    }
+
+
 def _build_skill_md(payload: dict[str, Any]) -> str:
     """根据用户输入生成标准 SKILL.md 内容。"""
     skill_name = str(payload.get("skill_name") or payload.get("name") or "").strip()
@@ -681,8 +707,14 @@ class SkillService:
             include_all_plugins=True,
         )
         plugin_names = _plugin_name_by_skill()
+        plugin_audit = await _plugin_audit_map_async()
         for row in plugin_rows:
-            row["plugin_name"] = plugin_names.get(str(row.get("name") or ""), "")
+            plugin_name = plugin_names.get(str(row.get("name") or ""), "")
+            row["plugin_name"] = plugin_name
+            audit = plugin_audit.get(plugin_name) or {}
+            row["creator_name"] = audit.get("creator_name", "")
+            row["create_time"] = audit.get("create_time", "")
+            row["update_time"] = audit.get("update_time", "")
         source_rows.extend(plugin_rows)
         return sorted(
             source_rows,
