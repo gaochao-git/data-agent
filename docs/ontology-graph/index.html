@@ -280,20 +280,46 @@ main { height: calc(100vh - 72px); min-height: 0; }
 .detail-footer { margin-top: 24px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.55; }
 .overview-title { font-size: 26px; line-height: 1.25; margin: 10px 0 10px; letter-spacing: -.03em; }
 .overview-lead { color: var(--text-soft); font-size: 13px; line-height: 1.75; margin: 0 0 18px; }
-.analysis-flow { display: flex; flex-direction: column; margin: 12px 0 8px; }
-.flow-step { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.78); color: var(--text); text-align: left; font: inherit; }
+.flow-stages { display: flex; align-items: center; gap: 5px; margin: 1px 0 5px; font-size: 9px; font-weight: 600; }
+.flow-stages .st { padding: 2px 5px; border-radius: 5px; }
+.flow-stages i { color: #b0bdd0; font-style: normal; font-size: 10px; }
+.st-blue { color: #2563eb; background: rgba(37,99,235,.09); }
+.st-purple { color: #7c5ce0; background: rgba(124,92,224,.1); }
+.st-teal { color: #0f766e; background: rgba(15,118,110,.1); }
+.st-slate { color: #334155; background: rgba(51,65,85,.1); }
+.analysis-flow { display: flex; flex-direction: column; margin: 5px 0 8px; }
+.flow-step { --flow: #2563eb; display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--flow); border-radius: 10px; background: rgba(255,255,255,.78); color: var(--text); text-align: left; font: inherit; }
+.flow-step.locate, .flow-step.drill { --flow: #7c5ce0; }
+.flow-step.verify { --flow: #0f766e; }
+.flow-step.final { --flow: #334155; }
 button.flow-step { cursor: pointer; }
-button.flow-step:hover { border-color: var(--line-strong); background: rgba(255,255,255,.97); }
+button.flow-step:hover { border-color: var(--line-strong); border-left-color: var(--flow); background: rgba(255,255,255,.97); }
 .flow-step.static { cursor: default; }
-.flow-no { flex: 0 0 22px; color: var(--blue); font-family: var(--mono); font-size: 10px; line-height: 1.85; padding-top: 1px; }
+.flow-no { flex: 0 0 25px; color: var(--flow); background: rgba(37,99,235,.07); border-radius: 6px; text-align: center; font-family: var(--mono); font-size: 10px; line-height: 1.85; padding-top: 1px; }
+.flow-step.locate .flow-no, .flow-step.drill .flow-no { background: rgba(124,92,224,.09); }
+.flow-step.verify .flow-no { background: rgba(15,118,110,.09); }
+.flow-step.final .flow-no { background: rgba(51,65,85,.09); }
 .flow-step b { display: block; font-size: 12px; line-height: 1.35; margin-bottom: 2px; }
 .flow-step span:not(.flow-no) { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
 .flow-step em { display: block; margin-top: 3px; color: var(--blue); font-style: normal; font-size: 10px; line-height: 1.45; }
-.flow-arrow { height: 13px; color: var(--dim); text-align: center; font-size: 11px; line-height: 13px; }
+.flow-arrow { position: relative; height: 15px; }
+.flow-arrow::before { content: ""; position: absolute; left: 50%; top: 0; width: 1px; height: 9px; background: #c4d3e5; }
+.flow-arrow::after { content: ""; position: absolute; left: calc(50% - 3px); top: 9px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 6px solid #c4d3e5; }
+.flow-outcome { display: flex; flex-wrap: wrap; gap: 4px; margin: 1px 0 2px; padding-left: 31px; }
+.flow-outcome .fo { border: 1px solid var(--line); border-radius: 20px; padding: 2px 6px; font-size: 9px; line-height: 1.2; }
+.flow-outcome .ok { color: #16875c; background: rgba(22,135,92,.07); }
+.flow-outcome .warn { color: #b45309; background: rgba(180,83,9,.07); }
+.flow-outcome .gap { color: #64748b; background: rgba(100,116,139,.09); }
 .analysis-logic { margin: 4px 0 12px; padding: 10px 12px; border: 1px dashed #bfd2e6; border-radius: 10px; background: rgba(248,251,255,.85); }
-.al-head { margin-bottom: 5px; color: #2b5b90; font-size: 11px; font-weight: 700; }
-.al-row { margin-top: 4px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
-.al-row b { display: inline-block; margin-right: 5px; color: var(--text-soft); font-weight: 600; }
+.al-head { margin-bottom: 6px; color: #2b5b90; font-size: 11px; font-weight: 700; }
+.al-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.al-card { padding: 7px 8px; border: 1px solid var(--line); border-left: 3px solid #be123c; border-radius: 8px; background: rgba(255,255,255,.85); }
+.al-card.false { border-left-color: #2563eb; }
+.al-card.gap { border-left-color: #b0761c; }
+.al-card.feedback { border-left-color: #0f766e; }
+.al-tag { display: block; color: var(--ink3); font-size: 8.5px; line-height: 1.25; }
+.al-card b { display: block; margin: 1px 0 2px; font-size: 10.5px; line-height: 1.35; }
+.al-card p { margin: 0; color: var(--muted); font-size: 9.6px; line-height: 1.45; }
 .guide-list { display: flex; flex-direction: column; gap: 8px; margin: 15px 0 17px; }
 .guide-item { display: flex; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.77); }
 .guide-num { color: var(--blue); font-family: var(--mono); font-size: 10px; padding-top: 2px; }
@@ -706,41 +732,49 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       <div class="detail-top"><div class="eyebrow">ANALYSIS FLOW · 分析路径</div>${closeButton()}</div>
       <h2 class="overview-title">备付金风险分析流程</h2>
       <p class="overview-lead">从预警事件进入：先用规则和指标解释“为什么触发”，再进入支付机构本体下钻，最后用清算对账数据验证。</p>
+      <div class="flow-stages" aria-hidden="true">
+        <span class="st st-blue">解释触发</span><i>→</i><span class="st st-purple">业务下钻</span><i>→</i><span class="st st-teal">对账验证</span><i>→</i><span class="st st-slate">结论处置</span>
+      </div>
       <div class="analysis-flow">
-        <button class="flow-step" type="button" data-object-id="alert-event">
+        <button class="flow-step explain" type="button" data-object-id="alert-event">
           <span class="flow-no">01</span><div><b>读取预警事件</b><span>涉及机构 · 触发时间 · 观测值 · 阈值 · 状态</span></div>
         </button>
-        <div class="flow-arrow">↓</div>
-        <button class="flow-step" type="button" data-object-id="alert-rule">
+        <div class="flow-arrow" aria-hidden="true"></div>
+        <button class="flow-step explain" type="button" data-object-id="alert-rule">
           <span class="flow-no">02</span><div><b>还原预警规则</b><span>条件表达式 · 阈值 · 聚合方式 · 检查频率 · 严重级别</span></div>
         </button>
-        <div class="flow-arrow">↓</div>
-        <button class="flow-step" type="button" data-object-id="metric-definition">
+        <div class="flow-arrow" aria-hidden="true"></div>
+        <button class="flow-step explain" type="button" data-object-id="metric-definition">
           <span class="flow-no">03</span><div><b>确认指标口径</b><span>shared_code · 业务定义 · 单位 · 来源字段 · 时间窗口</span></div>
         </button>
-        <div class="flow-arrow">↓</div>
-        <button class="flow-step" type="button" data-object-id="payment-institution">
+        <div class="flow-arrow" aria-hidden="true"></div>
+        <button class="flow-step locate" type="button" data-object-id="payment-institution">
           <span class="flow-no">04</span><div><b>定位支付机构</b><span>org_code · 分析时间窗 · 机构范围</span></div>
         </button>
-        <div class="flow-arrow">↓</div>
-        <div class="flow-step static">
+        <div class="flow-arrow" aria-hidden="true"></div>
+        <div class="flow-step static drill">
           <span class="flow-no">05</span><div><b>业务本体下钻</b><span>分类账 / 分户账入金、出金、调账 → 客户 · 账户 · 流水</span><em>找资金路径与关联主体</em></div>
         </div>
-        <div class="flow-arrow">↓</div>
-        <button class="flow-step" type="button" data-object-id="clearing-reconciliation">
+        <div class="flow-arrow" aria-hidden="true"></div>
+        <button class="flow-step verify" type="button" data-object-id="clearing-reconciliation">
           <span class="flow-no">06</span><div><b>清算对账验证</b><span>支付机构侧 · 清算机构侧 · 差异金额 · 差异笔数</span></div>
         </button>
-        <div class="flow-arrow">↓</div>
-        <div class="flow-step static">
+        <div class="flow-outcome">
+          <span class="fo ok">一致 → 支撑</span><span class="fo warn">差异 → 升级</span><span class="fo gap">缺数据 → 待核实</span>
+        </div>
+        <div class="flow-arrow" aria-hidden="true"></div>
+        <div class="flow-step static final">
           <span class="flow-no">07</span><div><b>输出风险结论</b><span>风险定级 · 证据链 · 待核实事项 · 处置</span></div>
         </div>
       </div>
       <div class="analysis-logic">
-        <div class="al-head">后续分析逻辑 · 假设驱动与反馈</div>
-        <div class="al-row"><b>实质风险</b><span>业务事实与预警方向一致 → 追资金路径 → 对账差异成立 → 升级重大线索</span></div>
-        <div class="al-row"><b>规则误报</b><span>口径、时窗或聚合错误 → 复算指标 → 回写规则，不作为风险结论</span></div>
-        <div class="al-row"><b>证据缺口</b><span>对账或备注缺失 → 列入待核实 → 不提前定性</span></div>
-        <div class="al-row"><b>处置反馈</b><span>确认 / 忽略 / 关闭 → 结果回流 → 驱动规则阈值优化</span></div>
+        <div class="al-head">后续分析逻辑 · 假设 / 验证 / 反馈</div>
+        <div class="al-grid">
+          <div class="al-card risk"><span class="al-tag">假设 01</span><b>实质风险</b><p>业务事实与预警方向一致 → 追资金路径 → 对账差异成立 → 升级重大线索</p></div>
+          <div class="al-card false"><span class="al-tag">假设 02</span><b>规则误报</b><p>口径、时窗或聚合错误 → 复算指标 → 回写规则，不作为风险结论</p></div>
+          <div class="al-card gap"><span class="al-tag">假设 03</span><b>证据缺口</b><p>对账或备注缺失 → 列入待核实 → 不提前定性</p></div>
+          <div class="al-card feedback"><span class="al-tag">反馈</span><b>处置反馈</b><p>确认 / 忽略 / 关闭 → 结果回流 → 驱动规则阈值优化</p></div>
+        </div>
       </div>
       <div class="detail-footer"><b>怎么用：</b>点击流程步骤跳到对应对象；点击图谱节点或连线看属性与证据；按 <code>Esc</code> 或 <code>×</code> 返回分析路径。</div>
     `;
