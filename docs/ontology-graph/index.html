@@ -879,9 +879,12 @@ const DATA = {"meta":{"name":"备付金业务与风险分析本体图谱","apiNa
       if (!fromEl || !toEl) continue;
       const a = local(fromEl), b = local(toEl);
       const ac = center(a), bc = center(b);
-      const start = edge(a, bc, fromEl.classList.contains('rf-agent'));
+      let start = edge(a, bc, fromEl.classList.contains('rf-agent'));
       let end = edge(b, ac, toEl.classList.contains('rf-agent'));
-      if (kind === 'sql') end = { x: ac.x, y: b.y + 2 };
+      if (kind === 'sql') {
+        start = edge(a, { x: ac.x, y: b.y }, true);
+        end = { x: ac.x, y: b.y + 2 };
+      }
       paths += `<path class="rf-conn rf-${kind}" d="M ${start.x.toFixed(1)} ${start.y.toFixed(1)} L ${end.x.toFixed(1)} ${end.y.toFixed(1)}" marker-end="url(#rf-conn-arrow)"/>`;
       const lx = start.x + (end.x - start.x) * ratio;
       const ly = start.y + (end.y - start.y) * ratio;
