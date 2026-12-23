@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const apiMocks = vi.hoisted(() => ({
   getAdminSkills: vi.fn(),
   getAdminSkill: vi.fn(),
-  getAdminSkillFile: vi.fn()
+  getAdminSkillFile: vi.fn(),
+  getAdminSkillVersionRawFile: vi.fn()
 }))
 
 const elMocks = vi.hoisted(() => ({ error: vi.fn() }))
@@ -107,6 +108,49 @@ describe('SkillAdminPanel 左侧目录树 + 右侧只读内容', () => {
     }
   })
 
+  it('用户技能和插件技能行后显示创建人，插件分组也显示', async () => {
+    apiMocks.getAdminSkills.mockResolvedValue({
+      status: 'success',
+      data: {
+        skills: [
+          { ...skills[0], create_time: '2026-01-02 03:04:05', update_time: '2026-01-03 04:05:06' },
+          skills[1],
+          {
+            ...skills[2],
+            creator_name: '运维李四',
+            create_time: '2026-01-04 05:06:07',
+            update_time: '2026-01-05 06:07:08'
+          }
+        ],
+        total: 3
+      }
+    })
+    const wrapper = mountPanel()
+    exposed(wrapper).ensureLoaded()
+    await flushPromises()
+
+    const userRow = wrapper.find('[data-tree="skill:s1"]')
+    expect(userRow.text()).toContain('张三')
+    expect(userRow.text()).not.toContain('创建人：')
+    expect(userRow.attributes('title')).toContain('创建人：张三')
+    expect(userRow.attributes('title')).toContain('创建时间：2026-01-02 03:04:05')
+    expect(userRow.attributes('title')).toContain('修改时间：2026-01-03 04:05:06')
+    expect(wrapper.find('[data-tree="skill:officecli"]').text()).not.toContain('创建人')
+    expect(wrapper.find('[data-tree="skill:officecli"]').attributes('title')).toBeUndefined()
+    const pluginGroup = wrapper.find('[data-tree="plugin:group:ops-readonly"]')
+    expect(pluginGroup.text()).toContain('运维李四')
+    expect(pluginGroup.text()).not.toContain('创建人：')
+    expect(pluginGroup.attributes('title')).toContain('创建时间：2026-01-04 05:06:07')
+    expect(pluginGroup.attributes('title')).toContain('修改时间：2026-01-05 06:07:08')
+
+    await clickNode(wrapper, 'plugin:group:ops-readonly')
+    const pluginSkill = wrapper.find('[data-tree="skill:plugin:fault-analysis"]')
+    expect(pluginSkill.text()).toContain('运维李四')
+    expect(pluginSkill.text()).not.toContain('创建人：')
+    expect(pluginSkill.attributes('title')).toContain('创建时间：2026-01-04 05:06:07')
+    wrapper.unmount()
+  })
+
   it('点击技能展开目录层级，右侧显示 SKILL.md 正文与元信息', async () => {
     const wrapper = mountPanel()
     exposed(wrapper).ensureLoaded()
@@ -176,6 +220,88 @@ describe('SkillAdminPanel 左侧目录树 + 右侧只读内容', () => {
     expect(wrapper.find('[data-tree="group:system"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-type="skill"]')).toHaveLength(1)
     expect(wrapper.find('[data-tree="skill:s1"]').exists()).toBe(true)
+  })
+
+  it('折叠非空目录或来源分组后右侧仍显示真实子项，不误报空目录', async () => {
+    const wrapper = mountPanel()
+    exposed(wrapper).ensureLoaded()
+    await flushPromises()
+    await clickNode(wrapper, 'skill:s1')
+    await clickNode(wrapper, 'skill:s1:dir:references')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).toContain('guide.md')
+
+    await clickNode(wrapper, 'skill:s1:dir:references')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).not.toContain('（空目录）')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).toContain('guide.md')
+
+    await clickNode(wrapper, 'group:user')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).not.toContain('（空目录）')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).toContain('周报生成')
+    wrapper.unmount()
+  })
+
+  it('有草稿的已发布用户技能按草稿版本展示并读取同一版本附件', async () => {
+    const draftSkill: SkillInfo = {
+      ...skills[0]!,
+      current_version_no: 3,
+      draft_version_no: 4,
+      has_draft: true,
+      publish_status: 'published'
+    }
+    apiMocks.getAdminSkills.mockResolvedValue({ status: 'success', data: { skills: [draftSkill], total: 1 } })
+    apiMocks.getAdminSkill.mockResolvedValue({
+      status: 'success',
+      data: { ...detail, current_version_no: 3, draft_version_no: 4, has_draft: true, publish_status: 'published' }
+    })
+    const wrapper = mountPanel()
+    exposed(wrapper).ensureLoaded()
+    await flushPromises()
+    await clickNode(wrapper, 'skill:s1')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).toContain('草稿')
+    expect(wrapper.find('[data-qa="admin-skill-content"]').text()).toContain('v4')
+    await clickNode(wrapper, 'skill:s1:dir:references')
+    await clickNode(wrapper, 'skill:s1:dir:references:guide.md')
+    expect(apiMocks.getAdminSkillFile).toHaveBeenCalledWith('s1', {
+      dir_name: 'references',
+      file_path: 'guide.md',
+      version_no: 4
+    })
+    wrapper.unmount()
+  })
+
+  it('查看图片附件后切换目录或刷新，不残留旧预览', async () => {
+    const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:skill-preview')
+    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    apiMocks.getAdminSkill.mockResolvedValue({
+      status: 'success',
+      data: { ...detail, assets: ['pic.png'] }
+    })
+    apiMocks.getAdminSkillVersionRawFile.mockResolvedValue(new Blob(['image'], { type: 'image/png' }))
+    const wrapper = mountPanel()
+    exposed(wrapper).ensureLoaded()
+    await flushPromises()
+    await clickNode(wrapper, 'skill:s1')
+    await clickNode(wrapper, 'skill:s1:dir:assets')
+    await clickNode(wrapper, 'skill:s1:dir:assets:pic.png')
+    expect(wrapper.find('img[alt="技能附件图片"]').exists()).toBe(true)
+
+    await clickNode(wrapper, 'group:user')
+    expect(wrapper.find('img[alt="技能附件图片"]').exists()).toBe(false)
+
+    exposed(wrapper).ensureLoaded()
+    await flushPromises()
+    expect(wrapper.find('img[alt="技能附件图片"]').exists()).toBe(false)
+    expect(revokeObjectUrl).toHaveBeenCalled()
+
+    await clickNode(wrapper, 'skill:s1')
+    await clickNode(wrapper, 'skill:s1:dir:assets')
+    await clickNode(wrapper, 'skill:s1:dir:assets:pic.png')
+    await wrapper.find('input[aria-label="搜索技能"]').setValue('不存在的技能')
+    await flushPromises()
+    expect(wrapper.find('img[alt="技能附件图片"]').exists()).toBe(false)
+    createObjectUrl.mockRestore()
+    revokeObjectUrl.mockRestore()
+    wrapper.unmount()
   })
 
   it('列表接口失败时提示且不留半加载态', async () => {

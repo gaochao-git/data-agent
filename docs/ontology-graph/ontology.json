@@ -1,0 +1,5990 @@
+{
+  "meta": {
+    "name": "备付金业务与风险分析本体图谱",
+    "apiName": "reserve-fund-supervision-ontology",
+    "version": "0.4.0",
+    "generatedAt": "2026-12-22",
+    "status": "draft",
+    "palantirBasis": "Palantir Foundry Ontology 概念（Object Type / Property / Link Type / Shared Property / Action Type）",
+    "source": {
+      "graphSnapshot": "/Users/gaochao/Desktop/图谱/fund-graph-echarts-v1/data/data.js",
+      "graphGeneratedAt": "2026-12-13 17:06:24",
+      "hive": {
+        "host": "localhost",
+        "port": 10000,
+        "database": "poc_test"
+      },
+      "verifiedRowsAt": "2026-12-22"
+    },
+    "notes": [
+      "本体图谱：13 个核心业务对象 + 4 个风险分析对象（指标定义、预警规则、预警事件、清算对账批次）。",
+      "核心业务本体保持 5 实体 + 8 事件；指标、规则、预警与对账放风险分析层，不混入业务运行主图。",
+      "预警规则/预警事件来自 Hive poc_test 的 pub_alert_rule / pub_alert_event；指标定义来自 meta_data_element；清算对账批次为待接入草案。",
+      "26 条关系：20 条已验证、6 条候选（4 条流水分流 + 2 条清算对账待验证）。",
+      "候选键校验基于 Hive poc_test 当前快照（对账批次尚未接入）；所有对象均为 draft。",
+      "风险分析层中：指标定义、预警规则为定义型实体；预警事件、清算对账批次为事件。"
+    ]
+  },
+  "stats": {
+    "objectTypeCount": 17,
+    "propertyCount": 201,
+    "businessPropertyCount": 173,
+    "reservedPropertyCount": 28,
+    "sharedPropertyCount": 27,
+    "multiObjectSharedPropertyCount": 18,
+    "candidateKeyPassCount": 14,
+    "candidateKeyFailCount": 3,
+    "linkCandidateCount": 6,
+    "verifiedLinkCount": 20,
+    "actionDraftCount": 4,
+    "mappedBusinessPropertyCount": 54,
+    "unmappedBusinessPropertyCount": 59,
+    "mixedCommentSharedPropertyCount": 5
+  },
+  "groups": [
+    {
+      "id": "entity",
+      "name": "实体类型",
+      "description": "业务运行中的真实业务对象（机构、客户、商户、账户）。",
+      "color": "#be123c"
+    },
+    {
+      "id": "event",
+      "name": "事件类型",
+      "description": "业务运行中发生的事件（交易、流水、入金/出金/调账）。",
+      "color": "#7c3aed"
+    },
+    {
+      "id": "risk",
+      "name": "风险分析层",
+      "description": "指标定义、预警规则、预警事件与清算对账批次；不属于业务运行本体。",
+      "color": "#0e7490"
+    }
+  ],
+  "objectTypes": [
+    {
+      "id": "classified-ledger-in",
+      "apiName": "classifiedLedgerIn",
+      "displayName": "分类账入金",
+      "displayNamePlural": "分类账入金",
+      "description": "按资金划付日期、支付机构、清算机构与业务类型记录分类账入金变动。",
+      "sourceComment": "I12 支付机构分类账变动表（入金）",
+      "sourceTable": "i12_classified_ledger_in",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 6,
+      "propertyCount": 8,
+      "businessPropertyCount": 5,
+      "reservedPropertyCount": 3,
+      "properties": [
+        {
+          "name": "trans_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金划付日期",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_trans_date",
+          "sharedName": "资金划付日期",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "clear_org",
+          "type": "string",
+          "palantirType": "String",
+          "description": "清算机构",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_clear_org",
+          "sharedName": "清算机构",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_in_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "入金合计金额",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_trans_in_amount",
+          "sharedName": "入金合计金额",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 6,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 7,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved3",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段3；规范预留字段",
+          "position": 8,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "trans_date",
+        "org_code",
+        "clear_org",
+        "trans_biz_type"
+      ],
+      "candidateKeyRationale": "业务粒度推断：日期 × 支付机构 × 清算机构 × 业务类型。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 6,
+        "distinctKeys": 3,
+        "duplicateGroups": 3,
+        "duplicateRows": 3,
+        "exactDuplicateRows": 0,
+        "passes": false,
+        "finding": "候选键 4 列在 6 行中只有 3 个不同值，3 个键重复、多出 3 行，重复行并非完全重复（度量值不同）。",
+        "remediation": "补充能区分同键记录的字段，或与业务确认更细颗粒度；当前不能将候选键配置为主键。"
+      },
+      "primaryKey": null,
+      "titleProperty": "trans_date",
+      "position": {
+        "x": 919.1,
+        "y": 154.5
+      }
+    },
+    {
+      "id": "classified-ledger-adjustment",
+      "apiName": "classifiedLedgerAdjustment",
+      "displayName": "分类账调账",
+      "displayNamePlural": "分类账调账",
+      "description": "记录分类账调账事件，包括调账记录号、收付方向与调账金额。",
+      "sourceComment": "I13 支付机构分类账调账表",
+      "sourceTable": "i13_classified_ledger_adjustment",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 6,
+      "propertyCount": 12,
+      "businessPropertyCount": 7,
+      "reservedPropertyCount": 5,
+      "properties": [
+        {
+          "name": "trans_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金划付日期",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_trans_date",
+          "sharedName": "资金划付日期",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "transfer_record_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "调账记录号",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_transfer_record_id",
+          "sharedName": "调账记录号",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "lend_flag",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收付方向",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_lend_flag",
+          "sharedName": "收付方向",
+          "sharedUsageCount": 3,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "transfer_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "调账合计金额",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": "sf_transfer_amount",
+          "sharedName": "调账合计金额",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "remark",
+          "type": "string",
+          "palantirType": "String",
+          "description": "备注",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": "sf_remark",
+          "sharedName": "备注",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 8,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 9,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved3",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段3；规范预留字段",
+          "position": 10,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved4",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段4；规范预留字段",
+          "position": 11,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved5",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段5；规范预留字段",
+          "position": 12,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code",
+        "transfer_record_id"
+      ],
+      "candidateKeyRationale": "调账记录号 + 支付机构。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 6,
+        "distinctKeys": 6,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 6 行 / 候选键 6 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "org_code",
+        "transfer_record_id"
+      ],
+      "titleProperty": "transfer_record_id",
+      "position": {
+        "x": 1260.0,
+        "y": 393.8
+      }
+    },
+    {
+      "id": "classified-ledger-out",
+      "apiName": "classifiedLedgerOut",
+      "displayName": "分类账出金",
+      "displayNamePlural": "分类账出金",
+      "description": "按资金划付日期、支付机构、清算机构与业务类型记录分类账出金变动。",
+      "sourceComment": "I14 支付机构分类账变动表（出金）",
+      "sourceTable": "i14_classified_ledger_out",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 6,
+      "propertyCount": 8,
+      "businessPropertyCount": 5,
+      "reservedPropertyCount": 3,
+      "properties": [
+        {
+          "name": "trans_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金划付日期",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_trans_date",
+          "sharedName": "资金划付日期",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "clear_org",
+          "type": "string",
+          "palantirType": "String",
+          "description": "清算机构",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_clear_org",
+          "sharedName": "清算机构",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_out_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "出金合计金额",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_trans_out_amount",
+          "sharedName": "出金合计金额",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 6,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 7,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved3",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段3；规范预留字段",
+          "position": 8,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "trans_date",
+        "org_code",
+        "clear_org",
+        "trans_biz_type"
+      ],
+      "candidateKeyRationale": "业务粒度推断：日期 × 支付机构 × 清算机构 × 业务类型。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 6,
+        "distinctKeys": 3,
+        "duplicateGroups": 3,
+        "duplicateRows": 3,
+        "exactDuplicateRows": 0,
+        "passes": false,
+        "finding": "候选键 4 列在 6 行中只有 3 个不同值，3 个键重复、多出 3 行，重复行并非完全重复（度量值不同）。",
+        "remediation": "补充能区分同键记录的字段，或与业务确认更细颗粒度；当前不能将候选键配置为主键。"
+      },
+      "primaryKey": null,
+      "titleProperty": "trans_date",
+      "position": {
+        "x": 586.7,
+        "y": 161.1
+      }
+    },
+    {
+      "id": "customer-ledger-in",
+      "apiName": "customerLedgerIn",
+      "displayName": "分户账入金",
+      "displayNamePlural": "分户账入金",
+      "description": "记录客户分户账的入金变动，含交易要素、清算机构与入金金额。",
+      "sourceComment": "I19 支付机构分户账变动表（入金）",
+      "sourceTable": "i19_customer_ledger_in",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 6,
+      "propertyCount": 14,
+      "businessPropertyCount": 9,
+      "reservedPropertyCount": 5,
+      "properties": [
+        {
+          "name": "trans_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金划付日期",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_trans_date",
+          "sharedName": "资金划付日期",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "customer_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户id",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_customer_id",
+          "sharedName": "客户id",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_ele_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易要素类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_trans_ele_type",
+          "sharedName": "交易要素类型",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_ele",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易要素",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_trans_ele",
+          "sharedName": "交易要素",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_ele_index",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易要素唯一标识码",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": "sf_trans_ele_index",
+          "sharedName": "交易要素唯一标识码",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "clear_org",
+          "type": "string",
+          "palantirType": "String",
+          "description": "清算机构",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": "sf_clear_org",
+          "sharedName": "清算机构",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_in_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "入金合计金额",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": "sf_trans_in_amount",
+          "sharedName": "入金合计金额",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 10,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 11,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved3",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段3；规范预留字段",
+          "position": 12,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved4",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段4；规范预留字段",
+          "position": 13,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved5",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段5；规范预留字段",
+          "position": 14,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code",
+        "trans_ele_index"
+      ],
+      "candidateKeyRationale": "支付机构 + 交易要素唯一标识码。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 6,
+        "distinctKeys": 6,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 6 行 / 候选键 6 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "org_code",
+        "trans_ele_index"
+      ],
+      "titleProperty": "trans_ele_index",
+      "position": {
+        "x": 144.8,
+        "y": 182.3
+      }
+    },
+    {
+      "id": "customer-ledger-adjustment",
+      "apiName": "customerLedgerAdjustment",
+      "displayName": "分户账调账",
+      "displayNamePlural": "分户账调账",
+      "description": "记录客户分户账调账事件，含调账记录号、客户、收付方向与金额。",
+      "sourceComment": "I20 支付机构分户账调账表",
+      "sourceTable": "i20_customer_ledger_adjustment",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 6,
+      "propertyCount": 14,
+      "businessPropertyCount": 9,
+      "reservedPropertyCount": 5,
+      "properties": [
+        {
+          "name": "trans_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金划付日期",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_trans_date",
+          "sharedName": "资金划付日期",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "transfer_record_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "调账记录号",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_transfer_record_id",
+          "sharedName": "调账记录号",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "customer_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户id",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_customer_id",
+          "sharedName": "客户id",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "lend_flag",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收付方向",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": "sf_lend_flag",
+          "sharedName": "收付方向",
+          "sharedUsageCount": 3,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "if_same_customer_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "是否为同一客户id间的调账",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": "sf_if_same_customer_id",
+          "sharedName": "是否为同一客户id间的调账",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "调账合计金额",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "remark",
+          "type": "string",
+          "palantirType": "String",
+          "description": "备注",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": "sf_remark",
+          "sharedName": "备注",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 10,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 11,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved3",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段3；规范预留字段",
+          "position": 12,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved4",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段4；规范预留字段",
+          "position": 13,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved5",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段5；规范预留字段",
+          "position": 14,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code",
+        "transfer_record_id"
+      ],
+      "candidateKeyRationale": "调账记录号 + 支付机构。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 6,
+        "distinctKeys": 6,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 6 行 / 候选键 6 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "org_code",
+        "transfer_record_id"
+      ],
+      "titleProperty": "transfer_record_id",
+      "position": {
+        "x": 100.0,
+        "y": 489.3
+      }
+    },
+    {
+      "id": "customer-ledger-out",
+      "apiName": "customerLedgerOut",
+      "displayName": "分户账出金",
+      "displayNamePlural": "分户账出金",
+      "description": "记录客户分户账的出金变动，含交易要素、清算机构与出金金额。",
+      "sourceComment": "I21 支付机构分户账变动表（出金）",
+      "sourceTable": "i21_customer_ledger_out",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 6,
+      "propertyCount": 14,
+      "businessPropertyCount": 9,
+      "reservedPropertyCount": 5,
+      "properties": [
+        {
+          "name": "trans_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金划付日期",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_trans_date",
+          "sharedName": "资金划付日期",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "customer_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户id",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_customer_id",
+          "sharedName": "客户id",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_ele_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易要素类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_trans_ele_type",
+          "sharedName": "交易要素类型",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_ele",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易要素",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_trans_ele",
+          "sharedName": "交易要素",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_ele_index",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易要素唯一标识码",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": "sf_trans_ele_index",
+          "sharedName": "交易要素唯一标识码",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "clear_org",
+          "type": "string",
+          "palantirType": "String",
+          "description": "清算机构",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": "sf_clear_org",
+          "sharedName": "清算机构",
+          "sharedUsageCount": 4,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_out_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "出金合计金额",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": "sf_trans_out_amount",
+          "sharedName": "出金合计金额",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 10,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 11,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved3",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段3；规范预留字段",
+          "position": 12,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved4",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段4；规范预留字段",
+          "position": 13,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved5",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段5；规范预留字段",
+          "position": 14,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code",
+        "trans_ele_index"
+      ],
+      "candidateKeyRationale": "支付机构 + 交易要素唯一标识码。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 6,
+        "distinctKeys": 6,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 6 行 / 候选键 6 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "org_code",
+        "trans_ele_index"
+      ],
+      "titleProperty": "trans_ele_index",
+      "position": {
+        "x": 318.8,
+        "y": 280.4
+      }
+    },
+    {
+      "id": "reserve-fund-account-flow",
+      "apiName": "reserveFundAccountFlow",
+      "displayName": "备付金账户流水表",
+      "displayNamePlural": "备付金账户流水表",
+      "description": "支付机构备付金账户发生的资金收付流水事件。",
+      "sourceComment": "I27 支付机构备付金账户流水表",
+      "sourceTable": "i27_reserve_fund_account_flow",
+      "domain": "备付金与账务",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 24,
+      "propertyCount": 14,
+      "businessPropertyCount": 12,
+      "reservedPropertyCount": 2,
+      "properties": [
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收单机构编码",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": "sf_org_code",
+          "sharedName": "支付机构编码",
+          "sharedUsageCount": 12,
+          "isSharedProperty": true,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "bank_account_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "账户类型",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": "sf_bank_account_type",
+          "sharedName": "账户类型",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "specific_business_settlement_fund_purpose",
+          "type": "string",
+          "palantirType": "String",
+          "description": "特定业务待结算资金用途",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": "sf_specific_business_settlement_fund_purpose",
+          "sharedName": "特定业务待结算资金用途",
+          "sharedUsageCount": 2,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": "sf_trans_biz_type",
+          "sharedName": "业务类型",
+          "sharedUsageCount": 9,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "bank_account",
+          "type": "string",
+          "palantirType": "String",
+          "description": "账户账号",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": "sf_bank_account",
+          "sharedName": "账户账号",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "交易时间",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": "sf_trans_time",
+          "sharedName": "交易时间",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "交易金额",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": "sf_trans_amount",
+          "sharedName": "交易金额",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金结算流水号",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": "sf_trans_id",
+          "sharedName": "资金结算流水号",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "lend_flag",
+          "type": "string",
+          "palantirType": "String",
+          "description": "资金收付标识",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": "sf_lend_flag",
+          "sharedName": "收付方向",
+          "sharedUsageCount": 3,
+          "isSharedProperty": true,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "part_account_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易对手方账户类型",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": "sf_part_account_type",
+          "sharedName": "交易对手方账户类型",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "part_trans_",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易核验码",
+          "position": 11,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_remark",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易附言",
+          "position": 12,
+          "isReserved": false,
+          "sharedCode": "sf_trans_remark",
+          "sharedName": "交易附言",
+          "sharedUsageCount": 1,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved1",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段1；规范预留字段",
+          "position": 13,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reserved2",
+          "type": "string",
+          "palantirType": "String",
+          "description": "预留字段2；规范预留字段",
+          "position": 14,
+          "isReserved": true,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code",
+        "trans_id"
+      ],
+      "candidateKeyRationale": "支付机构 + 资金结算流水号。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 24,
+        "distinctKeys": 24,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 24 行 / 候选键 24 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "org_code",
+        "trans_id"
+      ],
+      "titleProperty": "trans_id",
+      "position": {
+        "x": 468.4,
+        "y": 39.0
+      }
+    },
+    {
+      "id": "payment-institution",
+      "apiName": "paymentInstitution",
+      "displayName": "支付机构",
+      "displayNamePlural": "支付机构",
+      "description": "取得支付业务许可证、经营备付金业务的支付机构法人。以 org_code 贯穿客户、特约商户、备付金账户与账务数据，是业务运行与对账的责任主体。",
+      "sourceComment": "支付机构主档（obj_payment_institution_view，来自 I07 机构信息）",
+      "sourceTable": "obj_payment_institution_view",
+      "domain": "业务主体",
+      "group": "entity",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 1,
+      "propertyCount": 9,
+      "businessPropertyCount": 9,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_name",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构名称",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "pay_license_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付业务许可证编号",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "pay_license_biz_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付业务许可种类",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "organization_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "组织形式",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "management_status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "经营状态",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "area_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "所在地区编码",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "register_amount",
+          "type": "decimal(38,10)",
+          "palantirType": "Decimal",
+          "description": "注册资本金",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "employee_number",
+          "type": "bigint",
+          "palantirType": "Long",
+          "description": "员工人数",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code"
+      ],
+      "candidateKeyRationale": "支付机构编码，机构视图中的唯一业务标识。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 1,
+        "distinctKeys": 1,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "obj_payment_institution_view 1 行 / org_code 唯一；快照校验通过。",
+        "remediation": "作为支付机构主档视图，可在 Ontology 中声明为对象类型；需接入生产刷新。"
+      },
+      "titleProperty": "org_name",
+      "position": {
+        "x": 991.6,
+        "y": 490.1
+      },
+      "primaryKey": [
+        "org_code"
+      ]
+    },
+    {
+      "id": "customer",
+      "apiName": "customer",
+      "displayName": "客户",
+      "displayNamePlural": "客户",
+      "description": "支付机构管理的客户主体。通过 customer_id / customer_key 关联分户账余额、入金、出金与调账；负余额客户是备付金挪用风险研判的重点对象。",
+      "sourceComment": "客户主档（obj_customer_view，来自 I01 客户清单）",
+      "sourceTable": "obj_customer_view",
+      "domain": "业务主体",
+      "group": "entity",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 12,
+      "propertyCount": 9,
+      "businessPropertyCount": 9,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "customer_key",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户键（org_code|customer_id）",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "customer_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户ID",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "customer_id_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "证件类型",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "customer_id_name",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户名称",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "customer_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户类型",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "customer_status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "客户状态",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "sign_date",
+          "type": "date",
+          "palantirType": "Date",
+          "description": "签约日期",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "cancel_date",
+          "type": "date",
+          "palantirType": "Date",
+          "description": "注销日期",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "customer_key"
+      ],
+      "candidateKeyRationale": "客户键为 org_code|customer_id 的规范组合键。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 12,
+        "distinctKeys": 12,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "obj_customer_view 12 行 / customer_key 12 个不同值；快照校验通过。",
+        "remediation": "客户身份在分户账 4 类表均可回连；接入生产后按客户主档更新。"
+      },
+      "titleProperty": "customer_id_name",
+      "position": {
+        "x": 154.5,
+        "y": 387.0
+      },
+      "primaryKey": [
+        "customer_key"
+      ]
+    },
+    {
+      "id": "merchant",
+      "apiName": "merchant",
+      "displayName": "特约商户",
+      "displayNamePlural": "特约商户",
+      "description": "与支付机构建立收单业务关系的特约商户。通过 merchant_key 关联收单交易；商户风险等级可参与交易真实性核验。",
+      "sourceComment": "特约商户主档（obj_merchant_view，来自 I05 特约商户身份信息）",
+      "sourceTable": "obj_merchant_view",
+      "domain": "业务主体",
+      "group": "entity",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 10,
+      "propertyCount": 10,
+      "businessPropertyCount": 10,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "merchant_key",
+          "type": "string",
+          "palantirType": "String",
+          "description": "商户键（org_code|org_merchant_code）",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收单机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_merchant_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "机构内部商户编码",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "merchant_name",
+          "type": "string",
+          "palantirType": "String",
+          "description": "商户名称",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "merchant_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "商户类型",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "license_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "登记证件类型",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "license_no",
+          "type": "string",
+          "palantirType": "String",
+          "description": "登记证件号码",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "merchant_status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "商户状态",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "risk_level",
+          "type": "string",
+          "palantirType": "String",
+          "description": "风险等级",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "area_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "经营地区编码",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "merchant_key"
+      ],
+      "candidateKeyRationale": "商户键为 org_code|org_merchant_code 的规范组合键。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 10,
+        "distinctKeys": 10,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "obj_merchant_view 10 行 / merchant_key 10 个不同值；快照校验通过。",
+        "remediation": "收单交易 45/45 可通过 merchant_key 回连商户；接入生产后复核。"
+      },
+      "titleProperty": "merchant_name",
+      "position": {
+        "x": 1068.4,
+        "y": 721.0
+      },
+      "primaryKey": [
+        "merchant_key"
+      ]
+    },
+    {
+      "id": "acquiring-transaction",
+      "apiName": "acquiringTransaction",
+      "displayName": "收单交易",
+      "displayNamePlural": "收单交易",
+      "description": "银行卡线下收单、线下扫码和网络支付三类特约商户交易流水。用于验证商户交易与结算背景、识别异常交易，是商户侧风险分析的证据对象。",
+      "sourceComment": "收单交易视图（obj_acquiring_transaction_view，合并 I30/I31/I32）",
+      "sourceTable": "obj_acquiring_transaction_view",
+      "domain": "业务主体",
+      "group": "event",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 45,
+      "propertyCount": 24,
+      "businessPropertyCount": 24,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "acquiring_transaction_key",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收单交易键",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收单机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_merchant_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "机构内部商户编码",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "merchant_key",
+          "type": "string",
+          "palantirType": "String",
+          "description": "商户键",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "channel_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "渠道类型",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "source_interface_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "来源接口标识",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "channel_flag",
+          "type": "string",
+          "palantirType": "String",
+          "description": "渠道标识",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "allot_org_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "分配机构类型",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "allot_merchant_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "分配商户编码",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端ID",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_key",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端键",
+          "position": 11,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端类型",
+          "position": 12,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_no",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端编号",
+          "position": 13,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_gps",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端位置",
+          "position": 14,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_area_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端地区编码",
+          "position": 15,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "交易时间",
+          "position": 16,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_amount",
+          "type": "decimal(38,10)",
+          "palantirType": "Decimal",
+          "description": "交易金额",
+          "position": 17,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "lend_flag",
+          "type": "string",
+          "palantirType": "String",
+          "description": "收付标志",
+          "position": 18,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_remark",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易附言",
+          "position": 19,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易类型",
+          "position": 20,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_order_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易订单号",
+          "position": 21,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trans_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "交易流水号",
+          "position": 22,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "scan_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "扫码类型",
+          "position": 23,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "terminal_no_verify_result",
+          "type": "string",
+          "palantirType": "String",
+          "description": "终端号核验结果",
+          "position": 24,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "acquiring_transaction_key"
+      ],
+      "candidateKeyRationale": "收单交易键，视图内每笔交易唯一。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 45,
+        "distinctKeys": 45,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "obj_acquiring_transaction_view 45 行 / acquiring_transaction_key 45 个不同值；快照校验通过。",
+        "remediation": "三类收单交易合并视图已有交易键；需确认上线后的去重与刷新。"
+      },
+      "titleProperty": "trans_id",
+      "position": {
+        "x": 1206.9,
+        "y": 588.4
+      },
+      "primaryKey": [
+        "acquiring_transaction_key"
+      ]
+    },
+    {
+      "id": "clearing-institution",
+      "apiName": "clearingInstitution",
+      "displayName": "清算机构",
+      "displayNamePlural": "清算机构",
+      "description": "与支付机构数据做对账的清算机构参照主数据。当前源数据无独立机构主档，clear_org 值域仅有 3 个编码（10/11/12）；先只保留与支付机构的对账关系。",
+      "sourceComment": "对账参照主数据占位：clear_org 值域（后续补独立清算机构主档）",
+      "sourceTable": "clear_org（derived）",
+      "domain": "业务主体",
+      "group": "entity",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 3,
+      "propertyCount": 1,
+      "businessPropertyCount": 1,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "clear_org",
+          "type": "string",
+          "palantirType": "String",
+          "description": "清算机构编码",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        }
+      ],
+      "candidateKey": [
+        "clear_org"
+      ],
+      "candidateKeyRationale": "从清算相关字段的 distinct clear_org 抽取；当前快照 3 个编码。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 3,
+        "distinctKeys": 3,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "clear_org 值域抽取 3 个不同编码（10/11/12）；无重复。",
+        "remediation": "当前为逻辑清算机构；缺独立名称/主档，后续补齐后再绑定主数据集。"
+      },
+      "titleProperty": "clear_org",
+      "position": {
+        "x": 665.7,
+        "y": 256.3
+      },
+      "primaryKey": [
+        "clear_org"
+      ]
+    },
+    {
+      "id": "reserve-fund-account",
+      "apiName": "reserveFundAccount",
+      "displayName": "备付金账户",
+      "displayNamePlural": "备付金账户",
+      "description": "支付机构存放客户备付金的银行账户，是从备付金账户流水按 bank_account 抽取的账户容器。用于把流水、余额变化与账户维度串起来。",
+      "sourceComment": "派生实体：从 i27 流水的 bank_account 去重（账户主档尚未独立建表）",
+      "sourceTable": "i27_reserve_fund_account_flow（derived）",
+      "domain": "业务主体",
+      "group": "entity",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 24,
+      "propertyCount": 4,
+      "businessPropertyCount": 4,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "bank_account",
+          "type": "string",
+          "palantirType": "String",
+          "description": "备付金账户账号",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "bank_account_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "账户类型",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "specific_business_settlement_fund_purpose",
+          "type": "string",
+          "palantirType": "String",
+          "description": "特定业务待结算资金用途",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "org_code",
+        "bank_account"
+      ],
+      "candidateKeyRationale": "按 org_code + bank_account 去重后的账户，当前快照 24 个账户。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 24,
+        "distinctKeys": 24,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "i27 流水按 org_code + bank_account 去重后 24 个账户；全部通过。",
+        "remediation": "当前由流水反推账户；建议补账户主档（开户时间、销户、冻结、科目等）。"
+      },
+      "titleProperty": "bank_account",
+      "position": {
+        "x": 1252.9,
+        "y": 125.5
+      },
+      "primaryKey": [
+        "org_code",
+        "bank_account"
+      ]
+    },
+    {
+      "id": "metric-definition",
+      "apiName": "metricDefinition",
+      "displayName": "指标定义",
+      "displayNamePlural": "指标定义",
+      "description": "定义型实体。备付金监管指标/数据元的业务口径目录：记录数据元名称、口径、来源列、类型、单位、值域与责任归属；预警规则通过 shared_code 关联其监控的指标定义。",
+      "sourceComment": "数据元目录（指标定义口径来源）",
+      "sourceTable": "meta_data_element",
+      "domain": "风险分析",
+      "group": "risk",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 28,
+      "propertyCount": 20,
+      "businessPropertyCount": 20,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "shared_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "数据元编码（唯一）",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "palantirType": "String",
+          "description": "中文名称",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "column_name",
+          "type": "string",
+          "palantirType": "String",
+          "description": "来源物理列名",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "original_kind",
+          "type": "string",
+          "palantirType": "String",
+          "description": "原分类：key 关联键 / dimension 同名字段",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "definition",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务口径",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "data_type",
+          "type": "string",
+          "palantirType": "String",
+          "description": "权威数据类型",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "value_domain",
+          "type": "string",
+          "palantirType": "String",
+          "description": "值域说明",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "unit",
+          "type": "string",
+          "palantirType": "String",
+          "description": "计量单位",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "is_required",
+          "type": "string",
+          "palantirType": "String",
+          "description": "是否必填：Y / N",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "owner",
+          "type": "string",
+          "palantirType": "String",
+          "description": "业务责任人",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "steward",
+          "type": "string",
+          "palantirType": "String",
+          "description": "数据管理员",
+          "position": 11,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "palantirType": "String",
+          "description": "版本号",
+          "position": 12,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "table_count",
+          "type": "bigint",
+          "palantirType": "Long",
+          "description": "引用该数据元的表数量",
+          "position": 13,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "type_distribution",
+          "type": "string",
+          "palantirType": "String",
+          "description": "物理类型分布",
+          "position": 14,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "comment_distribution",
+          "type": "string",
+          "palantirType": "String",
+          "description": "物理注释分布",
+          "position": 15,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "状态：confirmed 已确认 / pending 待确认",
+          "position": 16,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "risk",
+          "type": "string",
+          "palantirType": "String",
+          "description": "风险：无 / 高 / 低",
+          "position": 17,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "decision_basis",
+          "type": "string",
+          "palantirType": "String",
+          "description": "判定依据",
+          "position": 18,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "create_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "创建时间",
+          "position": 19,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "update_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "更新时间",
+          "position": 20,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "shared_code"
+      ],
+      "candidateKeyRationale": "数据元编码，DDL 注释标注唯一。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 28,
+        "distinctKeys": 28,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "meta_data_element 28 行 / shared_code 28 个不同值，唯一性校验通过。",
+        "remediation": "生产全量复核后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "shared_code"
+      ],
+      "titleProperty": "name",
+      "position": {
+        "x": 730.0,
+        "y": 580.0
+      }
+    },
+    {
+      "id": "alert-rule",
+      "apiName": "alertRule",
+      "displayName": "预警规则",
+      "displayNamePlural": "预警规则",
+      "description": "备付金风险监测规则，定义监控数据元、聚合方式、触发条件、阈值、检查频率和严重级别。",
+      "sourceComment": "预警规则表",
+      "sourceTable": "pub_alert_rule",
+      "domain": "风险分析",
+      "group": "risk",
+      "kind": "entity",
+      "kindLabel": "实体类型",
+      "status": "draft",
+      "rowCount": 3,
+      "propertyCount": 13,
+      "businessPropertyCount": 13,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "rule_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "规则编码（唯一）",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": true,
+          "isTitleProperty": false
+        },
+        {
+          "name": "rule_name",
+          "type": "string",
+          "palantirType": "String",
+          "description": "规则名称",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": true
+        },
+        {
+          "name": "regulation_codes",
+          "type": "string",
+          "palantirType": "String",
+          "description": "依据的监管规定条款编号，多个用逗号分隔",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "shared_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "监控的数据元编码，关联 meta_data_element",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "aggregate_func",
+          "type": "string",
+          "palantirType": "String",
+          "description": "聚合方式：sum/avg/max/min/count/none",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "condition_expr",
+          "type": "string",
+          "palantirType": "String",
+          "description": "触发条件表达式",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "threshold_value",
+          "type": "string",
+          "palantirType": "String",
+          "description": "阈值，文本存储以兼容数值与比例",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "check_frequency",
+          "type": "string",
+          "palantirType": "String",
+          "description": "检查频率：realtime/daily/monthly/quarterly",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "severity",
+          "type": "string",
+          "palantirType": "String",
+          "description": "级别：high/medium/low",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "状态：enabled 启用 / disabled 停用",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "palantirType": "String",
+          "description": "规则说明",
+          "position": 11,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "create_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "创建时间",
+          "position": 12,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "update_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "更新时间",
+          "position": 13,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "rule_code"
+      ],
+      "candidateKeyRationale": "规则编码，字段注释明确标注“唯一”。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 3,
+        "distinctKeys": 3,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 3 行 / 候选键 3 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "rule_code"
+      ],
+      "titleProperty": "rule_name",
+      "position": {
+        "x": 650.0,
+        "y": 640.0
+      }
+    },
+    {
+      "id": "alert-event",
+      "apiName": "alertEvent",
+      "displayName": "预警事件",
+      "displayNamePlural": "预警事件",
+      "description": "由预警规则触发、需处置的预警事件，记录观测值、阈值、严重级别和处置状态。",
+      "sourceComment": "预警事件表",
+      "sourceTable": "pub_alert_event",
+      "domain": "风险分析",
+      "group": "risk",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 3,
+      "propertyCount": 14,
+      "businessPropertyCount": 14,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "event_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "事件编号（唯一）",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "rule_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "触发的规则编码，关联 pub_alert_rule",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "trigger_time",
+          "type": "string",
+          "palantirType": "String",
+          "description": "触发时间",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "涉及机构编码",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "shared_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "涉及的数据元编码",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "observed_value",
+          "type": "string",
+          "palantirType": "String",
+          "description": "触发时的观测值",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "threshold_value",
+          "type": "string",
+          "palantirType": "String",
+          "description": "触发时的阈值",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "severity",
+          "type": "string",
+          "palantirType": "String",
+          "description": "级别：high/medium/low",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "处理状态：open 待处理 / acknowledged 已确认 / closed 已关闭 / ignored 已忽略",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "handler",
+          "type": "string",
+          "palantirType": "String",
+          "description": "处理人",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "handle_time",
+          "type": "string",
+          "palantirType": "String",
+          "description": "处理时间",
+          "position": 11,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "handle_note",
+          "type": "string",
+          "palantirType": "String",
+          "description": "处理意见",
+          "position": 12,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "create_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "创建时间",
+          "position": 13,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "update_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "更新时间",
+          "position": 14,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "event_id"
+      ],
+      "candidateKeyRationale": "事件编号，字段注释明确标注“唯一”。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "Hive poc_test 当前快照",
+        "totalRows": 3,
+        "distinctKeys": 3,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": true,
+        "finding": "当前快照 3 行 / 候选键 3 个不同值，唯一性校验通过。",
+        "remediation": "生产全量数据复核通过后，在 Ontology Manager 将该候选键配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "event_id"
+      ],
+      "titleProperty": "event_id",
+      "position": {
+        "x": 830.0,
+        "y": 640.0
+      }
+    },
+    {
+      "id": "clearing-reconciliation",
+      "apiName": "clearingReconciliation",
+      "displayName": "清算对账批次",
+      "displayNamePlural": "清算对账批次",
+      "description": "事件。清算机构提供的对账批次：按支付机构、清算机构、对账日期记录支付机构侧与清算机构侧金额、差异和状态；作为预警下钻后的独立外部证据。字段为接入前草案，待对账数据接入后校验。",
+      "sourceComment": "清算机构提供的对账数据（尚未接入 Hive poc_test，字段为草案）",
+      "sourceTable": "clearing_reconciliation",
+      "domain": "风险分析",
+      "group": "risk",
+      "kind": "event",
+      "kindLabel": "事件类型",
+      "status": "draft",
+      "rowCount": 0,
+      "propertyCount": 13,
+      "businessPropertyCount": 13,
+      "reservedPropertyCount": 0,
+      "properties": [
+        {
+          "name": "reconcile_id",
+          "type": "string",
+          "palantirType": "String",
+          "description": "对账批次编号（候选键，待接入确认）",
+          "position": 1,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": true,
+          "isTitleProperty": true
+        },
+        {
+          "name": "org_code",
+          "type": "string",
+          "palantirType": "String",
+          "description": "支付机构编码",
+          "position": 2,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "clear_org",
+          "type": "string",
+          "palantirType": "String",
+          "description": "清算机构编码",
+          "position": 3,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "reconcile_date",
+          "type": "string",
+          "palantirType": "String",
+          "description": "对账日期",
+          "position": 4,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "platform_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "支付机构侧对账金额",
+          "position": 5,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "clearing_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "清算机构侧对账金额",
+          "position": 6,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "diff_amount",
+          "type": "decimal(38,6)",
+          "palantirType": "Decimal",
+          "description": "差异金额",
+          "position": 7,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "diff_count",
+          "type": "bigint",
+          "palantirType": "Long",
+          "description": "差异笔数",
+          "position": 8,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "palantirType": "String",
+          "description": "对账状态：matched / diff / pending",
+          "position": 9,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "diff_reason",
+          "type": "string",
+          "palantirType": "String",
+          "description": "差异说明",
+          "position": 10,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "source_file",
+          "type": "string",
+          "palantirType": "String",
+          "description": "来源文件",
+          "position": 11,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "create_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "创建时间",
+          "position": 12,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        },
+        {
+          "name": "update_time",
+          "type": "timestamp",
+          "palantirType": "Timestamp",
+          "description": "更新时间",
+          "position": 13,
+          "isReserved": false,
+          "sharedCode": null,
+          "sharedName": "",
+          "sharedUsageCount": 0,
+          "isSharedProperty": false,
+          "isCandidateKey": false,
+          "isTitleProperty": false
+        }
+      ],
+      "candidateKey": [
+        "reconcile_id"
+      ],
+      "candidateKeyRationale": "对账批次号，假设唯一；待对账数据接入后验证。",
+      "candidateKeyValidation": {
+        "checkedAt": "2026-12-22",
+        "scope": "待接入 Hive poc_test 快照",
+        "totalRows": 0,
+        "distinctKeys": 0,
+        "duplicateGroups": 0,
+        "duplicateRows": 0,
+        "exactDuplicateRows": 0,
+        "passes": false,
+        "finding": "清算对账数据尚未接入 poc_test 当前快照，无法对候选键做唯一性校验。",
+        "remediation": "接入对账数据后，以 reconcile_id 做快照唯一性校验，再将其配置为 Primary Key。"
+      },
+      "primaryKey": [
+        "reconcile_id"
+      ],
+      "titleProperty": "reconcile_id",
+      "position": {
+        "x": 844.3,
+        "y": 250.4
+      }
+    }
+  ],
+  "linkTypes": [
+    {
+      "id": "link-07",
+      "apiName": "reserveFundAccountFlowToclassifiedLedgerIn",
+      "displayName": "按类归集的分类账入金",
+      "label": "按类归集的分类账入金",
+      "from": "reserve-fund-account-flow",
+      "to": "classified-ledger-in",
+      "directed": true,
+      "category": "event-event",
+      "categoryName": "事件—事件",
+      "color": "#c66818",
+      "evidence": "mock-edge",
+      "status": "candidate",
+      "cardinality": "待确认",
+      "joinKeys": [],
+      "sharedHints": [
+        {
+          "code": "sf_org_code",
+          "name": "支付机构编码"
+        },
+        {
+          "code": "sf_trans_biz_type",
+          "name": "业务类型"
+        }
+      ],
+      "description": "来自原 fund-graph 的人工业务关系“流水按类入金”；它目前是候选关系，不等同于 Palantir Link Type。",
+      "warning": "原图标记为“模拟边”。需先确认 join key、方向与基数，才能配置为 Link Type。",
+      "fromDisplayName": "来源账户流水",
+      "toDisplayName": "按类归集的分类账入金"
+    },
+    {
+      "id": "link-08",
+      "apiName": "reserveFundAccountFlowToclassifiedLedgerOut",
+      "displayName": "按类归集的分类账出金",
+      "label": "按类归集的分类账出金",
+      "from": "reserve-fund-account-flow",
+      "to": "classified-ledger-out",
+      "directed": true,
+      "category": "event-event",
+      "categoryName": "事件—事件",
+      "color": "#c66818",
+      "evidence": "mock-edge",
+      "status": "candidate",
+      "cardinality": "待确认",
+      "joinKeys": [],
+      "sharedHints": [
+        {
+          "code": "sf_org_code",
+          "name": "支付机构编码"
+        },
+        {
+          "code": "sf_trans_biz_type",
+          "name": "业务类型"
+        }
+      ],
+      "description": "来自原 fund-graph 的人工业务关系“流水按类出金”；它目前是候选关系，不等同于 Palantir Link Type。",
+      "warning": "原图标记为“模拟边”。需先确认 join key、方向与基数，才能配置为 Link Type。",
+      "fromDisplayName": "来源账户流水",
+      "toDisplayName": "按类归集的分类账出金"
+    },
+    {
+      "id": "link-09",
+      "apiName": "reserveFundAccountFlowTocustomerLedgerIn",
+      "displayName": "按户归集的分户账入金",
+      "label": "按户归集的分户账入金",
+      "from": "reserve-fund-account-flow",
+      "to": "customer-ledger-in",
+      "directed": true,
+      "category": "event-event",
+      "categoryName": "事件—事件",
+      "color": "#c66818",
+      "evidence": "mock-edge",
+      "status": "candidate",
+      "cardinality": "待确认",
+      "joinKeys": [],
+      "sharedHints": [
+        {
+          "code": "sf_org_code",
+          "name": "支付机构编码"
+        },
+        {
+          "code": "sf_trans_biz_type",
+          "name": "业务类型"
+        }
+      ],
+      "description": "来自原 fund-graph 的人工业务关系“流水按户入金”；它目前是候选关系，不等同于 Palantir Link Type。",
+      "warning": "原图标记为“模拟边”。需先确认 join key、方向与基数，才能配置为 Link Type。",
+      "fromDisplayName": "来源账户流水",
+      "toDisplayName": "按户归集的分户账入金"
+    },
+    {
+      "id": "link-10",
+      "apiName": "reserveFundAccountFlowTocustomerLedgerOut",
+      "displayName": "按户归集的分户账出金",
+      "label": "按户归集的分户账出金",
+      "from": "reserve-fund-account-flow",
+      "to": "customer-ledger-out",
+      "directed": true,
+      "category": "event-event",
+      "categoryName": "事件—事件",
+      "color": "#c66818",
+      "evidence": "mock-edge",
+      "status": "candidate",
+      "cardinality": "待确认",
+      "joinKeys": [],
+      "sharedHints": [
+        {
+          "code": "sf_org_code",
+          "name": "支付机构编码"
+        },
+        {
+          "code": "sf_trans_biz_type",
+          "name": "业务类型"
+        }
+      ],
+      "description": "来自原 fund-graph 的人工业务关系“流水按户出金”；它目前是候选关系，不等同于 Palantir Link Type。",
+      "warning": "原图标记为“模拟边”。需先确认 join key、方向与基数，才能配置为 Link Type。",
+      "fromDisplayName": "来源账户流水",
+      "toDisplayName": "按户归集的分户账出金"
+    },
+    {
+      "id": "link-22",
+      "apiName": "paymentInstitutionServesCustomer",
+      "displayName": "服务的客户",
+      "label": "服务的客户",
+      "from": "payment-institution",
+      "to": "customer",
+      "directed": true,
+      "category": "entity-entity",
+      "categoryName": "实体—实体",
+      "color": "#0f766e",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "12 / 12 客户可按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "所属支付机构",
+      "toDisplayName": "服务的客户"
+    },
+    {
+      "id": "link-23",
+      "apiName": "paymentInstitutionContractsMerchant",
+      "displayName": "签约的特约商户",
+      "label": "签约的特约商户",
+      "from": "payment-institution",
+      "to": "merchant",
+      "directed": true,
+      "category": "entity-entity",
+      "categoryName": "实体—实体",
+      "color": "#0f766e",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "10 / 10 特约商户可按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "签约机构",
+      "toDisplayName": "签约的特约商户"
+    },
+    {
+      "id": "link-24",
+      "apiName": "paymentInstitutionHandlesAcquiring",
+      "displayName": "处理的收单交易",
+      "label": "处理的收单交易",
+      "from": "payment-institution",
+      "to": "acquiring-transaction",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "45 / 45 收单交易可按 org_code 回连收单机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "收单机构",
+      "toDisplayName": "处理的收单交易"
+    },
+    {
+      "id": "link-25",
+      "apiName": "paymentInstitutionHoldsReserveFundAccount",
+      "displayName": "开立的备付金账户",
+      "label": "开立的备付金账户",
+      "from": "payment-institution",
+      "to": "reserve-fund-account",
+      "directed": true,
+      "category": "entity-entity",
+      "categoryName": "实体—实体",
+      "color": "#0f766e",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "24 / 24 备付金账户带 org_code，可归到支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "开户的支付机构",
+      "toDisplayName": "开立的备付金账户"
+    },
+    {
+      "id": "link-31",
+      "apiName": "paymentInstitutionExecutesClassifiedLedgerAdjustment",
+      "displayName": "执行的分类账调账",
+      "label": "执行的分类账调账",
+      "from": "payment-institution",
+      "to": "classified-ledger-adjustment",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "6 / 6 分类账调账可按 org_code 回连执行机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "执行机构",
+      "toDisplayName": "执行的分类账调账"
+    },
+    {
+      "id": "link-33",
+      "apiName": "customerHasCustomerLedgerIn",
+      "displayName": "客户的分户账入金",
+      "label": "客户的分户账入金",
+      "from": "customer",
+      "to": "customer-ledger-in",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        },
+        {
+          "from": "customer_id",
+          "to": "customer_id"
+        }
+      ],
+      "sharedHints": [],
+      "description": "6 / 6 分户账入金按 org_code + customer_id 回连客户。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "所属客户",
+      "toDisplayName": "客户的分户账入金"
+    },
+    {
+      "id": "link-34",
+      "apiName": "customerHasCustomerLedgerOut",
+      "displayName": "客户的分户账出金",
+      "label": "客户的分户账出金",
+      "from": "customer",
+      "to": "customer-ledger-out",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        },
+        {
+          "from": "customer_id",
+          "to": "customer_id"
+        }
+      ],
+      "sharedHints": [],
+      "description": "6 / 6 分户账出金按 org_code + customer_id 回连客户。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "所属客户",
+      "toDisplayName": "客户的分户账出金"
+    },
+    {
+      "id": "link-35",
+      "apiName": "customerHasCustomerLedgerAdjustment",
+      "displayName": "客户的分户账调账",
+      "label": "客户的分户账调账",
+      "from": "customer",
+      "to": "customer-ledger-adjustment",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        },
+        {
+          "from": "customer_id",
+          "to": "customer_id"
+        }
+      ],
+      "sharedHints": [],
+      "description": "6 / 6 分户账调账按 org_code + customer_id 回连客户。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "所属客户",
+      "toDisplayName": "客户的分户账调账"
+    },
+    {
+      "id": "link-36",
+      "apiName": "merchantGeneratesAcquiringTransaction",
+      "displayName": "发生的收单交易",
+      "label": "发生的收单交易",
+      "from": "merchant",
+      "to": "acquiring-transaction",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "merchant_key",
+          "to": "merchant_key"
+        }
+      ],
+      "sharedHints": [],
+      "description": "45 / 45 收单交易按 merchant_key 回连商户。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "交易商户",
+      "toDisplayName": "发生的收单交易"
+    },
+    {
+      "id": "link-41",
+      "apiName": "paymentInstitutionReconcilesWithClearingInstitution",
+      "displayName": "对账的清算机构",
+      "label": "对账的清算机构",
+      "from": "payment-institution",
+      "to": "clearing-institution",
+      "directed": true,
+      "category": "entity-entity",
+      "categoryName": "实体—实体",
+      "color": "#0f766e",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "many_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        },
+        {
+          "from": "clear_org",
+          "to": "clear_org"
+        }
+      ],
+      "sharedHints": [],
+      "description": "支付机构与清算机构之间的对账关系：按 i15/i16 业务明细中的 org_code 与 clear_org 组合抽取，共 3 个不重复的支付机构—清算机构对；当前先仅保留这一条清算机构关系，后续对账需要时再补充到账务事件的关联。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "对账的支付机构",
+      "toDisplayName": "对账的清算机构"
+    },
+    {
+      "id": "link-42",
+      "apiName": "reserveFundAccountHasFlow",
+      "displayName": "产生的账户流水",
+      "label": "产生的账户流水",
+      "from": "reserve-fund-account",
+      "to": "reserve-fund-account-flow",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "bank_account",
+          "to": "bank_account"
+        }
+      ],
+      "sharedHints": [],
+      "description": "24 / 24 备付金账户流水按 bank_account 回连 24 个账户。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": "",
+      "fromDisplayName": "所属备付金账户",
+      "toDisplayName": "产生的账户流水"
+    },
+    {
+      "id": "link-43",
+      "apiName": "paymentInstitutionRecordsClassifiedLedgerIn",
+      "displayName": "执行的分类账入金",
+      "label": "执行的分类账入金",
+      "from": "payment-institution",
+      "to": "classified-ledger-in",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "fromDisplayName": "执行机构",
+      "toDisplayName": "执行的分类账入金",
+      "description": "6 / 6 分类账入金按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": ""
+    },
+    {
+      "id": "link-44",
+      "apiName": "paymentInstitutionRecordsClassifiedLedgerOut",
+      "displayName": "执行的分类账出金",
+      "label": "执行的分类账出金",
+      "from": "payment-institution",
+      "to": "classified-ledger-out",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "fromDisplayName": "执行机构",
+      "toDisplayName": "执行的分类账出金",
+      "description": "6 / 6 分类账出金按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": ""
+    },
+    {
+      "id": "link-45",
+      "apiName": "paymentInstitutionRecordsCustomerLedgerIn",
+      "displayName": "执行的分户账入金",
+      "label": "执行的分户账入金",
+      "from": "payment-institution",
+      "to": "customer-ledger-in",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "fromDisplayName": "执行机构",
+      "toDisplayName": "执行的分户账入金",
+      "description": "6 / 6 分户账入金按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": ""
+    },
+    {
+      "id": "link-46",
+      "apiName": "paymentInstitutionRecordsCustomerLedgerOut",
+      "displayName": "执行的分户账出金",
+      "label": "执行的分户账出金",
+      "from": "payment-institution",
+      "to": "customer-ledger-out",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "fromDisplayName": "执行机构",
+      "toDisplayName": "执行的分户账出金",
+      "description": "6 / 6 分户账出金按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": ""
+    },
+    {
+      "id": "link-47",
+      "apiName": "paymentInstitutionExecutesCustomerLedgerAdjustment",
+      "displayName": "执行的分户账调账",
+      "label": "执行的分户账调账",
+      "from": "payment-institution",
+      "to": "customer-ledger-adjustment",
+      "directed": true,
+      "category": "entity-event",
+      "categoryName": "实体—事件",
+      "color": "#2563eb",
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [],
+      "fromDisplayName": "执行机构",
+      "toDisplayName": "执行的分户账调账",
+      "description": "6 / 6 分户账调账按 org_code 回连支付机构。 快照 join-key 覆盖 100%，0 孤儿。",
+      "warning": ""
+    },
+    {
+      "id": "link-48",
+      "apiName": "alertRuleProducesAlertEvent",
+      "displayName": "产生预警事件",
+      "label": "产生的预警事件",
+      "from": "alert-rule",
+      "to": "alert-event",
+      "category": "risk-layer",
+      "categoryName": "风险分析层",
+      "color": "#0e7490",
+      "directed": true,
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "one_to_many",
+      "joinKeys": [
+        {
+          "from": "rule_code",
+          "to": "rule_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "预警规则命中阈值后产生预警事件；一条规则可产生多条预警事件，每条预警事件的 rule_code 指向唯一规则。",
+      "warning": "",
+      "validation": {
+        "fromProperty": "rule_code",
+        "toProperty": "rule_code",
+        "fromRows": 3,
+        "matchedRows": 3,
+        "orphanRows": 0,
+        "passes": true
+      },
+      "fromDisplayName": "产生预警事件的预警规则",
+      "toDisplayName": "预警规则产生的预警事件"
+    },
+    {
+      "id": "link-49",
+      "apiName": "alertRuleMonitorsMetricDefinition",
+      "displayName": "监控的指标",
+      "label": "监控的指标",
+      "from": "alert-rule",
+      "to": "metric-definition",
+      "category": "risk-layer",
+      "categoryName": "风险分析层",
+      "color": "#0e7490",
+      "directed": true,
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "many_to_one",
+      "joinKeys": [
+        {
+          "from": "shared_code",
+          "to": "shared_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "预警规则通过 shared_code 关联 meta_data_element 的数据元口径，明确该规则监控的指标定义；当前快照 3/3 命中、0 孤儿。",
+      "warning": "",
+      "validation": {
+        "fromProperty": "shared_code",
+        "toProperty": "shared_code",
+        "fromRows": 3,
+        "matchedRows": 3,
+        "orphanRows": 0,
+        "passes": true
+      },
+      "fromDisplayName": "监控指标的预警规则",
+      "toDisplayName": "预警规则监控的指标"
+    },
+    {
+      "id": "link-50",
+      "apiName": "alertEventInvolvesPaymentInstitution",
+      "displayName": "涉及的支付机构",
+      "label": "涉及的支付机构",
+      "from": "alert-event",
+      "to": "payment-institution",
+      "category": "risk-layer",
+      "categoryName": "风险分析层",
+      "color": "#0e7490",
+      "directed": true,
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "many_to_one",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [
+        {
+          "code": "sf_org_code",
+          "name": "支付机构编码"
+        }
+      ],
+      "description": "预警事件按 org_code 指向涉及的支付机构，智能体可从该机构进入业务本体下钻。当前快照 3/3 命中、0 孤儿。",
+      "warning": "",
+      "validation": {
+        "fromProperty": "org_code",
+        "toProperty": "org_code",
+        "fromRows": 3,
+        "matchedRows": 3,
+        "orphanRows": 0,
+        "passes": true
+      },
+      "fromDisplayName": "涉及支付机构的预警事件",
+      "toDisplayName": "预警事件涉及的支付机构"
+    },
+    {
+      "id": "link-51",
+      "apiName": "alertEventObservedMetricDefinition",
+      "displayName": "触发的指标",
+      "label": "触发的指标",
+      "from": "alert-event",
+      "to": "metric-definition",
+      "category": "risk-layer",
+      "categoryName": "风险分析层",
+      "color": "#0e7490",
+      "directed": true,
+      "evidence": "business-key",
+      "status": "verified",
+      "cardinality": "many_to_one",
+      "joinKeys": [
+        {
+          "from": "shared_code",
+          "to": "shared_code"
+        }
+      ],
+      "sharedHints": [],
+      "description": "预警事件在触发时记录 shared_code，指向被观测的数据元/指标定义及触发时点观测值、阈值。当前快照 3/3 命中、0 孤儿。",
+      "warning": "",
+      "validation": {
+        "fromProperty": "shared_code",
+        "toProperty": "shared_code",
+        "fromRows": 3,
+        "matchedRows": 3,
+        "orphanRows": 0,
+        "passes": true
+      },
+      "fromDisplayName": "触发指标预警的事件",
+      "toDisplayName": "预警事件触发的指标"
+    },
+    {
+      "id": "link-52",
+      "apiName": "clearingReconciliationOfPaymentInstitution",
+      "displayName": "对账的支付机构",
+      "label": "被对账的支付机构",
+      "from": "clearing-reconciliation",
+      "to": "payment-institution",
+      "category": "risk-layer",
+      "categoryName": "风险分析层",
+      "color": "#0e7490",
+      "directed": true,
+      "evidence": "pending-data",
+      "status": "candidate",
+      "cardinality": "待确认",
+      "joinKeys": [
+        {
+          "from": "org_code",
+          "to": "org_code"
+        }
+      ],
+      "sharedHints": [
+        {
+          "code": "sf_org_code",
+          "name": "支付机构编码"
+        }
+      ],
+      "description": "清算对账批次预期按 org_code 关联支付机构；对账数据尚未接入 Hive 快照，join key 覆盖率和基数待验证。",
+      "warning": "清算对账数据待接入；候选关系，当前不能作为已验证 Link Type。",
+      "fromDisplayName": "对账的清算对账批次",
+      "toDisplayName": "被对账的支付机构"
+    },
+    {
+      "id": "link-53",
+      "apiName": "clearingReconciliationOfClearingInstitution",
+      "displayName": "对账的清算机构",
+      "label": "提供对账数据的清算机构",
+      "from": "clearing-reconciliation",
+      "to": "clearing-institution",
+      "category": "risk-layer",
+      "categoryName": "风险分析层",
+      "color": "#0e7490",
+      "directed": true,
+      "evidence": "pending-data",
+      "status": "candidate",
+      "cardinality": "待确认",
+      "joinKeys": [
+        {
+          "from": "clear_org",
+          "to": "clear_org"
+        }
+      ],
+      "sharedHints": [
+        {
+          "code": "sf_clear_org",
+          "name": "清算机构"
+        }
+      ],
+      "description": "清算对账批次预期按 clear_org 关联清算机构；对账数据尚未接入 Hive 快照，join key 覆盖率和基数待验证。",
+      "warning": "清算对账数据待接入；候选关系，当前不能作为已验证 Link Type。",
+      "fromDisplayName": "对账的清算对账批次",
+      "toDisplayName": "提供对账数据的清算机构"
+    }
+  ],
+  "sharedProperties": [
+    {
+      "code": "sf_org_code",
+      "name": "支付机构编码",
+      "originalKind": "key",
+      "kindLabel": "关联键",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 12,
+      "usageCount": 12,
+      "multiObject": true,
+      "typeSummary": "string × 12",
+      "commentVariants": [
+        {
+          "text": "支付机构编码",
+          "count": 11
+        },
+        {
+          "text": "收单机构编码",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-balance",
+          "objectName": "分类账余额",
+          "table": "i11_classified_ledger_balance",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "classified-ledger-in",
+          "objectName": "分类账入金",
+          "table": "i12_classified_ledger_in",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "classified-ledger-out",
+          "objectName": "分类账出金",
+          "table": "i14_classified_ledger_out",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "acs-account-balance",
+          "objectName": "ACS账户余额",
+          "table": "i17_acs_account_balance",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "customer-ledger-balance",
+          "objectName": "分户账余额",
+          "table": "i18_customer_ledger_balance",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "org_code",
+          "type": "string",
+          "description": "收单机构编码"
+        },
+        {
+          "objectId": "reserve-fund-monthly-overview",
+          "objectName": "备付金月报（整体）",
+          "table": "i34_reserve_fund_monthly_overview",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        },
+        {
+          "objectId": "specific-settlement-account-balance",
+          "objectName": "待结算资金账户余额",
+          "table": "i35_specific_settlement_account_balance",
+          "column": "org_code",
+          "type": "string",
+          "description": "支付机构编码"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_biz_type",
+      "name": "业务类型",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 9,
+      "usageCount": 9,
+      "multiObject": true,
+      "typeSummary": "string × 9",
+      "commentVariants": [
+        {
+          "text": "业务类型",
+          "count": 9
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-balance",
+          "objectName": "分类账余额",
+          "table": "i11_classified_ledger_balance",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "classified-ledger-in",
+          "objectName": "分类账入金",
+          "table": "i12_classified_ledger_in",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "classified-ledger-out",
+          "objectName": "分类账出金",
+          "table": "i14_classified_ledger_out",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "customer-ledger-balance",
+          "objectName": "分户账余额",
+          "table": "i18_customer_ledger_balance",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        },
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "trans_biz_type",
+          "type": "string",
+          "description": "业务类型"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_date",
+      "name": "资金划付日期",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 9,
+      "usageCount": 9,
+      "multiObject": true,
+      "typeSummary": "string × 9",
+      "commentVariants": [
+        {
+          "text": "资金划付日期",
+          "count": 8
+        },
+        {
+          "text": "日期",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-balance",
+          "objectName": "分类账余额",
+          "table": "i11_classified_ledger_balance",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "classified-ledger-in",
+          "objectName": "分类账入金",
+          "table": "i12_classified_ledger_in",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "classified-ledger-out",
+          "objectName": "分类账出金",
+          "table": "i14_classified_ledger_out",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "acs-account-balance",
+          "objectName": "ACS账户余额",
+          "table": "i17_acs_account_balance",
+          "column": "trans_date",
+          "type": "string",
+          "description": "日期"
+        },
+        {
+          "objectId": "customer-ledger-balance",
+          "objectName": "分户账余额",
+          "table": "i18_customer_ledger_balance",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "trans_date",
+          "type": "string",
+          "description": "资金划付日期"
+        }
+      ]
+    },
+    {
+      "code": "sf_balance",
+      "name": "余额",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 4,
+      "usageCount": 4,
+      "multiObject": true,
+      "typeSummary": "decimal(38,6) × 4",
+      "commentVariants": [
+        {
+          "text": "余额",
+          "count": 3
+        },
+        {
+          "text": "ACS账户余额",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-balance",
+          "objectName": "分类账余额",
+          "table": "i11_classified_ledger_balance",
+          "column": "balance",
+          "type": "decimal(38,6)",
+          "description": "余额"
+        },
+        {
+          "objectId": "acs-account-balance",
+          "objectName": "ACS账户余额",
+          "table": "i17_acs_account_balance",
+          "column": "balance",
+          "type": "decimal(38,6)",
+          "description": "ACS账户余额"
+        },
+        {
+          "objectId": "customer-ledger-balance",
+          "objectName": "分户账余额",
+          "table": "i18_customer_ledger_balance",
+          "column": "balance",
+          "type": "decimal(38,6)",
+          "description": "余额"
+        },
+        {
+          "objectId": "specific-settlement-account-balance",
+          "objectName": "待结算资金账户余额",
+          "table": "i35_specific_settlement_account_balance",
+          "column": "balance",
+          "type": "decimal(38,6)",
+          "description": "余额"
+        }
+      ]
+    },
+    {
+      "code": "sf_customer_id",
+      "name": "客户id",
+      "originalKind": "key",
+      "kindLabel": "关联键",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 4,
+      "usageCount": 4,
+      "multiObject": true,
+      "typeSummary": "string × 4",
+      "commentVariants": [
+        {
+          "text": "客户id",
+          "count": 4
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "customer-ledger-balance",
+          "objectName": "分户账余额",
+          "table": "i18_customer_ledger_balance",
+          "column": "customer_id",
+          "type": "string",
+          "description": "客户id"
+        },
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "customer_id",
+          "type": "string",
+          "description": "客户id"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "customer_id",
+          "type": "string",
+          "description": "客户id"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "customer_id",
+          "type": "string",
+          "description": "客户id"
+        }
+      ]
+    },
+    {
+      "code": "sf_clear_org",
+      "name": "清算机构",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 4,
+      "usageCount": 4,
+      "multiObject": true,
+      "typeSummary": "string × 4",
+      "commentVariants": [
+        {
+          "text": "清算机构",
+          "count": 4
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-in",
+          "objectName": "分类账入金",
+          "table": "i12_classified_ledger_in",
+          "column": "clear_org",
+          "type": "string",
+          "description": "清算机构"
+        },
+        {
+          "objectId": "classified-ledger-out",
+          "objectName": "分类账出金",
+          "table": "i14_classified_ledger_out",
+          "column": "clear_org",
+          "type": "string",
+          "description": "清算机构"
+        },
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "clear_org",
+          "type": "string",
+          "description": "清算机构"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "clear_org",
+          "type": "string",
+          "description": "清算机构"
+        }
+      ]
+    },
+    {
+      "code": "sf_lend_flag",
+      "name": "收付方向",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 3,
+      "usageCount": 3,
+      "multiObject": true,
+      "typeSummary": "string × 3",
+      "commentVariants": [
+        {
+          "text": "收付方向",
+          "count": 2
+        },
+        {
+          "text": "资金收付标识",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "lend_flag",
+          "type": "string",
+          "description": "收付方向"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "lend_flag",
+          "type": "string",
+          "description": "收付方向"
+        },
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "lend_flag",
+          "type": "string",
+          "description": "资金收付标识"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_ele",
+      "name": "交易要素",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "交易要素",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "trans_ele",
+          "type": "string",
+          "description": "交易要素"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "trans_ele",
+          "type": "string",
+          "description": "交易要素"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_ele_index",
+      "name": "交易要素唯一标识码",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "交易要素唯一标识码",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "trans_ele_index",
+          "type": "string",
+          "description": "交易要素唯一标识码"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "trans_ele_index",
+          "type": "string",
+          "description": "交易要素唯一标识码"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_ele_type",
+      "name": "交易要素类型",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "交易要素类型",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "trans_ele_type",
+          "type": "string",
+          "description": "交易要素类型"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "trans_ele_type",
+          "type": "string",
+          "description": "交易要素类型"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_in_amount",
+      "name": "入金合计金额",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "decimal(38,6) × 2",
+      "commentVariants": [
+        {
+          "text": "入金合计金额",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-in",
+          "objectName": "分类账入金",
+          "table": "i12_classified_ledger_in",
+          "column": "trans_in_amount",
+          "type": "decimal(38,6)",
+          "description": "入金合计金额"
+        },
+        {
+          "objectId": "customer-ledger-in",
+          "objectName": "分户账入金",
+          "table": "i19_customer_ledger_in",
+          "column": "trans_in_amount",
+          "type": "decimal(38,6)",
+          "description": "入金合计金额"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_out_amount",
+      "name": "出金合计金额",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "decimal(38,6) × 2",
+      "commentVariants": [
+        {
+          "text": "出金合计金额",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-out",
+          "objectName": "分类账出金",
+          "table": "i14_classified_ledger_out",
+          "column": "trans_out_amount",
+          "type": "decimal(38,6)",
+          "description": "出金合计金额"
+        },
+        {
+          "objectId": "customer-ledger-out",
+          "objectName": "分户账出金",
+          "table": "i21_customer_ledger_out",
+          "column": "trans_out_amount",
+          "type": "decimal(38,6)",
+          "description": "出金合计金额"
+        }
+      ]
+    },
+    {
+      "code": "sf_remark",
+      "name": "备注",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "备注",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "remark",
+          "type": "string",
+          "description": "备注"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "remark",
+          "type": "string",
+          "description": "备注"
+        }
+      ]
+    },
+    {
+      "code": "sf_org_name",
+      "name": "支付机构名称",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "支付机构名称",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-monthly-overview",
+          "objectName": "备付金月报（整体）",
+          "table": "i34_reserve_fund_monthly_overview",
+          "column": "org_name",
+          "type": "string",
+          "description": "支付机构名称"
+        },
+        {
+          "objectId": "specific-settlement-account-balance",
+          "objectName": "待结算资金账户余额",
+          "table": "i35_specific_settlement_account_balance",
+          "column": "org_name",
+          "type": "string",
+          "description": "支付机构名称"
+        }
+      ]
+    },
+    {
+      "code": "sf_pay_license_code",
+      "name": "支付机构许可证",
+      "originalKind": "key",
+      "kindLabel": "关联键",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "支付机构许可证",
+          "count": 1
+        },
+        {
+          "text": "支付机构许可证编号",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-monthly-overview",
+          "objectName": "备付金月报（整体）",
+          "table": "i34_reserve_fund_monthly_overview",
+          "column": "pay_license_code",
+          "type": "string",
+          "description": "支付机构许可证"
+        },
+        {
+          "objectId": "specific-settlement-account-balance",
+          "objectName": "待结算资金账户余额",
+          "table": "i35_specific_settlement_account_balance",
+          "column": "pay_license_code",
+          "type": "string",
+          "description": "支付机构许可证编号"
+        }
+      ]
+    },
+    {
+      "code": "sf_occur_date",
+      "name": "日期对应的月度",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "confirmed",
+      "metaRisk": "无",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "日期对应的月度",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-monthly-overview",
+          "objectName": "备付金月报（整体）",
+          "table": "i34_reserve_fund_monthly_overview",
+          "column": "occur_date",
+          "type": "string",
+          "description": "日期对应的月度"
+        },
+        {
+          "objectId": "specific-settlement-account-balance",
+          "objectName": "待结算资金账户余额",
+          "table": "i35_specific_settlement_account_balance",
+          "column": "occur_date",
+          "type": "string",
+          "description": "日期对应的月度"
+        }
+      ]
+    },
+    {
+      "code": "sf_specific_business_settlement_fund_purpose",
+      "name": "特定业务待结算资金用途",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "特定业务待结算资金用途",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "specific_business_settlement_fund_purpose",
+          "type": "string",
+          "description": "特定业务待结算资金用途"
+        },
+        {
+          "objectId": "specific-settlement-account-balance",
+          "objectName": "待结算资金账户余额",
+          "table": "i35_specific_settlement_account_balance",
+          "column": "specific_business_settlement_fund_purpose",
+          "type": "string",
+          "description": "特定业务待结算资金用途"
+        }
+      ]
+    },
+    {
+      "code": "sf_transfer_record_id",
+      "name": "调账记录号",
+      "originalKind": "key",
+      "kindLabel": "关联键",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 2,
+      "usageCount": 2,
+      "multiObject": true,
+      "typeSummary": "string × 2",
+      "commentVariants": [
+        {
+          "text": "调账记录号",
+          "count": 2
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "transfer_record_id",
+          "type": "string",
+          "description": "调账记录号"
+        },
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "transfer_record_id",
+          "type": "string",
+          "description": "调账记录号"
+        }
+      ]
+    },
+    {
+      "code": "sf_part_account_type",
+      "name": "交易对手方账户类型",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "string × 1",
+      "commentVariants": [
+        {
+          "text": "交易对手方账户类型",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "part_account_type",
+          "type": "string",
+          "description": "交易对手方账户类型"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_time",
+      "name": "交易时间",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "timestamp × 1",
+      "commentVariants": [
+        {
+          "text": "交易时间",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "trans_time",
+          "type": "timestamp",
+          "description": "交易时间"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_amount",
+      "name": "交易金额",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "decimal(38,6) × 1",
+      "commentVariants": [
+        {
+          "text": "交易金额",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "trans_amount",
+          "type": "decimal(38,6)",
+          "description": "交易金额"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_remark",
+      "name": "交易附言",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "string × 1",
+      "commentVariants": [
+        {
+          "text": "交易附言",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "trans_remark",
+          "type": "string",
+          "description": "交易附言"
+        }
+      ]
+    },
+    {
+      "code": "sf_if_same_customer_id",
+      "name": "是否为同一客户id间的调账",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "string × 1",
+      "commentVariants": [
+        {
+          "text": "是否为同一客户id间的调账",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "customer-ledger-adjustment",
+          "objectName": "分户账调账",
+          "table": "i20_customer_ledger_adjustment",
+          "column": "if_same_customer_id",
+          "type": "string",
+          "description": "是否为同一客户id间的调账"
+        }
+      ]
+    },
+    {
+      "code": "sf_transfer_amount",
+      "name": "调账合计金额",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "高",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "decimal(38,6) × 1",
+      "commentVariants": [
+        {
+          "text": "调账合计金额",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "classified-ledger-adjustment",
+          "objectName": "分类账调账",
+          "table": "i13_classified_ledger_adjustment",
+          "column": "transfer_amount",
+          "type": "decimal(38,6)",
+          "description": "调账合计金额"
+        }
+      ]
+    },
+    {
+      "code": "sf_bank_account_type",
+      "name": "账户类型",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "string × 1",
+      "commentVariants": [
+        {
+          "text": "账户类型",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "bank_account_type",
+          "type": "string",
+          "description": "账户类型"
+        }
+      ]
+    },
+    {
+      "code": "sf_bank_account",
+      "name": "账户账号",
+      "originalKind": "dimension",
+      "kindLabel": "维度",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "string × 1",
+      "commentVariants": [
+        {
+          "text": "账户账号",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "bank_account",
+          "type": "string",
+          "description": "账户账号"
+        }
+      ]
+    },
+    {
+      "code": "sf_trans_id",
+      "name": "资金结算流水号",
+      "originalKind": "key",
+      "kindLabel": "关联键",
+      "metaStatus": "pending",
+      "metaRisk": "低",
+      "tableCount": 1,
+      "usageCount": 1,
+      "multiObject": false,
+      "typeSummary": "string × 1",
+      "commentVariants": [
+        {
+          "text": "资金结算流水号",
+          "count": 1
+        }
+      ],
+      "usages": [
+        {
+          "objectId": "reserve-fund-account-flow",
+          "objectName": "备付金账户流水表",
+          "table": "i27_reserve_fund_account_flow",
+          "column": "trans_id",
+          "type": "string",
+          "description": "资金结算流水号"
+        }
+      ]
+    }
+  ],
+  "actionTypes": [
+    {
+      "id": "acknowledge-alert-event",
+      "apiName": "acknowledgeAlertEvent",
+      "displayName": "确认预警事件",
+      "target": "alert-event",
+      "targetName": "预警事件",
+      "palantirRule": "Modify object(s)",
+      "description": "把待处理的预警事件置为 acknowledged，并记录处理人、处理时间和处理意见。",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "Object reference · 预警事件",
+          "required": true,
+          "description": "被确认的预警事件。"
+        },
+        {
+          "name": "note",
+          "type": "String",
+          "required": false,
+          "description": "处理意见，写入 handle_note。"
+        }
+      ],
+      "preconditions": [
+        "status == open"
+      ],
+      "edits": [
+        {
+          "field": "status",
+          "value": "acknowledged",
+          "mode": "static"
+        },
+        {
+          "field": "handler",
+          "value": "Current User",
+          "mode": "current-user"
+        },
+        {
+          "field": "handle_time",
+          "value": "Current Time",
+          "mode": "current-time"
+        },
+        {
+          "field": "handle_note",
+          "value": "note 参数",
+          "mode": "parameter"
+        }
+      ],
+      "status": "draft"
+    },
+    {
+      "id": "ignore-alert-event",
+      "apiName": "ignoreAlertEvent",
+      "displayName": "忽略预警事件",
+      "target": "alert-event",
+      "targetName": "预警事件",
+      "palantirRule": "Modify object(s)",
+      "description": "将预警事件标记为 ignored，保留处理说明。",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "Object reference · 预警事件",
+          "required": true,
+          "description": "被忽略的预警事件。"
+        },
+        {
+          "name": "note",
+          "type": "String",
+          "required": true,
+          "description": "忽略原因，写入 handle_note。"
+        }
+      ],
+      "preconditions": [
+        "status == open"
+      ],
+      "edits": [
+        {
+          "field": "status",
+          "value": "ignored",
+          "mode": "static"
+        },
+        {
+          "field": "handler",
+          "value": "Current User",
+          "mode": "current-user"
+        },
+        {
+          "field": "handle_time",
+          "value": "Current Time",
+          "mode": "current-time"
+        },
+        {
+          "field": "handle_note",
+          "value": "note 参数",
+          "mode": "parameter"
+        }
+      ],
+      "status": "draft"
+    },
+    {
+      "id": "close-alert-event",
+      "apiName": "closeAlertEvent",
+      "displayName": "关闭预警事件",
+      "target": "alert-event",
+      "targetName": "预警事件",
+      "palantirRule": "Modify object(s)",
+      "description": "完成预警处置后关闭事件；要求填写处理意见并记录当前处理人。",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "Object reference · 预警事件",
+          "required": true,
+          "description": "被关闭的预警事件。"
+        },
+        {
+          "name": "note",
+          "type": "String",
+          "required": true,
+          "description": "处置结论，写入 handle_note。"
+        }
+      ],
+      "preconditions": [
+        "status in [open, acknowledged]"
+      ],
+      "edits": [
+        {
+          "field": "status",
+          "value": "closed",
+          "mode": "static"
+        },
+        {
+          "field": "handler",
+          "value": "Current User",
+          "mode": "current-user"
+        },
+        {
+          "field": "handle_time",
+          "value": "Current Time",
+          "mode": "current-time"
+        },
+        {
+          "field": "handle_note",
+          "value": "note 参数",
+          "mode": "parameter"
+        }
+      ],
+      "status": "draft"
+    },
+    {
+      "id": "update-alert-rule",
+      "apiName": "updateAlertRule",
+      "displayName": "调整预警规则",
+      "target": "alert-rule",
+      "targetName": "预警规则",
+      "palantirRule": "Modify object(s)",
+      "description": "调整规则的阈值、条件、检查频率、严重级别或启停状态。",
+      "parameters": [
+        {
+          "name": "rule",
+          "type": "Object reference · 预警规则",
+          "required": true,
+          "description": "被修改的预警规则。"
+        },
+        {
+          "name": "threshold",
+          "type": "String",
+          "required": false,
+          "description": "阈值，写入 threshold_value。"
+        },
+        {
+          "name": "condition",
+          "type": "String",
+          "required": false,
+          "description": "触发条件表达式，写入 condition_expr。"
+        },
+        {
+          "name": "severity",
+          "type": "String",
+          "required": false,
+          "description": "high / medium / low。"
+        },
+        {
+          "name": "status",
+          "type": "String",
+          "required": false,
+          "description": "enabled / disabled。"
+        }
+      ],
+      "preconditions": [
+        "rule 存在且当前用户具备规则编辑权限"
+      ],
+      "edits": [
+        {
+          "field": "threshold_value",
+          "value": "threshold 参数（可选）",
+          "mode": "parameter"
+        },
+        {
+          "field": "condition_expr",
+          "value": "condition 参数（可选）",
+          "mode": "parameter"
+        },
+        {
+          "field": "severity",
+          "value": "severity 参数（可选）",
+          "mode": "parameter"
+        },
+        {
+          "field": "status",
+          "value": "status 参数（可选）",
+          "mode": "parameter"
+        },
+        {
+          "field": "update_time",
+          "value": "Current Time",
+          "mode": "current-time"
+        }
+      ],
+      "status": "draft"
+    }
+  ],
+  "diagnostics": {
+    "checkedAt": "2026-12-22",
+    "scope": "Hive localhost:10000 / poc_test / 当前快照（非生产全量校验）",
+    "summary": {
+      "objectTypeCount": 17,
+      "propertyCount": 201,
+      "businessPropertyCount": 173,
+      "reservedPropertyCount": 28,
+      "sharedPropertyCount": 27,
+      "multiObjectSharedPropertyCount": 18,
+      "candidateKeyPassCount": 14,
+      "candidateKeyFailCount": 3,
+      "linkCandidateCount": 6,
+      "verifiedLinkCount": 20,
+      "actionDraftCount": 4,
+      "mappedBusinessPropertyCount": 54,
+      "unmappedBusinessPropertyCount": 59,
+      "mixedCommentSharedPropertyCount": 5
+    },
+    "sourceDeclaredPrimaryKeys": 0,
+    "keyFailures": [
+      {
+        "objectId": "classified-ledger-in",
+        "displayName": "分类账入金",
+        "candidateKey": [
+          "trans_date",
+          "org_code",
+          "clear_org",
+          "trans_biz_type"
+        ],
+        "validation": {
+          "checkedAt": "2026-12-22",
+          "scope": "Hive poc_test 当前快照",
+          "totalRows": 6,
+          "distinctKeys": 3,
+          "duplicateGroups": 3,
+          "duplicateRows": 3,
+          "exactDuplicateRows": 0,
+          "passes": false,
+          "finding": "候选键 4 列在 6 行中只有 3 个不同值，3 个键重复、多出 3 行，重复行并非完全重复（度量值不同）。",
+          "remediation": "补充能区分同键记录的字段，或与业务确认更细颗粒度；当前不能将候选键配置为主键。"
+        }
+      },
+      {
+        "objectId": "classified-ledger-out",
+        "displayName": "分类账出金",
+        "candidateKey": [
+          "trans_date",
+          "org_code",
+          "clear_org",
+          "trans_biz_type"
+        ],
+        "validation": {
+          "checkedAt": "2026-12-22",
+          "scope": "Hive poc_test 当前快照",
+          "totalRows": 6,
+          "distinctKeys": 3,
+          "duplicateGroups": 3,
+          "duplicateRows": 3,
+          "exactDuplicateRows": 0,
+          "passes": false,
+          "finding": "候选键 4 列在 6 行中只有 3 个不同值，3 个键重复、多出 3 行，重复行并非完全重复（度量值不同）。",
+          "remediation": "补充能区分同键记录的字段，或与业务确认更细颗粒度；当前不能将候选键配置为主键。"
+        }
+      },
+      {
+        "objectId": "clearing-reconciliation",
+        "displayName": "清算对账批次",
+        "candidateKey": [
+          "reconcile_id"
+        ],
+        "validation": {
+          "checkedAt": "2026-12-22",
+          "scope": "待接入 Hive poc_test 快照",
+          "totalRows": 0,
+          "distinctKeys": 0,
+          "duplicateGroups": 0,
+          "duplicateRows": 0,
+          "exactDuplicateRows": 0,
+          "passes": false,
+          "finding": "清算对账数据尚未接入 poc_test 当前快照，无法对候选键做唯一性校验。",
+          "remediation": "接入对账数据后，以 reconcile_id 做快照唯一性校验，再将其配置为 Primary Key。"
+        }
+      }
+    ],
+    "commentDrift": [
+      {
+        "code": "sf_org_code",
+        "name": "支付机构编码",
+        "variants": [
+          {
+            "text": "支付机构编码",
+            "count": 11
+          },
+          {
+            "text": "收单机构编码",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "code": "sf_trans_date",
+        "name": "资金划付日期",
+        "variants": [
+          {
+            "text": "资金划付日期",
+            "count": 8
+          },
+          {
+            "text": "日期",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "code": "sf_balance",
+        "name": "余额",
+        "variants": [
+          {
+            "text": "余额",
+            "count": 3
+          },
+          {
+            "text": "ACS账户余额",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "code": "sf_lend_flag",
+        "name": "收付方向",
+        "variants": [
+          {
+            "text": "收付方向",
+            "count": 2
+          },
+          {
+            "text": "资金收付标识",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "code": "sf_pay_license_code",
+        "name": "支付机构许可证",
+        "variants": [
+          {
+            "text": "支付机构许可证",
+            "count": 1
+          },
+          {
+            "text": "支付机构许可证编号",
+            "count": 1
+          }
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "id": "object-type-backing",
+        "name": "Object Type ⇄ backing dataset（1:1）",
+        "requirement": "一个 dataset 只能支撑一个 object type；对象类型以 dataset 作为 property 值来源。",
+        "result": "17 个对象：13 个核心业务对象（5 个实体 + 8 个事件）+ 4 个风险分析对象（指标定义、预警规则、预警事件、清算对账批次）。",
+        "status": "pass",
+        "source": "create-object-type.md:192-200"
+      },
+      {
+        "id": "primary-key",
+        "name": "主键唯一 + 确定性",
+        "requirement": "每个对象类型必须有一个唯一、确定性的主键；不能用随机键或会漂移的行号键；重复主键会导致构建失败。",
+        "result": "0 张源表声明主键；14 / 17 个候选键在快照通过唯一性校验，3 个未通过（分类账入金、分类账出金、清算对账批次）。全部对象仍是 draft。",
+        "status": "fail",
+        "source": "create-object-type.md:58-95"
+      },
+      {
+        "id": "link-type",
+        "name": "Link Type 的 join key 与 cardinality",
+        "requirement": "Link Type 通过 FK→PK 或 join table 定义，必须有明确 cardinality；普通业务边不能自动变成 Link Type。",
+        "result": "20 条已验证关系 + 6 条候选关系（4 条流水分流 + 2 条清算对账待验证）；预警事件可通过规则、指标定义和支付机构进入业务本体。",
+        "status": "warn",
+        "source": "create-link-type.md:50-82"
+      },
+      {
+        "id": "shared-property",
+        "name": "Shared Property 统一口径",
+        "requirement": "共享属性共享的是元数据（名称、类型、说明），底层数据并不共享。",
+        "result": "共享属性统计仍按原始 14 表口径保留（27 个数据元），未纳入目标业务模型的合并字段；主图展示的是业务对象，不是共享属性页。",
+        "status": "warn",
+        "source": "shared-property-overview.md:10-12"
+      },
+      {
+        "id": "action-type",
+        "name": "Action Type 是显式编辑定义",
+        "requirement": "Action Type 定义一次事务里的对象/属性/链接编辑及副作用；修改对象要通过 action，而不是随手改列。",
+        "result": "Action Types 保留在数据中（确认/忽略/关闭预警事件、调整预警规则）；页面入口仍隐藏。",
+        "status": "info",
+        "source": "action-types/overview.md, action-types/rules.md"
+      }
+    ]
+  }
+}

@@ -32,13 +32,20 @@ class FakeDao:
         return self.owner_row
 
 
-def build_service(monkeypatch, rows=None, owner_row=None, system_meta=None, plugin_rows=None, plugin_names=None):
+def build_service(
+    monkeypatch, rows=None, owner_row=None, system_meta=None, plugin_rows=None, plugin_names=None, plugin_audit=None
+):
     service = SkillService()
     service._dao = FakeDao(rows, owner_row)
     monkeypatch.setattr(service_module, "get_skill_source", lambda: None)
     monkeypatch.setattr(service_module, "load_metadata", lambda: system_meta or {})
     monkeypatch.setattr(service_module, "_plugin_skill_rows", lambda **_kwargs: plugin_rows or [])
     monkeypatch.setattr(service_module, "_plugin_name_by_skill", lambda: plugin_names or {})
+
+    async def fake_plugin_audit():
+        return plugin_audit or {}
+
+    monkeypatch.setattr(service_module, "_plugin_audit_map_async", fake_plugin_audit)
     return service
 
 
@@ -65,12 +72,22 @@ async def test_list_all_skills_async_merges_all_sources_and_keeps_draft(monkeypa
         system_meta={"officecli": {"name": "officecli", "title": "Office"}},
         plugin_rows=[{"name": "fault-analysis", "source": "plugin"}],
         plugin_names={"fault-analysis": "ops-readonly"},
+        plugin_audit={
+            "ops-readonly": {
+                "creator_name": "张三",
+                "create_time": "2026-01-02 03:04:05",
+                "update_time": "2026-01-03 04:05:06",
+            }
+        },
     )
 
     result = await service.list_all_skills_async()
 
     assert [item["name"] for item in result] == ["fault-analysis", "officecli", "weekly-report"]
     assert result[0]["plugin_name"] == "ops-readonly"
+    assert result[0]["creator_name"] == "张三"
+    assert result[0]["create_time"] == "2026-01-02 03:04:05"
+    assert result[0]["update_time"] == "2026-01-03 04:05:06"
     user_skill = result[-1]
     assert user_skill["owner_user_id"] == "u2"
     assert user_skill["creator_name"] == "李四"
@@ -294,3 +311,23 @@ async def test_admin_skill_routes_reraise_http_exception(admin_context, monkeypa
         await skills_routes.get_admin_skill("weekly-report", request)
     with pytest.raises(HTTPException):
         await skills_routes.read_admin_skill_file("s1", "references", "a.md", request)
+
+
+@pytest.mark.asyncio
+async def test_admin_plugin_skill_detail_refreshes_plugin_state(monkeypatch):
+    """详情请求可能落到未刷新内存插件缓存的 gunicorn worker，管理端详情必须自己 refresh。"""
+    service = SkillService()
+    state = {"refreshed": False}
+
+    class FakeSkillSource:
+        async def refresh_plugin_state(self):
+            state["refreshed"] = True
+
+    async def fake_detail(name, *, username="", include_all_plugins=False):
+        return {"name": name, "refreshed": state["refreshed"]} if state["refreshed"] else None
+
+    monkeypatch.setattr(service_module, "get_skill_source", lambda: FakeSkillSource())
+    monkeypatch.setattr(service, "_get_plugin_skill_detail_async", fake_detail)
+
+    detail = await service.get_skill_async("plugin:fault-analysis", include_all_plugin_skills=True)
+    assert detail == {"name": "plugin:fault-analysis", "refreshed": True}

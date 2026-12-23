@@ -6,7 +6,7 @@
  * 刻意不复用对话内 SkillManager：用户端技能管理组件保持零改动，管理端只用
  * /admin/skills* 三个只读接口。启停、收藏、编辑、导入等写操作不在此面板出现。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   getAdminSkill,
@@ -22,7 +22,7 @@ import {
   filterAdminSkills,
   skillOwnerText,
   skillSource,
-  skillVersionText,
+  skillStatus,
   skillVisibilityText
 } from '../utils/skillAdmin'
 import type { AdminSkillInfo } from '../utils/skillAdmin'
@@ -43,6 +43,8 @@ interface TreeNode {
   dirName?: SkillFileDirName
   filePath?: string
   isSkillMd?: boolean
+  creatorName?: string
+  detailTitle?: string
 }
 
 const GROUP_LABELS: Record<string, string> = {
@@ -111,11 +113,37 @@ const releaseFileObjectUrl = () => {
 }
 const fileHint = ref('')
 
+const resetFilePreview = (): void => {
+  releaseFileObjectUrl()
+  fileContent.value = ''
+  fileHint.value = ''
+  officeHtml.value = ''
+  fileKind.value = 'text'
+  markdownViewMode.value = 'rendered'
+}
+
 const counts = computed(() => countSkillsBySource(skills.value))
 const visibleSkills = computed(() =>
   filterAdminSkills(skills.value, { keyword: keyword.value, source: sourceFilter.value })
 )
 const expandedSet = computed(() => new Set(expandedKeys.value))
+
+const skillCreatorName = (item: AdminSkillInfo): string => {
+  const source = skillSource(item)
+  if (source !== 'user' && source !== 'plugin') return ''
+  return String(item.creator_name || item.create_by_name || '').trim()
+}
+
+const skillDetailTitle = (item: AdminSkillInfo): string => {
+  const source = skillSource(item)
+  if (source !== 'user' && source !== 'plugin') return ''
+  const creator = skillCreatorName(item) || '-'
+  return [
+    `创建人：${creator}`,
+    `创建时间：${item.create_time || '-'}`,
+    `修改时间：${item.update_time || '-'}`
+  ].join('\n')
+}
 
 /** 技能节点下挂 SKILL.md 与 references / assets 两个固定目录，文件来自详情接口。 */
 const appendSkillNodes = (
@@ -127,7 +155,17 @@ const appendSkillNodes = (
   const skillKey = item.skill_id || item.name
   const key = `skill:${skillKey}`
   const skillLabel = item.title || item.name
-  out.push({ key, label: skillLabel, pathLabel: skillLabel, type: 'skill', depth, expandable: true, skillKey })
+  out.push({
+    key,
+    label: skillLabel,
+    pathLabel: skillLabel,
+    type: 'skill',
+    depth,
+    expandable: true,
+    skillKey,
+    creatorName: skillCreatorName(item),
+    detailTitle: skillDetailTitle(item)
+  })
   if (!expanded.has(key)) return
   const detail = skillDetails.value[skillKey]
   out.push({
@@ -184,13 +222,17 @@ const appendPluginGroups = (
   }
   for (const [pluginName, list] of grouped) {
     const pluginKey = `plugin:group:${pluginName}`
+    const creatorName = list.map(skillCreatorName).find(name => name) || ''
+    const auditItem = list.find(item => skillDetailTitle(item))
     out.push({
       key: pluginKey,
       label: `${pluginName} (${list.length})`,
       pathLabel: pluginName,
       type: 'plugin',
       depth: 1,
-      expandable: true
+      expandable: true,
+      creatorName,
+      detailTitle: auditItem ? skillDetailTitle(auditItem) : ''
     })
     if (!expanded.has(pluginKey) && !forceExpand) continue
     for (const item of list) appendSkillNodes(out, item, 2, expanded)
@@ -226,6 +268,13 @@ const treeNodes = computed<TreeNode[]>(() => {
 })
 
 const selectedNode = computed(() => treeNodes.value.find(node => node.key === selectedKey.value) || null)
+
+watch(visibleSkills, () => {
+  if (selectedKey.value && !treeNodes.value.some(node => node.key === selectedKey.value)) {
+    selectedKey.value = ''
+    resetFilePreview()
+  }
+})
 const selectedDetail = computed(() => {
   const key = selectedNode.value?.skillKey
   return key ? skillDetails.value[key] || null : null
@@ -250,24 +299,56 @@ const breadcrumb = computed(() => {
 })
 
 /** 左侧树没有的少量元信息压成一行，不占正文空间。 */
+const selectedStatusText = computed(() => {
+  const item = selectedDetail.value
+  if (!item) return ''
+  if (skillStatus(item).label === '已停用') return '已停用'
+  return item.draft_version_no ? '草稿' : ''
+})
+
+const selectedVersionText = computed(() => {
+  const item = selectedDetail.value
+  if (!item) return ''
+  if (item.draft_version_no) return `v${item.draft_version_no}`
+  return item.current_version_no ? `v${item.current_version_no}` : ''
+})
+
 const metaInline = computed(() => {
   const item = selectedDetail.value
   if (!item) return ''
-  return [skillOwnerText(item), skillVisibilityText(item), skillVersionText(item)].filter(Boolean).join(' · ')
+  return [
+    skillOwnerText(item),
+    skillVisibilityText(item),
+    selectedStatusText.value,
+    selectedVersionText.value
+  ].filter(Boolean).join(' · ')
 })
+
+const directoryChildLabels = (node: TreeNode): string[] => {
+  if (node.type === 'dir') {
+    const detail = selectedDetail.value
+    return detail && node.dirName ? detail[node.dirName] || [] : []
+  }
+  if (node.type === 'group') {
+    const source = node.key.slice('group:'.length)
+    return visibleSkills.value
+      .filter(item => skillSource(item) === source)
+      .map(item => item.title || item.name)
+  }
+  if (node.type === 'plugin') {
+    return visibleSkills.value
+      .filter(item => skillSource(item) === 'plugin' && (item.plugin_name || '未归属插件') === node.pathLabel)
+      .map(item => item.title || item.name)
+  }
+  return []
+}
 
 const contentText = computed(() => {
   const node = selectedNode.value
   if (!node) return ''
   if (node.type === 'file' && !node.isSkillMd) return fileContent.value
   if (node.type === 'skill' || node.type === 'file') return selectedDetail.value?.content || ''
-  // 目录节点：列出直接子项，保持「左侧层级 / 右侧内容」的一致手感
-  const start = treeNodes.value.findIndex(item => item.key === node.key)
-  const children: string[] = []
-  for (const next of treeNodes.value.slice(start + 1)) {
-    if (next.depth <= node.depth) break
-    if (next.depth === node.depth + 1) children.push(next.pathLabel)
-  }
+  const children = directoryChildLabels(node)
   return children.length ? children.join('\n') : '（空目录）'
 })
 
@@ -287,8 +368,7 @@ const resetView = (): void => {
   expandedKeys.value = SOURCE_ORDER.map(source => `group:${source}`)
   skillDetails.value = {}
   selectedKey.value = ''
-  fileContent.value = ''
-  fileHint.value = ''
+  resetFilePreview()
 }
 
 const loadSkills = async (): Promise<void> => {
@@ -346,7 +426,7 @@ const showFile = async (node: TreeNode): Promise<void> => {
     return
   }
   const detail = skillDetails.value[node.skillKey]
-  const versionNo = Number(detail?.current_version_no || detail?.draft_version_no || 1)
+  const versionNo = Number(detail?.draft_version_no || detail?.current_version_no || 1)
   fileLoading.value = true
   try {
     const kind = fileKind.value
@@ -392,6 +472,7 @@ const showFile = async (node: TreeNode): Promise<void> => {
 
 const onNodeClick = async (node: TreeNode): Promise<void> => {
   selectedKey.value = node.key
+  resetFilePreview()
   if (node.expandable) {
     expandedKeys.value = expandedKeys.value.includes(node.key)
       ? expandedKeys.value.filter(key => key !== node.key)
@@ -464,11 +545,16 @@ defineExpose({ ensureLoaded })
           :style="{ paddingLeft: `${8 + node.depth * 16}px` }"
           :data-tree="node.key"
           :data-type="node.type"
+          :title="node.detailTitle || undefined"
           @click="onNodeClick(node)"
         >
           <i :class="chevronClass(node)" class="w-2 shrink-0 text-[9px] text-slate-400"></i>
           <i :class="nodeIcon(node)" class="w-3 shrink-0 text-[11px]"></i>
-          <span class="truncate">{{ node.label }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ node.label }}</span>
+          <span
+            v-if="node.creatorName"
+            class="ml-auto shrink-0 truncate pl-2 text-[10px] font-normal text-slate-400"
+          >{{ node.creatorName }}</span>
         </button>
         </div>
       </div>

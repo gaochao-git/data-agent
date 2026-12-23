@@ -70,7 +70,7 @@ export interface AdminSkillFilter {
 }
 
 /** 来源筛选 + 关键词筛选；source 为 all/空表示不过滤。 */
-export const filterAdminSkills = (skills: SkillInfo[], filter: AdminSkillFilter = {}): SkillInfo[] => {
+export const filterAdminSkills = <T extends SkillInfo>(skills: T[], filter: AdminSkillFilter = {}): T[] => {
   const source = filter.source && filter.source !== 'all' ? filter.source : ''
   return skills.filter((item) => {
     if (source && skillSource(item) !== source) return false

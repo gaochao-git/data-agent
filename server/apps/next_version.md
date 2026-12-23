@@ -12,11 +12,28 @@
 `ontology_app/services/ontology/README.md` 的「命名空间：对象/关系按本体唯一」小节。
 新环境按本节 CREATE 建表即为新结构，不需要执行该迁移。
 
-### 评测集结构化用例
+### 智能体评测四表（最新完整结构）
 
-评测集从整段 Markdown 改为按用例行维护。生产库账号无 DELETE 权限，用例行只能软删；
-唯一键只放 `(case_set_id, case_no)`，同编号删除后再保存通过 `delete_flag` 复活同一行。
-上线前执行建表 SQL：
+与智能体评测相关的表共 4 张。以下只保留当前最新最终结构（评测集、评测用例、评测运行、评测结果明细）：
+
+```sql
+CREATE TABLE `chat_data_agent_eval_case_set` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
+  `case_set_name` varchar(128) NOT NULL DEFAULT '' COMMENT '评测集名称',
+  `case_markdown` mediumtext NOT NULL COMMENT '问题与标准答案Markdown（回滚兼容快照，新代码由用例表生成）',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_eval_case_set_id` (`case_set_id`),
+  KEY `idx_agent_eval_case_set_update` (`update_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测集表';
+```
 
 ```sql
 CREATE TABLE `chat_data_agent_eval_case` (
@@ -40,7 +57,27 @@ CREATE TABLE `chat_data_agent_eval_case` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测用例表';
 ```
 
-测试记录按「批次 × 用例」保存结果明细，批次创建时快照问题与标准答案，准确率按明细统计：
+```sql
+CREATE TABLE `chat_data_agent_eval_run` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `run_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测运行ID',
+  `case_set_id` varchar(64) NOT NULL DEFAULT '' COMMENT '评测集ID',
+  `task_description` varchar(128) NOT NULL DEFAULT '' COMMENT '任务描述',
+  `env_description` mediumtext NOT NULL COMMENT '环境说明',
+  `task_status` varchar(20) NOT NULL DEFAULT 'not_started' COMMENT '状态:not_started/in_progress/completed',
+  `task_result` mediumtext NOT NULL COMMENT '测试结果文本',
+  `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `create_by` varchar(255) NOT NULL DEFAULT '' COMMENT '创建人',
+  `create_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '创建人名称',
+  `update_by` varchar(255) NOT NULL DEFAULT '' COMMENT '更新人',
+  `update_by_name` varchar(100) NOT NULL DEFAULT '' COMMENT '更新人名称',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_eval_run_id` (`run_id`),
+  KEY `idx_agent_eval_run_set` (`case_set_id`, `create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测运行表';
+```
 
 ```sql
 CREATE TABLE `chat_data_agent_eval_run_result` (
@@ -66,10 +103,12 @@ CREATE TABLE `chat_data_agent_eval_run_result` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ChatData智能体评测结果明细表';
 ```
 
+新环境可直接按上面四张表建表。存量环境已有 `chat_data_agent_eval_case_set` /
+`chat_data_agent_eval_run` 时不要重复执行对应 `CREATE TABLE`，按发布顺序补建缺失表并迁移数据。
+
 发布顺序：建表 → 停止评测集编辑并执行存量迁移脚本
 （`cd server && CHAT_DATA_ENV=dev python scripts/migrate_eval_cases_to_table.py --dry-run`，确认后去掉
-`--dry-run` 执行）→ 发布前后端同版代码 → 验证后恢复编辑。父表 `case_markdown` 本版保留为回滚快照，
-新代码保存时同步写入；后续版本确认稳定后再 DROP 该列并移除双写。
+`--dry-run` 执行）→ 发布前后端同版代码 → 验证后恢复编辑。
 
 ### 插件人员权限
 
