@@ -233,7 +233,11 @@ const saveRelation = async () => {
     return
   }
   if (formFromColumns.value.length === 0 || formToColumns.value.length === 0) {
-    ElMessage.warning('请选择两侧关联列（等长一一对应，支持多条件关联）')
+    ElMessage.warning('请选择起始侧和目标侧的关联列（当前仅支持单列）')
+    return
+  }
+  if (formFromColumns.value.length > 1 || formToColumns.value.length > 1) {
+    ElMessage.warning('当前对象关系仅支持单列外键 → 标识属性关联，请每侧只保留一个关联列')
     return
   }
   if (formFromColumns.value.length !== formToColumns.value.length) {
@@ -470,6 +474,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
             v-model="formFromColumns"
             size="small"
             multiple
+            :multiple-limit="1"
             filterable
             :empty-values="[null, undefined]"
             placeholder="选择起始侧属性"
@@ -489,6 +494,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
             v-model="formToColumns"
             size="small"
             multiple
+            :multiple-limit="1"
             filterable
             :empty-values="[null, undefined]"
             placeholder="选择目标侧标识属性"
@@ -497,6 +503,11 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
             <el-option v-for="name in identifiersOf(formToObject)" :key="name" :label="name" :value="name" />
           </el-select>
         </div>
+      </div>
+
+      <div class="text-[11px] leading-5 text-slate-500">
+        <i class="fa-solid fa-circle-info mr-1"></i>
+        当前对象关系仅支持单列外键 → 标识属性关联；如需多列匹配，请先在对象属性中合成为稳定的单列标识键。
       </div>
 
       <div
