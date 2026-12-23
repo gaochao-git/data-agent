@@ -724,6 +724,28 @@ def _validate_completion_request(conversation_id: str, request: StartRunRequest)
     return None
 
 
+async def _conversation_project_permission_response(
+    conversation_id: str, user_id: str, user_name: str
+) -> JSONResponse | None:
+    """项目型历史会话：权限被回收后仍可查看历史，但不能开新运行。"""
+    binding_id = await conversation.get_datasource_id(conversation_id, user_id)
+    if not binding_id:
+        return None
+    try:
+        await project_service.get_runtime_context(binding_id, user_name=user_name)
+    except project_service.ProjectNotFoundError:
+        # 兼容仍以 datasource_id 承载的数据源组会话。
+        return None
+    except project_service.ProjectPermissionError:
+        return business_response(
+            msg="项目权限已失效，该历史会话仅可查看，不能继续对话",
+            code=ErrorCode.CHATDATA_PERMISSION_DENIED,
+            status="error",
+            http_status_code=http_status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
 async def _apply_completion_datasource_binding(
     conversation_id: str, user_id: str, options: dict[str, Any]
 ) -> JSONResponse | None:
@@ -749,6 +771,12 @@ async def create_run(conversation_id: str, request: StartRunRequest, req: Reques
         existing_agent_id = await _get_existing_agent_for_completion(conversation_id, request.agent_id, user_id)
         if existing_agent_id is None:
             return business_response(msg="对话不存在", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
+
+        project_permission_response = await _conversation_project_permission_response(
+            conversation_id, user_id, username
+        )
+        if project_permission_response is not None:
+            return project_permission_response
 
         handler = _completion_handlers.get(request.agent_id)
         if not handler:
@@ -1620,6 +1648,7 @@ async def get_conversation_context(conversation_id: str, req: Request) -> JSONRe
             except project_service.ProjectPermissionError:
                 project_context = None
                 project_id = binding_id
+                datasource_id = None
             if project_context is not None:
                 datasource_id = None
                 project_id = project_context.project_id

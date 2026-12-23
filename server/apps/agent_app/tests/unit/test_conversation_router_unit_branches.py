@@ -516,10 +516,14 @@ async def test_create_run_binds_datasource_and_rejects_mismatch(router_state, mo
     async def get_datasource_id(*_args, **_kwargs):
         return "ds_a"
 
+    async def not_a_project(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectNotFoundError("legacy datasource group")
+
     async def handler(**kwargs):
         handler_options.append(kwargs["options"])
         return "run-1"
 
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", not_a_project)
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", no_existing_conversation)
     monkeypatch.setattr(conversation_router.conversation, "get_or_create_conversation", create_conversation)
     monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
@@ -554,6 +558,43 @@ async def test_create_run_binds_datasource_and_rejects_mismatch(router_state, mo
         )
     )
     assert rejected["code"] == ErrorCode.CHATDATA_BAD_REQUEST
+
+
+@pytest.mark.asyncio
+async def test_create_run_blocks_continue_after_project_permission_revoked(router_state, monkeypatch):
+    request = FakeRequest()
+
+    async def get_agent_id(*_args, **_kwargs):
+        return "agent_a"
+
+    async def get_datasource_id(*_args, **_kwargs):
+        return "project_1"
+
+    async def project_permission_denied(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectPermissionError("无项目权限")
+
+    called = []
+
+    async def handler(**kwargs):
+        called.append(kwargs)
+        return "run-1"
+
+    monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_id)
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", project_permission_denied)
+    conversation_router._completion_handlers["agent_a"] = handler
+
+    result = payload(
+        await conversation_router.create_run(
+            "project-conv",
+            conversation_router.StartRunRequest(agent_id="agent_a", query="continue"),
+            request,
+        )
+    )
+
+    assert result["code"] == ErrorCode.CHATDATA_PERMISSION_DENIED
+    assert "仅可查看" in result["msg"]
+    assert called == []
 
 
 @pytest.mark.asyncio

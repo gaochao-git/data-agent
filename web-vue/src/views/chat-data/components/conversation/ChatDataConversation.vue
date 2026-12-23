@@ -452,7 +452,7 @@ const selectConversation = async (id: string): Promise<boolean> => {
   currentConversationId.value = id
   currentConversationTitle.value = conv?.title || '会话'
   currentConversationDatasourceId.value = knownDatasourceId
-  currentConversationProjectId.value = knownProjectId
+  currentConversationProjectId.value = conversationProjectId || null
   selectedConversationModelId.value = context.modelId || ''
   markHistoryConversationRead(id)
   conversationKey.value++
