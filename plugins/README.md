@@ -27,6 +27,9 @@ plugins/<plugin-name>/
 }
 ```
 
+支持可选 `tls_verify`（默认 `true`）控制 HTTPS 证书校验；仅对使用自签证书且暂无法加入信任链的
+MCP server 显式设 `false`，关闭后存在中间人风险。
+
 ChatData 侧配置 `MCP_IDENTITY_PRIVATE_KEY_FILE`、`MCP_IDENTITY_KEY_ID`（必填，与公钥文件名一致）
 和 `MCP_IDENTITY_TTL_SECONDS`；每个 MCP Server 配置 `MCP_IDENTITY_PUBLIC_KEY_DIR`（公钥目录）
 和 `MCP_IDENTITY_AUDIENCE`；内置 MCP 端点由主进程提供，audience 固定为插件声明的 server `id`。

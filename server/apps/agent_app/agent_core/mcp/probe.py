@@ -53,6 +53,7 @@ async def probe_mcp_server_tools(
     conversation_id: str = "",
     timeout_seconds: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
     identity_provider: McpIdentityPort | None = None,
+    include_input_schema: bool = False,
 ) -> list[dict[str, Any]]:
     """签发本次探测 JWT 后连接 MCP server，返回格式化的工具摘要。"""
     effective_config, _issued = authorize_mcp_server_config(
@@ -67,15 +68,16 @@ async def probe_mcp_server_tools(
         result = await asyncio.wait_for(client.list_tools(), timeout=timeout_seconds)
     tools: list[dict[str, Any]] = []
     for tool in list(getattr(result, "tools", None) or []):
-        tools.append(
-            {
-                "name": str(getattr(tool, "name", "") or ""),
-                "description": _clean_tool_description(getattr(tool, "description", None)),
-                "parameters": _format_tool_parameters(
-                    getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
-                ),
-            }
-        )
+        input_schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
+        item: dict[str, Any] = {
+            "name": str(getattr(tool, "name", "") or ""),
+            "description": _clean_tool_description(getattr(tool, "description", None)),
+            "parameters": _format_tool_parameters(input_schema),
+        }
+        if include_input_schema:
+            # 管理端摘要默认不返回原始 schema；探测校验复用运行时工具级准入时才需要。
+            item["input_schema"] = input_schema
+        tools.append(item)
     return tools
 
 

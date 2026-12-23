@@ -852,6 +852,8 @@ export interface PluginMcpServerInfo {
   id: string
   transport: string
   url?: string
+  /** 是否校验 HTTPS 证书；默认 true，false 表示显式关闭（存在中间人风险） */
+  tls_verify?: boolean
   /** MCP 完整工具名（mcp_...）→ 工具配置（label/approval/timeout_ms） */
   tools?: Record<string, PluginMcpToolConfig>
   /** 服务端准入检查结论（未通过时管理页标红并展示原因） */

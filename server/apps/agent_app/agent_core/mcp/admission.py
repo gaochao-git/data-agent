@@ -135,6 +135,12 @@ def validate_mcp_server_config(config: Any) -> AdmissionReport:
     """配置级准入（无网络）：transport、https、URL 凭据、host 白名单、控制字符。"""
     report = AdmissionReport()
     server_id = str(getattr(config, "server_id", "") or "")
+    if getattr(config, "tls_verify", True) is False:
+        report.add(
+            "warning",
+            "tls_verify_disabled",
+            f"已关闭 TLS 证书校验（存在中间人风险）: {server_id}",
+        )
     transport = str(getattr(config, "transport", "") or "")
     if transport != "streamable_http":
         report.add(

@@ -64,6 +64,7 @@ JWT issuer 固定为 `chatdata`。缺少公钥目录或 audience 时 server 启�
       "id": "hello-http",
       "transport": "streamable_http",
       "url": "https://your-host/mcp",
+      "tls_verify": true,
       "required": true,
       "tools": {
         "mcp_hello_http_hello": {
@@ -87,6 +88,9 @@ JWT issuer 固定为 `chatdata`。缺少公钥目录或 audience 时 server 启�
 
 ChatData 会在每次 `tools/list`、`tools/call` 和健康探测前签发新的短时 JWT，
 并通过 `Authorization: Bearer <jwt>` 发送。插件和模型都不能覆盖该 header。
+
+`tls_verify` 默认 `true`；仅当你的 MCP server 使用自签证书/内部 CA 且暂未加入系统信任链时，
+才在插件声明中显式设 `false`。关闭后存在中间人风险，建议优先把根 CA 加入信任链。
 
 ## 调用者上下文
 

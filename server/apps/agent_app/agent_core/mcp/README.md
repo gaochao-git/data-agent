@@ -68,6 +68,11 @@ CHAT_DATA_MCP_TOOLS_CACHE_TTL_SECONDS=300   # 工具枚举缓存 TTL（配置指
 transport 只支持 `streamable_http`（`url`/`headers`）。`stdio`/`sse` 不再接受：前者等同宿主任意进程执行，后者已废弃。
 `enabled: false` 的配置项不参与装配。
 
+`tls_verify`（默认 `true`）控制 MCP 连接（含 `tools/list`、工具调用及管理端探测）是否校验
+HTTPS 证书。仅当 MCP server 使用自签证书/内部 CA 且暂未纳入系统信任链时才显式设
+`false`；此时准入返回 `tls_verify_disabled` 告警，存在中间人风险。优先方案是把根 CA
+加入系统信任链，而不是关闭校验。
+
 ## 与插件的关系
 
 `agent_app/plugins/` 的 `plugin.json` 可声明 `mcp_servers`（字段 schema 见上），

@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.agent_app.agent_core.contracts.skill_metadata import parse_metadata_text
-from apps.agent_app.agent_core.mcp.admission import validate_mcp_server_config
+from apps.agent_app.agent_core.mcp.admission import validate_mcp_server_config, validate_mcp_server_tools
 from apps.agent_app.agent_core.mcp.config import (
     MCPServerConfigError,
     default_mcp_tool_timeout_ms,
@@ -207,9 +207,47 @@ async def probe_mcp_server_tools(
         config = parse_mcp_server_config(entry, source=f"plugin {plugin_name} mcp_servers[{server_id}]")
     except MCPServerConfigError as err:
         raise ValueError(str(err)) from err
-    tools = await _probe_mcp_server_tools(config, user_id=user_id, user_name=user_name)
+    config_report = validate_mcp_server_config(config)
+    for issue in config_report.warnings:
+        logger.warning(
+            "MCP server 准入告警: plugin=%s id=%s %s: %s",
+            plugin_name,
+            server_id,
+            issue.code,
+            issue.message,
+        )
+    if not config_report.ok:
+        raise ValueError(f"MCP server 未通过准入: {server_id}: {config_report.summary()}")
+    tools = await _probe_mcp_server_tools(
+        config,
+        user_id=user_id,
+        user_name=user_name,
+        include_input_schema=True,
+    )
+    report = validate_mcp_server_tools(
+        server_id,
+        [
+            {
+                "name": tool.get("name") or "",
+                "description": tool.get("description") or "",
+                "input_schema": tool.get("input_schema"),
+            }
+            for tool in tools
+        ],
+    )
+    for issue in report.warnings:
+        logger.warning(
+            "MCP 工具准入告警: plugin=%s id=%s %s: %s",
+            plugin_name,
+            server_id,
+            issue.code,
+            issue.message,
+        )
+    if not report.ok:
+        raise ValueError(f"MCP server 工具准入未通过: {server_id}: {report.summary()}")
     global_timeout_ms = default_mcp_tool_timeout_ms()
     for tool in tools:
+        tool.pop("input_schema", None)
         policy = config.resolve_tool(tool["name"], global_timeout_ms)
         tool["label"] = policy.label
         tool["approval"] = policy.approval

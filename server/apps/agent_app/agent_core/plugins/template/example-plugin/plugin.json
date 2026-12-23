@@ -11,6 +11,7 @@
       "id": "demo-http",
       "transport": "streamable_http",
       "url": "https://mcp.example.com/mcp",
+      "tls_verify": true,
       "enabled": true,
       "tools": {
         "mcp_demo_http_read_data": {

@@ -75,6 +75,7 @@ class MCPServerConfig:
     transport: str  # streamable_http
     url: str = ""
     headers: dict[str, str] = field(default_factory=dict)
+    tls_verify: bool = True  # 是否校验 MCP server 的 TLS 证书
     # MCP 完整工具名（mcp_...）→ 工具策略（label/approval/timeout_ms）；未配置的工具走默认值。
     tools: dict[str, MCPToolPolicy] = field(default_factory=dict)
     enabled: bool = True
@@ -214,11 +215,15 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
     required = raw.get("required", False)
     if not isinstance(required, bool):
         raise MCPServerConfigError(f"{source}: required 必须是布尔值")
+    tls_verify = raw.get("tls_verify", True)
+    if not isinstance(tls_verify, bool):
+        raise MCPServerConfigError(f"{source}: tls_verify 必须是布尔值")
     return MCPServerConfig(
         server_id=server_id,
         transport=transport,
         url=url,
         headers=dict(raw_headers),
+        tls_verify=tls_verify,
         tools=_parse_tools(raw.get("tools"), source),
         enabled=bool(enabled),
         required=required,

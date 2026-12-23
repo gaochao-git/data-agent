@@ -143,6 +143,7 @@ async def open_mcp_session(
     http_client = httpx2.AsyncClient(
         headers=dict(config.headers),
         timeout=httpx2.Timeout(timeout_seconds, connect=connect_timeout),
+        verify=config.tls_verify,
     )
     server: Any = streamable_http_client(config.url, http_client=http_client)
     async with AsyncExitStack() as stack:

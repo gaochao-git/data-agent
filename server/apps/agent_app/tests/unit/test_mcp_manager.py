@@ -171,6 +171,20 @@ def test_parse_mcp_server_config_streamable_http_ok():
     assert config.transport == "streamable_http"
     assert config.url == "https://mcp.example.com/mcp"
     assert config.enabled is True
+    assert config.tls_verify is True
+
+
+def test_parse_mcp_server_config_tls_verify_false():
+    config = parse_mcp_server_config(
+        {
+            "id": "self-signed",
+            "transport": "streamable_http",
+            "url": "https://mcp.example.com/mcp",
+            "tls_verify": False,
+        },
+        source="plugin",
+    )
+    assert config.tls_verify is False
 
 
 def test_parse_mcp_server_config_http_ok():
@@ -279,6 +293,7 @@ def test_parse_mcp_server_config_rejects_legacy_tool_maps(legacy_key):
         {"id": "ok", "transport": "stdio", "command": "x", "args": "no"},
         {"id": "ok", "transport": "stdio", "command": "x", "env": {"a": 1}},
         {"id": "ok", "transport": "stdio", "command": "x", "enabled": "yes"},
+        {"id": "ok", "transport": "streamable_http", "url": "https://mcp.example.com/mcp", "tls_verify": "false"},
     ],
 )
 def test_parse_mcp_server_config_rejects_invalid(raw):

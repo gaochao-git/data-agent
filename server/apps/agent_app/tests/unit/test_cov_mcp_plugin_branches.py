@@ -247,6 +247,49 @@ async def test_open_session_uses_configured_http_client_for_all_servers(monkeypa
     assert entered[1][0] == "wrapped"
 
 
+@pytest.mark.asyncio
+async def test_open_session_passes_tls_verify_to_http_client(monkeypatch):
+    import httpx2
+
+    seen = {}
+
+    class _HttpClient:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+    class _Client:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(httpx2, "AsyncClient", _HttpClient)
+    monkeypatch.setattr(manager_module, "Client", _Client)
+    monkeypatch.setattr(manager_module, "streamable_http_client", lambda url, http_client=None: ("wrapped", url))
+
+    async with open_mcp_session(
+        MCPServerConfig(
+            server_id="srv",
+            transport="streamable_http",
+            url="https://mcp",
+            tls_verify=False,
+        )
+    ):
+        pass
+
+    assert seen["verify"] is False
+
+
 def test_schema_to_args_model_treats_non_dict_property_as_empty_object():
     model = _schema_to_args_model("mcp_ssh_raw", {"properties": {"raw": "oops"}})
     assert model.model_fields["raw"].annotation is not None

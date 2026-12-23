@@ -47,6 +47,12 @@ def test_only_streamable_http_transport_allowed():
         assert "transport_not_supported" in report.error_codes()
 
 
+def test_tls_verify_disabled_is_warning_not_error():
+    report = validate_mcp_server_config(_config(tls_verify=False))
+    assert report.ok
+    assert "tls_verify_disabled" in [issue.code for issue in report.warnings]
+
+
 def test_remote_http_rejected_when_https_required(monkeypatch):
     monkeypatch.delenv(MCP_REQUIRE_HTTPS_ENV, raising=False)
     report = validate_mcp_server_config(_config(url="http://mcp.example.com/mcp"))
