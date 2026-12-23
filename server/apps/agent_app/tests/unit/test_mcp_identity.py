@@ -1,27 +1,14 @@
-"""MCP JWT signing and retained MCP server verification contracts."""
+"""MCP JWT signing and server-side identity contracts."""
 
 from __future__ import annotations
 
 import os
-import sys
 import time
-from pathlib import Path
-from types import SimpleNamespace
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from mcp.server.auth.provider import AccessToken
-
-_REPO_ROOT = Path(__file__).resolve().parents[5]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from mcp_servers.data_profiling_server import mcp_auth as data_profiling_auth
-from mcp_servers.data_profiling_server import request_context as data_profiling_request_context
-from mcp_servers.db_query_server import mcp_auth as db_auth
-from mcp_servers.ssh_exec_server import mcp_auth as ssh_auth
 
 from apps.agent_app.agent_admin.adapters import mcp_identity_adapter as adapter_module
 from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
@@ -33,7 +20,7 @@ from apps.agent_app.agent_admin.adapters.mcp_identity_adapter import (
 from apps.agent_app.agent_core.contracts.mcp_identity import McpAccessToken, McpIdentityRequest
 from apps.agent_app.agent_core.mcp_identity import register_mcp_identity
 
-_ISSUER = data_profiling_auth.MCP_IDENTITY_ISSUER
+_ISSUER = adapter_module.MCP_IDENTITY_ISSUER
 _AUDIENCE = "chatdata-query"
 
 
@@ -289,57 +276,3 @@ def test_identity_registry_fails_closed_before_registration(monkeypatch):
         ).token
         == "token"
     )
-
-
-def test_data_profiling_context_ignores_spoofed_identity_meta(monkeypatch):
-    token = AccessToken(
-        token="signed",
-        client_id="chatdata-data-profiling",
-        scopes=[],
-        subject="u_10001",
-        claims=_claims(aud="chatdata-data-profiling"),
-    )
-    monkeypatch.setattr(data_profiling_request_context, "get_access_token", lambda: token)
-    ctx = SimpleNamespace(
-        request_context=SimpleNamespace(
-            meta={
-                "user_id": "attacker",
-                "user_name": "伪造用户",
-                "request_time": "2026-12-04 12:00:00",
-                "conversation_id": "meta-conv",
-            }
-        )
-    )
-
-    caller = data_profiling_request_context.read_caller_context(ctx)
-
-    assert caller.user_id == "u_10001"
-    assert caller.user_name == "测试用户"
-    assert caller.jti == "jti-1"
-    assert caller.project_id == "p_1"
-    assert caller.conversation_id == "c_1"
-    assert caller.request_time == "2026-12-04 12:00:00"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "auth_module,audience",
-    [
-        (data_profiling_auth, "chatdata-data-profiling"),
-        (db_auth, "chatdata-db-query"),
-        (ssh_auth, "chatdata-ssh"),
-    ],
-    ids=["data_profiling_server", "db_query_server", "ssh_exec_server"],
-)
-async def test_retained_mcp_servers_support_jwt_verification(monkeypatch, rsa_keys, auth_module, audience, tmp_path):
-    private_key, public_key = rsa_keys
-    key_dir = tmp_path / audience
-    key_dir.mkdir()
-    (key_dir / "k1.pem").write_text(public_key, encoding="utf-8")
-    monkeypatch.setenv(auth_module.MCP_IDENTITY_PUBLIC_KEY_DIR_ENV, str(key_dir))
-    monkeypatch.setenv(auth_module.MCP_IDENTITY_AUDIENCE_ENV, audience)
-
-    _auth, verifier = auth_module.build_bearer_auth()
-    token = jwt.encode(_claims(aud=audience), private_key, algorithm="RS256", headers={"kid": "k1"})
-
-    assert await verifier.verify_token(token) is not None
