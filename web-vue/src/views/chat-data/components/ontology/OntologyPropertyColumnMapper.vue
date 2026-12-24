@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 属性 → 物理列映射器：以对象已有属性为行，逐行显式选择物理列。
- * 属性定义（展示名/类型/主键/标题）由属性编辑器维护，这里只建立映射，不再从物理列反向生成属性。
+ * 属性定义（展示名/类型/主键/标题）由属性编辑器维护，这里只建立映射，不再从物理列反向生成属性；
+ * 应用映射时，父表单会把源表列备注回填到仍为空的属性描述中，不覆盖人工已填写的描述。
  */
 import { computed, ref, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -142,7 +143,7 @@ const applyMappings = () => {
       </div>
     </div>
     <div class="border-t border-slate-100 bg-white px-3 py-1.5 text-[11px] text-slate-400">
-      映射只作用于物理列选择，不改属性定义；留空表示暂不映射，保存对象后生效
+      应用映射时，空白的属性描述会回填源表列备注；已有描述不覆盖。留空表示暂不映射，保存对象后生效
     </div>
   </div>
 </template>

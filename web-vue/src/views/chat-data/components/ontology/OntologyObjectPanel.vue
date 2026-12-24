@@ -1540,6 +1540,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           v-model:visible="relationInlineVisible"
           inline
           :object_types="allObjects"
+          :relation_types="relation_types"
           @saved="onRelationSaved"
         />
         <OntologySchemaGraph
@@ -1962,7 +1963,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
     />
 
     <!-- 关系状态迁移/删除（右键发起；端点候选/状态上限用全量对象） -->
-    <OntologyRelationForm ref="relationFormRef" :object_types="allObjects" @saved="onRelationSaved" />
+    <OntologyRelationForm ref="relationFormRef" :object_types="allObjects" :relation_types="relation_types" @saved="onRelationSaved" />
 
     <!-- 树右键菜单（fixed 浮层，宿主页嵌入时必须 Teleport 防 transform 包含块错位） -->
     <Teleport to="body">

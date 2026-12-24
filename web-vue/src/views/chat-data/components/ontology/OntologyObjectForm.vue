@@ -217,10 +217,27 @@ const removePropertyMapping = (propertyName: string) => {
   delete sourceMappings.value[propertyName]
 }
 
-// 映射器只回传「属性名 → 物理列」，属性定义由属性编辑器维护
+// 映射器只回传「属性名 → 物理列」；应用映射时把源表列备注回填到仍为空的属性描述
 const applyColumnMappings = (mappings: Record<string, string>) => {
   sourceMappings.value = { ...mappings }
-  ElMessage.success(`已应用 ${Object.keys(mappings).length} 个属性映射，请检查后保存对象`)
+  const columnByName = new Map(
+    (selectedTable.value?.columns || []).map((column) => [column.name, column]),
+  )
+  let backfilled = 0
+  for (const row of propertyRows.value) {
+    const columnName = mappings[row.property_name.trim()]
+    if (!columnName || row.description.trim()) continue
+    const columnDescription = (columnByName.get(columnName)?.description || '').trim()
+    // 数据源元数据在列无 comment 时会用列名兜底，不能把这种兜底值当成业务备注。
+    if (!columnDescription || columnDescription === columnName) continue
+    row.description = columnDescription
+    backfilled += 1
+  }
+  ElMessage.success(
+    backfilled > 0
+      ? `已应用 ${Object.keys(mappings).length} 个属性映射，并回填 ${backfilled} 个属性描述，请检查后保存对象`
+      : `已应用 ${Object.keys(mappings).length} 个属性映射，请检查后保存对象`,
+  )
 }
 
 // 派生属性行：由编辑器校验与组装，父组件只负责持有数组（与普通属性行同管道提交）

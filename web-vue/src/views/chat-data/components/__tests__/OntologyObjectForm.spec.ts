@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
@@ -302,5 +303,94 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
 
     expect(wrapper.find('[data-testid="ontology-inline-form"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ontology-datasource-group"]').exists()).toBe(true)
+  })
+
+  it('应用映射时把源表列备注回填到空的属性描述，不覆盖已有描述', async () => {
+    const props = [
+      {
+        property_name: 'amount',
+        display_name: '消费金额',
+        description: '',
+        value_type: 'String',
+        enum_ref: '',
+        render_hints: {},
+        is_identifier: false,
+        is_title: false,
+      },
+      {
+        property_name: 'people_id',
+        display_name: '人员ID',
+        description: '手工描述',
+        value_type: 'Integer',
+        enum_ref: '',
+        render_hints: {},
+        is_identifier: true,
+        is_title: true,
+      },
+      {
+        property_name: 'happen_date',
+        display_name: '就诊日期',
+        description: '',
+        value_type: 'Date',
+        enum_ref: '',
+        render_hints: {},
+        is_identifier: false,
+        is_title: false,
+      },
+    ]
+    apiMocks.getAdminOntologyObjectType.mockResolvedValue({
+      status: 'success',
+      data: {
+        object_type_name: 'Order',
+        display_name: '订单',
+        description: '',
+        status: 'draft',
+        ontology_id: 19,
+        successor_object_type_name: '',
+        properties: props,
+        source_binding: null,
+      },
+    })
+    apiMocks.getAdminDatasourceTables.mockResolvedValue({
+      status: 'success',
+      data: {
+        datasource_id: 'group_1',
+        tables: [
+          {
+            table_name: 'orders_group_1',
+            description: '',
+            table_type: 'table',
+            columns: [
+              { name: 'amount', type: 'varchar(100)', description: '消费金额' },
+              { name: 'people_id', type: 'bigint', description: '源表人员备注' },
+              { name: 'happen_date', type: 'date', description: 'happen_date' },
+            ],
+          },
+        ],
+      },
+    })
+
+    const wrapper = await mountForm('Order', { objectTypeOntologyId: 19 })
+    await wrapper.get('[data-testid="ontology-datasource-group"]').setValue('group_1')
+    await flushPromises()
+    await wrapper.get('[data-testid="ontology-source-table"]').setValue('orders_group_1')
+    await flushPromises()
+
+    const mappingRows = wrapper.findAll('[data-testid="ontology-mapping-row"]')
+    expect(mappingRows).toHaveLength(3)
+    await mappingRows[0]!.get('[data-testid="ontology-mapping-select"]').setValue('amount')
+    await mappingRows[1]!.get('[data-testid="ontology-mapping-select"]').setValue('people_id')
+    await mappingRows[2]!.get('[data-testid="ontology-mapping-select"]').setValue('happen_date')
+    await wrapper.get('[data-testid="ontology-mapping-apply"]').trigger('click')
+    await nextTick()
+
+    const propertyRows = (
+      wrapper.vm as unknown as { propertyRows: Array<{ property_name: string; description: string }> }
+    ).propertyRows
+    expect(propertyRows.find((row) => row.property_name === 'amount')?.description).toBe('消费金额')
+    expect(propertyRows.find((row) => row.property_name === 'people_id')?.description).toBe('手工描述')
+    // 数据源无 comment 时接口用列名兜底，不应把列名灌入描述。
+    expect(propertyRows.find((row) => row.property_name === 'happen_date')?.description).toBe('')
+    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('回填 1 个属性描述'))
   })
 })

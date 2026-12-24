@@ -5,7 +5,7 @@
  * 关系状态 = 两侧对象状态的较低者（降级自动级联、升级手动迁移）；
  * 连接对象类型/关联列/基数变更属破坏性，提交前需显式确认。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   changeAdminOntologyRelationTypeStatus,
@@ -15,6 +15,7 @@ import {
 } from '../../api'
 import type { OntologyObjectTypeItem, OntologyObjectTypeStatus, OntologyPropertyItem, OntologyRelationTypeItem } from '../../types'
 import OntologyFormSurface from './OntologyFormSurface.vue'
+import OntologyRelationStepRail from './OntologyRelationStepRail.vue'
 import {
   defaultRelationStatusTarget,
   ONTOLOGY_NAME_PATTERN,
@@ -27,6 +28,8 @@ import {
 const props = defineProps({
   // 对象清单：端点候选 + 状态上限计算（父面板已加载，直接复用）
   object_types: { type: Array as () => OntologyObjectTypeItem[], default: () => [] },
+  // 已有关系类型：Backing object 向导用于筛选两条前置关联
+  relation_types: { type: Array as () => OntologyRelationTypeItem[], default: () => [] },
   // 为 true 时由右侧详情区承载（新建与编辑场景），不渲染弹窗
   inline: { type: Boolean, default: false }
 })
@@ -148,6 +151,229 @@ const relationSideNameHint = computed(() => {
   return '建议补齐两侧导航名：一条关系类型双向可遍历，无需另建反向关系。'
 })
 
+// ---------- 新建方式选择 + Backing object 配置预览（暂不支持保存） ----------
+
+type RelationCreationKind = 'foreign_key' | 'backing_object'
+
+const relationFlowSteps = ['关系类型', '关联资源', '关系类型名称', '保存位置'] as const
+const relationCreationKind = ref<RelationCreationKind | null>(null)
+const backingStep = ref(2)
+
+const makeBackingForm = () => ({
+  leftObject: '',
+  middleObject: '',
+  rightObject: '',
+  leftLink: '',
+  rightLink: '',
+  name: '',
+  fromDisplayName: '',
+  toDisplayName: '',
+  fromVerbalize: '',
+  toVerbalize: '',
+  description: '',
+})
+
+const backingForm = reactive(makeBackingForm())
+const backingProperties = ref<OntologyPropertyItem[]>([])
+const backingPropertiesLoading = ref(false)
+const backingPropertiesError = ref('')
+let backingPropertiesRequestId = 0
+
+const formHeading = computed(() => {
+  if (!creating.value) return `编辑关系类型：${editingName.value}`
+  if (relationCreationKind.value === 'backing_object') return '新建关系类型 · Backing object'
+  if (relationCreationKind.value === 'foreign_key') return '新建关系类型 · Foreign key'
+  return '新建关系类型'
+})
+
+const backingObjectName = (objectTypeName: string | undefined) =>
+  objectOf(objectTypeName)?.display_name || objectTypeName || ''
+
+const backingObjectOptionSets = computed(() => {
+  const all = activeObjectOptions.value
+  const leftUsed = new Set([backingForm.middleObject, backingForm.rightObject].filter(Boolean))
+  const middleUsed = new Set([backingForm.leftObject, backingForm.rightObject].filter(Boolean))
+  const rightUsed = new Set([backingForm.leftObject, backingForm.middleObject].filter(Boolean))
+  const filterOptions = (current: string, used: Set<string>) =>
+    all.filter(item => item.object_type_name === current || !used.has(item.object_type_name))
+  return {
+    left: filterOptions(backingForm.leftObject, leftUsed),
+    middle: filterOptions(backingForm.middleObject, middleUsed),
+    right: filterOptions(backingForm.rightObject, rightUsed),
+  }
+})
+
+const backingLinkCandidates = (firstObject: string, secondObject: string) => {
+  if (!firstObject || !secondObject || firstObject === secondObject) return []
+  const ontologyId = formOntologyId.value ?? null
+  return props.relation_types.filter(row => {
+    if ((row.ontology_id ?? null) !== ontologyId) return false
+    const from = row.from_object_type_name || ''
+    const to = row.to_object_type_name || ''
+    return (from === firstObject && to === secondObject) || (from === secondObject && to === firstObject)
+  })
+}
+
+const backingLeftLinkCandidates = computed(() =>
+  backingLinkCandidates(backingForm.leftObject, backingForm.middleObject)
+)
+const backingRightLinkCandidates = computed(() =>
+  backingLinkCandidates(backingForm.middleObject, backingForm.rightObject)
+)
+
+const backingLinkLabel = (row: OntologyRelationTypeItem) =>
+  `${row.relation_type_name} · ${backingObjectName(row.from_object_type_name)} → ${backingObjectName(row.to_object_type_name)}`
+
+const backingLeftSelectedLink = computed(() =>
+  backingLeftLinkCandidates.value.find(row => row.relation_type_name === backingForm.leftLink) || null
+)
+
+const backingRightSelectedLink = computed(() =>
+  backingRightLinkCandidates.value.find(row => row.relation_type_name === backingForm.rightLink) || null
+)
+
+const backingObjectStatusText = (objectTypeName: string) => {
+  const object = objectOf(objectTypeName)
+  if (!object) return ''
+  return ONTOLOGY_STATUS_META[object.status as keyof typeof ONTOLOGY_STATUS_META]?.label || object.status
+}
+
+const backingLinkJoinText = (row: OntologyRelationTypeItem | null) => {
+  if (!row) return ''
+  const fromColumns = (row.from_columns || []).join('、')
+  const toColumns = (row.to_columns || []).join('、')
+  return fromColumns && toColumns
+    ? `${row.from_object_type_name}.${fromColumns} → ${row.to_object_type_name}.${toColumns}`
+    : ''
+}
+
+const syncBackingLinks = () => {
+  const left = backingLeftLinkCandidates.value
+  if (!left.some(row => row.relation_type_name === backingForm.leftLink)) {
+    backingForm.leftLink = left.length === 1 ? left[0]?.relation_type_name || '' : ''
+  }
+  const right = backingRightLinkCandidates.value
+  if (!right.some(row => row.relation_type_name === backingForm.rightLink)) {
+    backingForm.rightLink = right.length === 1 ? right[0]?.relation_type_name || '' : ''
+  }
+}
+
+const backingResourceHint = computed(() => {
+  if (!backingForm.leftObject || !backingForm.middleObject || !backingForm.rightObject) {
+    return '请选择左对象、对象支撑与右对象'
+  }
+  if (new Set([backingForm.leftObject, backingForm.middleObject, backingForm.rightObject]).size !== 3) {
+    return '左对象、对象支撑与右对象不能相同'
+  }
+  if (backingLeftLinkCandidates.value.length === 0) {
+    return `「${backingObjectName(backingForm.leftObject)}」与「${backingObjectName(backingForm.middleObject)}」之间还没有已建关系类型`
+  }
+  if (!backingForm.leftLink) return '请选择左对象与对象支撑之间的前置关系'
+  if (backingRightLinkCandidates.value.length === 0) {
+    return `「${backingObjectName(backingForm.middleObject)}」与「${backingObjectName(backingForm.rightObject)}」之间还没有已建关系类型`
+  }
+  if (!backingForm.rightLink) return '请选择对象支撑与右对象之间的前置关系'
+  return ''
+})
+
+const backingResourcesReady = computed(() => !backingResourceHint.value)
+
+const backingNameError = computed(() => {
+  const name = backingForm.name.trim()
+  if (!name) return '请填写关系类型 API 名'
+  if (!ONTOLOGY_NAME_PATTERN.test(name)) return '关系类型 API 名仅允许字母、数字、下划线，长度 1-128'
+  if (props.relation_types.some(row => row.relation_type_name === name)) return `已存在关系类型：${name}`
+  return ''
+})
+
+const backingCanNext = computed(() => {
+  if (backingStep.value === 2) return backingResourcesReady.value
+  if (backingStep.value === 3) return !backingNameError.value
+  return false
+})
+
+const resetBackingForm = () => {
+  Object.assign(backingForm, makeBackingForm())
+  backingStep.value = 2
+  backingProperties.value = []
+  backingPropertiesError.value = ''
+  backingPropertiesLoading.value = false
+  backingPropertiesRequestId += 1
+}
+
+const loadBackingProperties = async (objectTypeName: string) => {
+  const requestId = ++backingPropertiesRequestId
+  backingPropertiesError.value = ''
+  if (!objectTypeName) {
+    backingProperties.value = []
+    backingPropertiesLoading.value = false
+    return
+  }
+  backingPropertiesLoading.value = true
+  backingProperties.value = []
+  try {
+    const res = await getAdminOntologyObjectType(objectTypeName, formOntologyId.value)
+    if (requestId !== backingPropertiesRequestId) return
+    if (res.status === 'success' && res.data) {
+      backingProperties.value = res.data.properties || []
+    } else {
+      backingPropertiesError.value = res.msg || '获取对象支撑属性失败'
+    }
+  } catch (err) {
+    if (requestId !== backingPropertiesRequestId) return
+    backingPropertiesError.value = '获取对象支撑属性失败，请稍后重试'
+    console.error('获取对象支撑属性失败:', err)
+  } finally {
+    if (requestId === backingPropertiesRequestId) backingPropertiesLoading.value = false
+  }
+}
+
+watch(() => backingForm.middleObject, objectTypeName => {
+  void loadBackingProperties(objectTypeName)
+})
+
+const selectRelationKind = (kind: RelationCreationKind) => {
+  relationCreationKind.value = kind
+  if (kind === 'backing_object') {
+    backingStep.value = 2
+    syncBackingLinks()
+  }
+}
+
+const backToRelationKindChoice = () => {
+  relationCreationKind.value = null
+  backingStep.value = 2
+}
+
+const onBackingObjectChange = () => {
+  syncBackingLinks()
+}
+
+const swapBackingObjects = () => {
+  const leftObject = backingForm.leftObject
+  const rightObject = backingForm.rightObject
+  const leftLink = backingForm.leftLink
+  const rightLink = backingForm.rightLink
+  backingForm.leftObject = rightObject
+  backingForm.rightObject = leftObject
+  backingForm.leftLink = rightLink
+  backingForm.rightLink = leftLink
+  syncBackingLinks()
+}
+
+const nextBackingStep = () => {
+  if (!backingCanNext.value || backingStep.value >= 4) return
+  backingStep.value += 1
+}
+
+const previousBackingStep = () => {
+  if (backingStep.value <= 2) {
+    backToRelationKindChoice()
+    return
+  }
+  backingStep.value -= 1
+}
+
 const resetForm = () => {
   formName.value = ''
   formFromObject.value = ''
@@ -166,9 +392,12 @@ const openCreate = (prefillFromObject = '', ontologyId: number | null = null) =>
   creating.value = true
   editingName.value = ''
   formOntologyId.value = ontologyId
+  relationCreationKind.value = null
   resetForm()
+  resetBackingForm()
   if (prefillFromObject) {
     formFromObject.value = prefillFromObject
+    backingForm.leftObject = prefillFromObject
     void loadObjectProperties(prefillFromObject)
   }
   visible.value = true
@@ -178,7 +407,9 @@ const openEdit = (row: OntologyRelationTypeItem) => {
   creating.value = false
   editingName.value = row.relation_type_name
   editingRow = row
+  relationCreationKind.value = null
   resetForm()
+  resetBackingForm()
   // 关系归属取自起始对象类型所在本体；按该本体限定端点候选与详情读取
   formOntologyId.value = row.ontology_id ?? null
   formName.value = row.relation_type_name
@@ -218,6 +449,10 @@ const isStructuralChanged = (row: OntologyRelationTypeItem) =>
   row.multiplicity !== formMultiplicity.value
 
 const saveRelation = async () => {
+  if (creating.value && relationCreationKind.value === 'backing_object') {
+    ElMessage.info('Backing object 关系类型保存暂未开放')
+    return
+  }
   const name = formName.value.trim()
   if (!name) {
     ElMessage.warning('请填写关系类型 API 名')
@@ -406,13 +641,627 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
   <!-- 新建/编辑表单（右侧内联或弹窗） -->
   <OntologyFormSurface v-model="visible" :inline="inline" width="min(680px, 94vw)">
     <template #header>
-      <span class="text-base font-medium text-slate-800">
-        {{ creating ? '新建关系类型' : `编辑关系类型：${editingName}` }}
+      <div v-if="creating && relationCreationKind !== 'foreign_key'">
+        <div class="text-[20px] font-semibold leading-6 tracking-tight text-slate-800">新建关系类型</div>
+        <div class="mt-0.5 text-[11px] leading-5 text-slate-500">
+          {{ relationCreationKind === 'backing_object'
+            ? '通过中间对象连接左右两个对象，并继承它的属性。'
+            : '选择一种定义对象实例间关联的方式。' }}
+        </div>
+      </div>
+      <span v-else class="text-base font-medium text-slate-800">
+        {{ formHeading }}
       </span>
     </template>
     <div
       :class="inline ? 'flex flex-col gap-3 pr-1' : 'flex max-h-[66vh] flex-col gap-3 overflow-y-auto pr-1'"
     >
+      <template v-if="creating && relationCreationKind === null">
+        <div class="flex flex-col gap-4 sm:flex-row sm:gap-5">
+          <div class="hidden sm:block sm:w-[184px]">
+            <OntologyRelationStepRail :current-step="1" />
+          </div>
+          <div class="flex min-w-0 flex-1 flex-col gap-4">
+        <div data-testid="relation-kind-chooser">
+          <div class="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Step 1 / 4</div>
+          <div class="mt-1 text-[21px] font-semibold leading-7 tracking-tight text-slate-800">关系类型</div>
+          <div class="mt-1 text-xs leading-5 text-slate-500">
+            选择一种定义对象实例间关联的方式。
+          </div>
+        </div>
+        <div class="flex flex-col gap-2">
+          <button
+            type="button"
+            class="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-blue-300 hover:bg-blue-50/40"
+            data-testid="choose-foreign-key"
+            @click="selectRelationKind('foreign_key')"
+          >
+            <span class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+              <i class="fa-solid fa-key text-xs"></i>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold text-slate-800">Foreign key</span>
+                <span class="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-500">当前支持</span>
+              </span>
+              <span class="mt-1 block text-xs leading-5 text-slate-500">
+                用起始对象的单列外键属性匹配目标对象的标识属性，适用于多对一、一对一。
+              </span>
+            </span>
+            <i class="fa-solid fa-chevron-right mt-1 text-[10px] text-slate-300"></i>
+          </button>
+          <button
+            type="button"
+            class="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-orange-300 hover:bg-orange-50/40"
+            data-testid="choose-backing-object"
+            @click="selectRelationKind('backing_object')"
+          >
+            <span class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
+              <i class="fa-solid fa-diagram-project text-xs"></i>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold text-slate-800">Backing object</span>
+                <span class="rounded-full border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-[10px] text-amber-700">本次新增</span>
+              </span>
+              <span class="mt-1 block text-xs leading-5 text-slate-500">
+                通过一个中间对象连接左对象与右对象，由对象支撑提供关系的附加属性。
+              </span>
+            </span>
+            <i class="fa-solid fa-chevron-right mt-1 text-[10px] text-slate-300"></i>
+          </button>
+          <div class="flex items-start gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3 text-left opacity-60">
+            <span class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+              <i class="fa-solid fa-table text-xs"></i>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold text-slate-600">Join table dataset</span>
+                <span class="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">暂不支持</span>
+              </span>
+              <span class="mt-1 block text-xs leading-5 text-slate-400">
+                使用包含两端对象主键的关联表连接对象，当前版本暂未开放。
+              </span>
+            </span>
+          </div>
+        </div>
+        <div class="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-[11px] leading-5 text-blue-700">
+          <i class="fa-solid fa-circle-info mr-1"></i>
+          Backing object 需要已创建的对象类型和两条前置关系类型；下一步会自动从当前本体中筛选。
+        </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="creating && relationCreationKind === 'backing_object'">
+        <div class="flex flex-col gap-3" data-testid="backing-object-flow">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600"
+              data-testid="backing-back-to-kind"
+              @click="backToRelationKindChoice"
+            >
+              <i class="fa-solid fa-arrow-left text-[10px]"></i>
+              切换关系类型方式
+            </button>
+            <span class="text-[10px] text-amber-600">仅配置预览，暂不支持保存</span>
+          </div>
+
+          <div class="flex flex-col gap-4 sm:flex-row sm:gap-5">
+            <div class="hidden sm:block sm:w-[184px]">
+              <OntologyRelationStepRail :current-step="backingStep" />
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col gap-4">
+          <div>
+            <div class="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              Step {{ backingStep }} / 4
+            </div>
+            <div class="mt-1 text-[21px] font-semibold leading-7 tracking-tight text-slate-800">
+              {{ relationFlowSteps[backingStep - 1] }}
+            </div>
+            <div v-if="backingStep === 2" class="mt-1 text-xs leading-5 text-slate-500">
+              选择左对象、对象支撑和右对象，再选择两条已建关系类型作为前置关联。对象支撑会提供关系的真实属性。
+            </div>
+            <div v-else-if="backingStep === 3" class="mt-1 text-xs leading-5 text-slate-500">
+              设置关系类型名称与两端导航语义。
+            </div>
+            <div v-else class="mt-1 text-xs leading-5 text-slate-500">
+              确认配置。当前仅支持预览 Backing object 关系类型，暂不支持保存。
+            </div>
+          </div>
+
+          <template v-if="backingStep === 2">
+            <div
+              class="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border px-2.5 py-2 text-[11px] leading-5"
+              :class="backingResourcesReady
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-amber-100 bg-amber-50 text-amber-700'"
+            >
+              <span class="inline-flex items-center gap-1 font-semibold">
+                <i :class="backingResourcesReady ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-info'"></i>
+                {{ backingResourcesReady ? '前置资源已就绪' : '还有前置资源未就绪' }}
+              </span>
+              <span :class="backingResourcesReady ? 'text-emerald-700/80' : 'text-amber-700/80'">
+                {{ backingResourcesReady ? '3 个对象类型 · 2 条前置关系' : backingResourceHint }}
+              </span>
+              <span class="ml-auto text-[10px] text-slate-400">仅使用已创建项</span>
+            </div>
+
+            <section
+              class="rounded-xl border border-slate-200 bg-gradient-to-b from-white to-blue-50/30 p-3.5"
+              aria-label="Backing object 对象链路"
+            >
+              <div class="mb-3 flex items-center justify-between gap-2">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span class="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-slate-500">对象链路</span>
+                  <span class="truncate text-[10.5px] text-slate-400">三个对象类型互不相同</span>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-slate-500 transition hover:bg-white hover:text-blue-600"
+                  @click="swapBackingObjects"
+                >
+                  <i class="fa-solid fa-arrow-right-arrow-left text-[10px]"></i>
+                  交换左右
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-[minmax(0,1fr)_54px_minmax(0,1.15fr)_54px_minmax(0,1fr)]">
+                <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2.5" data-testid="backing-left-field">
+                  <div class="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                    <span>左对象</span><span>LEFT</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                      <i class="fa-solid fa-cube text-xs"></i>
+                    </span>
+                    <el-select
+                      v-model="backingForm.leftObject"
+                      size="small"
+                      filterable
+                      :empty-values="[null, undefined]"
+                      placeholder="选择左对象"
+                      class="!w-full"
+                      data-testid="backing-left-select"
+                      @change="onBackingObjectChange"
+                    >
+                      <el-option
+                        v-for="item in backingObjectOptionSets.left"
+                        :key="item.object_type_name"
+                        :label="`${item.display_name} (${item.object_type_name})`"
+                        :value="item.object_type_name"
+                      />
+                    </el-select>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 pl-10 text-[10px]">
+                    <span class="truncate font-mono text-slate-400">{{ backingForm.leftObject || '—' }}</span>
+                    <span v-if="backingForm.leftObject" class="inline-flex shrink-0 items-center gap-1 text-slate-500">
+                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>{{ backingObjectStatusText(backingForm.leftObject) }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="hidden flex-col items-center justify-center gap-1 text-slate-300 sm:flex" aria-hidden="true">
+                  <span class="text-[9px] text-slate-400">前置关联 1</span>
+                  <svg class="h-4 w-full" viewBox="0 0 54 16" preserveAspectRatio="none">
+                    <path d="M2 8h50M9 4 3 8l6 4M45 4l6 4-6 4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </div>
+
+                <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-orange-200 bg-orange-50/40 p-2.5" data-testid="backing-middle-field">
+                  <div class="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-amber-600">
+                    <span>对象支撑</span><span>BACKING</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
+                      <i class="fa-solid fa-diagram-project text-xs"></i>
+                    </span>
+                    <el-select
+                      v-model="backingForm.middleObject"
+                      size="small"
+                      filterable
+                      :empty-values="[null, undefined]"
+                      placeholder="选择对象支撑"
+                      class="!w-full"
+                      data-testid="backing-middle-select"
+                      @change="onBackingObjectChange"
+                    >
+                      <el-option
+                        v-for="item in backingObjectOptionSets.middle"
+                        :key="item.object_type_name"
+                        :label="`${item.display_name} (${item.object_type_name})`"
+                        :value="item.object_type_name"
+                      />
+                    </el-select>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 pl-10 text-[10px]">
+                    <span class="truncate font-mono text-slate-400">{{ backingForm.middleObject || '—' }}</span>
+                    <span v-if="backingForm.middleObject" class="inline-flex shrink-0 items-center gap-1 text-slate-500">
+                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>{{ backingObjectStatusText(backingForm.middleObject) }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="hidden flex-col items-center justify-center gap-1 text-slate-300 sm:flex" aria-hidden="true">
+                  <span class="text-[9px] text-slate-400">前置关联 2</span>
+                  <svg class="h-4 w-full" viewBox="0 0 54 16" preserveAspectRatio="none">
+                    <path d="M2 8h50M9 4 3 8l6 4M45 4l6 4-6 4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </div>
+
+                <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2.5" data-testid="backing-right-field">
+                  <div class="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                    <span>右对象</span><span>RIGHT</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                      <i class="fa-solid fa-cube text-xs"></i>
+                    </span>
+                    <el-select
+                      v-model="backingForm.rightObject"
+                      size="small"
+                      filterable
+                      :empty-values="[null, undefined]"
+                      placeholder="选择右对象"
+                      class="!w-full"
+                      data-testid="backing-right-select"
+                      @change="onBackingObjectChange"
+                    >
+                      <el-option
+                        v-for="item in backingObjectOptionSets.right"
+                        :key="item.object_type_name"
+                        :label="`${item.display_name} (${item.object_type_name})`"
+                        :value="item.object_type_name"
+                      />
+                    </el-select>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 pl-10 text-[10px]">
+                    <span class="truncate font-mono text-slate-400">{{ backingForm.rightObject || '—' }}</span>
+                    <span v-if="backingForm.rightObject" class="inline-flex shrink-0 items-center gap-1 text-slate-500">
+                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>{{ backingObjectStatusText(backingForm.rightObject) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-3 flex items-start gap-1.5 text-[10.5px] leading-5 text-slate-500">
+                <i class="fa-solid fa-circle-info mt-0.5 text-[10px] text-slate-400"></i>
+                <span>左右两端只决定最终关系的导航方向；前置关联的方向不限，关系类型可双向遍历。修改对象后，下拉会自动筛选当前可用的已有关系。</span>
+              </div>
+            </section>
+
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <section class="rounded-xl border border-slate-200 bg-white p-3" data-testid="backing-left-link-picker">
+                <div class="mb-2 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[9.5px] font-semibold uppercase tracking-[0.07em] text-slate-400">前置关联 1 / 2</div>
+                    <div class="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-700">
+                      {{ backingObjectName(backingForm.leftObject) || '左对象' }}
+                      <span class="text-slate-300">↔</span>
+                      {{ backingObjectName(backingForm.middleObject) || '对象支撑' }}
+                    </div>
+                  </div>
+                  <span
+                    class="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium"
+                    :class="backingLeftLinkCandidates.length === 0
+                      ? 'border-red-200 bg-red-50 text-red-600'
+                      : backingLeftLinkCandidates.length > 1
+                        ? 'border-amber-200 bg-amber-50 text-amber-700'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'"
+                  >
+                    {{ backingLeftLinkCandidates.length }} 条可用
+                  </span>
+                </div>
+                <el-select
+                  v-model="backingForm.leftLink"
+                  size="small"
+                  filterable
+                  :disabled="backingLeftLinkCandidates.length === 0"
+                  placeholder="选择前置关系类型"
+                  class="!w-full"
+                  data-testid="backing-left-link-select"
+                >
+                  <el-option
+                    v-for="row in backingLeftLinkCandidates"
+                    :key="row.relation_type_name"
+                    :label="backingLinkLabel(row)"
+                    :value="row.relation_type_name"
+                  />
+                </el-select>
+                <div v-if="backingLeftSelectedLink" class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-slate-500">
+                  <span class="inline-flex items-center gap-1 font-medium text-slate-600">
+                    {{ backingObjectName(backingLeftSelectedLink.from_object_type_name) }}
+                    <i class="fa-solid fa-arrow-right text-[9px] text-slate-300"></i>
+                    {{ backingObjectName(backingLeftSelectedLink.to_object_type_name) }}
+                  </span>
+                  <span class="ml-auto font-mono text-[10px] text-slate-400">{{ backingLinkJoinText(backingLeftSelectedLink) }}</span>
+                </div>
+                <div
+                  v-if="backingForm.leftObject && backingForm.middleObject && backingLeftLinkCandidates.length === 0"
+                  class="mt-1 text-[11px] leading-5 text-amber-600"
+                >
+                  这两个对象之间还没有已建关系类型，请先创建。
+                </div>
+                <div
+                  v-else-if="backingLeftLinkCandidates.length > 1 && !backingForm.leftLink"
+                  class="mt-1 text-[11px] leading-5 text-amber-600"
+                >
+                  有 {{ backingLeftLinkCandidates.length }} 条可用前置关系，请选择一条。
+                </div>
+              </section>
+
+              <section class="rounded-xl border border-slate-200 bg-white p-3" data-testid="backing-right-link-picker">
+                <div class="mb-2 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[9.5px] font-semibold uppercase tracking-[0.07em] text-slate-400">前置关联 2 / 2</div>
+                    <div class="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-700">
+                      {{ backingObjectName(backingForm.middleObject) || '对象支撑' }}
+                      <span class="text-slate-300">↔</span>
+                      {{ backingObjectName(backingForm.rightObject) || '右对象' }}
+                    </div>
+                  </div>
+                  <span
+                    class="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium"
+                    :class="backingRightLinkCandidates.length === 0
+                      ? 'border-red-200 bg-red-50 text-red-600'
+                      : backingRightLinkCandidates.length > 1
+                        ? 'border-amber-200 bg-amber-50 text-amber-700'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'"
+                  >
+                    {{ backingRightLinkCandidates.length }} 条可用
+                  </span>
+                </div>
+                <el-select
+                  v-model="backingForm.rightLink"
+                  size="small"
+                  filterable
+                  :disabled="backingRightLinkCandidates.length === 0"
+                  placeholder="选择前置关系类型"
+                  class="!w-full"
+                  data-testid="backing-right-link-select"
+                >
+                  <el-option
+                    v-for="row in backingRightLinkCandidates"
+                    :key="row.relation_type_name"
+                    :label="backingLinkLabel(row)"
+                    :value="row.relation_type_name"
+                  />
+                </el-select>
+                <div v-if="backingRightSelectedLink" class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-slate-500">
+                  <span class="inline-flex items-center gap-1 font-medium text-slate-600">
+                    {{ backingObjectName(backingRightSelectedLink.from_object_type_name) }}
+                    <i class="fa-solid fa-arrow-right text-[9px] text-slate-300"></i>
+                    {{ backingObjectName(backingRightSelectedLink.to_object_type_name) }}
+                  </span>
+                  <span class="ml-auto font-mono text-[10px] text-slate-400">{{ backingLinkJoinText(backingRightSelectedLink) }}</span>
+                </div>
+                <div
+                  v-if="backingForm.middleObject && backingForm.rightObject && backingRightLinkCandidates.length === 0"
+                  class="mt-1 text-[11px] leading-5 text-amber-600"
+                >
+                  这两个对象之间还没有已建关系类型，请先创建。
+                </div>
+                <div
+                  v-else-if="backingRightLinkCandidates.length > 1 && !backingForm.rightLink"
+                  class="mt-1 text-[11px] leading-5 text-amber-600"
+                >
+                  有 {{ backingRightLinkCandidates.length }} 条可用前置关系，请选择一条。
+                </div>
+              </section>
+            </div>
+
+            <section class="rounded-xl border border-slate-200 bg-white p-3.5" data-testid="backing-properties">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-baseline gap-2">
+                  <span class="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500">对象支撑属性</span>
+                  <span v-if="backingForm.middleObject" class="font-mono text-[10px] text-slate-400">{{ backingForm.middleObject }}</span>
+                </div>
+                <span class="text-[10px] text-slate-400">自动继承</span>
+              </div>
+              <div v-if="!backingForm.middleObject" class="mt-2 text-[11px] leading-5 text-slate-400">
+                选择对象支撑后，会读取该对象的真实属性。
+              </div>
+              <div v-else-if="backingPropertiesLoading" class="mt-2 text-[11px] text-slate-400">
+                <i class="fa-solid fa-spinner fa-spin mr-1"></i>正在读取对象支撑属性…
+              </div>
+              <div v-else-if="backingPropertiesError" class="mt-2 text-[11px] leading-5 text-red-500">
+                <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ backingPropertiesError }}
+              </div>
+              <div v-else-if="backingProperties.length === 0" class="mt-2 text-[11px] text-slate-400">
+                该对象暂无可展示的属性。
+              </div>
+              <div v-else class="mt-2 flex flex-wrap gap-1.5">
+                <span
+                  v-for="property in backingProperties"
+                  :key="property.property_name"
+                  class="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-600"
+                >
+                  <i v-if="property.is_identifier" class="fa-solid fa-key text-[9px] text-amber-500"></i>
+                  {{ property.display_name || property.property_name }}
+                  <span class="font-mono text-[10px] text-slate-400">{{ property.property_name }}</span>
+                  <span class="text-[9px] text-slate-300">{{ property.value_type }}</span>
+                  <span v-if="property.description" class="text-[10px] text-slate-500">
+                    · {{ property.description }}
+                  </span>
+                </span>
+              </div>
+              <div class="mt-2 text-[10px] leading-5 text-slate-400">属性来自对象支撑本身，关系类型无需重复定义。</div>
+            </section>
+          </template>
+
+          <template v-else-if="backingStep === 3">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <div class="mb-1 text-xs text-slate-500">关系类型 API 名（创建后不可改）</div>
+                <el-input
+                  v-model="backingForm.name"
+                  size="small"
+                  maxlength="128"
+                  placeholder="关系类型 API 名"
+                  class="font-mono"
+                  data-testid="backing-api-name"
+                />
+                <div v-if="backingNameError" class="mt-1 text-[11px] leading-5 text-red-500" data-testid="backing-name-error">
+                  {{ backingNameError }}
+                </div>
+              </div>
+              <div>
+                <div class="mb-1 text-xs text-slate-500">正向导航名</div>
+                <el-input
+                  v-model="backingForm.fromDisplayName"
+                  size="small"
+                  maxlength="128"
+                  placeholder="例如：包含产品"
+                  data-testid="backing-forward-name"
+                />
+                <div v-if="backingForm.leftObject && backingForm.rightObject" class="mt-1 text-[10px] text-slate-400">
+                  {{ backingObjectName(backingForm.leftObject) }} → {{ backingObjectName(backingForm.rightObject) }}
+                </div>
+              </div>
+              <div>
+                <div class="mb-1 text-xs text-slate-500">反向导航名</div>
+                <el-input
+                  v-model="backingForm.toDisplayName"
+                  size="small"
+                  maxlength="128"
+                  placeholder="例如：所属订单"
+                  data-testid="backing-reverse-name"
+                />
+                <div v-if="backingForm.leftObject && backingForm.rightObject" class="mt-1 text-[10px] text-slate-400">
+                  {{ backingObjectName(backingForm.rightObject) }} → {{ backingObjectName(backingForm.leftObject) }}
+                </div>
+              </div>
+              <div>
+                <div class="mb-1 text-xs text-slate-500">正向自然语言模式（可选）</div>
+                <el-input
+                  v-model="backingForm.fromVerbalize"
+                  size="small"
+                  maxlength="255"
+                  placeholder='例如 "{from} 包含 {to}"'
+                />
+              </div>
+              <div>
+                <div class="mb-1 text-xs text-slate-500">反向自然语言模式（可选）</div>
+                <el-input
+                  v-model="backingForm.toVerbalize"
+                  size="small"
+                  maxlength="255"
+                  placeholder='例如 "{to} 出现在 {from} 中"'
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <div class="mb-1 text-xs text-slate-500">描述（可选）</div>
+                <el-input
+                  v-model="backingForm.description"
+                  size="small"
+                  maxlength="255"
+                  placeholder="关系类型业务含义"
+                />
+              </div>
+            </div>
+            <div class="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-[11px] leading-5 text-blue-700">
+              <i class="fa-solid fa-circle-info mr-1"></i>
+              当前仅做配置预览，暂不支持保存 Backing object 关系类型；这里填写的名称不会提交到后端。
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="rounded-lg border border-slate-200 bg-white p-3" data-testid="backing-summary">
+              <div class="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">保存位置</div>
+              <div class="mt-1 text-xs font-medium text-slate-700">当前本体 · 关系类型</div>
+              <div class="mt-1 text-[10px] leading-5 text-slate-400">保存位置由当前关系类型所属本体决定。</div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <div class="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">对象链路</div>
+              <div class="mt-2 grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-md border border-slate-200 bg-white px-2 py-2">
+                  <div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">左对象</div>
+                  <div class="mt-0.5 text-xs font-semibold text-slate-700">{{ backingObjectName(backingForm.leftObject) }}</div>
+                  <div class="mt-0.5 font-mono text-[9px] text-slate-400">{{ backingForm.leftObject }}</div>
+                </div>
+                <div class="rounded-md border border-orange-200 bg-orange-50 px-2 py-2">
+                  <div class="text-[9px] font-semibold uppercase tracking-wide text-amber-600">对象支撑</div>
+                  <div class="mt-0.5 text-xs font-semibold text-slate-700">{{ backingObjectName(backingForm.middleObject) }}</div>
+                  <div class="mt-0.5 font-mono text-[9px] text-slate-400">{{ backingForm.middleObject }}</div>
+                </div>
+                <div class="rounded-md border border-slate-200 bg-white px-2 py-2">
+                  <div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">右对象</div>
+                  <div class="mt-0.5 text-xs font-semibold text-slate-700">{{ backingObjectName(backingForm.rightObject) }}</div>
+                  <div class="mt-0.5 font-mono text-[9px] text-slate-400">{{ backingForm.rightObject }}</div>
+                </div>
+              </div>
+              <div class="mt-2 grid grid-cols-1 gap-1 text-[11px] leading-5 text-slate-500 sm:grid-cols-2">
+                <div><span class="text-slate-400">前置关联 1：</span><span class="font-mono text-slate-600">{{ backingForm.leftLink || '—' }}</span></div>
+                <div><span class="text-slate-400">前置关联 2：</span><span class="font-mono text-slate-600">{{ backingForm.rightLink || '—' }}</span></div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-3">
+              <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div>
+                  <div class="text-[10px] uppercase tracking-[0.12em] text-slate-400">关系类型 API 名</div>
+                  <div class="mt-1 break-all font-mono text-xs text-slate-700">{{ backingForm.name }}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase tracking-[0.12em] text-slate-400">关系类型</div>
+                  <div class="mt-1 text-xs text-slate-700">Backing object</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase tracking-[0.12em] text-slate-400">正向导航名</div>
+                  <div class="mt-1 text-xs text-slate-700">{{ backingForm.fromDisplayName || '—' }}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase tracking-[0.12em] text-slate-400">反向导航名</div>
+                  <div class="mt-1 text-xs text-slate-700">{{ backingForm.toDisplayName || '—' }}</div>
+                </div>
+                <div class="sm:col-span-2">
+                  <div class="text-[10px] uppercase tracking-[0.12em] text-slate-400">描述</div>
+                  <div class="mt-1 text-xs leading-5 text-slate-700">{{ backingForm.description || '—' }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-medium text-slate-600">对象支撑提供的属性</div>
+                <span class="text-[10px] text-slate-400">{{ backingProperties.length }} 个</span>
+              </div>
+              <div v-if="backingProperties.length === 0" class="mt-2 text-[11px] text-slate-400">未读取到属性。</div>
+              <div v-else class="mt-2 flex flex-wrap gap-1.5">
+                <span
+                  v-for="property in backingProperties"
+                  :key="property.property_name"
+                  class="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] text-slate-600"
+                >
+                  <i v-if="property.is_identifier" class="fa-solid fa-key text-[9px] text-amber-500"></i>
+                  {{ property.display_name || property.property_name }}
+                  <span class="font-mono text-[10px] text-slate-400">{{ property.property_name }}</span>
+                  <span v-if="property.description" class="text-[10px] text-slate-500">
+                    · {{ property.description }}
+                  </span>
+                </span>
+              </div>
+            </div>
+            <div class="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-5 text-amber-700">
+              <i class="fa-solid fa-circle-info mr-1"></i>
+              当前暂不支持保存 Backing object 关系类型。以上配置仅用于 UI 预览，不会提交到后端。
+            </div>
+          </template>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
+        <button
+          v-if="creating"
+          type="button"
+          class="inline-flex w-fit items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600"
+          data-testid="fk-back-to-kind"
+          @click="backToRelationKindChoice"
+        >
+          <i class="fa-solid fa-arrow-left text-[10px]"></i>
+          切换关系类型方式
+        </button>
       <div class="grid grid-cols-2 gap-3">
         <div>
           <div class="mb-1 text-xs text-slate-500">关系类型 API 名（创建后不可改）</div>
@@ -564,10 +1413,32 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
         <div class="mb-1 text-xs text-slate-500">描述</div>
         <el-input v-model="formDescription" size="small" maxlength="255" placeholder="关系类型业务含义（可选）" />
       </div>
+      </template>
     </div>
     <template #footer>
-      <el-button size="small" @click="visible = false">取消</el-button>
-      <el-button type="primary" size="small" :loading="saving" @click="saveRelation">保存</el-button>
+      <template v-if="creating && relationCreationKind === null">
+        <el-button size="small" @click="visible = false">取消</el-button>
+      </template>
+      <template v-else-if="creating && relationCreationKind === 'backing_object'">
+        <el-button size="small" @click="previousBackingStep">
+          {{ backingStep === 2 ? '返回选择方式' : '上一步' }}
+        </el-button>
+        <el-button
+          v-if="backingStep < 4"
+          type="primary"
+          size="small"
+          :disabled="!backingCanNext"
+          data-testid="backing-next"
+          @click="nextBackingStep"
+        >
+          下一步
+        </el-button>
+        <el-button v-else type="primary" size="small" disabled>保存（暂未开放）</el-button>
+      </template>
+      <template v-else>
+        <el-button size="small" @click="visible = false">取消</el-button>
+        <el-button type="primary" size="small" :loading="saving" @click="saveRelation">保存</el-button>
+      </template>
     </template>
   </OntologyFormSurface>
 
