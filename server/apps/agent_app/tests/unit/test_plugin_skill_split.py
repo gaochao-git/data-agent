@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from apps.agent_app.agent_core.plugins.manifest import load_plugin_manifest
 from apps.agent_app.agent_core.skills import system_skills_root
 
@@ -9,6 +11,15 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 BUILTIN_SEMANTIC_SKILL_DIR = REPO_ROOT / "server" / "apps" / "chat_data_app" / "skills" / "semantic-query"
 FAULT_ANALYSIS_PLUGIN_DIR = REPO_ROOT / "plugins" / "fault-analysis"
 ONTOLOGY_PLUGIN_DIR = REPO_ROOT / "plugins" / "ontology-query"
+# 内网单测只 checkout server/；仓库顶层 plugins/ 是本地单仓资源。不要因为缺目录误报。
+requires_ontology_plugin = pytest.mark.skipif(
+    not ONTOLOGY_PLUGIN_DIR.is_dir(),
+    reason="当前 checkout 不含仓库顶层 plugins/ontology-query",
+)
+requires_fault_analysis_plugin = pytest.mark.skipif(
+    not FAULT_ANALYSIS_PLUGIN_DIR.is_dir(),
+    reason="当前 checkout 不含仓库顶层 plugins/fault-analysis",
+)
 
 
 def _read_skill_docs(skill_dir: Path) -> str:
@@ -42,6 +53,7 @@ def test_builtin_skill_uses_builtin_tool_names_only():
         assert '"sql"' in example
 
 
+@requires_ontology_plugin
 def test_ontology_plugin_manifest_declares_required_mcp_and_catalog_tools():
     manifest = load_plugin_manifest(ONTOLOGY_PLUGIN_DIR)
 
@@ -65,6 +77,7 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_catalog_tools():
     assert all(tool["required_skills"] == ["ontology-query"] for tool in server["tools"].values())
 
 
+@requires_ontology_plugin
 def test_ontology_skill_reads_project_ontology_files():
     skill_dir = ONTOLOGY_PLUGIN_DIR / "skills" / "ontology-query"
     docs = [skill_dir / "SKILL.md", *(skill_dir / "references").glob("*.md")]
@@ -82,6 +95,7 @@ def test_ontology_skill_reads_project_ontology_files():
     assert "mcp_chatdata_ontology" not in combined
 
 
+@requires_fault_analysis_plugin
 def test_fault_analysis_plugin_declares_authenticated_servers():
     manifest = load_plugin_manifest(FAULT_ANALYSIS_PLUGIN_DIR)
 

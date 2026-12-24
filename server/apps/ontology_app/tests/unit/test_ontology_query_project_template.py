@@ -6,8 +6,15 @@
 
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[5]
 SKILL_PATH = REPO_ROOT / "plugins" / "ontology-query" / "skills" / "ontology-query" / "SKILL.md"
+
+pytestmark = pytest.mark.skipif(
+    not SKILL_PATH.is_file(),
+    reason="当前 checkout 不含仓库顶层 plugins/ontology-query",
+)
 
 
 def test_skill_navigates_catalog_before_reading_object_files():
