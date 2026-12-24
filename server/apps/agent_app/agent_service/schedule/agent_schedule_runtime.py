@@ -351,9 +351,15 @@ class AgentScheduleRuntime:
             result["status"] = SCHEDULE_RUN_STATUS_FAILED
             return result
         except project_service.ProjectError as exc:
-            # 项目不存在或成员权限已失效属于永久错误，重试无意义。
-            await self._release(snapshot["id"], SCHEDULE_RUN_STATUS_FAILED, str(exc))
-            result["status"] = SCHEDULE_RUN_STATUS_FAILED
+            # 项目不存在或成员权限已失效：本次触发不执行，任务保留到下次再判断。
+            logger.warning(
+                "定时任务项目校验失败，跳过本次触发: job_id=%s trigger_id=%s error=%s",
+                snapshot["job_id"],
+                snapshot["id"],
+                exc,
+            )
+            await self._release(snapshot["id"], SCHEDULE_RUN_STATUS_SKIPPED, str(exc))
+            result["status"] = SCHEDULE_RUN_STATUS_SKIPPED
             return result
         except Exception:
             logger.error(
@@ -382,7 +388,13 @@ class AgentScheduleRuntime:
         上下文。
         """
         if job["conversation_mode"] != _CONVERSATION_MODE_NEW_EACH_RUN:
-            return job["conversation_id"] or snapshot["conversation_id"]
+            conversation_id = job["conversation_id"] or snapshot["conversation_id"]
+            await self._validate_fixed_conversation_project(
+                conversation_id,
+                user_id=snapshot["user_id"],
+                user_name=job["create_by_name"] or "",
+            )
+            return conversation_id
         job_project_id = str(job_options(job["options_json"]).get("project_id") or "").strip()
         if job_project_id:
             job_project_id = await project_service.resolve_project_for_conversation(
@@ -398,6 +410,16 @@ class AgentScheduleRuntime:
             now=datetime.now(),
         )
         return conversation_id
+
+    async def _validate_fixed_conversation_project(self, conversation_id: str, *, user_id: str, user_name: str) -> None:
+        """fixed 模式触发前校验项目；旧的数据源组绑定保持原链路。"""
+        binding = await bound_conversation_dao.get_project_binding(
+            conversation_id=conversation_id,
+            user_id=user_id,
+        )
+        if not binding or not await project_service.is_known_project_id(binding):
+            return
+        await project_service.get_runtime_context(binding, user_name=user_name)
 
     async def _user_has_slot(self, user_id: str) -> bool:
         user_max_concurrency = await self._resolve_user_max_concurrency()

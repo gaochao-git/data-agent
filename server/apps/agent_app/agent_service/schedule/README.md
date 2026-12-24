@@ -47,7 +47,7 @@
 - **停用/删除清退**：任务停用或删除时，其 pending/claimed 触发实例批量置为 cancelled，不产生僵尸。
 - **并发闸门**：派发前按用户检查在途（dispatched 未收口）数量，超过 `CHAT_DATA_SCHEDULE_USER_MAX_CONCURRENCY` 释放回 pending 排队；派发批次受 `CHAT_DATA_SCHEDULE_DISPATCH_BATCH_SIZE` 限制；执行侧并发由 agent_run_runtime 的信号量统一约束。
 - **可重试错误**：会话已有运行中任务（AgentRunConflictError）释放回 pending 重试，`CHAT_DATA_SCHEDULE_MAX_DISPATCH_ATTEMPTS` 次耗尽置 `skipped`；会话不存在等永久错误直接置 `failed`。
-- **项目绑定**：任务级 `project_id` 仅对 `new_each_run` 生效；创建/更新时校验项目访问权限，派发新建会话前再次校验，项目不存在或成员权限失效属永久错误置 `failed`。`fixed` 模式不保存任务级项目，运行以会话绑定为准。
+- **项目绑定**：任务级 `project_id` 仅对 `new_each_run` 生效；创建/更新时校验项目访问权限。派发前两种模式都会校验项目：`new_each_run` 看任务项目，`fixed` 看会话的项目绑定（软删项目也识别为项目，旧数据源组绑定不受影响）。项目不存在或成员权限失效时不创建会话/Run，触发实例置 `skipped` 并记 warning 日志；任务保留，下次触发继续判断。
 - **终态收口**：dispatched 状态的触发实例随 Agent Run 终态映射（finished→finished、failed→failed、cancelled→cancelled、interrupted→interrupted）；定时任务设置 `disable_user_interaction=True`，不会进入 `waiting_user`。历史 `succeeded` 不回填，业务层读取时统一映射为 `finished`；历史 `dispatched + interrupted` 由调度器 finalize 自动收口。
 
 ## 触发实例状态机
@@ -57,6 +57,7 @@ pending --抢占(行锁)--> claimed --start_run成功--> dispatched --Run终态-
    ^                      |                                |
    |                      +--冲突释放回 pending（重试耗尽-> skipped）
    +---------------- 会话不存在等永久错误 --> failed
+   +---------------- 项目不存在/无权限 --> skipped+warn，任务保留
 ```
 
 ## 配置（server/.env.example）

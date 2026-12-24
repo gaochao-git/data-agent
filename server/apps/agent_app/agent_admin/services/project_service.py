@@ -1839,6 +1839,14 @@ async def resolve_project_for_conversation(project_id: str, *, user_name: str) -
     return project.project_id
 
 
+async def is_known_project_id(project_id: str) -> bool:
+    """该 ID 是否是一个项目（含已软删），用于区分旧数据源组 ID 的残留绑定。"""
+    normalized = str(project_id or "").strip()
+    if not normalized:
+        return False
+    return await project_dao.get_project(normalized, include_deleted=True) is not None
+
+
 async def get_runtime_context(project_id: str, *, user_name: str) -> ProjectRuntimeContext | None:
     """运行前实时校验成员关系并读取项目当前配置。"""
     if not project_id:
@@ -1897,6 +1905,7 @@ __all__ = [
     "delete_project_file",
     "get_project_detail",
     "get_runtime_context",
+    "is_known_project_id",
     "list_project_files",
     "list_project_directories",
     "list_project_permissions",

@@ -1338,6 +1338,9 @@ async def test_delete_project_soft_deletes_metadata_and_removes_files(project_db
         await project_service.get_project_detail(project_id, user_name="用户一")
     with pytest.raises(project_service.ProjectNotFoundError):
         await project_service.list_project_permissions(project_id)
+    # 已删除 ID 仍能被识别为项目，避免定时任务把它误判成旧数据源组后继续执行。
+    assert await project_service.is_known_project_id(project_id) is True
+    assert await project_service.is_known_project_id("not-a-project") is False
 
 
 @pytest.mark.asyncio

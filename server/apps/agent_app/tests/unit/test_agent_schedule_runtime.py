@@ -55,6 +55,12 @@ def harness(monkeypatch):
     monkeypatch.setattr(runtime_module, "get_session", get_test_session)
     monkeypatch.setattr(inbox_module, "get_session", get_test_session)
 
+    async def no_project_binding(*, conversation_id: str, user_id: str):
+        return None
+
+    # fixed 模式会先查会话项目绑定；默认测试会话无项目绑定，不让它连真实数据库。
+    monkeypatch.setattr(runtime_module.bound_conversation_dao, "get_project_binding", no_project_binding)
+
     submitted_runs: list[str] = []
 
     def fake_submit(*, run_id, conversation_id, user_id, operator_name):
@@ -781,8 +787,8 @@ async def test_new_each_run_binds_job_project_to_fresh_conversation(harness, mon
 
 
 @pytest.mark.asyncio
-async def test_new_each_run_project_error_marks_trigger_failed(harness, monkeypatch):
-    """项目不存在或成员权限失效属永久错误：不建会话、不重试，触发实例置 failed。"""
+async def test_new_each_run_project_error_skips_trigger(harness, monkeypatch):
+    """项目不存在或成员权限失效：不建会话、不执行，触发实例置 skipped。"""
     now = datetime(2026, 9, 12, 9, 0)
     await harness.seed_job(next_trigger_time=now + timedelta(minutes=10))
     runtime = harness.make_runtime()
@@ -828,8 +834,105 @@ async def test_new_each_run_project_error_marks_trigger_failed(harness, monkeypa
     assert harness.started == []
     async with harness.session_factory() as session:
         row = (await session.execute(select(ChatDataAgentScheduleRun))).scalar_one()
-    assert row.trigger_status == "failed"
+    assert row.trigger_status == "skipped"
     assert "无项目权限" in row.error_message
+    async with harness.session_factory() as session:
+        job = (await session.execute(select(ChatDataAgentSchedule))).scalar_one()
+    assert job.enabled_flag == 1
+
+
+@pytest.mark.asyncio
+async def test_fixed_project_deleted_skips_trigger(harness, monkeypatch):
+    """fixed 模式项目被删后不能降级成无项目对话，本次触发应 skipped。"""
+    now = datetime(2026, 9, 12, 9, 0)
+    await harness.seed_job(next_trigger_time=now + timedelta(minutes=10))
+    runtime = harness.make_runtime()
+
+    async with harness.session_factory() as session:
+        thread = (await session.execute(select(UserThread))).scalar_one()
+        thread.datasource_id = "deleted-project"
+        session.add(
+            ChatDataAgentScheduleRun(
+                job_id="job-1",
+                user_id=USER_ID,
+                conversation_id=CONVERSATION_ID,
+                plan_time=now - timedelta(minutes=1),
+                trigger_status="pending",
+                delete_flag=0,
+                create_time=now,
+            )
+        )
+
+    async def known_project(_project_id):
+        return True
+
+    async def project_missing(*_args, **_kwargs):
+        raise runtime_module.project_service.ProjectNotFoundError("项目不存在: deleted-project")
+
+    async def deleted_project_binding(*, conversation_id: str, user_id: str):
+        return "deleted-project"
+
+    monkeypatch.setattr(
+        runtime_module.bound_conversation_dao,
+        "get_project_binding",
+        deleted_project_binding,
+    )
+    monkeypatch.setattr(runtime_module.project_service, "is_known_project_id", known_project)
+    monkeypatch.setattr(runtime_module.project_service, "get_runtime_context", project_missing)
+
+    await runtime.tick(now=now)
+
+    assert harness.started == []
+    async with harness.session_factory() as session:
+        row = (await session.execute(select(ChatDataAgentScheduleRun))).scalar_one()
+        job = (await session.execute(select(ChatDataAgentSchedule))).scalar_one()
+    assert row.trigger_status == "skipped"
+    assert "项目不存在" in row.error_message
+    assert job.enabled_flag == 1
+
+
+@pytest.mark.asyncio
+async def test_fixed_legacy_datasource_binding_still_runs(harness, monkeypatch):
+    """旧数据源组 ID 不是项目时不能误判为项目丢失。"""
+    now = datetime(2026, 9, 12, 9, 0)
+    await harness.seed_job(next_trigger_time=now + timedelta(minutes=10))
+    runtime = harness.make_runtime()
+
+    async with harness.session_factory() as session:
+        thread = (await session.execute(select(UserThread))).scalar_one()
+        thread.datasource_id = "datasource-group-old"
+        session.add(
+            ChatDataAgentScheduleRun(
+                job_id="job-1",
+                user_id=USER_ID,
+                conversation_id=CONVERSATION_ID,
+                plan_time=now - timedelta(minutes=1),
+                trigger_status="pending",
+                delete_flag=0,
+                create_time=now,
+            )
+        )
+
+    async def not_a_project(_project_id):
+        return False
+
+    async def unexpected_runtime(*_args, **_kwargs):
+        raise AssertionError("旧数据源组绑定不应调用项目校验")
+
+    async def legacy_datasource_binding(*, conversation_id: str, user_id: str):
+        return "datasource-group-old"
+
+    monkeypatch.setattr(
+        runtime_module.bound_conversation_dao,
+        "get_project_binding",
+        legacy_datasource_binding,
+    )
+    monkeypatch.setattr(runtime_module.project_service, "is_known_project_id", not_a_project)
+    monkeypatch.setattr(runtime_module.project_service, "get_runtime_context", unexpected_runtime)
+
+    await runtime.tick(now=now)
+
+    assert harness.started[0][0] == CONVERSATION_ID
 
 
 @pytest.mark.asyncio

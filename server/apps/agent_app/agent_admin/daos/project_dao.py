@@ -127,12 +127,15 @@ class ProjectDao:
             )
             return [(project, permission) for project, permission in result.all()]
 
-    async def get_project(self, project_id: str, *, for_update: bool = False) -> ChatDataProject | None:
+    async def get_project(
+        self, project_id: str, *, for_update: bool = False, include_deleted: bool = False
+    ) -> ChatDataProject | None:
+        """按 ID 读取项目；``include_deleted`` 用于识别已软删项目的残留绑定。"""
         async with self._session_context() as session:
-            query = select(ChatDataProject).where(
-                ChatDataProject.project_id == project_id,
-                ChatDataProject.delete_flag == 0,
-            )
+            conditions = [ChatDataProject.project_id == project_id]
+            if not include_deleted:
+                conditions.append(ChatDataProject.delete_flag == 0)
+            query = select(ChatDataProject).where(*conditions)
             if for_update:
                 query = query.with_for_update()
             result = await session.execute(query)
