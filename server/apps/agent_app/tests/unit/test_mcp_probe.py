@@ -1,10 +1,12 @@
 """MCP 工具探测的单元测试。"""
 
 import asyncio
+import ssl
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
+from mcp.shared.exceptions import MCPError
 
 from apps.agent_app.agent_admin.services import plugin_installer as installer
 from apps.agent_app.agent_core.mcp import probe
@@ -151,3 +153,55 @@ def test_installer_probe_rejects_unknown_plugin_and_server(monkeypatch):
     monkeypatch.setattr(installer, "load_plugins_metadata", lambda: {"p": metadata})
     with pytest.raises(ValueError, match="未声明"):
         asyncio.run(installer.probe_mcp_server_tools("p", "missing", user_id="10001"))
+
+
+def test_describe_mcp_probe_error_identifies_certificate_failure():
+    error = ExceptionGroup(
+        "unhandled errors",
+        [ssl.SSLCertVerificationError(1, "certificate is not trusted")],
+    )
+    message = probe.describe_mcp_probe_error(error, SimpleNamespace(url="https://localhost:18443/mcp"))
+
+    assert "HTTPS 证书校验失败" in message
+    assert "tls_verify:false" in message
+
+
+def test_describe_mcp_probe_error_explains_jwt_identity_error():
+    error = ExceptionGroup(
+        "unhandled errors",
+        [MCPError(-32603, "Server returned an error response")],
+    )
+    message = probe.describe_mcp_probe_error(error, SimpleNamespace(url="https://localhost:18443/mcp"))
+
+    assert "MCP server 返回错误（-32603）" in message
+    assert "mcp_servers[].id" in message
+    assert "MCP_IDENTITY_AUDIENCE" in message
+
+
+@pytest.mark.parametrize(
+    ("inner", "expected"),
+    [
+        (TimeoutError("timed out"), "超时"),
+        (OSError(61, "Connection refused"), "连接 MCP server 失败"),
+    ],
+)
+def test_describe_mcp_probe_error_handles_network_failures(inner, expected):
+    message = probe.describe_mcp_probe_error(
+        ExceptionGroup("unhandled errors", [inner]),
+        SimpleNamespace(url="https://localhost:18443/mcp"),
+    )
+    assert expected in message
+
+
+def test_installer_probe_turns_transport_failure_into_actionable_value_error(monkeypatch):
+    entry = {"id": "demo", "transport": "streamable_http", "url": "https://localhost:18443/mcp"}
+    metadata = SimpleNamespace(manifest=SimpleNamespace(mcp_servers=(entry,)))
+    monkeypatch.setattr(installer, "load_plugins_metadata", lambda: {"p": metadata})
+
+    async def fake_probe(*_args, **_kwargs):
+        raise ExceptionGroup("unhandled errors", [ssl.SSLCertVerificationError(1, "certificate is not trusted")])
+
+    monkeypatch.setattr(installer, "_probe_mcp_server_tools", fake_probe)
+
+    with pytest.raises(ValueError, match="HTTPS 证书校验失败"):
+        asyncio.run(installer.probe_mcp_server_tools("p", "demo", user_id="10001"))

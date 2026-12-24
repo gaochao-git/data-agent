@@ -67,7 +67,7 @@ metadata:
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `id` | 是 | server 全局唯一标识；同时作为 JWT `audience`。插件内、跨插件都不能重复。工具完整名由 server 定义，约定 `mcp_<id>_<tool>`（全部下划线分割）。 |
+| `id` | 是 | `plugin.json` 中 `mcp_servers[]` 的 server id，全局唯一；同时作为 JWT `audience`。插件内、跨插件都不能重复。工具完整名由 server 定义，约定 `mcp_<id>_<tool>`（全部下划线分割）。 |
 | `transport` | 是 | 固定 `streamable_http`，其他值安装时直接拒绝。 |
 | `url` | 是 | MCP 实际地址，必须 `http(s)`，远程必须 HTTPS；示例地址仅占位，安装前务必替换。 |
 | `tls_verify` | 否 | 是否校验 HTTPS 证书，默认 `true`。仅在 MCP server 使用自签证书且暂时无法加入信任链时才显式设 `false`；关闭后存在中间人风险。 |

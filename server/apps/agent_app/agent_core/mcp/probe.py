@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import re
+import ssl
+from collections.abc import Iterator
 from typing import Any
+from urllib.parse import urlsplit
+
+from mcp.shared.exceptions import MCPError
 
 from utils.logger import get_logger
 
@@ -15,6 +20,64 @@ logger = get_logger(__name__)
 
 DEFAULT_PROBE_TIMEOUT_SECONDS = 10.0
 _ARGS_SECTION_PATTERN = re.compile(r"\n?Args:\s*\n?", re.IGNORECASE)
+
+
+def _iter_exception_tree(error: BaseException) -> Iterator[BaseException]:
+    """展开 ExceptionGroup 与异常链，找到真正导致探测失败的底层异常。"""
+    pending = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        yield current
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
+
+
+def describe_mcp_probe_error(error: BaseException, config: Any = None) -> str:
+    """把连接 MCP server 的异常归为可操作的文案（不向用户暴露 traceback 或内部栈）。"""
+    chain = list(_iter_exception_tree(error))
+    url = str(getattr(config, "url", "") or "")
+    host = urlsplit(url).hostname or "目标主机"
+
+    for current in chain:
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return (
+                f"HTTPS 证书校验失败：{host} 的证书不受信任或主机名不匹配。"
+                "请检查服务器证书链（必要时把根 CA 加入信任链）；仅自签调试时可在插件 plugin.json 的 "
+                "mcp_servers[] 条目设置 tls_verify:false。"
+            )
+        if isinstance(current, MCPError):
+            code = getattr(current, "code", None)
+            if code == -32603:
+                return (
+                    "MCP server 返回错误（-32603）。请核对插件 plugin.json 的 mcp_servers[].id 是否与 "
+                    "server 的 MCP_IDENTITY_AUDIENCE 一致，并确认 server 的 JWT 公钥与当前 ChatData 签发私钥匹配；"
+                    "也请确认 server 支持当前 MCP 协议。"
+                )
+            message = str(getattr(current, "message", "") or current)
+            return f"MCP server 返回错误（code={code}）：{message}"
+        if isinstance(current, TimeoutError):
+            return f"连接或探测 MCP server 超时（{host}），请检查网络或 server 响应。"
+        response = getattr(current, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if isinstance(status_code, int) and status_code in (401, 403):
+            return (
+                f"MCP server 鉴权失败（HTTP {status_code}）。请核对 plugin.json 的 mcp_servers[].id 与 "
+                "server 的 MCP_IDENTITY_AUDIENCE 是否一致，并确认 JWT 公钥匹配。"
+            )
+
+    if any(isinstance(current, OSError) for current in chain):
+        return (
+            f"连接 MCP server 失败（{host}）：请确认 plugin.json 的 mcp_servers[].url 正确、server 已启动、网络可达。"
+        )
+    return "连接 MCP server 失败，请检查地址、认证和网络后重试"
 
 
 def _clean_tool_description(description: Any) -> str:
@@ -81,4 +144,4 @@ async def probe_mcp_server_tools(
     return tools
 
 
-__all__ = ["DEFAULT_PROBE_TIMEOUT_SECONDS", "probe_mcp_server_tools"]
+__all__ = ["DEFAULT_PROBE_TIMEOUT_SECONDS", "describe_mcp_probe_error", "probe_mcp_server_tools"]

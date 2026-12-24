@@ -31,7 +31,12 @@ from apps.agent_app.agent_core.mcp.config import (
     default_mcp_tool_timeout_ms,
     parse_mcp_server_config,
 )
-from apps.agent_app.agent_core.mcp.probe import probe_mcp_server_tools as _probe_mcp_server_tools
+from apps.agent_app.agent_core.mcp.probe import (
+    describe_mcp_probe_error,
+)
+from apps.agent_app.agent_core.mcp.probe import (
+    probe_mcp_server_tools as _probe_mcp_server_tools,
+)
 from apps.agent_app.agent_core.plugins.manifest import (
     PLUGIN_MANIFEST_FILENAME,
     PluginManifest,
@@ -218,12 +223,24 @@ async def probe_mcp_server_tools(
         )
     if not config_report.ok:
         raise ValueError(f"MCP server 未通过准入: {server_id}: {config_report.summary()}")
-    tools = await _probe_mcp_server_tools(
-        config,
-        user_id=user_id,
-        user_name=user_name,
-        include_input_schema=True,
-    )
+    try:
+        tools = await _probe_mcp_server_tools(
+            config,
+            user_id=user_id,
+            user_name=user_name,
+            include_input_schema=True,
+        )
+    except ValueError:
+        raise
+    except Exception as err:
+        logger.error(
+            "MCP server 探测失败: plugin=%s id=%s error=%s",
+            plugin_name,
+            server_id,
+            err,
+            exc_info=True,
+        )
+        raise ValueError(describe_mcp_probe_error(err, config=config)) from err
     report = validate_mcp_server_tools(
         server_id,
         [

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 
+import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_auth import build_bearer_auth, validate_auth_configuration
@@ -62,11 +63,20 @@ def main() -> None:
     validate_auth_configuration()
     host = os.getenv("MCP_HOST", "0.0.0.0")
     port = int(os.getenv("MCP_PORT", "8099"))
-    mcp.run(
-        transport="streamable-http",
+    ssl_certfile = str(os.getenv("MCP_SSL_CERTFILE") or "").strip()
+    ssl_keyfile = str(os.getenv("MCP_SSL_KEYFILE") or "").strip()
+    if bool(ssl_certfile) != bool(ssl_keyfile):
+        raise RuntimeError("MCP_SSL_CERTFILE 与 MCP_SSL_KEYFILE 必须同时配置")
+
+    # 统一走 streamable_http_app + uvicorn：不传证书即 HTTP，同时传
+    # ssl_certfile/ssl_keyfile 即 HTTPS（mcp.run 内部也是这条链路）。
+    app = mcp.streamable_http_app(streamable_http_path="/mcp", host=host)
+    uvicorn.run(
+        app,
         host=host,
         port=port,
-        streamable_http_path="/mcp",
+        ssl_certfile=ssl_certfile or None,
+        ssl_keyfile=ssl_keyfile or None,
     )
 
 

@@ -482,7 +482,6 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
         requirements = archive.read("hello-mcp-server/requirements.txt").decode()
         readme = archive.read("hello-mcp-server/README.md").decode()
     assert "MCPServer" in server_source
-    assert 'transport="streamable-http"' in server_source
     assert 'streamable_http_path="/mcp"' in server_source
     assert 'MCP_PORT", "8099"' in server_source
     assert "build_bearer_auth" in server_source
@@ -490,6 +489,10 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
     assert "get_access_token" in server_source
     assert "claims" in server_source
     assert "request_time" in server_source
+    assert "MCP_SSL_CERTFILE" in server_source
+    assert "MCP_SSL_KEYFILE" in server_source
+    assert "streamable_http_app" in server_source
+    assert "uvicorn.run" in server_source
     assert "TokenVerifier" in auth_source
     assert "AuthSettings" in auth_source
     assert "MCP_IDENTITY_PUBLIC_KEY_DIR" in auth_source
@@ -497,9 +500,13 @@ def test_mcp_server_template_download_contains_hello_server(client, auth_headers
     assert "MCP_AUTH_TOKEN" not in server_source
     assert "MCP_AUTH_TOKEN" not in auth_source
     assert "MCP_IDENTITY_PUBLIC_KEY_DIR=server/conf/mcp-jwt-keys" in env_example
+    assert "MCP_SSL_CERTFILE" in env_example
+    assert "MCP_SSL_KEYFILE" in env_example
     assert "def hello" in server_source
     assert "def add" in server_source
     assert "mcp>=2.2.0" in requirements
     assert "PyJWT" in requirements
     assert "MCP 2026-07-28" in readme
+    assert "直接启动 HTTPS" in readme
+    assert "MCP_SSL_CERTFILE" in readme
     assert "uvicorn" not in requirements

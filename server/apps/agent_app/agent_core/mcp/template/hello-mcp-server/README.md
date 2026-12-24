@@ -43,19 +43,39 @@ nohup env \
 
 默认地址：`http://127.0.0.1:8099/mcp`。
 
+### 直接启动 HTTPS（可选）
+
+默认不配置证书，模板自己监听 HTTP。如果前面已有 Nginx/Ingress 负责 HTTPS，也保持这个 HTTP 模式，
+由 Nginx/Ingress 把请求转发给模板即可。
+
+要让模板进程自己直接提供 HTTPS，同时设置证书和私钥两个变量：
+
+```bash
+MCP_HOST=0.0.0.0 \
+MCP_PORT=8443 \
+MCP_SSL_CERTFILE=/etc/ssl/certs/mcp.crt \
+MCP_SSL_KEYFILE=/etc/ssl/private/mcp.key \
+python server.py
+```
+
+启动后地址为 `https://your-host:8443/mcp`。`MCP_SSL_CERTFILE` 应是 PEM 证书（建议包含
+中间证书/完整链），`MCP_SSL_KEYFILE` 是配套私钥。两个变量必须同时配置，只配置一个会在启动时
+直接报错，不会静默回退到 HTTP。使用 Nginx/Ingress 反代时不要配置这两项，由入口终止 HTTPS。
+
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
 | `MCP_IDENTITY_PUBLIC_KEY_DIR` | 是 | 公钥目录，每个 `*.pem` 一把，文件名即 `kid` |
 | `MCP_IDENTITY_PUBLIC_KEY_REFRESH_SECONDS` | 否 | 公钥目录热加载间隔（默认 60s） |
-| `MCP_IDENTITY_AUDIENCE` | 是 | 必须等于插件 manifest 中该 server 的 `id`（插件侧不再单独声明 audience） |
+| `MCP_IDENTITY_AUDIENCE` | 是 | 必须等于插件 `plugin.json` 中 `mcp_servers[]` 里该 server 条目的 `id`（插件侧不再单独声明 audience） |
 | `MCP_HOST` / `MCP_PORT` | 否 | 监听地址和端口 |
+| `MCP_SSL_CERTFILE` / `MCP_SSL_KEYFILE` | 否 | 同时配置后直接启动 HTTPS；不配置则 HTTP |
 
 JWT issuer 固定为 `chatdata`。缺少公钥目录或 audience 时 server 启动失败，
 不会退回匿名或静态 token。
 
 ## 接入插件
 
-插件 manifest 只声明端点与工具策略，不配置 `Authorization`；JWT `audience` 固定取该 server 的 `id`：
+插件 `plugin.json` 的 `mcp_servers[]` 只声明端点与工具策略，不配置 `Authorization`；JWT `audience` 固定取该 server 条目的 `id`：
 
 ```json
 {

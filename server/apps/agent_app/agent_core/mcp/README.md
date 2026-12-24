@@ -112,7 +112,7 @@ HTTPS 证书。仅当 MCP server 使用自签证书/内部 CA 且暂未纳入系
 
 ## 调用者上下文
 
-每个 MCP server 的 JWT `audience` 固定取插件 manifest 中声明的 server `id`：
+每个 MCP server 的 JWT `audience` 固定取插件 `plugin.json` 中 `mcp_servers[]` 的 server `id`：
 
 ```json
 {
