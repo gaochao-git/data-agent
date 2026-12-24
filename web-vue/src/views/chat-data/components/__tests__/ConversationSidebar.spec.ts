@@ -346,7 +346,7 @@ describe('ConversationSidebar toolbar: refresh + view settings popover', () => {
 
     // 当前选中项带勾
     const checkRows = panel.findAll('button').filter(button => button.find('.fa-check').exists())
-    expect(checkRows.map(row => row.text().trim())).toEqual(['按上下文分组', '最近更新'])
+    expect(checkRows.map(row => row.text().trim())).toEqual(['按工作区分组', '最近更新'])
 
     // 切到单列表 → 上抛 updateConversationViewMode 并关闭弹层
     const flatRow = panel.findAll('button').find(button => button.text().trim() === '单列表')
