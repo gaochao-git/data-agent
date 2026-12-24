@@ -27,6 +27,11 @@ def _normalize_one_json_layer(current: Any, original_value: Any) -> Any:
         return _JSON_DECODE_FAILED
 
 
+def json_dumps(payload: Any) -> str:
+    """Serialize tool-style JSON payloads with stable human-readable indentation."""
+    return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
+
+
 def normalize_json_like_payload(value: Any) -> Any:
     """Parse JSON strings, double-encoded JSON strings, and fenced JSON blocks."""
     current = value
@@ -38,4 +43,4 @@ def normalize_json_like_payload(value: Any) -> Any:
     return current
 
 
-__all__ = ["normalize_json_like_payload"]
+__all__ = ["json_dumps", "normalize_json_like_payload"]

@@ -11,6 +11,9 @@
 
 import json
 
+from langchain_core.messages import ToolMessageChunk
+
+from apps.agent_app.agent_core.streaming.tool_stream_progress import extract_tool_line_counts
 from apps.agent_app.agent_service.conversation import agent_stream
 
 
@@ -54,6 +57,14 @@ def test_count_text_lines_empty_and_partial():
     assert agent_stream._count_text_lines("a\n") == 1
     assert agent_stream._count_text_lines("a\nb") == 2
     assert agent_stream._count_text_lines("a\nb\n") == 2
+
+
+def test_extract_tool_line_counts_serializes_non_string_content():
+    """file_write 允许传 JSON 数组/对象；按写盘时的 json_dumps 结果统计行数。"""
+    content = [{"command": "add", "parent": "/body"}]
+    expected = len(json.dumps(content, ensure_ascii=False, indent=2).splitlines())
+    assert extract_tool_line_counts("file_write", {"content": content}) == (expected, 0)
+    assert extract_tool_line_counts("file_write", {}) == (0, 0)
 
 
 # --------------------------------------------------------------------------- #
@@ -264,6 +275,23 @@ def test_intent_only_event_after_counts_settled():
     assert len(progress) == 2
     assert progress[0]["content_lines"] == 2 and "intent" not in progress[0]
     assert "content_lines" not in progress[1] and progress[1]["intent"] == "写入配置"
+
+
+def test_file_write_completion_payload_carries_final_count_for_array_content():
+    """参数是数组时流式阶段只会占位 0；tool_completed 要用最终参数重算并覆盖。"""
+    state = agent_stream._ToolStreamState()
+    content = [{"command": "add", "parent": "/body"}]
+    args = {"file_path": "/b.json", "content": content}
+    state.tool_names["call-1"] = "file_write"
+    state.args_buffer["call-1"] = json.dumps(args, ensure_ascii=False)
+
+    chunk = ToolMessageChunk(content="[file_write]\n{}", tool_call_id="call-1")
+    payload = state.build_tool_message_payload(chunk)
+
+    assert payload["content_lines"] == len(json.dumps(content, ensure_ascii=False, indent=2).splitlines())
+    assert payload["removed_lines"] == 0
+    completed = state.build_completion_event(payload)
+    assert '"content_lines": 6' in completed
 
 
 def test_progress_state_cleared_after_tool_result():

@@ -257,4 +257,23 @@ describe('PluginAdminPanel 授权与 MCP 探测', () => {
     expect(wrapper.find('[data-qa="mcp-probe-back"]').exists()).toBe(true)
     expect(wrapper.find('[data-qa="mcp-probe-breadcrumb"]').text()).toBe('运维只读 / server-a / 查询城市 / 参数')
   })
+
+  it('探测失败把后端详情放在弹窗内，不再显示泛化的连接失败提示', async () => {
+    const detail = 'MCP server 工具准入未通过: ontology: too_many_tools: 工具数 8 超过上限 4'
+    apiMocks.probeAdminPluginMcpServerTools.mockRejectedValueOnce(
+      Object.assign(new Error('error'), { detail })
+    )
+
+    const wrapper = mountPanel()
+    await (wrapper.vm as unknown as { ensureLoaded: () => Promise<void> }).ensureLoaded()
+    await flushPromises()
+    await buttonByText(wrapper, '1 个').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '探测工具').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-dialog]')).toHaveLength(1)
+    expect(wrapper.text()).toContain(detail)
+    expect(wrapper.text()).not.toContain('连接 MCP server 失败，请检查地址、认证和网络')
+  })
 })

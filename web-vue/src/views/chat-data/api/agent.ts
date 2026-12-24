@@ -1391,7 +1391,9 @@ export function probeAdminPluginMcpServerTools(
 ): Promise<ApiResponse<{ server_id: string; count: number; tools: PluginMcpToolInfo[] }>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/plugins/${pluginId}/mcp-servers/${serverId}/tools`,
-    method: 'get'
+    method: 'get',
+    // 探测失败的原因显示在弹窗内，不再弹全局错误提示。
+    suppressErrorMessage: true
   })
 }
 

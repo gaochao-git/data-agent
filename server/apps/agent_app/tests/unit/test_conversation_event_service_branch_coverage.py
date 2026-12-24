@@ -371,6 +371,14 @@ def test_build_history_payload_backfills_file_tool_line_counts_from_args():
                             "args": {"file_path": "/a.txt", "new_content": "a\nb", "old_content": "a\nb\nc"},
                         },
                         {"id": "c3", "name": "file_read", "args": {"file_path": "/a.txt"}},
+                        {
+                            "id": "c4",
+                            "name": "file_write",
+                            "args": {
+                                "file_path": "/b.json",
+                                "content": [{"command": "add", "parent": "/body"}],
+                            },
+                        },
                     ],
                 },
                 ensure_ascii=False,
@@ -384,6 +392,7 @@ def test_build_history_payload_backfills_file_tool_line_counts_from_args():
     assert calls[0]["content_lines"] == 3 and calls[0]["removed_lines"] == 0
     assert calls[1]["content_lines"] == 2 and calls[1]["removed_lines"] == 3
     assert "content_lines" not in calls[2]
+    assert calls[3]["content_lines"] == 6 and calls[3]["removed_lines"] == 0
 
 
 def test_build_history_payload_tolerates_empty_rows():

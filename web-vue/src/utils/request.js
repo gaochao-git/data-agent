@@ -89,6 +89,8 @@ service.interceptors.response.use(
     const code = res.data.code || 200
     // 获取错误信息
     const msg = errorCode[code] || res.data.msg || errorCode['default']
+    // 调用方自行在页面内展示错误时传 suppressErrorMessage，避免再弹全局 toast。
+    const suppressErrorMessage = res.config?.suppressErrorMessage === true
 
     // 二进制数据则直接返回
     if (res.request.responseType === 'blob' || res.request.responseType === 'arraybuffer') {
@@ -119,14 +121,17 @@ service.interceptors.response.use(
       }
       return Promise.reject(new Error('无效的会话，或者会话已过期，请重新登录。'))
     } else if (code === 500) {
-      ElMessage({ message: msg, type: 'error' })
+      if (!suppressErrorMessage) ElMessage({ message: msg, type: 'error' })
       return Promise.reject(new Error(msg))
     } else if (code === 601) {
-      ElMessage({ message: msg, type: 'warning' })
+      if (!suppressErrorMessage) ElMessage({ message: msg, type: 'warning' })
       return Promise.reject(new Error(msg))
     } else if (code !== 200) {
-      ElNotification.error({ title: msg })
-      return Promise.reject(new Error('error'))
+      if (!suppressErrorMessage) ElNotification.error({ title: msg })
+      // 保持既有 message='error' 兼容；detail 供需要把原文展示在页面内的调用方读取。
+      const businessError = new Error('error')
+      businessError.detail = msg
+      return Promise.reject(businessError)
     } else {
       return Promise.resolve(res.data)
     }
@@ -143,7 +148,9 @@ service.interceptors.response.use(
       message = '系统接口' + message.substr(message.length - 3) + '异常'
     }
     error.message = message
-    ElMessage({ message: message, type: 'error', duration: 5 * 1000 })
+    if (!error.config?.suppressErrorMessage) {
+      ElMessage({ message: message, type: 'error', duration: 5 * 1000 })
+    }
     return Promise.reject(error)
   }
 )

@@ -34,6 +34,7 @@ from apps.agent_app.agent_core.streaming.tool_stream_progress import (
     _extract_streaming_progress_inputs,
     _format_sse,
     _format_tool_progress_event,
+    extract_tool_line_counts,
 )
 from utils.logger import get_logger
 from utils.tool_call_args import coerce_tool_call_args
@@ -640,6 +641,12 @@ class _ToolStreamState:
             msg_data["accumulated_args"] = self.authoritative_args.get(tool_call_id) or _parse_tool_args_buffer(
                 self.args_buffer.get(tool_call_id, ""), self.args_fallback.get(tool_call_id)
             )
+            # 流式阶段只能可靠识别字符串参数；JSON 对象/数组 content 在完成时用
+            # 完整参数按写盘口径重算，并随 tool_completed 覆盖前端的占位 0。
+            if isinstance(msg_data["accumulated_args"], dict):
+                line_counts = extract_tool_line_counts(str(msg_data["tool_name"] or ""), msg_data["accumulated_args"])
+                if line_counts is not None:
+                    msg_data["content_lines"], msg_data["removed_lines"] = line_counts
             self.args_buffer.pop(tool_call_id, None)
             self.args_fallback.pop(tool_call_id, None)
             # 完成事件里的参数就是前端当前看到的版本；保留它用于后续 values 快照

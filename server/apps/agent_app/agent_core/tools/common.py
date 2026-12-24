@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Any
 
-from utils.json_payload import normalize_json_like_payload  # noqa: F401  # re-export for existing tool/test imports
+from utils.json_payload import (  # noqa: F401  # re-export for existing tool/test imports
+    json_dumps,
+    normalize_json_like_payload,
+)
 
 MAX_READ_LIMIT = 500
 DEFAULT_READ_LIMIT = 200
@@ -47,10 +49,6 @@ def iter_files(base_dir: Path) -> list[Path]:
 
 def format_lines(lines: list[str], start_line: int) -> str:
     return "\n".join(f"{index:>6} {line}" for index, line in enumerate(lines, start=start_line))
-
-
-def json_dumps(payload: Any) -> str:
-    return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
 
 
 def tool_result_payload(tool_name: str, payload: Any) -> str:

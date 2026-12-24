@@ -289,7 +289,9 @@ const probeMcpTools = async (plugin: PluginInfo, server: PluginMcpServerInfo) =>
   } catch (err) {
     if (probePluginName.value !== pluginName || probeServerId.value !== serverId) return
     console.error('探测 MCP 工具失败:', err)
-    probeError.value = '连接 MCP server 失败，请检查地址、认证和网络'
+    const detail = (err as { detail?: unknown })?.detail
+    const message = typeof detail === 'string' && detail.trim() ? detail.trim() : err instanceof Error ? err.message.trim() : ''
+    probeError.value = message && message !== 'error' ? message : '连接 MCP server 失败，请检查地址、认证和网络'
   } finally {
     if (probePluginName.value === pluginName && probeServerId.value === serverId) {
       probeLoading.value = false

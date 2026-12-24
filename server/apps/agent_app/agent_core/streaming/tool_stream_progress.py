@@ -9,6 +9,8 @@ generation_speed 滑窗采样负责（原 stream_stats 参数字符上报已随�
 import time
 from typing import Any
 
+from utils.json_payload import json_dumps
+
 from .sse_protocol import SSE_EVENT_TOOL_PROGRESS
 from .sse_protocol import format_sse as _format_sse
 
@@ -76,10 +78,17 @@ def extract_tool_line_counts(tool_name: str, args: dict[str, Any]) -> tuple[int,
         return None
     added = args.get(fields["added_field"])
     removed = args.get(fields["removed_field"]) if fields.get("removed_field") else ""
-    return (
-        _count_text_lines(added if isinstance(added, str) else ""),
-        _count_text_lines(removed if isinstance(removed, str) else ""),
+    # file_write/file_edit 的参数允许传入 JSON 对象/数组，写入时会先按 json_dumps 展开；
+    # 行数必须按同一展开结果统计，不能把非字符串 content 当成空串（会显示 +0）。
+    added_text = added if isinstance(added, str) else json_dumps(added) if fields["added_field"] in args else ""
+    removed_text = (
+        removed
+        if isinstance(removed, str)
+        else json_dumps(removed)
+        if fields.get("removed_field") and fields["removed_field"] in args
+        else ""
     )
+    return (_count_text_lines(added_text), _count_text_lines(removed_text))
 
 
 def _format_tool_progress_event(
