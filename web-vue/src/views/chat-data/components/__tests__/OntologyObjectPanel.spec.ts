@@ -1,11 +1,16 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
   getAdminOntologies: vi.fn(),
   getAdminOntologyObjectTypes: vi.fn(),
   getAdminOntologyRelationTypes: vi.fn(),
+}))
+
+const relationFormMocks = vi.hoisted(() => ({
+  openCreate: vi.fn(),
+  openEdit: vi.fn(),
 }))
 
 vi.mock('../../api', async (importOriginal) => ({
@@ -57,6 +62,31 @@ const schemaGraphStub = {
   `,
 }
 
+const relationFormStub = defineComponent({
+  name: 'OntologyRelationForm',
+  props: {
+    object_types: { type: Array, default: () => [] },
+    inline: { type: Boolean, default: false },
+    visible: { type: Boolean, default: false },
+  },
+  emits: ['update:visible', 'saved'],
+  setup(_, { emit, expose }) {
+    expose({
+      openCreate: (fromObject: string, ontologyId: number | null) => {
+        relationFormMocks.openCreate(fromObject, ontologyId)
+        emit('update:visible', true)
+      },
+      openEdit: (row: unknown) => {
+        relationFormMocks.openEdit(row)
+        emit('update:visible', true)
+      },
+      openStatus: () => undefined,
+      remove: async () => undefined,
+    })
+    return () => h('div', { 'data-testid': 'relation-form-stub' })
+  },
+})
+
 const mountPanel = () =>
   shallowMount(OntologyObjectPanel, {
     global: {
@@ -78,6 +108,7 @@ const mountPanel = () =>
         'el-tooltip': true,
         'el-tree': treeStub,
         OntologySchemaGraph: schemaGraphStub,
+        OntologyRelationForm: relationFormStub,
       },
     },
   })
@@ -348,6 +379,103 @@ describe('OntologyObjectPanel 左树宽度', () => {
     await flushPromises()
     const tree = wrapper.getComponent({ name: 'ElTree' })
     expect(tree.props('autoExpandParent')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('新建对象类型与关系类型在右侧区域显示内联表单，不再打开弹窗', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      startObjectCreate: (ontologyId: number | null) => Promise<void>
+      startRelationCreate: (ontologyId: number | null) => Promise<void>
+      closeInlineForm: () => void
+      inlineFormMode: 'object' | 'relation' | null
+      objectInlineVisible: boolean
+      relationInlineVisible: boolean
+    }
+    const detailPane = wrapper.get('[data-testid="ontology-detail-pane"]')
+    const visibleDialogs = (name: string) =>
+      wrapper.findAllComponents({ name }).filter(form => form.props('inline') !== true && form.props('visible') === true)
+    const inlineForms = (name: string) =>
+      wrapper.findAllComponents({ name }).filter(form => form.props('inline') === true)
+
+    await vm.startObjectCreate(1)
+    await nextTick()
+    expect(vm.inlineFormMode).toBe('object')
+    expect(inlineForms('OntologyObjectForm')).toHaveLength(1)
+    expect(inlineForms('OntologyObjectForm')[0]?.props('visible')).toBe(true)
+    expect(visibleDialogs('OntologyObjectForm')).toHaveLength(0)
+    expect(detailPane.findAllComponents({ name: 'OntologyObjectForm' })).toHaveLength(1)
+
+    vm.objectInlineVisible = false
+    await nextTick()
+    expect(vm.inlineFormMode).toBeNull()
+
+    // 连续再次发起同一新建入口时，旧 visible watcher 不能清掉新表单状态。
+    await vm.startObjectCreate(1)
+    await vm.startObjectCreate(1)
+    await nextTick()
+    expect(vm.inlineFormMode).toBe('object')
+    expect(inlineForms('OntologyObjectForm')[0]?.props('visible')).toBe(true)
+    vm.closeInlineForm()
+    await nextTick()
+
+    await vm.startRelationCreate(1)
+    await nextTick()
+    expect(vm.inlineFormMode).toBe('relation')
+    expect(vm.relationInlineVisible).toBe(true)
+    expect(inlineForms('OntologyRelationForm')).toHaveLength(1)
+    expect(relationFormMocks.openCreate).toHaveBeenCalledWith('', 1)
+    expect(visibleDialogs('OntologyRelationForm')).toHaveLength(0)
+
+    vm.closeInlineForm()
+    await nextTick()
+    expect(vm.inlineFormMode).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('编辑对象类型与关系类型同样在右侧区域显示内联表单，不再打开弹窗', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      startObjectEdit: (objectTypeName: string, ontologyId: number | null) => Promise<void>
+      startRelationEdit: (row: unknown) => Promise<void>
+      closeInlineForm: () => void
+      inlineFormMode: 'object' | 'relation' | null
+      objectInlineVisible: boolean
+      relationInlineVisible: boolean
+    }
+    const visibleDialogs = (name: string) =>
+      wrapper.findAllComponents({ name }).filter(form => form.props('inline') !== true && form.props('visible') === true)
+    const inlineForms = (name: string) =>
+      wrapper.findAllComponents({ name }).filter(form => form.props('inline') === true)
+
+    await vm.startObjectEdit('Order', 1)
+    await nextTick()
+    expect(vm.inlineFormMode).toBe('object')
+    expect(vm.objectInlineVisible).toBe(true)
+    const objectForm = inlineForms('OntologyObjectForm')[0]
+    expect(objectForm?.props('objectTypeName')).toBe('Order')
+    expect(objectForm?.props('objectTypeOntologyId')).toBe(1)
+    expect(objectForm?.props('visible')).toBe(true)
+    expect(visibleDialogs('OntologyObjectForm')).toHaveLength(0)
+
+    vm.objectInlineVisible = false
+    await nextTick()
+    expect(vm.inlineFormMode).toBeNull()
+
+    const row = { relation_type_name: 'placed_by', ontology_id: 1 }
+    await vm.startRelationEdit(row)
+    await nextTick()
+    expect(vm.inlineFormMode).toBe('relation')
+    expect(vm.relationInlineVisible).toBe(true)
+    expect(relationFormMocks.openEdit).toHaveBeenCalledWith(row)
+    expect(inlineForms('OntologyRelationForm')).toHaveLength(1)
+    expect(visibleDialogs('OntologyRelationForm')).toHaveLength(0)
+
+    vm.closeInlineForm()
+    await nextTick()
+    expect(vm.inlineFormMode).toBeNull()
     wrapper.unmount()
   })
 })

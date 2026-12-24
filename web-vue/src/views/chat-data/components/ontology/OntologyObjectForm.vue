@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 本体对象类型创建/编辑弹窗：元数据 + 属性集 + 映射一次性整体提交（对齐后端 upsert 语义）。
+ * 本体对象类型创建/编辑表单（弹窗或右侧内联）：元数据 + 属性集 + 映射一次性整体提交（对齐后端 upsert 语义）。
  * 门禁交互：certified 冻结主键/标题键并禁删属性；映射/主键/标题键变更属破坏性，
  * 提交前弹显式确认（confirm_destructive=true）；deprecated 对象禁止编辑。
  */
@@ -21,6 +21,7 @@ import type {
   OntologyPropertyItem,
   TableInfo,
 } from '../../types'
+import OntologyFormSurface from './OntologyFormSurface.vue'
 import OntologyPropertyColumnMapper from './OntologyPropertyColumnMapper.vue'
 import OntologyPropertyEditor from './OntologyPropertyEditor.vue'
 import { ONTOLOGY_NAME_PATTERN } from './ontologyMeta'
@@ -36,6 +37,8 @@ const props = defineProps({
   defaultOntologyId: { type: Number as PropType<number | null>, default: null },
   // "数据源组ID::物理表" → 已绑定对象类型（一源一对象类型）
   occupiedSourceTables: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
+  // 为 true 时由右侧详情区承载（新建与编辑场景），不渲染弹窗
+  inline: { type: Boolean, default: false },
 })
 
 const emit = defineEmits<{ saved: [] }>()
@@ -469,11 +472,10 @@ const saveObject = async () => {
 </script>
 
 <template>
-  <el-dialog
+  <OntologyFormSurface
     v-model="visible"
+    :inline="inline"
     width="min(1080px, 96vw)"
-    :append-to-body="true"
-    :close-on-click-modal="false"
   >
     <template #header>
       <span class="text-base font-medium text-slate-800">
@@ -487,7 +489,10 @@ const saveObject = async () => {
       </span>
     </template>
 
-    <div v-loading="loading" class="flex max-h-[72vh] flex-col gap-4 overflow-y-auto pr-1">
+    <div
+      v-loading="loading"
+      :class="inline ? 'flex flex-col gap-4 pr-1' : 'flex max-h-[72vh] flex-col gap-4 overflow-y-auto pr-1'"
+    >
       <!-- 基本信息 -->
       <div class="grid grid-cols-2 gap-3">
         <div>
@@ -674,5 +679,5 @@ const saveObject = async () => {
       <el-button size="small" @click="visible = false">取消</el-button>
       <el-button type="primary" size="small" :loading="saving" @click="saveObject">保存</el-button>
     </template>
-  </el-dialog>
+  </OntologyFormSurface>
 </template>

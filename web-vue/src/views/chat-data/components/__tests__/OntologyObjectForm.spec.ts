@@ -45,6 +45,7 @@ const mountForm = async (
     defaultOntologyId?: number | null
     ontologies?: OntologyItem[]
     occupiedSourceTables?: Record<string, string>
+    inline?: boolean
   } = {},
 ) => {
   const wrapper = mount(OntologyObjectForm, {
@@ -55,6 +56,7 @@ const mountForm = async (
       defaultOntologyId: options.defaultOntologyId ?? null,
       ontologies: options.ontologies ?? [],
       occupiedSourceTables: options.occupiedSourceTables ?? {},
+      inline: options.inline ?? false,
     },
     global: {
       directives: { loading: {} },
@@ -293,5 +295,12 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
       .findAll('[data-testid="ontology-source-table"] option')
       .find((option) => option.text().includes('orders_group_1'))
     expect(sameOntologyTable?.attributes('disabled')).toBeDefined()
+  })
+
+  it('inline 模式下在右侧表单容器内渲染，不通过弹窗承载', async () => {
+    const wrapper = await mountForm('', { inline: true })
+
+    expect(wrapper.find('[data-testid="ontology-inline-form"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ontology-datasource-group"]').exists()).toBe(true)
   })
 })

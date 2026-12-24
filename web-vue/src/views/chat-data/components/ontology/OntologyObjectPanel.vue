@@ -2,13 +2,14 @@
 /**
  * 后台管理 · 本体对象类型面板（左树右详情）。
  * 左侧「本体（模块根）→ 本体 → 对象类型/关系类型 → 属性/映射」完全树形导航（对象类型子节点懒加载），
- * 右侧按选中节点类型渲染只读详情卡；全部写操作（新建/编辑/状态/删除）收敛到右键菜单。
+ * 右侧默认渲染选中节点详情；对象类型/关系类型的新建与编辑在右侧区域内联展开，避免遮挡左侧树。
+ * 状态迁移/删除仍从右键菜单发起。
  * 归属口径：属性/映射是对象自有物，挂对象下；关系是对象之间的边（双规范对齐 Palantir link type / Ossie
  * top-level relationships），挂本体下（两端同本体一条、跨本体两端各一条带「跨本体」标记），不放对象里。
  * 本体=纯语义容器，不绑数据源组；对象类型分别绑定数据源组内的物理表或 View；
  * 本体子节点为常驻「对象类型/关系类型」分组锚点。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TreeInstance } from 'element-plus'
 import {
@@ -650,6 +651,7 @@ const onNodeClick = (data: TreeRow) => {
   // 根/对象子树分组/本体分组/空态占位是导航容器或提示节点，点击不改变右侧详情；
   // 本体节点有独立详情卡，点击展示本体业务信息。
   if (data.kind === 'root' || data.kind === 'group' || data.kind === 'ontology-group' || data.kind === 'empty') return
+  closeInlineForm()
   closeOntologyGraph()
   selectedNode.value = data
   currentNodeKey.value = data.row_key
@@ -828,7 +830,7 @@ const relationGraph = computed<{ nodes: RelationGraphNode[]; edges: RelationGrap
 })
 
 const openGraphRelation = (node: RelationGraphNode) => {
-  if (!node.isCenter && node.relation) relationFormRef.value?.openEdit(node.relation)
+  if (!node.isCenter && node.relation) void startRelationEdit(node.relation)
 }
 
 const selectedObjectStatusMeta = computed(() => {
@@ -893,12 +895,15 @@ const reload = async () => {
 
 // ---------- 编辑与状态（对象详情卡操作） ----------
 
-const formVisible = ref(false)
-const formObjectName = ref('')
+const inlineObjectTypeName = ref('')
 // 编辑对象的所属本体：对象类型名只在本体内唯一，跨本体同名的详情/保存必须按本体定位
-const formObjectOntologyId = ref<number | null>(null)
-// 新建对象类型时的预选本体（树右键「新建对象类型」从本体节点发起）
-const formDefaultOntologyId = ref<number | null>(null)
+const inlineObjectOntologyId = ref<number | null>(null)
+// 右侧新建对象类型时的预选本体（树右键「新建对象类型」从本体节点发起）
+const objectCreateOntologyId = ref<number | null>(null)
+const objectInlineVisible = ref(false)
+const relationInlineVisible = ref(false)
+const relationInlineFormRef = ref<InstanceType<typeof OntologyRelationForm> | null>(null)
+const inlineFormMode = ref<'object' | 'relation' | null>(null)
 
 const statusDialogVisible = ref(false)
 // 一致性健康巡检弹窗开关（工具栏按钮触发）
@@ -916,14 +921,28 @@ const linkedPreviewData = ref<OntologyObjectInstance | null>(null)
 const linkedPreviewKey = ref('')
 const statusTarget = ref<OntologyObjectTypeItem | null>(null)
 
-const openCreate = (ontologyId: number | null = null) => {
-  formObjectName.value = ''
-  formObjectOntologyId.value = null
-  formDefaultOntologyId.value = ontologyId
-  formVisible.value = true
+const closeInlineForm = () => {
+  objectInlineVisible.value = false
+  relationInlineVisible.value = false
+  inlineFormMode.value = null
 }
 
-const openEdit = (objectTypeName: string, ontologyId: number | null = null) => {
+// 右侧区域打开对象新建/编辑表单；等表单组件挂载后再设 visible，让既有 visible watcher 触发数据加载。
+const startObjectCreate = async (ontologyId: number | null = null) => {
+  closeOntologyGraph()
+  closeInlineForm()
+  // 先让上一次内联表单的 visible watcher 在 mode=null 时完成，再切入新表单，
+  // 避免同一模式被重新打开时旧 watcher 把刚设置好的 inlineFormMode 清掉。
+  await nextTick()
+  objectCreateOntologyId.value = ontologyId
+  inlineObjectTypeName.value = ''
+  inlineObjectOntologyId.value = null
+  inlineFormMode.value = 'object'
+  await nextTick()
+  objectInlineVisible.value = true
+}
+
+const startObjectEdit = async (objectTypeName: string, ontologyId: number | null = null) => {
   // 同名对象可能分属不同本体：按 (名字, 本体) 定位，避免拿旧本体的同名对象做门禁判断
   const sameObject = (candidate: OntologyObjectTypeItem) =>
     candidate.object_type_name === objectTypeName && (candidate.ontology_id ?? null) === ontologyId
@@ -933,12 +952,44 @@ const openEdit = (objectTypeName: string, ontologyId: number | null = null) => {
     ElMessage.warning('已废弃对象类型为终态不可编辑；如需继续演进，请基于替代对象类型重建')
     return
   }
-  formObjectName.value = objectTypeName
-  formObjectOntologyId.value = ontologyId
-  formVisible.value = true
+  closeOntologyGraph()
+  closeInlineForm()
+  await nextTick()
+  objectCreateOntologyId.value = null
+  inlineObjectTypeName.value = objectTypeName
+  inlineObjectOntologyId.value = ontologyId
+  inlineFormMode.value = 'object'
+  await nextTick()
+  objectInlineVisible.value = true
 }
 
+const startRelationCreate = async (ontologyId: number | null = null) => {
+  closeOntologyGraph()
+  closeInlineForm()
+  await nextTick()
+  inlineFormMode.value = 'relation'
+  await nextTick()
+  relationInlineFormRef.value?.openCreate('', ontologyId)
+}
+
+const startRelationEdit = async (row: OntologyRelationTypeItem) => {
+  closeOntologyGraph()
+  closeInlineForm()
+  await nextTick()
+  inlineFormMode.value = 'relation'
+  await nextTick()
+  relationInlineFormRef.value?.openEdit(row)
+}
+
+watch(objectInlineVisible, value => {
+  if (!value && inlineFormMode.value === 'object') inlineFormMode.value = null
+})
+watch(relationInlineVisible, value => {
+  if (!value && inlineFormMode.value === 'relation') inlineFormMode.value = null
+})
+
 const openStatus = (objectTypeName: string, ontologyId: number | null = null) => {
+  closeInlineForm()
   const prefix = `object:${ontologyBucketKey(ontologyId)}:${objectTypeName}:`
   const key = Object.keys(detailStore.value).find(candidate => candidate.startsWith(prefix))
   const sameObject = (candidate: OntologyObjectTypeItem) =>
@@ -1001,11 +1052,13 @@ const ontologyFormVisible = ref(false)
 const ontologyFormName = ref('')
 
 const openOntologyCreate = () => {
+  closeInlineForm()
   ontologyFormName.value = ''
   ontologyFormVisible.value = true
 }
 
 const openOntologyEdit = (ontologyName: string) => {
+  closeInlineForm()
   ontologyFormName.value = ontologyName
   ontologyFormVisible.value = true
 }
@@ -1144,23 +1197,23 @@ const openCtxMenu = (event: MouseEvent, node: TreeRow | null) => {
         label: deprecated ? '编辑对象类型（已废弃不可编辑）' : '编辑对象类型',
         icon: 'fa-pen',
         disabled: deprecated,
-        handler: () => openEdit(node.object_type_name, node.ontology_id)
+        handler: () => { void startObjectEdit(node.object_type_name, node.ontology_id) }
       },
       { key: 'status-object', label: '状态迁移', icon: 'fa-arrow-right-arrow-left', handler: () => openStatus(node.object_type_name, node.ontology_id) },
       { key: 'delete-object', label: '删除对象类型', icon: 'fa-trash', danger: true, handler: () => removeObject(node.object_type_name, node.status, node.display_name, node.ontology_id) }
     )
   } else if (node && node.kind === 'ontology-group' && node.group === 'object_types') {
     // 本体的「对象类型」分组：新建对象类型（预选本本体；未归本体分组预选 null）
-    menuItems.push({ key: 'create-object', label: '新建对象类型', icon: 'fa-cube', handler: () => openCreate(node.ontology_id) })
+    menuItems.push({ key: 'create-object', label: '新建对象类型', icon: 'fa-cube', handler: () => { void startObjectCreate(node.ontology_id) } })
   } else if (node && node.kind === 'ontology-group' && node.group === 'relation_types') {
     // 本体的「关系类型」分组：新建关系类型（两端手选，关系类型是对象类型之间的，不再预选单一对象类型）
-    menuItems.push({ key: 'create-relation', label: '新建关系类型', icon: 'fa-plus', handler: () => relationFormRef.value?.openCreate('', node.ontology_id) })
+    menuItems.push({ key: 'create-relation', label: '新建关系类型', icon: 'fa-plus', handler: () => { void startRelationCreate(node.ontology_id) } })
   } else if (node && node.kind === 'relation') {
     // 关系条目节点：编辑 / 状态 / 删除
     menuItems.push(
-      { key: 'edit-relation', label: '编辑关系类型', icon: 'fa-pen', handler: () => relationFormRef.value?.openEdit(node.relation) },
-      { key: 'status-relation', label: '状态迁移', icon: 'fa-arrow-right-arrow-left', handler: () => relationFormRef.value?.openStatus(node.relation) },
-      { key: 'delete-relation', label: '删除关系类型', icon: 'fa-trash', danger: true, handler: () => relationFormRef.value?.remove(node.relation) }
+      { key: 'edit-relation', label: '编辑关系类型', icon: 'fa-pen', handler: () => { void startRelationEdit(node.relation) } },
+      { key: 'status-relation', label: '状态迁移', icon: 'fa-arrow-right-arrow-left', handler: () => { closeInlineForm(); relationFormRef.value?.openStatus(node.relation) } },
+      { key: 'delete-relation', label: '删除关系类型', icon: 'fa-trash', danger: true, handler: () => { closeInlineForm(); relationFormRef.value?.remove(node.relation) } }
     )
   } else if (!node) {
     // 树空白处（容器级右键 node=null）：等同于根节点层级。
@@ -1190,6 +1243,7 @@ const openOntologyConsistency = (node: TreeRow) => {
 
 const openOntologyGraph = (node: TreeRow) => {
   if (node.kind !== 'ontology' || node.ontology_id == null) return
+  closeInlineForm()
   schemaGraphOntologyId.value = node.ontology_id
   schemaGraphOntologyLabel.value = node.ontology_label
   if (window.innerWidth <= 640) treeCollapsed.value = true
@@ -1466,11 +1520,30 @@ const onRelationSaved = (objectTypeNames: string[]) => {
       <!-- 右：选中节点详情 -->
       <div
         class="min-h-0 min-w-0 flex-1"
-        :class="schemaGraphOntologyId != null ? 'overflow-hidden p-2' : 'overflow-y-auto px-5 py-3'"
+        :class="inlineFormMode !== null ? 'overflow-hidden' : schemaGraphOntologyId != null ? 'overflow-hidden p-2' : 'overflow-y-auto px-5 py-3'"
         data-testid="ontology-detail-pane"
       >
+        <OntologyObjectForm
+          v-if="inlineFormMode === 'object'"
+          v-model:visible="objectInlineVisible"
+          inline
+          :object-type-name="inlineObjectTypeName"
+          :object-type-ontology-id="inlineObjectOntologyId"
+          :ontologies="ontologies"
+          :default-ontology-id="objectCreateOntologyId"
+          :occupied-source-tables="occupiedSourceTables"
+          @saved="onSaved"
+        />
+        <OntologyRelationForm
+          v-else-if="inlineFormMode === 'relation'"
+          ref="relationInlineFormRef"
+          v-model:visible="relationInlineVisible"
+          inline
+          :object_types="allObjects"
+          @saved="onRelationSaved"
+        />
         <OntologySchemaGraph
-          v-if="schemaGraphOntologyId != null"
+          v-else-if="schemaGraphOntologyId != null"
           :ontology-id="schemaGraphOntologyId"
           :ontology-label="schemaGraphOntologyLabel"
           :graph-engine="ontologyGraphEngine"
@@ -1483,7 +1556,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           <div class="text-center text-xs text-slate-400">
             <i class="fa-solid fa-sitemap mb-2 block text-2xl text-slate-300"></i>
             在左侧选择本体、对象类型、属性、关系类型或动作类型查看详情
-            <div class="mt-1 text-[11px] text-slate-300">左侧树支持右键：本体新增本体，本体的对象类型/关系类型/动作类型分组可新建</div>
+            <div class="mt-1 text-[11px] text-slate-300">左侧树支持右键新建或编辑；对象类型与关系类型的表单会在右侧区域打开</div>
           </div>
         </div>
 
@@ -1788,17 +1861,6 @@ const onRelationSaved = (objectTypeNames: string[]) => {
       @imported="onModelingImported"
     />
 
-    <!-- 新建/编辑弹窗 -->
-    <OntologyObjectForm
-      v-model:visible="formVisible"
-      :object-type-name="formObjectName"
-      :object-type-ontology-id="formObjectOntologyId"
-      :ontologies="ontologies"
-      :default-ontology-id="formDefaultOntologyId"
-      :occupied-source-tables="occupiedSourceTables"
-      @saved="onSaved"
-    />
-
     <!-- 状态迁移弹窗：替代对象类型候选与关系类型上限都应以全量对象类型为准，不能被工具栏筛选截断 -->
     <OntologyStatusDialog v-model:visible="statusDialogVisible" :object="statusTarget" :object_types="allObjects" @saved="onSaved" />
 
@@ -1899,7 +1961,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
       :ontology-label="consistencyOntologyLabel"
     />
 
-    <!-- 关系新建/编辑/状态/删除（右键发起；端点候选/状态上限用全量对象） -->
+    <!-- 关系状态迁移/删除（右键发起；端点候选/状态上限用全量对象） -->
     <OntologyRelationForm ref="relationFormRef" :object_types="allObjects" @saved="onRelationSaved" />
 
     <!-- 树右键菜单（fixed 浮层，宿主页嵌入时必须 Teleport 防 transform 包含块错位） -->

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 本体关系新建/编辑弹窗 + 状态迁移弹窗 + 删除确认（写操作单一入口，无列表 UI）。
+ * 本体关系新建/编辑表单（弹窗或右侧内联） + 状态迁移弹窗 + 删除确认（写操作单一入口，无列表 UI）。
  * 从对象树右键发起：关系分组节点→新建（可预选起始对象），关系条目节点→编辑/状态/删除。
  * 关系状态 = 两侧对象状态的较低者（降级自动级联、升级手动迁移）；
  * 连接对象类型/关联列/基数变更属破坏性，提交前需显式确认。
@@ -14,6 +14,7 @@ import {
   upsertAdminOntologyRelationType
 } from '../../api'
 import type { OntologyObjectTypeItem, OntologyObjectTypeStatus, OntologyPropertyItem, OntologyRelationTypeItem } from '../../types'
+import OntologyFormSurface from './OntologyFormSurface.vue'
 import {
   defaultRelationStatusTarget,
   ONTOLOGY_NAME_PATTERN,
@@ -25,10 +26,13 @@ import {
 
 const props = defineProps({
   // 对象清单：端点候选 + 状态上限计算（父面板已加载，直接复用）
-  object_types: { type: Array as () => OntologyObjectTypeItem[], default: () => [] }
+  object_types: { type: Array as () => OntologyObjectTypeItem[], default: () => [] },
+  // 为 true 时由右侧详情区承载（新建与编辑场景），不渲染弹窗
+  inline: { type: Boolean, default: false }
 })
 
 const emit = defineEmits<{ saved: [objectTypeNames: string[]] }>()
+const visible = defineModel<boolean>('visible', { default: false })
 
 // ---------- 对象属性加载（关联列候选） ----------
 
@@ -56,7 +60,7 @@ const loadObjectProperties = async (objectTypeName: string) => {
 const propertiesOf = (objectTypeName: string): OntologyPropertyItem[] =>
   propertyCache.value.get(propertyCacheKey(objectTypeName)) || []
 
-// 保存后作废并重拉端点属性缓存：属性集可能刚被对象编辑弹窗改动过，
+// 保存后作废并重拉端点属性缓存：属性集可能刚被对象编辑表单改动过，
 // 缓存只增不减会让关联列候选长期陈旧（甚至引用已删除属性被后端拒绝）。
 const refreshObjectProperties = async (objectTypeName: string) => {
   if (!objectTypeName) return
@@ -71,9 +75,8 @@ const identifiersOf = (objectTypeName: string): string[] =>
     .map(p => p.property_name)
 
 
-// ---------- 新建/编辑弹窗 ----------
+// ---------- 新建/编辑表单 ----------
 
-const dialogVisible = ref(false)
 const saving = ref(false)
 const creating = ref(false)
 const editingName = ref('')
@@ -168,7 +171,7 @@ const openCreate = (prefillFromObject = '', ontologyId: number | null = null) =>
     formFromObject.value = prefillFromObject
     void loadObjectProperties(prefillFromObject)
   }
-  dialogVisible.value = true
+  visible.value = true
 }
 
 const openEdit = (row: OntologyRelationTypeItem) => {
@@ -192,7 +195,7 @@ const openEdit = (row: OntologyRelationTypeItem) => {
   // 预取两端对象属性供关联列回显
   void loadObjectProperties(formFromObject.value)
   void loadObjectProperties(formToObject.value)
-  dialogVisible.value = true
+  visible.value = true
 }
 
 // 端点对象变化：清空关联列选择并预取属性
@@ -284,7 +287,7 @@ const saveRelation = async () => {
     })
     if (res.status === 'success') {
       ElMessage.success('保存成功')
-      dialogVisible.value = false
+      visible.value = false
       // 端点属性集可能在本次编辑期间被改过：作废缓存并重拉，避免关联列候选陈旧
       void refreshObjectProperties(formFromObject.value)
       void refreshObjectProperties(formToObject.value)
@@ -400,14 +403,16 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
 </script>
 
 <template>
-  <!-- 新建/编辑弹窗 -->
-  <el-dialog v-model="dialogVisible" width="min(680px, 94vw)" :append-to-body="true" :close-on-click-modal="false">
+  <!-- 新建/编辑表单（右侧内联或弹窗） -->
+  <OntologyFormSurface v-model="visible" :inline="inline" width="min(680px, 94vw)">
     <template #header>
       <span class="text-base font-medium text-slate-800">
         {{ creating ? '新建关系类型' : `编辑关系类型：${editingName}` }}
       </span>
     </template>
-    <div class="flex max-h-[66vh] flex-col gap-3 overflow-y-auto pr-1">
+    <div
+      :class="inline ? 'flex flex-col gap-3 pr-1' : 'flex max-h-[66vh] flex-col gap-3 overflow-y-auto pr-1'"
+    >
       <div class="grid grid-cols-2 gap-3">
         <div>
           <div class="mb-1 text-xs text-slate-500">关系类型 API 名（创建后不可改）</div>
@@ -561,10 +566,10 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
       </div>
     </div>
     <template #footer>
-      <el-button size="small" @click="dialogVisible = false">取消</el-button>
+      <el-button size="small" @click="visible = false">取消</el-button>
       <el-button type="primary" size="small" :loading="saving" @click="saveRelation">保存</el-button>
     </template>
-  </el-dialog>
+  </OntologyFormSurface>
 
   <!-- 状态迁移弹窗 -->
   <el-dialog v-model="statusDialogVisible" width="min(520px, 94vw)" :append-to-body="true">
