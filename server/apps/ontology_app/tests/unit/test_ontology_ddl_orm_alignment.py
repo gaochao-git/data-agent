@@ -10,9 +10,10 @@ import asyncio
 import os
 import re
 from pathlib import Path
+from typing import cast
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import String, inspect
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -71,11 +72,11 @@ def _ddl_declared_columns(table: str, text_ddl: str) -> set[str]:
 
 
 _ONTOLOGY_TABLES = (
-    "chat_data_ontology",
-    "chat_data_ontology_object_type",
-    "chat_data_ontology_property",
-    "chat_data_ontology_relation_type",
-    "chat_data_ontology_source_binding",
+    "chat_data_onto",
+    "chat_data_onto_object_type",
+    "chat_data_onto_property",
+    "chat_data_onto_relation_type",
+    "chat_data_onto_source_binding",
 )
 
 
@@ -97,10 +98,10 @@ def test_ontology_ddl_columns_match_orm_exactly(db):
 def test_ontology_ddl_is_create_only():
     """新环境的本体表不能依赖历史 ALTER/RENAME/DROP。"""
     text_ddl = _ddl_text()
-    assert not re.search(r"ALTER TABLE `chat_data_ontology", text_ddl)
-    assert not re.search(r"RENAME TABLE[^;]*`chat_data_ontology", text_ddl, re.S)
-    assert not re.search(r"DROP TABLE[^;]*`chat_data_ontology", text_ddl, re.S)
-    assert not re.search(r"UPDATE\s+`chat_data_ontology", text_ddl)
+    assert not re.search(r"ALTER TABLE `chat_data_onto", text_ddl)
+    assert not re.search(r"RENAME TABLE[^;]*`chat_data_onto", text_ddl, re.S)
+    assert not re.search(r"DROP TABLE[^;]*`chat_data_onto", text_ddl, re.S)
+    assert not re.search(r"UPDATE\s+`chat_data_onto", text_ddl)
     for table in _ONTOLOGY_TABLES:
         assert text_ddl.count(f"CREATE TABLE `{table}`") == 1
 
@@ -115,3 +116,34 @@ def test_ontology_namespace_migration_is_reachable_from_release_runbook():
     assert "命名空间：对象/关系按本体唯一" in ontology_readme
     for token in ("uniq_ontology_object_type", "uniq_ontology_relation_type", "续跑", "跨本体"):
         assert token in ontology_readme, f"迁移小节缺 {token}"
+
+
+def test_ontology_tables_renamed_to_onto_prefix():
+    names = set(Base.metadata.tables)
+    assert {
+        "chat_data_onto",
+        "chat_data_onto_object_type",
+        "chat_data_onto_property",
+        "chat_data_onto_relation_type",
+        "chat_data_onto_source_binding",
+    } <= names
+    assert not any(name.startswith("chat_data_ontology") for name in names)
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [
+        ("chat_data_project", "project_description"),
+        ("chat_data_onto", "description_text"),
+        ("chat_data_onto_object_type", "description_text"),
+        ("chat_data_onto_property", "description_text"),
+        ("chat_data_onto_property", "enum_ref"),
+        ("chat_data_onto_relation_type", "description_text"),
+        ("chat_data_onto_relation_type", "from_verbalize"),
+        ("chat_data_onto_relation_type", "to_verbalize"),
+        ("chat_data_onto_source_binding", "physical_table"),
+        ("chat_data_subagent_event", "last_error"),
+    ],
+)
+def test_trimmed_text_columns_are_varchar_255(table: str, column: str):
+    assert cast(String, Base.metadata.tables[table].c[column].type).length == 255

@@ -544,11 +544,11 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
         </div>
         <div>
           <div class="mb-1 text-xs text-slate-500">起始侧自然语言模式</div>
-          <el-input v-model="formFromVerbalize" size="small" maxlength="512" placeholder='如 "{from} 归属于 {to}"' />
+          <el-input v-model="formFromVerbalize" size="small" maxlength="255" placeholder='如 "{from} 归属于 {to}"' />
         </div>
         <div>
           <div class="mb-1 text-xs text-slate-500">目标侧自然语言模式</div>
-          <el-input v-model="formToVerbalize" size="small" maxlength="512" placeholder='如 "{to} 拥有 {from}"' />
+          <el-input v-model="formToVerbalize" size="small" maxlength="255" placeholder='如 "{to} 拥有 {from}"' />
         </div>
       </div>
       <div v-if="relationSideNameHint" class="text-[11px] leading-5 text-amber-600">
@@ -557,7 +557,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
 
       <div>
         <div class="mb-1 text-xs text-slate-500">描述</div>
-        <el-input v-model="formDescription" size="small" maxlength="1024" placeholder="关系类型业务含义（可选）" />
+        <el-input v-model="formDescription" size="small" maxlength="255" placeholder="关系类型业务含义（可选）" />
       </div>
     </div>
     <template #footer>

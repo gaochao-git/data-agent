@@ -6,6 +6,13 @@
 
 ## 数据库变更
 
+### 本体表改名与文本列长度收敛（存量库必做）
+
+本版本将 5 张本体表从 `chat_data_ontology*` 统一改名为 `chat_data_onto*`，并将部分文本列收缩为
+`varchar(255)`。存量库须先完成改名与列长度迁移，再执行下一节本体命名空间迁移；迁移 SQL 与预检见
+`ontology_app/services/ontology/README.md` 的「表名与文本字段长度迁移（2026-12-24）」小节。
+新环境直接按下面的 `CREATE TABLE` 最新结构建表，不执行该迁移。
+
 ### 本体命名空间迁移（存量库必做）
 
 对象/关系类型改为在本体内唯一，存量库必须先完成结构迁移再发布本版本；迁移语句、预检与续跑说明见
@@ -159,7 +166,7 @@ CREATE TABLE `chat_data_project` (
   `project_id` varchar(64) NOT NULL DEFAULT '' COMMENT '项目稳定ID',
   `project_name` varchar(128) NOT NULL DEFAULT '' COMMENT '项目名称',
   `project_directory` varchar(128) NOT NULL DEFAULT '' COMMENT '用户上传的一级目录名（物理存储根与挂载名）',
-  `project_description` varchar(1000) NOT NULL DEFAULT '' COMMENT '项目说明',
+  `project_description` varchar(255) NOT NULL DEFAULT '' COMMENT '项目说明',
   `owner_user_id` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户ID',
   `owner_user_name` varchar(100) NOT NULL DEFAULT '' COMMENT '项目owner用户名',
   `plugin_names_json` text NOT NULL COMMENT '项目绑定的插件名JSON数组',
@@ -214,11 +221,11 @@ CREATE TABLE `chat_data_project_permission` (
 不执行任何本体历史升级语句。
 
 ```sql
-CREATE TABLE `chat_data_ontology` (
+CREATE TABLE `chat_data_onto` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `ontology_name` varchar(64) NOT NULL COMMENT '本体API名，仅字母数字下划线，全局唯一',
   `display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
-  `description_text` varchar(512) NOT NULL DEFAULT '' COMMENT '本体描述',
+  `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '本体描述',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -230,13 +237,13 @@ CREATE TABLE `chat_data_ontology` (
   UNIQUE KEY `uniq_ontology_name` (`ontology_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体表';
 
-CREATE TABLE `chat_data_ontology_object_type` (
+CREATE TABLE `chat_data_onto_object_type` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `object_type_name` varchar(128) NOT NULL COMMENT '对象类型API名，仅字母数字下划线，certified 后冻结',
   `display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
-  `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '对象类型描述',
+  `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '对象类型描述',
   `lifecycle_status` varchar(16) NOT NULL DEFAULT 'draft' COMMENT '生命周期: draft/experimental/certified/deprecated',
-  `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体',
+  `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_onto.id，逻辑关联无外键），NULL=未挂本体',
   `successor_object_type_name` varchar(128) NOT NULL DEFAULT '' COMMENT '替代对象类型API名，status=deprecated 时有效',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -250,14 +257,14 @@ CREATE TABLE `chat_data_ontology_object_type` (
   KEY `idx_object_type_status` (`lifecycle_status`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体对象类型表';
 
-CREATE TABLE `chat_data_ontology_property` (
+CREATE TABLE `chat_data_onto_property` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `object_type_id` bigint(20) NOT NULL COMMENT '所属本体对象类型ID（chat_data_ontology_object_type.id，逻辑关联无外键）',
+  `object_type_id` bigint(20) NOT NULL COMMENT '所属本体对象类型ID（chat_data_onto_object_type.id，逻辑关联无外键）',
   `property_name` varchar(128) NOT NULL COMMENT '属性API名，仅字母数字下划线，对象类型内唯一，certified 后禁删',
   `display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
-  `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '属性描述',
+  `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '属性描述',
   `value_type` varchar(32) NOT NULL DEFAULT 'String' COMMENT '值类型: String/Integer/Decimal/Boolean/Date/DateTime 或 enum',
-  `enum_ref` varchar(260) NOT NULL DEFAULT '' COMMENT '全局枚举引用，value_type=enum 时非空',
+  `enum_ref` varchar(255) NOT NULL DEFAULT '' COMMENT '全局枚举引用，value_type=enum 时非空',
   `render_hints_json` text COMMENT '渲染提示JSON文本',
   `derivation_json` text COMMENT '派生属性推导定义JSON文本（NULL=普通存储属性）',
   `is_identifier` smallint(6) NOT NULL DEFAULT '0' COMMENT '标识属性: 1-对象类型唯一主键（不支持联合主键）',
@@ -273,20 +280,20 @@ CREATE TABLE `chat_data_ontology_property` (
   UNIQUE KEY `uniq_object_type_property` (`object_type_id`, `property_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体属性表';
 
-CREATE TABLE `chat_data_ontology_relation_type` (
+CREATE TABLE `chat_data_onto_relation_type` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体',
+  `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_onto.id，逻辑关联无外键），NULL=未挂本体',
   `relation_type_name` varchar(128) NOT NULL COMMENT '关系类型API名，仅字母数字下划线，本体内唯一',
-  `from_object_type_id` bigint(20) NOT NULL COMMENT '起始对象类型ID（chat_data_ontology_object_type.id）',
-  `to_object_type_id` bigint(20) NOT NULL COMMENT '目标对象类型ID（chat_data_ontology_object_type.id）',
+  `from_object_type_id` bigint(20) NOT NULL COMMENT '起始对象类型ID（chat_data_onto_object_type.id）',
+  `to_object_type_id` bigint(20) NOT NULL COMMENT '目标对象类型ID（chat_data_onto_object_type.id）',
   `from_columns_json` text COMMENT '起始侧关联列JSON文本',
   `to_columns_json` text COMMENT '目标侧关联列JSON文本，必须引用对方标识属性',
   `multiplicity_type` varchar(16) NOT NULL DEFAULT 'many_to_one' COMMENT '基数: many_to_one/one_to_one',
   `from_display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '正向方向展示名',
   `to_display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '反向方向展示名',
-  `from_verbalize` varchar(512) NOT NULL DEFAULT '' COMMENT '正向自然语言模式串',
-  `to_verbalize` varchar(512) NOT NULL DEFAULT '' COMMENT '反向自然语言模式串',
-  `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '关系类型描述',
+  `from_verbalize` varchar(255) NOT NULL DEFAULT '' COMMENT '正向自然语言模式串',
+  `to_verbalize` varchar(255) NOT NULL DEFAULT '' COMMENT '反向自然语言模式串',
+  `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '关系类型描述',
   `lifecycle_status` varchar(16) NOT NULL DEFAULT 'draft' COMMENT '生命周期随对象类型级联',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -302,12 +309,12 @@ CREATE TABLE `chat_data_ontology_relation_type` (
   KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体关系类型表';
 
-CREATE TABLE `chat_data_ontology_source_binding` (
+CREATE TABLE `chat_data_onto_source_binding` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID',
   `ontology_id` bigint(20) DEFAULT NULL COMMENT '归属本体ID（一源一对象的唯一性只在本体内生效）',
   `datasource_group_id` varchar(128) NOT NULL COMMENT '数据源组ID',
-  `physical_table` varchar(256) NOT NULL COMMENT '物理表或View名',
+  `physical_table` varchar(255) NOT NULL COMMENT '物理表或View名',
   `source_kind` varchar(16) NOT NULL DEFAULT 'table' COMMENT '来源类型: table/view',
   `column_mappings_json` text NOT NULL COMMENT '对象属性到物理列映射JSON',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识',
@@ -377,7 +384,7 @@ CREATE TABLE `chat_data_subagent_event` (
   `record_meta` text COMMENT '事件附加元数据JSON',
   `delivery_status` varchar(16) NOT NULL DEFAULT 'pending' COMMENT '投递状态: pending/delivered/failed/cancelled',
   `delivery_attempts` int NOT NULL DEFAULT '0' COMMENT '投递尝试次数',
-  `last_error` varchar(500) NOT NULL DEFAULT '' COMMENT '最近一次投递错误',
+  `last_error` varchar(255) NOT NULL DEFAULT '' COMMENT '最近一次投递错误',
   `delivered_time` datetime DEFAULT NULL COMMENT '投递成功时间',
   `delete_flag` tinyint NOT NULL DEFAULT '0' COMMENT '删除标识: 0-未删除, 1-已删除',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

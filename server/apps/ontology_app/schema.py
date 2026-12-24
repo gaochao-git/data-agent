@@ -41,7 +41,7 @@ class OntologyUpsertRequest(BaseModel):
     """本体创建/编辑请求（本体名由路径参数携带；纯语义容器不绑数据源组）"""
 
     display_name: str = Field(default="", max_length=128, description="展示名，缺省用本体名")
-    description: str = Field(default="", max_length=512, description="本体描述")
+    description: str = Field(default="", max_length=255, description="本体描述")
     allow_overwrite: bool = Field(default=False, description="编辑既有活跃本体时为 True")
 
 
@@ -91,7 +91,7 @@ class OntologyPropertyItem(BaseModel):
 
     property_name: str = Field(..., min_length=1, max_length=128, description="属性API名，对象类型内唯一")
     display_name: str = Field(default="", max_length=128, description="展示名")
-    description: str = Field(default="", max_length=1024, description="属性描述")
+    description: str = Field(default="", max_length=255, description="属性描述")
     value_type: Literal["String", "Integer", "Decimal", "Boolean", "Date", "DateTime", "enum"] = Field(
         default="String",
         description=(
@@ -101,7 +101,7 @@ class OntologyPropertyItem(BaseModel):
     )
     enum_ref: str = Field(
         default="",
-        max_length=260,
+        max_length=255,
         description=('兼容字段。物化时 enum 以物理列数据字典为准；仅历史数据可保留 "enum_name" 或 "domain:enum_name"'),
     )
     render_hints: dict[str, bool] = Field(
@@ -194,7 +194,7 @@ class OntologyObjectTypeUpsertRequest(BaseModel):
     """本体对象类型创建/编辑请求（object_type_name 由路径参数携带；状态走独立接口）"""
 
     display_name: str = Field(..., min_length=1, max_length=128, description="展示名")
-    description: str = Field(default="", max_length=1024, description="对象类型描述")
+    description: str = Field(default="", max_length=255, description="对象类型描述")
     ontology_id: int | None = Field(default=None, description="本体ID（纯导航归属），缺省=未挂本体")
     properties: list[OntologyPropertyItem] = Field(..., min_length=1, description="属性集（整体提交）")
     allow_overwrite: bool = Field(default=False, description="编辑既有活跃对象类型时为 True")
@@ -241,9 +241,9 @@ class OntologyRelationTypeUpsertRequest(BaseModel):
     to_columns: list[str] = Field(..., min_length=1, description="目标侧关联列（必须引用对方标识属性）")
     from_display_name: str = Field(default="", max_length=128, description="正向方向展示名")
     to_display_name: str = Field(default="", max_length=128, description="反向方向展示名")
-    from_verbalize: str = Field(default="", max_length=512, description='正向自然语言模式串，如 "{from} 归属于 {to}"')
-    to_verbalize: str = Field(default="", max_length=512, description="反向自然语言模式串")
-    description: str = Field(default="", max_length=1024, description="关系类型描述")
+    from_verbalize: str = Field(default="", max_length=255, description='正向自然语言模式串，如 "{from} 归属于 {to}"')
+    to_verbalize: str = Field(default="", max_length=255, description="反向自然语言模式串")
+    description: str = Field(default="", max_length=255, description="关系类型描述")
     allow_overwrite: bool = Field(default=False, description="编辑既有关系类型时为 True")
     confirm_destructive: bool = Field(default=False, description="破坏性变更（连接对象类型/关联列/基数变更）显式确认")
 
@@ -252,7 +252,7 @@ class OntologySourceBindingRequest(BaseModel):
     """对象类型数据源绑定请求；对象属性直接映射物理列。"""
 
     datasource_group_id: str = Field(..., min_length=1, max_length=128, description="数据源组 ID")
-    physical_table: str = Field(..., min_length=1, max_length=256, description="物理表或 View 名")
+    physical_table: str = Field(..., min_length=1, max_length=255, description="物理表或 View 名")
     source_kind: Literal["table", "view"] = Field(..., description="来源类型")
     column_mappings: dict[str, str] = Field(default_factory=dict, description="{对象属性API名: 物理列名}")
 

@@ -204,7 +204,7 @@ defineExpose({ openCreate, openEdit })
           <el-input
             v-model="form.description"
             size="small"
-            maxlength="1000"
+            maxlength="255"
             show-word-limit
             placeholder="说明项目目标、使用范围和数据边界"
           />

@@ -563,12 +563,12 @@ CREATE TABLE `chat_data_agent_eval_run` (
 """
 
 MYSQL_CHAT_DATA_ONTOLOGY_SOURCE_BINDING_TABLE = """
-CREATE TABLE `chat_data_ontology_source_binding` (
+CREATE TABLE `chat_data_onto_source_binding` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `object_type_id` bigint(20) NOT NULL COMMENT '对象类型ID',
   `ontology_id` bigint(20) DEFAULT NULL COMMENT '归属本体ID（一源一对象的唯一性只在本体内生效）',
   `datasource_group_id` varchar(128) NOT NULL COMMENT '数据源组ID',
-  `physical_table` varchar(256) NOT NULL COMMENT '物理表或View名',
+  `physical_table` varchar(255) NOT NULL COMMENT '物理表或View名',
   `source_kind` varchar(16) NOT NULL DEFAULT 'table' COMMENT '来源类型:table/view',
   `column_mappings_json` text NOT NULL COMMENT '对象属性到物理列映射JSON',
   `delete_flag` smallint(6) NOT NULL DEFAULT '0' COMMENT '删除标识',
@@ -587,14 +587,14 @@ CREATE TABLE `chat_data_ontology_source_binding` (
 
 
 MYSQL_CHAT_DATA_ONTOLOGY_PROPERTY_TABLE = """
-CREATE TABLE `chat_data_ontology_property` (
+CREATE TABLE `chat_data_onto_property` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `object_type_id` bigint NOT NULL COMMENT '所属本体对象类型ID（逻辑关联无外键）',
   `property_name` varchar(128) NOT NULL COMMENT '属性API名，对象类型内唯一',
   `display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
-  `description_text` varchar(1024) NOT NULL DEFAULT '' COMMENT '属性描述',
+  `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '属性描述',
   `value_type` varchar(32) NOT NULL DEFAULT 'String' COMMENT '值类型: String/Integer/Decimal/Boolean/Date/DateTime 或 enum',
-  `enum_ref` varchar(260) NOT NULL DEFAULT '' COMMENT '全局枚举引用，value_type=enum 时非空',
+  `enum_ref` varchar(255) NOT NULL DEFAULT '' COMMENT '全局枚举引用，value_type=enum 时非空',
   `render_hints_json` text COMMENT '渲染提示JSON文本',
   `derivation_json` text COMMENT '派生属性推导定义JSON文本（NULL=普通存储属性）',
   `is_identifier` tinyint NOT NULL DEFAULT '0' COMMENT '标识属性',
@@ -613,7 +613,7 @@ CREATE TABLE `chat_data_ontology_property` (
 
 # 存量库迁移：应用账号无 DDL 权限，由 DBA 执行（与 next_version.md 同步维护）。
 MYSQL_CHAT_DATA_ONTOLOGY_PROPERTY_DERIVATION_MIGRATION = """
-ALTER TABLE `chat_data_ontology_property`
+ALTER TABLE `chat_data_onto_property`
   ADD COLUMN `derivation_json` text NULL COMMENT '派生属性推导定义JSON文本（NULL=普通存储属性）' AFTER `render_hints_json`;
 """
 

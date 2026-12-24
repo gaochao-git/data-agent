@@ -62,7 +62,7 @@ class ChatDataProject(Base):
     project_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
     # 用户上传的一级目录名：同时作为物理存储根和智能体挂载名，未删除项目内唯一。
     project_directory: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    project_description: Mapped[str] = mapped_column(String(1000), nullable=False, default="", server_default="")
+    project_description: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     owner_user_id: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
     owner_user_name: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
     plugin_names_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
@@ -246,7 +246,7 @@ class ChatDataSubagentEvent(Base):
         String(16), nullable=False, default="pending", server_default="pending"
     )
     delivery_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    last_error: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
+    last_error: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     delivered_time: Mapped[datetime | None] = mapped_column(DateTime)
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
@@ -1307,12 +1307,12 @@ class ChatDataOntology(Base):
     删除为软删，挂有对象类型时禁删。2026-10-20 由「领域」更名并解耦组绑定。
     """
 
-    __tablename__ = "chat_data_ontology"
+    __tablename__ = "chat_data_onto"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     ontology_name: Mapped[str] = mapped_column(String(64), nullable=False)
     display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    description_text: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     update_time: Mapped[datetime] = mapped_column(
@@ -1329,18 +1329,18 @@ class ChatDataOntology(Base):
 class ChatDataOntologyObjectType(Base):
     """本体对象类型表：对象类型/属性/关系类型三等实体之一（属性一等实体见 Property 表）。
 
-    物理来源绑定独立成 chat_data_ontology_source_binding（对齐 ossie 概念层/映射层分离，
+    物理来源绑定独立成 chat_data_onto_source_binding（对齐 ossie 概念层/映射层分离，
     「一源一对象类型」由绑定表唯一索引约束），本表只存概念层元数据。主键=标识属性
     （is_identifier）组合，标题键=is_title 属性，均由属性表表达，本表不冗余存储。
     ontology_id 指向本体实体（纯导航归属），NULL=未挂本体。
     """
 
-    __tablename__ = "chat_data_ontology_object_type"
+    __tablename__ = "chat_data_onto_object_type"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     object_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
     display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", server_default="draft")
     ontology_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
     successor_object_type_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
@@ -1369,15 +1369,15 @@ class ChatDataOntologyProperty(Base):
     语义层，dataset 绑定的口径即属性自身元数据，防双记账。
     """
 
-    __tablename__ = "chat_data_ontology_property"
+    __tablename__ = "chat_data_onto_property"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     property_name: Mapped[str] = mapped_column(String(128), nullable=False)
     display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     value_type: Mapped[str] = mapped_column(String(32), nullable=False, default="String", server_default="String")
-    enum_ref: Mapped[str] = mapped_column(String(260), nullable=False, default="", server_default="")
+    enum_ref: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     render_hints_json: Mapped[str | None] = mapped_column(Text)
     # 派生属性推导定义（JSON 文本，NULL=普通存储属性）。对齐 Palantir derived property：
     # 查询时计算、不落存储；结构 {kind: aggregate|select, relation_type_name, operator?, target_property?}。
@@ -1405,7 +1405,7 @@ class ChatDataOntologyRelationType(Base):
     列必须引用对方标识属性。lifecycle_status 随对象类型级联：对象类型降级自动同步，升级手动确认。
     """
 
-    __tablename__ = "chat_data_ontology_relation_type"
+    __tablename__ = "chat_data_onto_relation_type"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     ontology_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
@@ -1419,9 +1419,9 @@ class ChatDataOntologyRelationType(Base):
     )
     from_display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
     to_display_name: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    from_verbalize: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
-    to_verbalize: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")
-    description_text: Mapped[str] = mapped_column(String(1024), nullable=False, default="", server_default="")
+    from_verbalize: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    to_verbalize: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    description_text: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     lifecycle_status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", server_default="draft")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
     create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
@@ -1449,14 +1449,14 @@ class ChatDataOntologySourceBinding(Base):
     物理表；服务层另按 ontology_id 过滤做占用校验，给出可读冲突原因。
     """
 
-    __tablename__ = "chat_data_ontology_source_binding"
+    __tablename__ = "chat_data_onto_source_binding"
 
     id: Mapped[int] = mapped_column(AutoIncrementId, primary_key=True, autoincrement=True)
     object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     # 归属本体冗余列：一源一对象类型的唯一性只在本体内成立，跨本体可复用同一张物理表
     ontology_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
     datasource_group_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    physical_table: Mapped[str] = mapped_column(String(256), nullable=False)
+    physical_table: Mapped[str] = mapped_column(String(255), nullable=False)
     source_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="table", server_default="table")
     column_mappings_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
     delete_flag: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")

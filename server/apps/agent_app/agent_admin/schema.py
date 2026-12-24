@@ -130,7 +130,7 @@ class ProjectCreateRequest(ProjectConfigPayload):
     """
 
     project_name: str = Field(..., min_length=1, max_length=128)
-    description: str = Field(default="", max_length=1000)
+    description: str = Field(default="", max_length=255)
     bindings: dict[str, str] = Field(
         default_factory=dict,
         description=(

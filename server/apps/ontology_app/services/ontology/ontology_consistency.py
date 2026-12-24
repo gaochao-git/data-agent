@@ -1,7 +1,7 @@
 """本体物理来源一致性巡检（纯函数，不触库）。
 
 本体对象直接绑定数据源组内的物理表或 View。巡检只比较本体目录与
-``chat_data_ontology_source_binding`` 携带的物理元数据，不再依赖语义模型维度。
+``chat_data_onto_source_binding`` 携带的物理元数据，不再依赖语义模型维度。
 """
 
 from __future__ import annotations

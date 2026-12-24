@@ -7,10 +7,10 @@
 
 ## 职责与边界
 
-- **本体**（`chat_data_ontology`）：本体实体（对位 Palantir 一个 ontology），纯语义容器**不绑数据源组**，对齐 Palantir「本体不绑存储」；删除为软删，挂有活跃对象类型时拒绝。2026-10-20 由「领域」更名而来（原 `chat_data_ontology_domain`），同日解耦组绑定（`group_id` 列废弃）。
-- **对象类型**（`chat_data_ontology_object_type`）：业务实体类型，API 名在本体内唯一、创建后不可改（跨本体允许同名，2026-12-12 起）；状态机 `draft → experimental → certified`，`deprecated` 为终态（附原因/期限/替代对象类型，不可逆）。软删同名重建视为新建：复活时状态重置为 `draft` 并清空废弃三元数据。
-- **属性**（`chat_data_ontology_property`）：一等实体。主键 = `is_identifier` 属性组合（业务主键，禁自增行号），标题键 = `is_title` 属性；值类型为内建 6 种或 `enum`。枚举值、单位、存储格式不在本体维护第二份，物化时从映射物理列的数据字典继承；历史 `enum_ref` 仅兼容读取。
-- **关系类型**（`chat_data_ontology_relation_type`）：基数仅 `many_to_one`/`one_to_one`（多对多走 junction 对象类型）；目标侧关联列必须引用对方标识属性（FK→PK 红线）；状态随对象类型级联（降级自动、升级手动）。
+- **本体**（`chat_data_onto`）：本体实体（对位 Palantir 一个 ontology），纯语义容器**不绑数据源组**，对齐 Palantir「本体不绑存储」；删除为软删，挂有活跃对象类型时拒绝。2026-10-20 由「领域」更名而来（原 `chat_data_ontology_domain`），同日解耦组绑定（`group_id` 列废弃）。
+- **对象类型**（`chat_data_onto_object_type`）：业务实体类型，API 名在本体内唯一、创建后不可改（跨本体允许同名，2026-12-12 起）；状态机 `draft → experimental → certified`，`deprecated` 为终态（附原因/期限/替代对象类型，不可逆）。软删同名重建视为新建：复活时状态重置为 `draft` 并清空废弃三元数据。
+- **属性**（`chat_data_onto_property`）：一等实体。主键 = `is_identifier` 属性组合（业务主键，禁自增行号），标题键 = `is_title` 属性；值类型为内建 6 种或 `enum`。枚举值、单位、存储格式不在本体维护第二份，物化时从映射物理列的数据字典继承；历史 `enum_ref` 仅兼容读取。
+- **关系类型**（`chat_data_onto_relation_type`）：基数仅 `many_to_one`/`one_to_one`（多对多走 junction 对象类型）；目标侧关联列必须引用对方标识属性（FK→PK 红线）；状态随对象类型级联（降级自动、升级手动）。
 
 ## 数据源绑定（物理表/View，2026-11-30）
 
@@ -130,7 +130,7 @@ Agent -> plugins/ontology-query 技能
 
 ### 表达式派生属性
 
-定义存 `chat_data_ontology_property.derivation_json`，查询时计算、只读、不落存储：
+定义存 `chat_data_onto_property.derivation_json`，查询时计算、只读、不落存储：
 
 ```json
 {
@@ -329,14 +329,14 @@ GROUP BY TABLE_NAME, INDEX_NAME;
 
 -- 跨本体关系：回填只按 from 侧归属，两端不同本体会被静默归到起点侧，需先人工确认
 SELECT r.id, r.relation_type_name, o1.ontology_id AS from_ontology_id, o2.ontology_id AS to_ontology_id
-FROM `chat_data_ontology_relation_type` r
-JOIN `chat_data_ontology_object_type` o1 ON o1.id = r.from_object_type_id
-JOIN `chat_data_ontology_object_type` o2 ON o2.id = r.to_object_type_id
+FROM `chat_data_onto_relation_type` r
+JOIN `chat_data_onto_object_type` o1 ON o1.id = r.from_object_type_id
+JOIN `chat_data_onto_object_type` o2 ON o2.id = r.to_object_type_id
 WHERE r.delete_flag = 0 AND o1.ontology_id <> o2.ontology_id;
 
 -- 回填后是否出现同本体重名关系（有结果先改名，再加唯一键）
 SELECT ontology_id, relation_type_name, COUNT(*) AS cnt
-FROM `chat_data_ontology_relation_type`
+FROM `chat_data_onto_relation_type`
 WHERE delete_flag = 0
 GROUP BY ontology_id, relation_type_name HAVING cnt > 1;
 ```
@@ -345,33 +345,33 @@ GROUP BY ontology_id, relation_type_name HAVING cnt > 1;
 
 ```sql
 -- 1) 对象表：旧唯一索引存在时才 DROP（见预检第一条），再单独加新唯一键
-ALTER TABLE `chat_data_ontology_object_type`
+ALTER TABLE `chat_data_onto_object_type`
   DROP INDEX `uniq_object_type_name`;
 
-ALTER TABLE `chat_data_ontology_object_type`
+ALTER TABLE `chat_data_onto_object_type`
   ADD UNIQUE KEY `uniq_ontology_object_type` (`ontology_id`, `object_type_name`);
 
 -- 2) 关系表加归属列（列已存在则跳过本步）
-ALTER TABLE `chat_data_ontology_relation_type`
-  ADD COLUMN `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_ontology.id，逻辑关联无外键），NULL=未挂本体' AFTER `id`;
+ALTER TABLE `chat_data_onto_relation_type`
+  ADD COLUMN `ontology_id` bigint(20) DEFAULT NULL COMMENT '所属本体ID（chat_data_onto.id，逻辑关联无外键），NULL=未挂本体' AFTER `id`;
 
 -- 3) 回填（可重复执行）
-UPDATE `chat_data_ontology_relation_type` r
-  JOIN `chat_data_ontology_object_type` o ON o.id = r.from_object_type_id
+UPDATE `chat_data_onto_relation_type` r
+  JOIN `chat_data_onto_object_type` o ON o.id = r.from_object_type_id
   SET r.ontology_id = o.ontology_id;
 
 -- 4) 关系表换唯一键并补二级索引
-ALTER TABLE `chat_data_ontology_relation_type`
+ALTER TABLE `chat_data_onto_relation_type`
   DROP INDEX `uniq_relation_type_name`;
 
-ALTER TABLE `chat_data_ontology_relation_type`
+ALTER TABLE `chat_data_onto_relation_type`
   ADD UNIQUE KEY `uniq_ontology_relation_type` (`ontology_id`, `relation_type_name`),
   ADD KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`);
 ```
 
 续跑：任一步报错时先重跑预检确认当前状态，只从未完成的那一步继续，不要整段重跑。
 历史上部分环境存在 `idx_object_type_ontology_id`，新结构不再需要：若预检显示它仍在，单独执行
-`ALTER TABLE chat_data_ontology_object_type DROP INDEX idx_object_type_ontology_id;`，不要与唯一键变更合并在同一条 ALTER。
+`ALTER TABLE chat_data_onto_object_type DROP INDEX idx_object_type_ontology_id;`，不要与唯一键变更合并在同一条 ALTER。
 
 迁移完成后校验：对象/关系表的唯一键都应为 `(ontology_id, name)`，旧索引 `uniq_object_type_name` /
 `uniq_relation_type_name` 已不存在；`ontology_id` 为 NULL 的存量对象/关系仍由业务层按名字唯一，
@@ -382,25 +382,82 @@ ALTER TABLE `chat_data_ontology_relation_type`
 ```sql
 -- 预检：回填后是否出现同本体同表的多条活跃绑定（有结果先解绑再继续）
 SELECT o.ontology_id, b.datasource_group_id, b.physical_table, b.delete_flag, COUNT(*) AS cnt
-FROM `chat_data_ontology_source_binding` b
-JOIN `chat_data_ontology_object_type` o ON o.id = b.object_type_id
+FROM `chat_data_onto_source_binding` b
+JOIN `chat_data_onto_object_type` o ON o.id = b.object_type_id
 GROUP BY o.ontology_id, b.datasource_group_id, b.physical_table, b.delete_flag
 HAVING cnt > 1;
 
 -- 1) 绑定表补本体归属列
-ALTER TABLE `chat_data_ontology_source_binding`
+ALTER TABLE `chat_data_onto_source_binding`
   ADD COLUMN `ontology_id` bigint(20) DEFAULT NULL COMMENT '归属本体ID（一源一对象的唯一性只在本体内生效）' AFTER `object_type_id`;
 
 -- 2) 回填历史绑定的本体归属（可重复执行）
-UPDATE `chat_data_ontology_source_binding` b
-JOIN `chat_data_ontology_object_type` o ON o.id = b.object_type_id
+UPDATE `chat_data_onto_source_binding` b
+JOIN `chat_data_onto_object_type` o ON o.id = b.object_type_id
 SET b.ontology_id = o.ontology_id
 WHERE b.ontology_id IS NULL;
 
 -- 3) 唯一键加本体维度：DROP 与 ADD 必须在同一条 ALTER，避免中间态没有唯一键
-ALTER TABLE `chat_data_ontology_source_binding`
+ALTER TABLE `chat_data_onto_source_binding`
   DROP INDEX `uniq_source_binding_table`,
   ADD UNIQUE KEY `uniq_source_binding_table` (`ontology_id`, `datasource_group_id`, `physical_table`, `delete_flag`);
 ```
 
 注意：MySQL 唯一键不约束 `NULL`，未挂本体（`ontology_id IS NULL`）的绑定互斥仍由业务层按 `ontology_id IS NULL` 校验。
+
+## 表名与文本字段长度迁移（2026-12-24）
+
+本版本把 5 张本体表统一由 `chat_data_ontology*` 改名为 `chat_data_onto*`，并把指定的文本列收缩为
+`varchar(255)`。存量库先执行表改名，再执行上一节「命名空间：对象/关系按本体唯一」的迁移（SQL 已按新表名书写）。
+
+```sql
+RENAME TABLE
+  `chat_data_ontology` TO `chat_data_onto`,
+  `chat_data_ontology_object_type` TO `chat_data_onto_object_type`,
+  `chat_data_ontology_property` TO `chat_data_onto_property`,
+  `chat_data_ontology_relation_type` TO `chat_data_onto_relation_type`,
+  `chat_data_ontology_source_binding` TO `chat_data_onto_source_binding`;
+```
+
+该 `RENAME TABLE` 只执行一次；若表名已经是 `chat_data_onto*` 说明已执行，直接跳到下面的长度预检，不要重复改名。
+
+执行长度变更前先确认存量值不超过 255（严格模式下超长会直接导致 ALTER 失败），有结果先按业务确认清理：
+
+```sql
+SELECT 'chat_data_project.project_description' AS field, COUNT(*) AS cnt FROM `chat_data_project` WHERE CHAR_LENGTH(project_description) > 255
+UNION ALL SELECT 'chat_data_onto.description_text', COUNT(*) FROM `chat_data_onto` WHERE CHAR_LENGTH(description_text) > 255
+UNION ALL SELECT 'chat_data_onto_object_type.description_text', COUNT(*) FROM `chat_data_onto_object_type` WHERE CHAR_LENGTH(description_text) > 255
+UNION ALL SELECT 'chat_data_onto_property.description_text', COUNT(*) FROM `chat_data_onto_property` WHERE CHAR_LENGTH(description_text) > 255
+UNION ALL SELECT 'chat_data_onto_relation_type.description_text', COUNT(*) FROM `chat_data_onto_relation_type` WHERE CHAR_LENGTH(description_text) > 255
+UNION ALL SELECT 'chat_data_onto_property.enum_ref', COUNT(*) FROM `chat_data_onto_property` WHERE CHAR_LENGTH(enum_ref) > 255
+UNION ALL SELECT 'chat_data_onto_relation_type.from_verbalize', COUNT(*) FROM `chat_data_onto_relation_type` WHERE CHAR_LENGTH(from_verbalize) > 255
+UNION ALL SELECT 'chat_data_onto_relation_type.to_verbalize', COUNT(*) FROM `chat_data_onto_relation_type` WHERE CHAR_LENGTH(to_verbalize) > 255
+UNION ALL SELECT 'chat_data_onto_source_binding.physical_table', COUNT(*) FROM `chat_data_onto_source_binding` WHERE CHAR_LENGTH(physical_table) > 255
+UNION ALL SELECT 'chat_data_subagent_event.last_error', COUNT(*) FROM `chat_data_subagent_event` WHERE CHAR_LENGTH(last_error) > 255;
+```
+
+```sql
+ALTER TABLE `chat_data_project`
+  MODIFY COLUMN `project_description` varchar(255) NOT NULL DEFAULT '' COMMENT '项目说明';
+
+ALTER TABLE `chat_data_onto`
+  MODIFY COLUMN `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '本体描述';
+
+ALTER TABLE `chat_data_onto_object_type`
+  MODIFY COLUMN `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '对象类型描述';
+
+ALTER TABLE `chat_data_onto_property`
+  MODIFY COLUMN `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '属性描述',
+  MODIFY COLUMN `enum_ref` varchar(255) NOT NULL DEFAULT '' COMMENT '全局枚举引用，value_type=enum 时非空';
+
+ALTER TABLE `chat_data_onto_relation_type`
+  MODIFY COLUMN `from_verbalize` varchar(255) NOT NULL DEFAULT '' COMMENT '正向自然语言模式串',
+  MODIFY COLUMN `to_verbalize` varchar(255) NOT NULL DEFAULT '' COMMENT '反向自然语言模式串',
+  MODIFY COLUMN `description_text` varchar(255) NOT NULL DEFAULT '' COMMENT '关系类型描述';
+
+ALTER TABLE `chat_data_onto_source_binding`
+  MODIFY COLUMN `physical_table` varchar(255) NOT NULL COMMENT '物理表或View名';
+
+ALTER TABLE `chat_data_subagent_event`
+  MODIFY COLUMN `last_error` varchar(255) NOT NULL DEFAULT '' COMMENT '最近一次投递错误';
+```

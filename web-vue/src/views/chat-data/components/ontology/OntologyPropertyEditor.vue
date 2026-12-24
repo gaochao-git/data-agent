@@ -309,7 +309,7 @@ watch(showDerivedForm, value => {
         </el-tooltip>
         <span v-else class="text-[11px] text-slate-400">-</span>
       </div>
-      <el-input v-model="row.description" size="small" placeholder="属性描述（可选）" class="min-w-0 flex-1" />
+      <el-input v-model="row.description" size="small" maxlength="255" placeholder="属性描述（可选）" class="min-w-0 flex-1" />
       <div class="w-8 shrink-0 text-right">
         <el-button
           link

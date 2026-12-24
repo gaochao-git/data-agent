@@ -127,7 +127,7 @@ const saveOntology = async () => {
           v-model="formDescription"
           type="textarea"
           :rows="3"
-          maxlength="512"
+          maxlength="255"
           show-word-limit
           placeholder="本体业务含义（进入 agent 上下文）"
         />

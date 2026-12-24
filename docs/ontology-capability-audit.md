@@ -16,7 +16,7 @@
 
 | 能力 | 当前实现 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 本体容器 | `chat_data_ontology` | ✅ | 纯语义容器，不绑数据源组 |
+| 本体容器 | `chat_data_onto` | ✅ | 纯语义容器，不绑数据源组 |
 | 对象类型 | 状态机 draft/experimental/certified/deprecated、归属、软删 | ✅ | certified 冻结与降级确认已实现 |
 | 属性 | 一等实体、主键/标题键、enum、render_hints | ✅ | 单标识属性 MVP |
 | 派生属性 | `expression` 行内标量；旧 `aggregate/select` 只读兼容 | ✅ 已收敛 | 新关系聚合改走 `object_dsl.aggregate.metrics[].relation_type_name`；复杂口径走 Metric |

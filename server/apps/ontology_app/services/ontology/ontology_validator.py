@@ -30,7 +30,7 @@ ALLOWED_VALUE_TYPES = (*BUILTIN_VALUE_TYPES, VALUE_TYPE_ENUM)
 NON_IDENTIFIER_VALUE_TYPES = ("Decimal",)
 
 OBJECT_STATUSES = ("draft", "experimental", "certified", "deprecated")
-ONTOLOGY_NAME_MAX_LENGTH = 64  # 落库列 chat_data_ontology.ontology_name = varchar(64)
+ONTOLOGY_NAME_MAX_LENGTH = 64  # 落库列 chat_data_onto.ontology_name = varchar(64)
 RELATION_MULTIPLICITIES = ("many_to_one", "one_to_one")
 RENDER_HINT_KEYS = ("searchable", "sortable", "low_cardinality")
 # 派生属性只做当前对象行内标量计算；aggregate/select 仅保留历史数据读取兼容。
@@ -70,8 +70,8 @@ def validate_object_type_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not display_name or len(display_name) > 128:
         raise _invalid("对象类型展示名必填且不超过 128 字符")
     description = _normalized_text(payload.get("description"))
-    if len(description) > 1024:
-        raise _invalid("对象类型描述不超过 1024 字符")
+    if len(description) > 255:
+        raise _invalid("对象类型描述不超过 255 字符")
     ontology_id = payload.get("ontology_id")
     if ontology_id is not None and not isinstance(ontology_id, int):
         raise _invalid("本体ID必须为整数或空")
@@ -91,8 +91,8 @@ def validate_ontology_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if len(display_name) > 128:
         raise _invalid("本体展示名不超过 128 字符")
     description = _normalized_text(payload.get("description"))
-    if len(description) > 512:
-        raise _invalid("本体描述不超过 512 字符")
+    if len(description) > 255:
+        raise _invalid("本体描述不超过 255 字符")
     return {
         "display_name": display_name,
         "description": description,
@@ -397,9 +397,9 @@ def validate_relation_payload(payload: dict[str, Any]) -> dict[str, Any]:
     for key, label, limit in (
         ("from_display_name", "正向展示名", 128),
         ("to_display_name", "反向展示名", 128),
-        ("from_verbalize", "正向关系类型模式串", 512),
-        ("to_verbalize", "反向关系类型模式串", 512),
-        ("description", "关系类型描述", 1024),
+        ("from_verbalize", "正向关系类型模式串", 255),
+        ("to_verbalize", "反向关系类型模式串", 255),
+        ("description", "关系类型描述", 255),
     ):
         value = _normalized_text(payload.get(key))
         if len(value) > limit:

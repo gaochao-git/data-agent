@@ -2097,7 +2097,7 @@
           "description": {
             "default": "",
             "description": "对象类型描述",
-            "maxLength": 1024,
+            "maxLength": 255,
             "title": "Description",
             "type": "string"
           },
@@ -2235,7 +2235,7 @@
           "description": {
             "default": "",
             "description": "属性描述",
-            "maxLength": 1024,
+            "maxLength": 255,
             "title": "Description",
             "type": "string"
           },
@@ -2249,7 +2249,7 @@
           "enum_ref": {
             "default": "",
             "description": "兼容字段。物化时 enum 以物理列数据字典为准；仅历史数据可保留 \"enum_name\" 或 \"domain:enum_name\"",
-            "maxLength": 260,
+            "maxLength": 255,
             "title": "Enum Ref",
             "type": "string"
           },
@@ -2340,7 +2340,7 @@
           "description": {
             "default": "",
             "description": "关系类型描述",
-            "maxLength": 1024,
+            "maxLength": 255,
             "title": "Description",
             "type": "string"
           },
@@ -2370,7 +2370,7 @@
           "from_verbalize": {
             "default": "",
             "description": "正向自然语言模式串，如 \"{from} 归属于 {to}\"",
-            "maxLength": 512,
+            "maxLength": 255,
             "title": "From Verbalize",
             "type": "string"
           },
@@ -2422,7 +2422,7 @@
           "to_verbalize": {
             "default": "",
             "description": "反向自然语言模式串",
-            "maxLength": 512,
+            "maxLength": 255,
             "title": "To Verbalize",
             "type": "string"
           }
@@ -2456,7 +2456,7 @@
           },
           "physical_table": {
             "description": "物理表或 View 名",
-            "maxLength": 256,
+            "maxLength": 255,
             "minLength": 1,
             "title": "Physical Table",
             "type": "string"
@@ -2491,7 +2491,7 @@
           "description": {
             "default": "",
             "description": "本体描述",
-            "maxLength": 512,
+            "maxLength": 255,
             "title": "Description",
             "type": "string"
           },
@@ -2992,7 +2992,7 @@
           },
           "description": {
             "default": "",
-            "maxLength": 1000,
+            "maxLength": 255,
             "title": "Description",
             "type": "string"
           },
@@ -3205,7 +3205,7 @@
           },
           "description": {
             "default": "",
-            "maxLength": 1000,
+            "maxLength": 255,
             "title": "Description",
             "type": "string"
           },

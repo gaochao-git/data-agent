@@ -70,7 +70,7 @@ class ImportOntology(StrictModel):
 
     ontology_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
-    description: str = Field(default="", max_length=512)
+    description: str = Field(default="", max_length=255)
 
     @field_validator("ontology_name")
     @classmethod
@@ -96,7 +96,7 @@ class ImportProperty(StrictModel):
 
     property_name: str
     display_name: str = Field(default="", max_length=128)
-    description: str = Field(default="", max_length=1024)
+    description: str = Field(default="", max_length=255)
     value_type: Literal["String", "Integer", "Decimal", "Boolean", "Date", "DateTime", "enum"] = "String"
     enum_ref: str | None = Field(default=None, max_length=128)
     derivation: ImportExpressionDerivation | None = None
@@ -141,7 +141,7 @@ class ImportObject(StrictModel):
 
     object_type_name: str
     display_name: str = Field(..., min_length=1, max_length=128)
-    description: str = Field(default="", max_length=1024)
+    description: str = Field(default="", max_length=255)
     # 主键唯一：只允许一个标识属性，不支持联合主键（在 validator 中给出中文提示）
     identifier_properties: list[str] = Field(..., min_length=1, max_length=20)
     title_property: str | None = Field(default=None, max_length=128)
@@ -252,9 +252,9 @@ class ImportRelation(StrictModel):
     to_columns: list[str] = Field(..., min_length=1, max_length=20)
     from_display_name: str = Field(default="", max_length=128)
     to_display_name: str = Field(default="", max_length=128)
-    from_verbalize: str = Field(default="", max_length=512)
-    to_verbalize: str = Field(default="", max_length=512)
-    description: str = Field(default="", max_length=1024)
+    from_verbalize: str = Field(default="", max_length=255)
+    to_verbalize: str = Field(default="", max_length=255)
+    description: str = Field(default="", max_length=255)
 
     @model_validator(mode="before")
     @classmethod

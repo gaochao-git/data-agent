@@ -533,7 +533,7 @@ const saveObject = async () => {
           <el-input
             v-model="formDescription"
             size="small"
-            maxlength="1024"
+            maxlength="255"
             placeholder="对象类型业务含义（进入 agent 上下文）"
           />
         </div>

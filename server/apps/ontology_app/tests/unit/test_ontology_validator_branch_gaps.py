@@ -101,8 +101,8 @@ def test_validate_object_type_payload_defaults_and_normalizes():
 def test_validate_ontology_payload_rejects_overlong_fields():
     with pytest.raises(OntologyInvalidError, match="展示名不超过 128"):
         validator.validate_ontology_payload({"display_name": "x" * 129})
-    with pytest.raises(OntologyInvalidError, match="描述不超过 512"):
-        validator.validate_ontology_payload({"description": "x" * 513})
+    with pytest.raises(OntologyInvalidError, match="描述不超过 255"):
+        validator.validate_ontology_payload({"description": "x" * 256})
     assert validator.validate_ontology_payload({"display_name": " 电商 "}) == {
         "display_name": "电商",
         "description": "",
@@ -367,9 +367,9 @@ def test_validate_relation_payload_rejects_overlong_text_fields():
     for key, limit in (
         ("from_display_name", 128),
         ("to_display_name", 128),
-        ("from_verbalize", 512),
-        ("to_verbalize", 512),
-        ("description", 1024),
+        ("from_verbalize", 255),
+        ("to_verbalize", 255),
+        ("description", 255),
     ):
         with pytest.raises(OntologyInvalidError, match=f"不超过 {limit}"):
             validator.validate_relation_payload({"from_columns": ["a"], "to_columns": ["b"], key: "x" * (limit + 1)})

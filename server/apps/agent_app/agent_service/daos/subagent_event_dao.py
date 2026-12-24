@@ -157,7 +157,7 @@ class SubagentEventDao:
             return
         attempts = int(row.delivery_attempts or 0) + 1
         row.delivery_attempts = attempts
-        row.last_error = (error or "")[:500]
+        row.last_error = (error or "")[:255]
         row.delivery_status = DELIVERY_FAILED if attempts >= max_attempts else DELIVERY_PENDING
         row.update_time = now
 
