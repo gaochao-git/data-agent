@@ -3,7 +3,7 @@
  * 后台管理 · 通用智能体项目。
  * 左侧展示全部项目与快捷操作，右侧维护项目文件、插件和成员。
  */
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Delete, Download, EditPen, MoreFilled, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectEditorDialog from './ProjectEditorDialog.vue'
@@ -570,10 +570,19 @@ const deleteCurrentProject = async () => {
   if (!project.value) return
   try {
     await ElMessageBox.confirm(
-      `确定删除项目“${project.value.project_name}”？项目文件会一并删除。`,
+      h('div', { class: 'leading-6' }, [
+        h('p', { class: 'm-0 font-medium' }, `确定删除项目“${project.value.project_name}”？`),
+        h('ul', { class: 'mt-2 mb-0 list-disc pl-5 text-sm' }, [
+          h('li', '项目信息、成员授权和项目文件会一起删除，项目插件绑定随之失效。'),
+          h('li', '已安装的插件、数据源和业务数据不受影响。'),
+          h('li', '历史会话会保留；引用该项目的定时任务触发时会跳过，不执行。'),
+        ]),
+      ]),
       '删除项目',
       {
         type: 'warning',
+        customClass: 'chatdata-message-box chatdata-message-box-wide',
+        modalClass: 'chatdata-message-box-overlay',
         confirmButtonText: '删除',
         cancelButtonText: '取消',
         confirmButtonClass: 'el-button--danger'
