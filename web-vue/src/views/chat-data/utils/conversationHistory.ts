@@ -14,6 +14,17 @@ const getDatasourceGroupLabel = (datasourceName: string): string => (
   RESERVED_GROUP_LABELS.has(datasourceName) ? `${datasourceName}（数据源）` : datasourceName
 )
 
+const markContextAvailability = (
+  conversation: ConversationItem,
+  datasourceNameMap: Map<string, string>,
+): ConversationItem => {
+  const contextId = String(conversation.datasource_id || conversation.project_id || '').trim()
+  return {
+    ...conversation,
+    context_unavailable: Boolean(contextId) && !datasourceNameMap.has(contextId),
+  }
+}
+
 const sortConversations = (
   conversations: ConversationItem[],
   sortBy: ConversationSortBy = 'updated',
@@ -37,17 +48,22 @@ export const buildConversationGroups = (
 ): ConversationGroupView[] => {
   const sorted = sortConversations(conversations, sortBy)
   if (sorted.length === 0) return []
+  const datasourceNameMap = new Map(datasources.map(datasource => [datasource.id, datasource.group_name]))
   if (viewMode === 'flat') {
-    return [{ key: FLAT_GROUP_KEY, label: '', items: sorted }]
+    return [{
+      key: FLAT_GROUP_KEY,
+      label: '',
+      items: sorted.map(conversation => markContextAvailability(conversation, datasourceNameMap)),
+    }]
   }
 
-  const datasourceNameMap = new Map(datasources.map(datasource => [datasource.id, datasource.group_name]))
   const regularGroups = new Map<string, ConversationGroupView>()
   const pinnedItems: ConversationItem[] = []
 
   for (const conversation of sorted) {
+    const conversationItem = markContextAvailability(conversation, datasourceNameMap)
     if (conversation.is_favorited) {
-      pinnedItems.push(conversation)
+      pinnedItems.push(conversationItem)
       continue
     }
 
@@ -57,7 +73,7 @@ export const buildConversationGroups = (
     const key = resolvedDatasourceId ? `datasource:${resolvedDatasourceId}` : UNCLASSIFIED_GROUP_KEY
     const label = resolvedDatasourceId && datasourceName ? getDatasourceGroupLabel(datasourceName) : '普通对话'
     const group = regularGroups.get(key) || { key, label, items: [] }
-    group.items.push(conversation)
+    group.items.push(conversationItem)
     regularGroups.set(key, group)
   }
 
@@ -98,7 +114,9 @@ export const buildConversationGroupViews = (
     return {
       key: group.key,
       label,
-      items: sortConversations(group.conversations, sortBy),
+      items: sortConversations(group.conversations, sortBy).map(conversation => (
+        markContextAvailability(conversation, datasourceNameMap)
+      )),
       page: group.page,
       has_more: group.has_more,
       next_cursor: group.next_cursor,
@@ -119,7 +137,7 @@ export const buildConversationGroupViews = (
   const ordinaryItems = sortConversations(
     ordinarySourceGroups.flatMap(group => group.conversations),
     sortBy,
-  )
+  ).map(conversation => markContextAvailability(conversation, datasourceNameMap))
   const ordinarySource = groups.find(group => group.key === UNCLASSIFIED_GROUP_KEY)
   const ordinary = ordinaryItems.length > 0 || ordinarySource
     ? [{

@@ -789,6 +789,14 @@ onUnmounted(() => {
                       >
                         <i :class="conv.run_status === 'active' || conv.run_status === 'pending' ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-circle'" class="text-[9px]"></i>
                       </span>
+                      <span
+                        v-if="conv.context_unavailable"
+                        data-testid="conversation-context-unavailable"
+                        title="关联的项目或数据源已不可用（可能权限失效或被删除）"
+                        class="flex shrink-0 items-center"
+                      >
+                        <i class="fa-solid fa-circle-exclamation text-[11px] text-red-500"></i>
+                      </span>
                       <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm leading-relaxed">{{ conv.title }}</span>
                       <!-- 右侧固定角色区：静止态显示时间（或待确认徽标），行内操作与宽度无关、永远保留—— -->
                       <!-- 任意宽度：相对时间（“1分钟前”，约 40px，80px 角色区装得下）；≥380px：完整时间（19 字符）。 -->

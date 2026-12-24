@@ -49,6 +49,9 @@ describe('conversationHistory', () => {
       ['datasource:ds_other', '其他模块数据源', ['other-module']],
       ['system:unclassified', '普通对话', ['unavailable-a', 'unavailable-b']],
     ])
+    const unavailable = groups.find(group => group.key === 'system:unclassified')
+    expect(unavailable?.items.map(item => item.context_unavailable)).toEqual([true, true])
+    expect(groups.find(group => group.key === 'datasource:ds_other')?.items[0]?.context_unavailable).toBe(false)
   })
 
   it('uses project id as the group identity when the conversation is project-bound', () => {
@@ -111,6 +114,18 @@ describe('conversationHistory', () => {
       ['datasource:known', '有效项目', ['known']],
       ['system:unclassified', '普通对话', ['a', 'b', 'ordinary']],
     ])
+    const flags = Object.fromEntries(groups.flatMap(group => group.items).map(item => [item.id, item.context_unavailable]))
+    expect(flags).toMatchObject({ known: false, a: true, b: true, ordinary: false })
+  })
+
+  it('marks unavailable context ids in flat mode without marking normal conversations', () => {
+    const groups = buildConversationGroups([
+      conversation('known', 'ds_a'),
+      conversation('gone', 'deleted_ds'),
+      conversation('ordinary', ''),
+    ], [{ id: 'ds_a', group_name: '业务数据' }], 'flat')
+    const flags = Object.fromEntries((groups[0]?.items ?? []).map(item => [item.id, item.context_unavailable]))
+    expect(flags).toEqual({ known: false, gone: true, ordinary: false })
   })
 
   it('only requests another page from an explicit scroll-near-bottom check', () => {

@@ -231,6 +231,8 @@ export interface ConversationItem {
   last_finished_at?: string | null
   /** 前端根据 last_finished_at 与本地已读时间计算，不来自后端。 */
   has_unread_completion?: boolean
+  /** 前端标记：关联的项目/数据源已不在当前可用列表（权限失效、项目或数据源被删等）。 */
+  context_unavailable?: boolean
 }
 
 export interface ConversationGroupPage {

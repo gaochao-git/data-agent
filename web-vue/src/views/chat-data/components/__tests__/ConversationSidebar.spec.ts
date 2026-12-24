@@ -194,6 +194,18 @@ describe('ConversationSidebar conversation row role zone', () => {
     expect(dots[0]!.find('i.fa-circle').classes()).toContain('text-emerald-500')
   })
 
+  it('shows a red exclamation mark for conversations whose project or datasource is unavailable', () => {
+    const wrapper = mountSidebar([
+      { id: 'conv-unavailable', title: '项目已失权', create_time: '2026-08-14 10:00:00', context_unavailable: true },
+      { id: 'conv-available', title: '正常会话', create_time: '2026-08-14 10:00:00', context_unavailable: false },
+    ])
+
+    const marks = wrapper.findAll('[data-testid="conversation-context-unavailable"]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.attributes('title')).toContain('项目或数据源已不可用')
+    expect(marks[0]!.find('i.fa-circle-exclamation').classes()).toContain('text-red-500')
+  })
+
   it('stacks time and buttons in one fixed-width zone so the hover swap causes no layout shift', () => {
     const wrapper = mountSidebar([{ id: 'conv-role', title: '角色区会话', create_time: '2026-08-14 10:00:00' }])
 
