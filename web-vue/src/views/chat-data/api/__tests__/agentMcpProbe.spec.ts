@@ -14,10 +14,10 @@ describe('probeAdminPluginMcpServerTools', () => {
   })
 
   it('探测失败由弹窗展示详情，请求关闭全局错误提示', async () => {
-    await probeAdminPluginMcpServerTools('ontology-modeling', 'ontology')
+    await probeAdminPluginMcpServerTools('ontology-query', 'ontology')
 
     expect(requestMock).toHaveBeenCalledWith({
-      url: '/agents/api/chatdata/admin/plugins/ontology-modeling/mcp-servers/ontology/tools',
+      url: '/agents/api/chatdata/admin/plugins/ontology-query/mcp-servers/ontology/tools',
       method: 'get',
       suppressErrorMessage: true
     })

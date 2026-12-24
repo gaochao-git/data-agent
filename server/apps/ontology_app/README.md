@@ -27,7 +27,7 @@ ontology_app/
 │   ├── sql_run/                         # 本地只读 SQL 执行运行时（副本）
 │   ├── runtime_config.py                # 运行时环境变量读取
 │   └── setting_service.py               # 本地后台配置变量读取（副本）
-├── mcp/                                 # /mcp/ontology、/mcp/ontology-modeling
+├── mcp/                                 # /mcp/ontology
 └── tests/                               # 本体单元测试与 API 契约测试
 ```
 

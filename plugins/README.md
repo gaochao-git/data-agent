@@ -9,8 +9,7 @@ plugins/<plugin-name>/
     └── SKILL.md             # 技能入口（可带 references/ 子文档）
 ```
 
-当前仓库只保留 `ontology-query`（本体查询）、`ontology-modeling`（本体建模 YAML bundle）与
-`fault-analysis`（MCP 接入示例）。
+当前仓库只保留 `ontology-query`（本体查询）与 `fault-analysis`（MCP 接入示例）。
 语义查询与看板生成已改为**项目绑定型内置能力**（`semantic_query_tool` + `semantic-query` 技能），
 不再以插件形态分发，见 `server/apps/chat_data_app/services/project_capabilities/README.md`。
 

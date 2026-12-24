@@ -154,9 +154,8 @@ mcp_servers/
 
 - 本机系统代理会劫持 localhost 请求（表现为 502）：联调本目录 server 时在自己的
   `.env` 设置 `NO_PROXY=127.0.0.1,localhost`。
-- 本体查询与本体建模校验 MCP 已由 ChatData 主进程内置
-  （`server/apps/ontology_app/mcp/`，端点 `/mcp/ontology`、
-  `/mcp/ontology-modeling`），不再属于本目录；语义查询与看板已改为内置工具
+- 本体查询 MCP 已由 ChatData 主进程内置
+  （`server/apps/ontology_app/mcp/`，端点 `/mcp/ontology`），不再属于本目录；语义查询与看板已改为内置工具
   `semantic_query_tool`，不再是 MCP。
 - fault-analysis 的 DB/SSH server 也必须配置 JWT 公钥验签；JWT audience 固定取
   各自 server 的 `id`。

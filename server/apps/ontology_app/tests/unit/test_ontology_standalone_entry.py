@@ -35,7 +35,6 @@ for module_name in (
 paths = {getattr(route, "path", "") for route in entry.app.routes}
 assert "/api/chatdata/admin/meta/ontology/ontologies" in paths
 assert "/mcp/ontology" in paths
-assert "/mcp/ontology-modeling" in paths
 print("ontology standalone import ok")
 """
 

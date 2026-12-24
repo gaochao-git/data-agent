@@ -153,7 +153,7 @@ MCP server 只做协议适配和可信上下文转发，编译与执行仍统一
 
 历史上承载这两类能力的插件 `semantic-query` / `dashboard-builder` 已下线，其遗留的
 `/mcp/semantic`、`/mcp/dashboard` 端点和 `mcp_semantic_*` / `mcp_dashboard_*` 工具已一并删除；
-主进程只保留 `/mcp/ontology`（`ontology-query` 插件）与 `/mcp/ontology-modeling`（本体建模插件）。
+主进程只保留 `/mcp/ontology`（`ontology-query` 插件）。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。
@@ -550,7 +550,6 @@ model → tools → model，直到模型不再发起工具调用后结束。
 | `file_read` | 读取受控会话文件，或读取运行时技能快照中的 `SKILL.md` 与其声明资源 |
 | `semantic_query_tool` | 项目绑定型内置查询能力：执行对象清单、DSL 校验/执行、看板批量校验 |
 | Ontology MCP `mcp_ontology_*` | 本体查询工具组，由 `ontology-query` 插件声明 |
-| Ontology Modeling MCP `mcp_ontology_modeling_validate_bundle` | 建模包契约校验，由 `ontology-modeling` 插件声明 |
 
 ### 智能问数上下文边界
 

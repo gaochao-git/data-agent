@@ -1,9 +1,8 @@
 """把 MCP server 挂到主 FastAPI 进程。
 
-两个 server 共用主 API 端口，通过路径区分：
+本体查询 MCP 复用主 API 端口，通过路径访问：
 
 - ``/mcp/ontology``
-- ``/mcp/ontology-modeling``
 
 MCP 2026-07-28 协议本身是无状态的；``MCP_STATELESS_HTTP`` 只影响 SDK 对旧协议
 客户端的兼容路径。本项目客户端与 server 同为 2.x，默认开启无状态模式，便于多进程
@@ -24,7 +23,6 @@ from .tools import build_server
 
 MCP_MOUNTS = {
     "ontology": "/mcp/ontology",
-    "ontology-modeling": "/mcp/ontology-modeling",
 }
 
 
@@ -53,7 +51,7 @@ MCP_APPS = _build_apps(MCP_SERVERS)
 
 @asynccontextmanager
 async def mcp_lifespan() -> AsyncIterator[None]:
-    """启动两个 MCP server 的会话管理器，并校验验签配置。"""
+    """启动 MCP server 的会话管理器，并校验验签配置。"""
     validate_auth_configuration()
     async with AsyncExitStack() as stack:
         for server in MCP_SERVERS.values():

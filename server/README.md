@@ -73,7 +73,7 @@ cd server
 PORT=5002 gunicorn apps.ontology_app.main:app -c gunicorn.conf.py
 ```
 
-独立入口只包含本体 API 与 `/mcp/ontology`、`/mcp/ontology-modeling`；
+独立入口只包含本体 API 与 `/mcp/ontology`；
 数据源后台管理接口、查询历史/收藏等管理能力仍在第二阶段迁移。
 
 ## 生产运行
