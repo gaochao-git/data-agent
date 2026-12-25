@@ -10,6 +10,7 @@ export type ConversationSortBy = 'updated' | 'created'
 export const PINNED_GROUP_KEY = 'system:pinned'
 export const FLAT_GROUP_KEY = 'system:flat'
 export const UNCLASSIFIED_GROUP_KEY = 'system:unclassified'
+export const ARCHIVED_GROUP_KEY = 'system:archived'
 const RESERVED_GROUP_LABELS = new Set(['置顶', '普通对话', '未知数据源'])
 
 const getProjectGroupLabel = (projectName: string): string => (
@@ -75,9 +76,12 @@ export const buildConversationGroups = (
 
     const projectId = String(conversation.project_id || conversation.datasource_id || '').trim()
     const projectName = projectId ? projectNameMap.get(projectId) : undefined
-    const resolvedProjectId = projectName ? projectId : ''
-    const key = resolvedProjectId ? `datasource:${resolvedProjectId}` : UNCLASSIFIED_GROUP_KEY
-    const label = projectName && resolvedProjectId ? getProjectGroupLabel(projectName) : '普通对话'
+    const key = projectName
+      ? `datasource:${projectId}`
+      : projectId ? ARCHIVED_GROUP_KEY : UNCLASSIFIED_GROUP_KEY
+    const label = projectName
+      ? getProjectGroupLabel(projectName)
+      : projectId ? '归档对话' : '普通对话'
     const group = regularGroups.get(key) || { key, label, items: [] }
     group.items.push(conversationItem)
     regularGroups.set(key, group)
@@ -89,11 +93,14 @@ export const buildConversationGroups = (
   }
 
   for (const group of regularGroups.values()) {
-    if (group.key === UNCLASSIFIED_GROUP_KEY) continue
+    if (group.key === UNCLASSIFIED_GROUP_KEY || group.key === ARCHIVED_GROUP_KEY) continue
     groups.push(group)
   }
   const ordinary = regularGroups.get(UNCLASSIFIED_GROUP_KEY)
-  return ordinary ? [...groups, ordinary] : groups
+  const archived = regularGroups.get(ARCHIVED_GROUP_KEY)
+  if (ordinary) groups.push(ordinary)
+  if (archived) groups.push(archived)
+  return groups
 }
 
 export const buildConversationGroupViews = (
@@ -127,20 +134,25 @@ export const buildConversationGroupViews = (
     }
   })
   const pinned = views.filter(group => group.key === PINNED_GROUP_KEY)
-  const ordinarySourceGroups = groups.filter((group) => {
+  const archivedSourceGroups = groups.filter((group) => {
     if (group.key === PINNED_GROUP_KEY) return false
-    if (group.key === UNCLASSIFIED_GROUP_KEY) return true
+    if (group.key === UNCLASSIFIED_GROUP_KEY) return false
     const projectId = String(group.datasource_id || '').trim()
     return !projectId || !projectNameMap.has(projectId)
   })
-  const ordinarySourceKeys = new Set(ordinarySourceGroups.map(group => group.key))
+  const ordinarySourceGroups = groups.filter(group => group.key === UNCLASSIFIED_GROUP_KEY)
+  const aggregateSourceKeys = new Set([
+    ...ordinarySourceGroups.map(group => group.key),
+    ...archivedSourceGroups.map(group => group.key),
+  ])
   const regular = views.filter(group => (
-    group.key !== PINNED_GROUP_KEY && !ordinarySourceKeys.has(group.key)
+    group.key !== PINNED_GROUP_KEY && !aggregateSourceKeys.has(group.key)
   ))
-  const ordinaryItems = sortConversations(
-    ordinarySourceGroups.flatMap(group => group.conversations),
+  const aggregateItems = (sourceGroups: ConversationGroupPage[]) => sortConversations(
+    sourceGroups.flatMap(group => group.conversations),
     sortBy,
   ).map(conversation => markContextAvailability(conversation, contextNameMap))
+  const ordinaryItems = aggregateItems(ordinarySourceGroups)
   const ordinarySource = ordinarySourceGroups.length === 1 ? ordinarySourceGroups[0] : undefined
   const ordinary = ordinarySourceGroups.length > 0
     ? [{
@@ -154,7 +166,20 @@ export const buildConversationGroupViews = (
         sourceGroupKeys: ordinarySourceGroups.map(group => group.key),
       }]
     : []
-  return [...pinned, ...regular, ...ordinary]
+  const archivedSource = archivedSourceGroups.length === 1 ? archivedSourceGroups[0] : undefined
+  const archived = archivedSourceGroups.length > 0
+    ? [{
+        key: ARCHIVED_GROUP_KEY,
+        label: '归档对话',
+        items: aggregateItems(archivedSourceGroups),
+        page: archivedSource?.page,
+        has_more: archivedSourceGroups.some(group => group.has_more),
+        next_cursor: archivedSource?.next_cursor,
+        is_loading_more: loadingGroupKeys.has(ARCHIVED_GROUP_KEY),
+        sourceGroupKeys: archivedSourceGroups.map(group => group.key),
+      }]
+    : []
+  return [...pinned, ...regular, ...ordinary, ...archived]
 }
 
 export const shouldLoadMoreConversations = (options: {

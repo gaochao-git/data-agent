@@ -126,7 +126,7 @@ describe('useConversationHistoryBrowser', () => {
     expect(loadedPage2?.has_unread_completion).toBe(false)
   })
 
-  it('loads every source group behind the aggregated ordinary conversation group', async () => {
+  it('separates ordinary and archived fallback groups and loads their own source cursors', async () => {
     apiMocks.getConversations.mockImplementation((_agentId, params) => {
       if (!params.group_key) {
         return Promise.resolve({
@@ -211,14 +211,19 @@ describe('useConversationHistoryBrowser', () => {
     expect(history.groupedConversations.value.map(group => [group.key, group.label])).toEqual([
       ['datasource:project_a', '项目 A'],
       ['system:unclassified', '普通对话'],
+      ['system:archived', '归档对话'],
     ])
     const ordinary = history.groupedConversations.value.find(group => group.key === 'system:unclassified')
-    expect(ordinary?.items.map(item => item.id)).toEqual(['old-1', 'u-1'])
+    expect(ordinary?.items.map(item => item.id)).toEqual(['u-1'])
     expect(ordinary?.has_more).toBe(true)
-    expect(ordinary?.sourceGroupKeys).toEqual(['datasource:ds_old', 'system:unclassified'])
-    expect(ordinary?.items.find(item => item.id === 'old-1')?.context_unavailable).toBe(false)
+    expect(ordinary?.sourceGroupKeys).toEqual(['system:unclassified'])
+    const archived = history.groupedConversations.value.find(group => group.key === 'system:archived')
+    expect(archived?.items.map(item => item.id)).toEqual(['old-1'])
+    expect(archived?.has_more).toBe(true)
+    expect(archived?.sourceGroupKeys).toEqual(['datasource:ds_old'])
+    expect(archived?.items[0]?.context_unavailable).toBe(false)
 
-    await history.loadMoreConversationGroup('system:unclassified')
+    await history.loadMoreConversationGroup('system:archived')
 
     expect(apiMocks.getConversations).toHaveBeenCalledWith('chat_data', {
       page: 2,
@@ -227,6 +232,19 @@ describe('useConversationHistoryBrowser', () => {
       group_key: 'datasource:ds_old',
       cursor: 'cursor-old',
     })
+    expect(apiMocks.getConversations).not.toHaveBeenCalledWith('chat_data', {
+      page: 2,
+      page_size: 1,
+      view: 'grouped',
+      group_key: 'system:unclassified',
+      cursor: 'cursor-u',
+    })
+    const loadedArchived = history.groupedConversations.value.find(group => group.key === 'system:archived')
+    expect(loadedArchived?.items.map(item => item.id).sort()).toEqual(['old-1', 'old-2'])
+    expect(loadedArchived?.has_more).toBe(false)
+
+    await history.loadMoreConversationGroup('system:unclassified')
+
     expect(apiMocks.getConversations).toHaveBeenCalledWith('chat_data', {
       page: 2,
       page_size: 1,
@@ -234,9 +252,9 @@ describe('useConversationHistoryBrowser', () => {
       group_key: 'system:unclassified',
       cursor: 'cursor-u',
     })
-    const loaded = history.groupedConversations.value.find(group => group.key === 'system:unclassified')
-    expect(loaded?.items.map(item => item.id).sort()).toEqual(['old-1', 'old-2', 'u-1', 'u-2'])
-    expect(loaded?.has_more).toBe(false)
+    const loadedOrdinary = history.groupedConversations.value.find(group => group.key === 'system:unclassified')
+    expect(loadedOrdinary?.items.map(item => item.id).sort()).toEqual(['u-1', 'u-2'])
+    expect(loadedOrdinary?.has_more).toBe(false)
   })
 
   it('keeps loaded group pages and still discovers new completions on a polling refresh', async () => {
