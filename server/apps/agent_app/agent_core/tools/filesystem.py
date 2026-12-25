@@ -25,7 +25,7 @@ from .common import (
 _DEFAULT_GLOB_RESULTS = 100
 _DEFAULT_GREP_RESULTS = 100
 
-# 整体读取上限（字符）：与 file_grep 的 2 MiB 跳过口径一致
+# 整体读取上限（字符）：file_diff 等全文读取场景使用
 FULL_READ_MAX_CHARS = 2 * 1024 * 1024
 # read_text_file 是分页接口（offset 0 起始、返回 lines 数组、has_more/next_offset 翻页），
 # 不存在一次性全文读取；需要全文的场景必须经 read_text_file_full 翻页拼接。
@@ -606,7 +606,7 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
         """
         在文本文件中查找内容，默认递归搜索 /mnt/user-data/workspace。
 
-        最多返回 200 条匹配，每条最多 500 字符，整体正文受 CHAT_DATA_FILE_READ_MAX_CHARS 限制；二进制文件和超过 2 MiB 的文件会跳过。
+        最多返回 200 条匹配，每条最多 500 字符，整体正文受 CHAT_DATA_FILE_READ_MAX_CHARS 限制；不限制单个文件大小，不遵循 .gitignore 等忽略规则，二进制文件按 ripgrep 的默认规则处理。
         大结果集先用 output_mode="files_with_matches" 看哪些文件命中，再用 output_mode="count" 看热点分布，最后收敛 path/glob 后取 content。
 
         Args:

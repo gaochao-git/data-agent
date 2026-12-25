@@ -1717,7 +1717,7 @@ def test_build_rg_command_str():
         ["hello world", "foo"],
         glob="**/*.py",
     )
-    assert command.startswith("rg --json --hidden -F")
+    assert command.startswith("rg --json --hidden --no-ignore -F")
     assert "--glob '**/*.py'" in command
     assert command.endswith("-e 'hello world' -e foo")
 
@@ -1831,6 +1831,53 @@ def test_parse_rg_output_after_budget_cap_and_file_boundary():
     )
     assert matches[0]["after"] == ["s1", "s2"]
     assert has_more is True
+
+
+def test_parse_rg_output_has_more_only_when_another_match_exists():
+    # rg --json 在最后一条 match 之后还会输出 end/summary 事件；
+    # 它们不是命中，不能把刚好达到 max_results 的结果标成 has_more。
+    stream = "\n".join(
+        [
+            '{"type": "begin", "data": {"path": {"text": "/t/a.txt"}}}',
+            '{"type": "match", "data": {"path": {"text": "/t/a.txt"}, "line_number": 1, "lines": {"text": "hit"}}}',
+            '{"type": "end", "data": {"path": {"text": "/t/a.txt"}, "binary_offset": null}}',
+            '{"type": "summary", "data": {}}',
+        ]
+    )
+    matches, has_more = we_search.parse_rg_output(stream, "/t", max_results=1, max_chars=10000)
+    assert len(matches) == 1
+    assert has_more is False
+
+    with_next = "\n".join(
+        [
+            stream,
+            '{"type": "match", "data": {"path": {"text": "/t/b.txt"}, "line_number": 1, "lines": {"text": "hit"}}}',
+        ]
+    )
+    matches, has_more = we_search.parse_rg_output(with_next, "/t", max_results=1, max_chars=10000)
+    assert len(matches) == 1
+    assert has_more is True
+
+
+def test_parse_rg_output_keeps_after_context_when_max_results_reached():
+    stream = "\n".join(
+        [
+            '{"type": "begin", "data": {"path": {"text": "/t/a.txt"}}}',
+            '{"type": "match", "data": {"path": {"text": "/t/a.txt"}, "line_number": 1, "lines": {"text": "hit"}}}',
+            '{"type": "context", "data": {"path": {"text": "/t/a.txt"}, "line_number": 2, "lines": {"text": "after-1"}}}',
+            '{"type": "context", "data": {"path": {"text": "/t/a.txt"}, "line_number": 3, "lines": {"text": "after-2"}}}',
+            '{"type": "end", "data": {"path": {"text": "/t/a.txt"}, "binary_offset": null}}',
+        ]
+    )
+    matches, has_more = we_search.parse_rg_output(
+        stream,
+        "/t",
+        max_results=1,
+        max_chars=10000,
+        context_lines=2,
+    )
+    assert matches[0]["after"] == ["after-1", "after-2"]
+    assert has_more is False
 
 
 def test_sandbox_grep_text(tmp_path, monkeypatch):

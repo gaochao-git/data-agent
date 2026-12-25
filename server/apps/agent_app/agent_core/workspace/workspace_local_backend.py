@@ -54,7 +54,6 @@ logger = get_logger(__name__)
 
 _TEXT_READ_CHUNK_CHARS = 64 * 1024
 _TEXT_LINE_SEPARATOR_RE = re.compile(r"\n")
-_TEXT_GREP_MAX_FILE_BYTES = 2 * 1024 * 1024
 
 
 def _iter_text_line_fragments(file_obj: Any) -> Iterator[tuple[str, bool]]:

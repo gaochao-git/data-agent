@@ -22,8 +22,6 @@ from .workspace_text_budget import MAX_FILE_READ_LINE_CHARS
 
 logger = get_logger(__name__)
 
-_TEXT_GREP_MAX_FILE_BYTES = 2 * 1024 * 1024
-
 
 def _matches_sandbox_glob(relative_path: str, pattern: str) -> bool:
     """Match root files for **/ patterns like pathlib's recursive glob does."""
@@ -50,8 +48,9 @@ def build_rg_args(
     交给 ripgrep 正则引擎（Rust regex 线性时间，无经典 ReDoS 风险）。
     --json: structured JSON Lines output for robust parsing.
     --hidden: include hidden dirs such as ``.system`` in the search.
+    --no-ignore: 不读取 .gitignore/.ignore/.rgignore，与 file_glob 同口径全量搜索。
     """
-    parts = ["rg", "--json", "--hidden"]
+    parts = ["rg", "--json", "--hidden", "--no-ignore"]
     if not use_regex:
         parts.append("-F")
     if ignore_case:
@@ -265,11 +264,13 @@ def parse_rg_output(
     has_more = False
     accumulator = _RgContextAccumulator(context_lines)
     for line in stdout.splitlines():
-        if len(matches) >= max_results:
-            has_more = True
-            break
         parsed = _parse_rg_entry(line, normalized_target, prefix, prefix_len)
         if parsed is not None:
+            # 先确认这一行确实是命中再判断上限：rg 的 end/summary 事件和
+            # 已收下命中的 after 上下文行不是新命中，不能把它们当成超限。
+            if len(matches) >= max_results:
+                has_more = True
+                break
             before = accumulator.take_before()
             cost = _rg_match_cost(parsed[2], before, has_prior_matches=bool(matches))
             if body_chars + cost > max_chars:
