@@ -515,3 +515,15 @@ sudo systemctl status dataagent
 
 - pip 若输出 `fish-speech 0.1.0 requires pydantic==2.9.2, but you have pydantic 2.13.4` 之类的一致性警告，是环境中其他项目的旧账，与本发版无关；**不要为消除它降级 pydantic**，LangChain 1.x 需要较新的 pydantic 2.x。
 - 本次未替换 `wheels/apache_ossie-*.whl`。若后续版本重新构建该 wheel，按 `requirements.txt` 中的注释用 `--force-reinstall --no-deps` 显式重装，普通 `pip install -r` 会因版本号未变而跳过。
+
+## 历史会话归属项目回填（上线后可选）
+
+项目绑定数据源组后，可将该数据源组的历史 `chat_data` 会话一次性回填为项目会话：用项目 `bindings_json.datasource_group_id` 匹配 `user_threads.datasource_id`，只改项目 owner 的未删除会话，把 `user_threads.datasource_id` 更新为 `chat_data_project.project_id`。
+
+```sql
+UPDATE user_threads
+SET datasource_id = '<project_id>'
+WHERE datasource_id = '<old_datasource_group_id>' AND agent_id = 'chat_data';
+```
+
+先确认一个数据源组只绑定一个未删除项目，并在事务中预览影响行数后再提交。回填后会从「归档对话」回到对应项目分组并恢复可提问；未回填的保持归档只读。不按数据源组动态推导历史会话归属。
