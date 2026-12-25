@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ConversationItem } from '../../types'
-import { buildConversationGroups, buildConversationGroupViews, shouldLoadMoreConversations } from '../conversationHistory'
+import {
+  buildConversationGroups,
+  buildConversationGroupViews,
+  isArchivedConversation,
+  shouldLoadMoreConversations,
+} from '../conversationHistory'
 
 const conversation = (
   id: string,
@@ -73,6 +78,16 @@ describe('conversationHistory', () => {
     const unavailable = groups.find(group => group.key === 'system:archived')
     expect(unavailable?.items.map(item => item.context_unavailable)).toEqual([true, true])
     expect(groups.find(group => group.key === 'datasource:ds_other')?.items[0]?.context_unavailable).toBe(false)
+  })
+
+  it('identifies archived conversations by a non-empty binding that is not a current project', () => {
+    const projects = [{ id: 'project_a', group_name: '项目 A' }]
+
+    expect(isArchivedConversation(conversation('project', 'project_a'), projects)).toBe(false)
+    expect(isArchivedConversation(conversation('ordinary', ''), projects)).toBe(false)
+    expect(isArchivedConversation(conversation('legacy', 'ds_old'), projects)).toBe(true)
+    expect(isArchivedConversation(conversation('deleted', '', { project_id: 'deleted_project' }), projects)).toBe(true)
+    expect(isArchivedConversation(conversation('pinned', 'ds_old', { is_favorited: true }), projects)).toBe(true)
   })
 
   it('uses project id as the group identity when the conversation is project-bound', () => {

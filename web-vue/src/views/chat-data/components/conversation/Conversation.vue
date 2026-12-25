@@ -109,6 +109,8 @@ interface Props {
   projectId?: string
   contextMode?: 'project' | 'ordinary' | 'datasource'
   conversationId?: string | null
+  /** 归档对话仅可查看历史，不能继续提问。 */
+  archivedReadOnly?: boolean
   selectedDatasourceId?: string
   ensureConversationId?: () => Promise<string | null>
   ensureConversationContext?: () => Promise<boolean>
@@ -122,6 +124,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   datasource: null,
   contextMode: 'datasource',
+  archivedReadOnly: false,
   executionTargets: () => [],
   executionTargetMultiple: true,
   selectedMemberDatasourceIds: () => [],
@@ -958,6 +961,7 @@ const selectedContextId = computed(() => {
   if (props.contextMode === 'project') return selectedProjectId.value
   return selectedDatasource.value
 })
+const isArchivedReadOnly = computed(() => Boolean(props.archivedReadOnly))
 const selectedContextLabel = computed(() => {
   if (props.contextMode === 'ordinary') return '对话上下文'
   return props.contextMode === 'project' ? '项目' : '数据源'
@@ -2559,6 +2563,10 @@ const resumePendingQuestion = async (answers?: UserQuestionAnswer[], cancelled =
   const question = pendingUserQuestion.value
   const conversationId = localConversationId.value || props.conversationId
   if (!question || !conversationId || isSubmittingQuestion.value || isGenerating.value) return
+  if (isArchivedReadOnly.value) {
+    ElMessage.warning('该历史会话已归档，仅可查看，不能继续提问')
+    return
+  }
   isSubmittingQuestion.value = true
   pendingUserQuestion.value = null
   // 先切 active，避免答题请求返回前仍被 waiting_user 拦截；onRunStarted 由 resumeRunId 恢复。
@@ -2612,6 +2620,10 @@ const handleSubmit = async (options: { queuedMessageId?: string } = {}) => {
   }
   if (replayGroup.value) {
     ElMessage.info({ message: '回放演示中，不能发送消息', grouping: true })
+    return
+  }
+  if (isArchivedReadOnly.value) {
+    ElMessage.warning({ message: '该历史会话已归档，仅可查看，不能继续提问', grouping: true })
     return
   }
   if (isStoppingRun.value) return
@@ -3196,6 +3208,14 @@ const handleKeyDown = (event: KeyboardEvent) => {
 
       <div v-show="!isLoadingHistory || messages.length > 0" class="p-4 bg-gray-50 border-t border-slate-100">
         <div class="max-w-[774px] mx-auto w-[90%]">
+          <div
+            v-if="isArchivedReadOnly"
+            class="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+            role="status"
+          >
+            <i class="fa-solid fa-lock text-amber-500" aria-hidden="true"></i>
+            <span>该历史会话已归档，仅可查看历史记录，不能继续提问。</span>
+          </div>
           <ConversationReconnectBanner
             v-if="reconnectState.phase !== 'idle'"
             class="mb-3"
@@ -3268,7 +3288,7 @@ const handleKeyDown = (event: KeyboardEvent) => {
             v-model:selected-model="selectedModel"
             v-model:enable-deep-thinking="enableDeepThinking"
             v-model:thinking-effort="thinkingEffort"
-            :placeholder="replayArmed ? '请输入任务，输入 / 可选择技能，@ 可引用工作区文件' : (hasLocalConversationStarted || messages.length > 0 ? '继续输入任务，输入 / 可选择技能，@ 可引用工作区文件' : '请输入任务，输入 / 可选择技能，@ 可引用工作区文件')"
+            :placeholder="isArchivedReadOnly && !replayArmed ? '该历史会话已归档，仅可查看历史记录，不能继续提问' : (replayArmed ? '请输入任务，输入 / 可选择技能，@ 可引用工作区文件' : (hasLocalConversationStarted || messages.length > 0 ? '继续输入任务，输入 / 可选择技能，@ 可引用工作区文件' : '请输入任务，输入 / 可选择技能，@ 可引用工作区文件'))"
             :selected-skills="selectedSkills"
             :selected-mention-files="mentionedFiles"
             :quoted-snippets="quotedSnippets"
@@ -3277,9 +3297,9 @@ const handleKeyDown = (event: KeyboardEvent) => {
             :model-options="modelOptions"
             :is-generating="replayGroup ? replayPlayer.status.value === 'playing' : runBusy"
             :is-stopping="isStoppingRun"
-            :can-submit="replayArmed ? true : (replayGroup ? false : (runBusy ? Boolean(input.trim() && !isSteering) : Boolean((input.trim() || hasCompletedPendingFiles || quotedSnippets.length > 0 || documentAnnotations.length > 0) && selectedContextId)))"
+            :can-submit="replayArmed ? true : (replayGroup ? false : (!isArchivedReadOnly && (runBusy ? Boolean(input.trim() && !isSteering) : Boolean((input.trim() || hasCompletedPendingFiles || quotedSnippets.length > 0 || documentAnnotations.length > 0) && selectedContextId))))"
             :input-focused="inputFocused"
-            :submit-title="replayArmed ? '回车开始回放' : (!selectedContextId ? `请先选择${selectedContextLabel}` : '发送 (Enter)')"
+            :submit-title="replayArmed ? '回车开始回放' : (isArchivedReadOnly ? '该历史会话已归档，仅可查看' : (!selectedContextId ? `请先选择${selectedContextLabel}` : '发送 (Enter)'))"
             @submit="handleSubmit"
             @stop="handleStop"
             @model-picked="emit('modelPicked', $event)"

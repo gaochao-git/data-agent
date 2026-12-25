@@ -49,6 +49,10 @@ def router_state(monkeypatch):
     async def fake_run_view(conversation_id, user_id, run_id):
         return {"id": run_id, "conversation_id": conversation_id, "status": "pending"}
 
+    async def empty_binding(*_args, **_kwargs):
+        return ""
+
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", empty_binding)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", fake_run_view)
 
     async def fake_latest_event_id(_run_id):
@@ -319,6 +323,9 @@ async def test_toggle_favorite_all_branches(router_state, monkeypatch):
 async def test_run_input_and_cancel_error_paths(router_state, monkeypatch):
     request = conversation_router.RunInputCreateRequest(query="继续")
 
+    async def no_context_binding(*_args, **_kwargs):
+        return ""
+
     async def existing_ok(conversation_id, agent_id, user_id):
         return AGENT_ID
 
@@ -336,6 +343,7 @@ async def test_run_input_and_cancel_error_paths(router_state, monkeypatch):
 
     monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
     monkeypatch.setattr(conversation_router, "_get_existing_agent_for_completion", existing_ok)
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", no_context_binding)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "enqueue_message", enqueue_ok)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_input", input_view)
     response = await conversation_router.create_run_input("conv_1", "run_1", request, FakeRequest())

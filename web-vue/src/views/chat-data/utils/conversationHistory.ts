@@ -30,6 +30,15 @@ const markContextAvailability = (
   }
 }
 
+/** 有绑定但匹配不到当前可用项目的会话属于前端「归档对话」，只读不可继续提问。 */
+export const isArchivedConversation = (
+  conversation: ConversationItem,
+  projects: ConversationGroupSource[],
+): boolean => {
+  const projectId = String(conversation.project_id || conversation.datasource_id || '').trim()
+  return Boolean(projectId) && !projects.some(project => project.id === projectId)
+}
+
 const sortConversations = (
   conversations: ConversationItem[],
   sortBy: ConversationSortBy = 'updated',

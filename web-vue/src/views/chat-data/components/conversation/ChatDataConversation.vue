@@ -21,7 +21,12 @@ import type { Dashboard } from '../../api/dashboard'
 import type { ChatDataOptions, DataSource, ExecutionTargetOption, SemanticYamlFile } from '../../types'
 import type { ChatDataProject } from '../../types/project'
 import { buildExecutionTargets, isSameStringArray } from '../../utils/executionTargets'
-import type { ConversationGroupSource, ConversationSortBy, ConversationViewMode } from '../../utils/conversationHistory'
+import {
+  isArchivedConversation,
+  type ConversationGroupSource,
+  type ConversationSortBy,
+  type ConversationViewMode,
+} from '../../utils/conversationHistory'
 import { readLocalStorage, writeLocalStorage } from '../../utils'
 import {
   isConversationContextSwitch,
@@ -273,6 +278,11 @@ const {
   currentUserId: computed(() => currentUser.value.id),
 })
 
+const currentConversationArchived = computed(() => {
+  const current = conversations.value.find(item => item.id === currentConversationId.value)
+  return current ? isArchivedConversation(current, projectGroupSources.value) : false
+})
+
 const setConversationViewMode = (mode: ConversationViewMode) => {
   if (conversationViewMode.value === mode) return
   conversationViewMode.value = mode
@@ -391,6 +401,10 @@ const ensureBoundDatasource = async (): Promise<boolean> => {
 }
 
 const ensureConversationContext = async (): Promise<boolean> => {
+  if (currentConversationArchived.value) {
+    ElMessage.warning('该历史会话已归档，仅可查看，不能继续提问')
+    return false
+  }
   if (currentConversationProjectId.value) {
     if (!selectableProjects.value.some(project => project.project_id === currentConversationProjectId.value)) {
       ElMessage.warning('该历史会话关联的项目已不可用，无法继续提问')
@@ -881,6 +895,7 @@ defineExpose({
           :project-id="selectedProjectId"
           :context-mode="conversationContextMode"
           :conversation-id="currentConversationId"
+          :archived-read-only="currentConversationArchived"
           :selected-datasource-id="selectedDatasourceId"
           :ensure-conversation-id="ensureConversationId"
           :ensure-conversation-context="ensureConversationContext"
