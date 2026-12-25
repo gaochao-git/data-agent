@@ -220,6 +220,7 @@ export function useQueryBuilderExecution(deps: UseQueryBuilderExecutionDeps) {
                 total_count: result.total_count || 0,
                 execution_time_ms: result.execution_time_ms,
                 error: result.error || '查询失败',
+                error_source: result.error_source,
                 member_datasource_id: result.member_datasource_id,
                 member_name: result.member_name,
               }

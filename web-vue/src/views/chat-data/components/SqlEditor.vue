@@ -15,7 +15,7 @@ import QuickQueries from './QuickQueries.vue'
 import SaveToPanelModal from './SaveToPanelModal.vue'
 import QueryFavoriteModal from './QueryFavoriteModal.vue'
 import ExecutionTargetPicker from './ExecutionTargetPicker.vue'
-import { SQL_FUNCTION_GROUPS, getSqlFunctionCatalog, isQuerySucceeded } from '../utils'
+import { SQL_FUNCTION_GROUPS, buildSqlEditorResultData, getSqlFunctionCatalog, isQuerySucceeded } from '../utils'
 import type { ChatDataSqlChangePayload, ExecutionTargetOption, SqlHistoryItem } from '../types'
 import type { SqlFunctionCatalogItem, SqlFunctionGroupKey } from '../utils'
 import { buildRecentDaysDateTimeRange, buildRecentMinutesRange, buildRecentHoursRange, buildRecentDaysRange, formatDateTimeRange } from '../utils/dateTime'
@@ -350,6 +350,7 @@ interface QueryResultItem {
   total_count: number
   execution_time_ms: number
   error?: string
+  error_source?: string | null
   title?: string
   memberDatasourceId?: string
   memberName?: string
@@ -362,19 +363,7 @@ const queryResultPanelItems = computed<QueryResultPanelItem[]>(() =>
   results.value.map((result, index) => ({
     key: `${result.memberDatasourceId || result.title || 'result'}-${index}`,
     title: result.title || result.memberName || result.sql || `结果${index + 1}`,
-    resultData: JSON.stringify({
-      status: result.status || (result.error ? 'failed' : 'succeeded'),
-      columns: result.columns,
-      data: result.data,
-      total_count: result.total_count,
-      execution_time_ms: result.execution_time_ms,
-      error: result.error,
-      cache_hit: result.cache_hit,
-      cache_age_seconds: result.cache_age_seconds,
-      cache_expires_in_seconds: result.cache_expires_in_seconds,
-      member_datasource_id: result.memberDatasourceId,
-      member_name: result.memberName,
-    }),
+    resultData: buildSqlEditorResultData(result),
     sql: result.sql,
     memberDatasourceId: result.memberDatasourceId,
     memberName: result.memberName,
@@ -902,6 +891,7 @@ const handleExecute = async (options: { ignoreSelection?: boolean } = {}) => {
           total_count: 0,
           execution_time_ms: elapsed,
           error: isQuerySucceeded(statementResult) ? undefined : (statementResult.error || '执行失败'),
+          error_source: statementResult.error_source,
           title: statements.length > 1 ? `SQL ${statementResult.statement_index + 1}` : '结果1',
           memberDatasourceId: undefined,
           memberName: undefined,
@@ -920,6 +910,7 @@ const handleExecute = async (options: { ignoreSelection?: boolean } = {}) => {
           total_count: result.total_count || 0,
           execution_time_ms: result.execution_time_ms ?? elapsed,
           error: isQuerySucceeded(result) ? undefined : (result.error || '执行失败'),
+          error_source: result.error_source,
           title: statements.length > 1 ? `${memberLabel} · SQL ${statementResult.statement_index + 1}` : memberLabel,
           memberDatasourceId: result.member_datasource_id,
           memberName: result.member_name,
