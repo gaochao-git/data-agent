@@ -110,3 +110,4 @@ mcp_servers/*/.run/
 /.tmp-chrome-profile/
 /.deepseek/
 /chat_data-cache/
+/.ua/
