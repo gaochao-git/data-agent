@@ -253,6 +253,8 @@ export interface ConversationGroupView {
   has_more?: boolean
   next_cursor?: string | null
   is_loading_more?: boolean
+  /** 普通对话是聚合组时，加载更多需要沿用的后端分组 key（项目分组不需要）。 */
+  sourceGroupKeys?: string[]
 }
 
 /** 文档标注：Office 预览里划选后引用，携带 OfficeCLI 文档内定位与问题/要求。 */

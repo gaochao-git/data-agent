@@ -31,8 +31,8 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [
-            { key: 'datasource:ds_a', datasource_id: 'ds_a', conversations: [conversation('a-1', 'ds_a')], page: 1, page_size: 1, has_more: true, next_cursor: 'cursor-a-1' },
-            { key: 'datasource:ds_b', datasource_id: 'ds_b', conversations: [conversation('b-1', 'ds_b')], page: 1, page_size: 1, has_more: false },
+            { key: 'datasource:project_a', datasource_id: 'project_a', conversations: [conversation('a-1', 'project_a')], page: 1, page_size: 1, has_more: true, next_cursor: 'cursor-a-1' },
+            { key: 'datasource:project_b', datasource_id: 'project_b', conversations: [conversation('b-1', 'project_b')], page: 1, page_size: 1, has_more: false },
             { key: 'system:unclassified', datasource_id: null, conversations: [conversation('u-1', '')], page: 1, page_size: 1, has_more: false },
           ],
         },
@@ -41,7 +41,7 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [
-            { key: 'datasource:ds_a', datasource_id: 'ds_a', conversations: [conversation('a-2', 'ds_a')], page: 2, page_size: 1, has_more: false },
+            { key: 'datasource:project_a', datasource_id: 'project_a', conversations: [conversation('a-2', 'project_a')], page: 2, page_size: 1, has_more: false },
           ],
         },
       })
@@ -50,17 +50,17 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 1,
       viewMode: ref('grouped'),
-      datasources: ref([
-        { id: 'ds_a', group_name: '数据源 A' },
-        { id: 'ds_b', group_name: '数据源 B' },
+      groupSources: ref([
+        { id: 'project_a', group_name: '项目 A' },
+        { id: 'project_b', group_name: '项目 B' },
       ] as any),
     })
 
     await history.ensureConversationsLoaded()
 
     expect(history.groupedConversations.value.map(group => group.key)).toEqual([
-      'datasource:ds_a',
-      'datasource:ds_b',
+      'datasource:project_a',
+      'datasource:project_b',
       'system:unclassified',
     ])
     expect(apiMocks.getConversations).toHaveBeenNthCalledWith(1, 'chat_data', {
@@ -69,17 +69,17 @@ describe('useConversationHistoryBrowser', () => {
       view: 'grouped',
     })
 
-    await history.loadMoreConversationGroup('datasource:ds_a')
+    await history.loadMoreConversationGroup('datasource:project_a')
 
     expect(apiMocks.getConversations).toHaveBeenNthCalledWith(2, 'chat_data', {
       page: 2,
       page_size: 1,
       view: 'grouped',
-      group_key: 'datasource:ds_a',
+      group_key: 'datasource:project_a',
       cursor: 'cursor-a-1',
     })
-    expect(history.groupedConversations.value.find(group => group.key === 'datasource:ds_a')?.items.map(item => item.id)).toEqual(['a-1', 'a-2'])
-    expect(history.groupedConversations.value.find(group => group.key === 'datasource:ds_b')?.items.map(item => item.id)).toEqual(['b-1'])
+    expect(history.groupedConversations.value.find(group => group.key === 'datasource:project_a')?.items.map(item => item.id)).toEqual(['a-1', 'a-2'])
+    expect(history.groupedConversations.value.find(group => group.key === 'datasource:project_b')?.items.map(item => item.id)).toEqual(['b-1'])
   })
 
   it('does not mark historical conversations loaded on later pages as unread', async () => {
@@ -88,9 +88,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [conversation('a-1', 'ds_a', '2026-08-14 10:00:00')],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [conversation('a-1', 'project_a', '2026-08-14 10:00:00')],
             page: 1,
             page_size: 1,
             has_more: true,
@@ -102,9 +102,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [conversation('a-2', 'ds_a', '2026-08-14 10:00:00')],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [conversation('a-2', 'project_a', '2026-08-14 10:00:00')],
             page: 2,
             page_size: 1,
             has_more: false,
@@ -116,14 +116,127 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 1,
       viewMode: ref('grouped'),
-      datasources: ref([{ id: 'ds_a', group_name: '数据源 A' }] as any),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }] as any),
     })
     await history.ensureConversationsLoaded()
     expect(history.groupedConversations.value[0]?.items[0]?.has_unread_completion).toBe(false)
 
-    await history.loadMoreConversationGroup('datasource:ds_a')
+    await history.loadMoreConversationGroup('datasource:project_a')
     const loadedPage2 = history.groupedConversations.value[0]?.items.find(item => item.id === 'a-2')
     expect(loadedPage2?.has_unread_completion).toBe(false)
+  })
+
+  it('loads every source group behind the aggregated ordinary conversation group', async () => {
+    apiMocks.getConversations.mockImplementation((_agentId, params) => {
+      if (!params.group_key) {
+        return Promise.resolve({
+          status: 'success',
+          data: {
+            groups: [
+              {
+                key: 'datasource:project_a',
+                datasource_id: 'project_a',
+                conversations: [conversation('p-1', 'project_a')],
+                page: 1,
+                page_size: 1,
+                has_more: false,
+              },
+              {
+                key: 'datasource:ds_old',
+                datasource_id: 'ds_old',
+                conversations: [conversation('old-1', 'ds_old')],
+                page: 1,
+                page_size: 1,
+                has_more: true,
+                next_cursor: 'cursor-old',
+              },
+              {
+                key: 'system:unclassified',
+                datasource_id: null,
+                conversations: [conversation('u-1', '')],
+                page: 1,
+                page_size: 1,
+                has_more: true,
+                next_cursor: 'cursor-u',
+              },
+            ],
+          },
+        })
+      }
+      if (params.group_key === 'datasource:ds_old') {
+        return Promise.resolve({
+          status: 'success',
+          data: {
+            groups: [{
+              key: 'datasource:ds_old',
+              datasource_id: 'ds_old',
+              conversations: [conversation('old-2', 'ds_old')],
+              page: 2,
+              page_size: 1,
+              has_more: false,
+            }],
+          },
+        })
+      }
+      if (params.group_key === 'system:unclassified') {
+        return Promise.resolve({
+          status: 'success',
+          data: {
+            groups: [{
+              key: 'system:unclassified',
+              datasource_id: null,
+              conversations: [conversation('u-2', '')],
+              page: 2,
+              page_size: 1,
+              has_more: false,
+            }],
+          },
+        })
+      }
+      return Promise.resolve({ status: 'failure', data: null })
+    })
+
+    const history = useConversationHistoryBrowser({
+      agentId: 'chat_data',
+      pageSize: 1,
+      viewMode: ref('grouped'),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }]),
+      contextSources: ref([
+        { id: 'project_a', group_name: '项目 A' },
+        { id: 'ds_old', group_name: '旧数据源组' },
+      ]),
+    })
+    await history.ensureConversationsLoaded()
+
+    expect(history.groupedConversations.value.map(group => [group.key, group.label])).toEqual([
+      ['datasource:project_a', '项目 A'],
+      ['system:unclassified', '普通对话'],
+    ])
+    const ordinary = history.groupedConversations.value.find(group => group.key === 'system:unclassified')
+    expect(ordinary?.items.map(item => item.id)).toEqual(['old-1', 'u-1'])
+    expect(ordinary?.has_more).toBe(true)
+    expect(ordinary?.sourceGroupKeys).toEqual(['datasource:ds_old', 'system:unclassified'])
+    expect(ordinary?.items.find(item => item.id === 'old-1')?.context_unavailable).toBe(false)
+
+    await history.loadMoreConversationGroup('system:unclassified')
+
+    expect(apiMocks.getConversations).toHaveBeenCalledWith('chat_data', {
+      page: 2,
+      page_size: 1,
+      view: 'grouped',
+      group_key: 'datasource:ds_old',
+      cursor: 'cursor-old',
+    })
+    expect(apiMocks.getConversations).toHaveBeenCalledWith('chat_data', {
+      page: 2,
+      page_size: 1,
+      view: 'grouped',
+      group_key: 'system:unclassified',
+      cursor: 'cursor-u',
+    })
+    const loaded = history.groupedConversations.value.find(group => group.key === 'system:unclassified')
+    expect(loaded?.items.map(item => item.id).sort()).toEqual(['old-1', 'old-2', 'u-1', 'u-2'])
+    expect(loaded?.has_more).toBe(false)
   })
 
   it('keeps loaded group pages and still discovers new completions on a polling refresh', async () => {
@@ -133,9 +246,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [conversation('a-1', 'ds_a')],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [conversation('a-1', 'project_a')],
             page: 1,
             page_size: 1,
             has_more: true,
@@ -147,9 +260,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [conversation('a-2', 'ds_a')],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [conversation('a-2', 'project_a')],
             page: 2,
             page_size: 1,
             has_more: false,
@@ -160,9 +273,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [conversation('a-1', 'ds_a', futureFinishedAt)],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [conversation('a-1', 'project_a', futureFinishedAt)],
             page: 1,
             page_size: 1,
             has_more: true,
@@ -175,14 +288,14 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 1,
       viewMode: ref('grouped'),
-      datasources: ref([{ id: 'ds_a', group_name: '数据源 A' }] as any),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }] as any),
     })
     await history.ensureConversationsLoaded()
-    await history.loadMoreConversationGroup('datasource:ds_a')
+    await history.loadMoreConversationGroup('datasource:project_a')
 
     await history.refreshConversationsPreservingPages()
 
-    const group = history.groupedConversations.value.find(item => item.key === 'datasource:ds_a')
+    const group = history.groupedConversations.value.find(item => item.key === 'datasource:project_a')
     expect(group?.items.map(item => item.id)).toEqual(['a-1', 'a-2'])
     expect(group?.page).toBe(2)
     expect(group?.has_more).toBe(false)
@@ -193,22 +306,22 @@ describe('useConversationHistoryBrowser', () => {
     apiMocks.getConversations
       .mockResolvedValueOnce({
         status: 'success',
-        data: { conversations: [conversation('a-1', 'ds_a')], has_more: true },
+        data: { conversations: [conversation('a-1', 'project_a')], has_more: true },
       })
       .mockResolvedValueOnce({
         status: 'success',
-        data: { conversations: [conversation('a-2', 'ds_a')], has_more: false },
+        data: { conversations: [conversation('a-2', 'project_a')], has_more: false },
       })
       .mockResolvedValueOnce({
         status: 'success',
-        data: { conversations: [conversation('a-1', 'ds_a')], has_more: true },
+        data: { conversations: [conversation('a-1', 'project_a')], has_more: true },
       })
 
     const history = useConversationHistoryBrowser({
       agentId: 'chat_data',
       pageSize: 1,
       viewMode: ref('flat'),
-      datasources: ref([{ id: 'ds_a', group_name: '数据源 A' }] as any),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }] as any),
     })
     await history.ensureConversationsLoaded()
     await history.loadMoreConversations()
@@ -227,9 +340,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [conversation('a-1', 'ds_a')],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [conversation('a-1', 'project_a')],
             page: 1,
             page_size: 20,
             has_more: false,
@@ -244,7 +357,7 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 20,
       viewMode: ref('grouped'),
-      datasources: ref([{ id: 'ds_a', group_name: '数据源 A' }] as any),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }] as any),
     })
     await history.ensureConversationsLoaded()
 
@@ -256,9 +369,9 @@ describe('useConversationHistoryBrowser', () => {
       status: 'success',
       data: {
         groups: [{
-          key: 'datasource:ds_a',
-          datasource_id: 'ds_a',
-          conversations: [conversation('a-2', 'ds_a')],
+          key: 'datasource:project_a',
+          datasource_id: 'project_a',
+          conversations: [conversation('a-2', 'project_a')],
           page: 1,
           page_size: 20,
           has_more: false,
@@ -276,9 +389,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [{ ...conversation('new-1', 'ds_a'), title: '新会话' }],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [{ ...conversation('new-1', 'project_a'), title: '新会话' }],
             page: 1,
             page_size: 20,
             has_more: false,
@@ -289,9 +402,9 @@ describe('useConversationHistoryBrowser', () => {
         status: 'success',
         data: {
           groups: [{
-            key: 'datasource:ds_a',
-            datasource_id: 'ds_a',
-            conversations: [{ ...conversation('new-1', 'ds_a'), title: '未命名会话' }],
+            key: 'datasource:project_a',
+            datasource_id: 'project_a',
+            conversations: [{ ...conversation('new-1', 'project_a'), title: '未命名会话' }],
             page: 1,
             page_size: 20,
             has_more: false,
@@ -303,7 +416,7 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 20,
       viewMode: ref('grouped'),
-      datasources: ref([{ id: 'ds_a', group_name: '数据源 A' }] as any),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }] as any),
     })
     await history.ensureConversationsLoaded()
     await history.refreshConversationsPreservingPages()
@@ -316,7 +429,7 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 20,
       viewMode: ref('grouped'),
-      datasources: ref([{ id: 'ds_a', group_name: '数据源 A' }] as any),
+      groupSources: ref([{ id: 'project_a', group_name: '项目 A' }] as any),
     })
 
     history.upsertConversation({
@@ -335,13 +448,13 @@ describe('useConversationHistoryBrowser', () => {
 
     history.upsertConversation({
       id: 'new-1',
-      datasource_id: 'ds_a',
+      datasource_id: 'project_a',
       create_time: '2026-08-16 10:00:00',
       updated_at: '2026-08-16 10:01:00',
       run_status: 'active',
     })
 
-    expect(history.groupedConversations.value.map(group => group.key)).toEqual(['datasource:ds_a'])
+    expect(history.groupedConversations.value.map(group => group.key)).toEqual(['datasource:project_a'])
     expect(history.groupedConversations.value[0]?.items[0]?.id).toBe('new-1')
   })
 
@@ -363,7 +476,7 @@ describe('useConversationHistoryBrowser', () => {
       agentId: 'chat_data',
       pageSize: 20,
       viewMode: ref('flat'),
-      datasources: ref([]),
+      groupSources: ref([]),
       sortBy,
     })
     await history.ensureConversationsLoaded()

@@ -1,11 +1,12 @@
 import { computed, ref, type Ref } from 'vue'
 
 import { getConversations } from '../api'
-import type { ConversationGroupPage, ConversationItem, DataSource } from '../types'
+import type { ConversationGroupPage, ConversationItem } from '../types'
 import { readLocalStorage, writeLocalStorage } from '../utils/localStorage'
 import {
   buildConversationGroups,
   buildConversationGroupViews,
+  type ConversationGroupSource,
   type ConversationSortBy,
   type ConversationViewMode,
 } from '../utils/conversationHistory'
@@ -77,7 +78,10 @@ export const useConversationHistoryBrowser = (options: {
   agentId: string
   pageSize: number
   viewMode: Ref<ConversationViewMode>
-  datasources: Ref<Array<Pick<DataSource, 'id' | 'group_name'>>>
+  /** 侧栏分组名只认项目；旧数据源绑定的会话会聚合进「普通对话」。 */
+  groupSources: Ref<ConversationGroupSource[]>
+  /** 上下文可用性还要包含仍在有效的数据源组；不传时退化为只看项目 */
+  contextSources?: Ref<ConversationGroupSource[]>
   sortBy?: Ref<ConversationSortBy>
   currentUserId?: Ref<string>
 }) => {
@@ -149,10 +153,17 @@ export const useConversationHistoryBrowser = (options: {
   }
 
   const groupedConversations = computed(() => {
+    const contextSources = options.contextSources?.value ?? options.groupSources.value
     if (options.viewMode.value === 'flat') {
-      return buildConversationGroups(flatConversations.value, options.datasources.value, 'flat', sortBy.value)
+      return buildConversationGroups(flatConversations.value, options.groupSources.value, 'flat', sortBy.value, contextSources)
     }
-    return buildConversationGroupViews(groupPages.value, options.datasources.value, loadingGroupKeys.value, sortBy.value)
+    return buildConversationGroupViews(
+      groupPages.value,
+      options.groupSources.value,
+      loadingGroupKeys.value,
+      sortBy.value,
+      contextSources,
+    )
   })
 
   const conversations = computed(() => {
@@ -287,29 +298,38 @@ export const useConversationHistoryBrowser = (options: {
   }
 
   const loadMoreGroup = async (groupKey: string) => {
-    const group = groupPages.value.find(item => item.key === groupKey)
-    if (!group?.has_more || loadingGroupKeys.value.has(groupKey)) return
+    const view = groupedConversations.value.find(item => item.key === groupKey)
+    if (!view?.has_more || loadingGroupKeys.value.has(groupKey)) return
+    const sourceKeys = view.sourceGroupKeys?.length ? view.sourceGroupKeys : [groupKey]
+    const targets = sourceKeys
+      .map(key => groupPages.value.find(item => item.key === key))
+      .filter((group): group is ConversationGroupPage => Boolean(group?.has_more))
+    if (targets.length === 0) return
     loadingGroupKeys.value = new Set(loadingGroupKeys.value).add(groupKey)
     try {
-      const response = await getConversations(options.agentId, {
-        page: group.page + 1,
-        page_size: options.pageSize,
-        view: 'grouped',
-        group_key: groupKey,
-        cursor: group.next_cursor || undefined,
-      })
-      if (response.status !== 'success' || Array.isArray(response.data)) return
-      const payload = response.data as ConversationListPayload
-      const nextGroup = payload.groups?.[0]
-      if (!nextGroup || nextGroup.key !== groupKey) return
-      const rawNext = normalizeConversations(nextGroup.conversations || [], options.agentId)
-      ensureUnreadBaseline()
-      group.conversations = mergeItems(group.conversations, decorateUnread(rawNext))
-      group.page = nextGroup.page
-      group.has_more = nextGroup.has_more
-      group.next_cursor = nextGroup.next_cursor
-    } catch (error) {
-      console.error(`加载会话分组失败: ${groupKey}`, error)
+      await Promise.all(targets.map(async (group) => {
+        try {
+          const response = await getConversations(options.agentId, {
+            page: group.page + 1,
+            page_size: options.pageSize,
+            view: 'grouped',
+            group_key: group.key,
+            cursor: group.next_cursor || undefined,
+          })
+          if (response.status !== 'success' || Array.isArray(response.data)) return
+          const payload = response.data as ConversationListPayload
+          const nextGroup = payload.groups?.[0]
+          if (!nextGroup || nextGroup.key !== group.key) return
+          const rawNext = normalizeConversations(nextGroup.conversations || [], options.agentId)
+          ensureUnreadBaseline()
+          group.conversations = mergeItems(group.conversations, decorateUnread(rawNext))
+          group.page = nextGroup.page
+          group.has_more = nextGroup.has_more
+          group.next_cursor = nextGroup.next_cursor
+        } catch (error) {
+          console.error(`加载会话分组失败: ${group.key}`, error)
+        }
+      }))
     } finally {
       const nextLoading = new Set(loadingGroupKeys.value)
       nextLoading.delete(groupKey)
@@ -375,11 +395,10 @@ export const useConversationHistoryBrowser = (options: {
     upsert(flatConversations.value)
     flatConversations.value = sortItems(flatConversations.value)
 
+    const bindingId = String(mergedConversation.project_id || mergedConversation.datasource_id || '').trim()
     const groupKey = mergedConversation.is_favorited
       ? 'system:pinned'
-      : mergedConversation.datasource_id
-        ? `datasource:${mergedConversation.datasource_id}`
-        : 'system:unclassified'
+      : bindingId ? `datasource:${bindingId}` : 'system:unclassified'
     const existingGroup = groupPages.value.find(group => group.key === groupKey)
     groupPages.value.forEach(group => {
       if (group.key !== groupKey) {
@@ -396,7 +415,7 @@ export const useConversationHistoryBrowser = (options: {
     }
     groupPages.value.push({
       key: groupKey,
-      datasource_id: mergedConversation.is_favorited ? null : mergedConversation.datasource_id || null,
+      datasource_id: mergedConversation.is_favorited ? null : bindingId || null,
       conversations: [mergedConversation],
       page: 1,
       page_size: options.pageSize,

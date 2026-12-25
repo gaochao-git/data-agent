@@ -21,7 +21,7 @@ import type { Dashboard } from '../../api/dashboard'
 import type { ChatDataOptions, DataSource, ExecutionTargetOption, SemanticYamlFile } from '../../types'
 import type { ChatDataProject } from '../../types/project'
 import { buildExecutionTargets, isSameStringArray } from '../../utils/executionTargets'
-import type { ConversationSortBy, ConversationViewMode } from '../../utils/conversationHistory'
+import type { ConversationGroupSource, ConversationSortBy, ConversationViewMode } from '../../utils/conversationHistory'
 import { readLocalStorage, writeLocalStorage } from '../../utils'
 import {
   isConversationContextSwitch,
@@ -233,14 +233,16 @@ const conversationSortBy = ref<ConversationSortBy>(
   readLocalStorage(CONVERSATION_SORT_BY_KEY) === 'created' ? 'created' : 'updated',
 )
 
-const historyContextSources = computed<Array<Pick<DataSource, 'id' | 'group_name'>>>(() => {
-  const byId = new Map<string, Pick<DataSource, 'id' | 'group_name'>>()
-  selectableProjects.value.forEach(project => {
-    byId.set(project.project_id, { id: project.project_id, group_name: project.project_name })
-  })
-  resolvedDatasources.value.forEach(datasource => {
-    byId.set(datasource.id, { id: datasource.id, group_name: datasource.group_name })
-  })
+const projectGroupSources = computed<ConversationGroupSource[]>(() =>
+  selectableProjects.value.map(project => ({ id: project.project_id, group_name: project.project_name })),
+)
+const conversationContextSources = computed<ConversationGroupSource[]>(() => {
+  const byId = new Map<string, ConversationGroupSource>()
+  projectGroupSources.value.forEach(source => byId.set(source.id, source))
+  resolvedDatasources.value.forEach(datasource => byId.set(datasource.id, {
+    id: datasource.id,
+    group_name: datasource.group_name,
+  }))
   return [...byId.values()]
 })
 
@@ -265,7 +267,8 @@ const {
   agentId: 'chat_data',
   pageSize: conversationPageSize,
   viewMode: conversationViewMode,
-  datasources: historyContextSources,
+  groupSources: projectGroupSources,
+  contextSources: conversationContextSources,
   sortBy: conversationSortBy,
   currentUserId: computed(() => currentUser.value.id),
 })
