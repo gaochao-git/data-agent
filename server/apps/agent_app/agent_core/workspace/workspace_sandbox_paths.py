@@ -109,6 +109,10 @@ def sandbox_visible_path(
     writable: bool = False,
 ) -> str:
     if not str(path or "").strip():
+        # 空路径只允许作为只读的线程根捷径（历史默认值）；可写入口必须走
+        # 规范路径校验，否则空串会被当成 /mnt/user-data 根并被 dir_delete 整个删掉。
+        if writable:
+            raise ValueError("路径必须以 /mnt/user-data/ 或 /mnt/skills/ 开头")
         return sandbox_thread_root()
     logical_path = WORKSPACE_PATH_POLICY.parse(path)
     WORKSPACE_PATH_POLICY.assert_readable(logical_path)

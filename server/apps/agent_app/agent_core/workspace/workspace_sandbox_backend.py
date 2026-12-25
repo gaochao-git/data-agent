@@ -51,6 +51,7 @@ from apps.agent_app.agent_core.workspace.workspace_sync import (
     recover_pending_persistence,
     sync_sandbox_working_trees,
 )
+from apps.agent_app.agent_core.workspace.workspace_text_budget import MAX_FILE_READ_LINE_CHARS
 from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT
 
@@ -194,6 +195,7 @@ class SandboxWorkspaceBackend:
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]:
         return await sandbox_read_text_file(
             session_ref=await self._session_ref(runtime),
@@ -201,6 +203,7 @@ class SandboxWorkspaceBackend:
             offset=offset,
             limit=limit,
             max_chars=max_chars,
+            max_line_chars=max_line_chars,
         )
 
     async def write_text_file(

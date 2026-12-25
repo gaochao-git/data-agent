@@ -557,6 +557,13 @@ def test_sandbox_visible_path_empty_returns_root():
     assert we_paths.sandbox_visible_path(None) == "/mnt/user-data"
 
 
+def test_sandbox_visible_path_empty_is_not_writable():
+    with pytest.raises(ValueError, match="路径必须以"):
+        we_paths.sandbox_visible_path("", writable=True)
+    with pytest.raises(ValueError, match="路径必须以"):
+        we_paths.sandbox_visible_path("   ", writable=True)
+
+
 def test_sandbox_path_to_visible_mappings():
     assert we_paths.sandbox_path_to_visible("/mnt/user-data/workspace") == "/mnt/user-data/workspace"
     assert we_paths.sandbox_path_to_visible("/mnt/user-data/outputs/a.json") == "/mnt/user-data/outputs/a.json"
@@ -1414,6 +1421,39 @@ def test_sandbox_read_text_file_variants(tmp_path, monkeypatch):
         )
 
 
+def test_sandbox_read_text_file_honors_max_line_chars_override(tmp_path, monkeypatch):
+    root, sandbox, session = _session_with_root(tmp_path, monkeypatch)
+    ref = _ref(session)
+    sandbox.command_result = (0, "1", "")
+    sandbox.remote_kinds["/mnt/user-data/workspace/long.txt"] = "file"
+    sandbox.remote_files["/mnt/user-data/workspace/long.txt"] = ("a" * 600 + "\n").encode()
+
+    default = asyncio.run(
+        we_ops.sandbox_read_text_file(
+            session_ref=ref,
+            file_path="/mnt/user-data/workspace/long.txt",
+            offset=0,
+            limit=10,
+            max_chars=10000,
+        )
+    )
+    assert default["lines"] == ["a" * 500]
+    assert default["truncated_lines"][0]["original_chars"] == 600
+
+    full = asyncio.run(
+        we_ops.sandbox_read_text_file(
+            session_ref=ref,
+            file_path="/mnt/user-data/workspace/long.txt",
+            offset=0,
+            limit=10,
+            max_chars=10000,
+            max_line_chars=None,
+        )
+    )
+    assert full["lines"] == ["a" * 600]
+    assert full["truncated_lines"] == []
+
+
 def test_sandbox_text_line_count_errors(tmp_path, monkeypatch):
     root, sandbox, session = _session_with_root(tmp_path, monkeypatch)
     entry = SimpleNamespace(size=4, modified_at="m")
@@ -1575,6 +1615,21 @@ def test_sandbox_delete_path(tmp_path, monkeypatch):
                 expected_type="file",
             )
         )
+
+
+def test_sandbox_delete_path_rejects_empty_thread_root(tmp_path, monkeypatch):
+    root, sandbox, session = _session_with_root(tmp_path, monkeypatch)
+    sandbox.remote_kinds["/mnt/user-data"] = "directory"
+    with pytest.raises(ValueError, match="路径必须以"):
+        asyncio.run(
+            we_ops.sandbox_delete_path(
+                session_ref=_ref(session),
+                path="",
+                recursive=True,
+                expected_type="dir",
+            )
+        )
+    assert "/mnt/user-data" in sandbox.remote_kinds
 
 
 def test_sandbox_move_path(tmp_path, monkeypatch):

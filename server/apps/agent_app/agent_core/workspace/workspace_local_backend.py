@@ -46,7 +46,10 @@ from apps.agent_app.agent_core.workspace.workspace_sync import (
     capture_mutable_manifest,
     diff_mutable_manifests,
 )
-from apps.agent_app.agent_core.workspace.workspace_text_budget import allocate_file_read_line_budgets
+from apps.agent_app.agent_core.workspace.workspace_text_budget import (
+    MAX_FILE_READ_LINE_CHARS,
+    allocate_file_read_line_budgets,
+)
 from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT, resolve_skill_snapshot_path
 
@@ -188,6 +191,7 @@ def _read_text_page_from_path(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     if not target.exists():
         return {"exists": False, "path": visible_path}
@@ -218,6 +222,7 @@ def _read_text_page_from_path(
     budgets = allocate_file_read_line_budgets(
         [item["original_chars"] for item in selected_lines],
         max_chars,
+        max_line_chars=max_line_chars,
     )
     selected_lines = selected_lines[: len(budgets)]
     if not selected_lines:
@@ -262,6 +267,7 @@ def _read_local_text_file(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     target = resolve_workspace_path(workspace_root, file_path)
     return _read_text_page_from_path(
@@ -270,6 +276,7 @@ def _read_local_text_file(
         offset=offset,
         limit=limit,
         max_chars=max_chars,
+        max_line_chars=max_line_chars,
     )
 
 
@@ -279,6 +286,7 @@ def _read_local_runtime_skill_file(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     return _read_text_page_from_path(
         target,
@@ -286,6 +294,7 @@ def _read_local_runtime_skill_file(
         offset=offset,
         limit=limit,
         max_chars=max_chars,
+        max_line_chars=max_line_chars,
     )
 
 
@@ -936,16 +945,17 @@ class LocalWorkspaceBackend:
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]:
         raw_path = str(file_path or "").strip()
         if raw_path.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
             target, visible_path = await runtime.resolve_readonly_skill_path_async(file_path)
             return await asyncio.to_thread(
-                _read_local_runtime_skill_file, target, visible_path, offset, limit, max_chars
+                _read_local_runtime_skill_file, target, visible_path, offset, limit, max_chars, max_line_chars
             )
         _ensure_workspace_root_in_chat_data_home(runtime.workspace_root)
         return await asyncio.to_thread(
-            _read_local_text_file, runtime.workspace_root, file_path, offset, limit, max_chars
+            _read_local_text_file, runtime.workspace_root, file_path, offset, limit, max_chars, max_line_chars
         )
 
     async def write_text_file(

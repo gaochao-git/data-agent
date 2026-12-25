@@ -59,6 +59,7 @@ from .workspace_special_services import (
     workspace_office_preview_service,
     workspace_tool_result_service,
 )
+from .workspace_text_budget import MAX_FILE_READ_LINE_CHARS
 
 logger = get_logger(__name__)
 
@@ -80,6 +81,7 @@ class WorkspaceBackend(Protocol):
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]: ...
 
     async def write_text_file(
@@ -332,9 +334,15 @@ class ConversationWorkspaceRuntime:
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]:
         return await self._resolved_backend.read_text_file(
-            self, file_path=file_path, offset=offset, limit=limit, max_chars=max_chars
+            self,
+            file_path=file_path,
+            offset=offset,
+            limit=limit,
+            max_chars=max_chars,
+            max_line_chars=max_line_chars,
         )
 
     async def write_text_file(self, *, file_path: str, content: str, mode: str) -> dict[str, Any]:

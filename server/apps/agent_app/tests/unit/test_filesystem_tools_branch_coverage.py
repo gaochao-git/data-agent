@@ -18,6 +18,7 @@ os.environ.setdefault("FXCJG_DB", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 
 from apps.agent_app.agent_core.tools import filesystem as fs
+from apps.agent_app.agent_core.workspace import workspace_local_backend as lb
 
 
 class StubRuntime:
@@ -570,7 +571,7 @@ class PagedFileRuntime:
         self.binary_paths = binary_paths or set()
         self.infinite = infinite
 
-    async def read_text_file(self, *, file_path, offset, limit, max_chars):
+    async def read_text_file(self, *, file_path, offset, limit, max_chars, max_line_chars=None):
         relative = str(file_path).replace("/mnt/user-data/", "").lstrip("/")
         target = self.root / relative
         if not target.exists():
@@ -719,3 +720,49 @@ async def test_read_text_file_full_empty_file_raises(tmp_path):
     path = _write(tmp_path, "empty.yaml", "")
     with pytest.raises(ValueError, match="文件为空"):
         await fs.read_text_file_full(runtime, path)
+
+
+@pytest.mark.asyncio
+async def test_file_diff_does_not_treat_bare_cr_as_line_break(monkeypatch):
+    """file_read 只按 LF 切行；裸 CR 是行内内容，不能把两侧 split 成同样的行。"""
+
+    async def fake_read(_runtime, path):
+        return "a\rb" if path == "a" else "a\nb"
+
+    monkeypatch.setattr(fs, "read_text_file_full", fake_read)
+    payload = _payload(await fs._file_diff_impl(object(), file_a="a", file_b="b"))
+    assert payload["status"] == "changed"
+    assert payload["diff"]
+    assert payload["removed_lines"] == 1
+    assert payload["added_lines"] == 2
+
+
+@pytest.mark.asyncio
+async def test_read_text_file_full_accepts_exactly_max_chars(monkeypatch):
+    async def _page(_runtime, _path, _offset, _max_chars):
+        return "x" * 10, None
+
+    monkeypatch.setattr(fs, "_fetch_full_read_page", _page)
+    text = await fs.read_text_file_full(PagedFileRuntime(None), "a.txt", max_chars=10)
+    assert text == "x" * 10
+
+
+@pytest.mark.asyncio
+async def test_read_text_file_full_reads_long_lines_without_truncation(tmp_path):
+    """file_diff 依赖全文读取：600 字符的单行不能被 file_read 的 500 字截断口径弄丢。"""
+    target = tmp_path / "rows.jsonl"
+    target.write_text("a" * 600 + "\nnext\n", encoding="utf-8")
+
+    class _LocalPageRuntime:
+        async def read_text_file(self, *, file_path, offset, limit, max_chars, max_line_chars=None):
+            return lb._read_text_page_from_path(
+                target,
+                file_path,
+                offset=offset,
+                limit=limit,
+                max_chars=max_chars,
+                max_line_chars=max_line_chars,
+            )
+
+    text = await fs.read_text_file_full(_LocalPageRuntime(), "/mnt/user-data/workspace/rows.jsonl")
+    assert text == "a" * 600 + "\nnext"

@@ -50,6 +50,7 @@ async def _fetch_full_read_page(
         offset=offset,
         limit=_FULL_READ_PAGE_LINES,
         max_chars=max_chars + 1,
+        max_line_chars=None,
     )
     if not page.get("exists"):
         raise ValueError(f"文件不存在，请确认工作区路径: {raw_path}")
@@ -91,8 +92,10 @@ async def read_text_file_full(
     for _ in range(_FULL_READ_MAX_PAGES):
         page_text, next_offset = await _fetch_full_read_page(workspace_runtime, raw_path, offset, max_chars)
         if page_text:
+            # 分隔符只出现在相邻两页之间；最后一页不能多算一个字符，
+            # 否则恰好等于 max_chars 的文件会被误判为超限。
+            collected += len(page_text) + (1 if chunks else 0)
             chunks.append(page_text)
-            collected += len(page_text) + 1
             if collected > max_chars:
                 raise ValueError(f"文件超过 {max_chars} 字符上限，无法整体读取: {file_path}")
         if next_offset is None:
@@ -398,8 +401,10 @@ async def _file_diff_impl(
                 "message": "两个文件内容完全一致",
             },
         )
-    lines_a = text_a.splitlines()
-    lines_b = text_b.splitlines()
+    # 与 file_read 的 LF 行模型一致：裸 CR / 其他 Unicode 行分隔符是行内正文，
+    # 不能用 str.splitlines()（它会把两侧都拆成同样的行，产出空 diff）。
+    lines_a = text_a.split("\n")
+    lines_b = text_b.split("\n")
 
     def _compute_diff() -> tuple[list[str], int, int]:
         # 纯 CPU 且对「高度相似的大文件」最坏近 O(n·m)，必须放线程池——

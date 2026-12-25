@@ -1197,6 +1197,7 @@ async def test_file_read_delegates_to_runtime_backend():
                 "offset": 0,
                 "limit": 200,
                 "max_chars": 25000,
+                "max_line_chars": 500,
             }
             return {
                 "exists": True,

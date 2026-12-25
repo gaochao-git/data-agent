@@ -44,7 +44,7 @@ from .workspace_sync import (
     _recover_pending_persistence,
     sync_sandbox_working_trees,
 )
-from .workspace_text_budget import allocate_file_read_line_budgets
+from .workspace_text_budget import MAX_FILE_READ_LINE_CHARS, allocate_file_read_line_budgets
 
 logger = get_logger(__name__)
 
@@ -208,11 +208,13 @@ def _apply_file_read_line_budgets(
     selected_source_lines: list[str],
     max_chars: int,
     start_line: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> tuple[list[str], list[dict[str, Any]], bool]:
     """按字符预算截断各行为；返回 (lines, truncated_lines, 是否因预算提前截断)。"""
     budgets = allocate_file_read_line_budgets(
         [len(line) for line in selected_source_lines],
         max_chars,
+        max_line_chars=max_line_chars,
     )
     selected_lines = selected_source_lines[: len(budgets)]
     lines = [line[:budget] for line, budget in zip(selected_lines, budgets, strict=True)]
@@ -235,6 +237,7 @@ async def sandbox_read_text_file(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     """Read one page through Files API and count lines inside the sandbox."""
     session = require_sandbox_session(session_ref)
@@ -271,6 +274,7 @@ async def sandbox_read_text_file(
             selected_source_lines,
             max_chars,
             source_offset,
+            max_line_chars,
         )
         has_more_lines = has_more_lines or budget_trimmed
         result: dict[str, Any] = {

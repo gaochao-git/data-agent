@@ -117,6 +117,7 @@ def test_all_adapter_methods_forward_to_workspace_ops(monkeypatch):
         "offset": 1,
         "limit": 2,
         "max_chars": 3,
+        "max_line_chars": 500,
     }
     grep_kwargs = calls["sandbox_grep_text"][0]
     assert grep_kwargs["use_regex"] is True and grep_kwargs["ignore_case"] is True
