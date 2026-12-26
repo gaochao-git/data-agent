@@ -11,7 +11,7 @@
 | `file_image_read` | `file_image_read.py` | 图片读入视觉上下文（下一轮注入） |
 | `data2image` | `data2image.py` | 系统查询结果转 PNG；只读 result_path，不接受模型生成数据；X 轴仅时间、单图最多 5 条，不满足报错并要求调整 SQL |
 | `file_parse` | `file_parse.py` | 上传文件解析为 Markdown 写入工作区 |
-| `bash_run` | `bash_run.py` | 受限命令执行；**仅 sandbox 后端可执行，local/未知后端硬拒绝；`BASH_RUN_DISABLED=True` 全局禁用，`ToolDefinition.enabled` 默认关** |
+| `bash_run_in_sandbox` | `bash_run.py` | 受限命令执行（一次性沙箱）；**仅 sandbox 后端可执行，local/未知后端硬拒绝；`CHAT_DATA_BASH_ENABLE` 环境变量开关（默认 false 禁用），`ToolDefinition.enabled` 默认关** |
 | `officecli_run` | `officecli_run.py` | OfficeCLI 文档解析/编辑（argv 直 execve，非通用执行器） |
 | `present_artifacts` | `present_artifacts.py` | 展示 outputs 最终产物 |
 | `semantic_query_tool` | 业务端口（`chat_data_app/services/project_capabilities/`） | 项目已绑定数据源组时装配：`list_execution_targets` / `validate_dsl` / `execute_query` / `validate_dashboard`；未绑定或未装配实现时不出现 |

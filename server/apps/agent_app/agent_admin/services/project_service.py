@@ -40,7 +40,10 @@ from utils.redis_lock import (
     redis_lease_enabled,
 )
 from utils.storage_paths import PROJECTS_DIR, project_dir
-from utils.workspace_system_paths import validate_project_directory_name
+from utils.workspace_system_paths import (
+    sanitize_project_directory_name,
+    validate_project_directory_name,
+)
 
 from ..daos.project_dao import ProjectDao
 
@@ -917,9 +920,9 @@ async def _render_project_assets(
 
 
 def _project_directory_from_bundle(bundle: ProjectAssetBundle) -> str:
-    """来源型项目的物理目录由端口给定，内核只做目录名合法性校验。"""
+    """来源型项目的物理目录由端口给定，内核做目录名规范化与合法性校验。"""
     try:
-        return validate_project_directory_name(bundle.directory_name)
+        return sanitize_project_directory_name(bundle.directory_name)
     except ValueError as exc:
         raise ProjectValidationError(f"来源名不能作为项目目录: {exc}") from exc
 

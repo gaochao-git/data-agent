@@ -1159,12 +1159,16 @@ class LocalWorkspaceBackend:
                 try:
                     await runtime.resolve_readonly_skill_path_async(token)
                 except ValueError as exc:
-                    raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
+                    raise ValueError(
+                        "bash_run_in_sandbox 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token
+                    ) from exc
                 continue
             try:
                 resolve_workspace_path(runtime.workspace_root, token)
             except ValueError as exc:
-                raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
+                raise ValueError(
+                    "bash_run_in_sandbox 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token
+                ) from exc
 
     async def run_bash(
         self,
@@ -1278,7 +1282,7 @@ class LocalWorkspaceBackend:
         路径按 bash 的越界校验（已排除 OfficeCLI DOM 选择器）后，**逐个 argv 元素**做
         虚拟→物理翻译。不能走"拼串翻译再 shlex.split 还原"：物理根一旦含空格
         （如 ``/Users/gao chao/...``），还原时参数会被劈成多个 token。
-        环境变量按 bash_run 同样的白名单裁剪，避免把服务进程的数据库口令等配置带给子进程。
+        环境变量按 bash_run_in_sandbox 同样的白名单裁剪，避免把服务进程的数据库口令等配置带给子进程。
         """
         officecli_bin = shutil.which("officecli")
         if not officecli_bin:
@@ -1335,7 +1339,7 @@ class LocalWorkspaceBackend:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
             result = {
                 # officecli 始终在应用进程宿主执行；即使 runtime 使用 sandbox 后端，
-                # 这里也如实报告 local（sandbox 只用于 bash_run）。
+                # 这里也如实报告 local（sandbox 只用于 bash_run_in_sandbox）。
                 "backend": "local",
                 "sandbox_id": "",
                 "cwd": to_visible_path(runtime.workspace_root, local_cwd),

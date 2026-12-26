@@ -1,4 +1,4 @@
-"""ChatData officecli_run tool: run OfficeCLI via exec, without bash_run."""
+"""ChatData officecli_run tool: run OfficeCLI via exec, without bash_run_in_sandbox."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ async def run_officecli_command(
     workspace_runtime: ConversationWorkspaceRuntime,
     save_stdout_to: str = "",
 ) -> dict:
-    """在会话工作区以 exec 方式运行 OfficeCLI，返回与 bash_run 对齐的结果结构。
+    """在会话工作区以 exec 方式运行 OfficeCLI，返回与 bash_run_in_sandbox 对齐的结果结构。
 
     save_stdout_to 非空且命令成功时，把未截断的完整 stdout 原样写入 workspace 下该路径
     （整体覆盖），供 view text/annotated 等 stdout-only 输出落盘（它们的 -o 会被
@@ -147,7 +147,7 @@ def create_officecli_run_tool(workspace_runtime: ConversationWorkspaceRuntime) -
         save_stdout_to: str = "",
         intent: str = "",
     ) -> str:
-        """在会话工作区运行 OfficeCLI 编辑/查询 Office 文件（docx/xlsx/pptx），通过 exec 直接执行，不依赖 bash_run。
+        """在会话工作区运行 OfficeCLI 编辑/查询 Office 文件（docx/xlsx/pptx），通过 exec 直接执行，不依赖 bash_run_in_sandbox。
 
         - DOM 选择器（如 /slide[1]、/Sheet1/A1、/body/p[1]）是文档内部定位，不是文件路径。
         - 修改上传文件先 file_transfer(operation="copy") 到 workspace。

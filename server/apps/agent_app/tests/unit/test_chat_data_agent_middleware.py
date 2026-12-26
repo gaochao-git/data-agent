@@ -266,10 +266,10 @@ async def test_context_compression_compacts_earlier_tools_in_current_turn():
         ToolMessage(content=first_tool_result, tool_call_id="call-1", name="file_read", id="tool-1"),
         AIMessage(
             content="",
-            tool_calls=[{"id": "call-2", "name": "bash_run", "args": {}}],
+            tool_calls=[{"id": "call-2", "name": "bash_run_in_sandbox", "args": {}}],
             id="assistant-2",
         ),
-        ToolMessage(content=second_tool_result, tool_call_id="call-2", name="bash_run", id="tool-2"),
+        ToolMessage(content=second_tool_result, tool_call_id="call-2", name="bash_run_in_sandbox", id="tool-2"),
     ]
     captured = {}
 
@@ -1242,7 +1242,7 @@ def test_message_integrity_removes_partially_completed_parallel_tool_group():
             content="",
             tool_calls=[
                 {"id": "call-done", "name": "file_read", "args": {}},
-                {"id": "call-pending", "name": "bash_run", "args": {}},
+                {"id": "call-pending", "name": "bash_run_in_sandbox", "args": {}},
             ],
         ),
         ToolMessage(content="已完成", tool_call_id="call-done"),

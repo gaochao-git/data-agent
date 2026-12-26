@@ -47,12 +47,12 @@
 - `_ALIAS_RE` 裸别名翻译**仅存在于 bash 文本通道**：是防宿主机同名目录被访问的纵深防御 +
   容错层，不是输入接口（结构化入口一律严格拒绝）。
 
-## sandbox 后端（标准 OpenSandbox 用法，仅 `bash_run` 进沙箱）
+## sandbox 后端（标准 OpenSandbox 用法，仅 `bash_run_in_sandbox` 进沙箱）
 
 - **单一文件真源**：文件读写、列目录、搜索、产物加载全部复用 `LocalWorkspaceBackend`，直接操作
   应用侧共享存储 `CHAT_DATA_HOME`；沙箱不是工作区副本，不通过 Files API 上传/下载工作区，
   没有会话级沙箱缓存、续期或两端同步。
-- **一次性执行器**：只有 `bash_run` 每次调用创建一个沙箱，执行结束（成功或失败）立即
+- **一次性执行器**：只有 `bash_run_in_sandbox` 每次调用创建一个沙箱，执行结束（成功或失败）立即
   `kill` + `close`；执行前后由 `workspace_change_tracking` 对比 `workspace/`、`outputs/`
   指纹产出 `changed_files`。
 - **`officecli_run` 与 Office HTML 预览留在本地**：两者是固定二进制的结构化文件操作
@@ -64,7 +64,7 @@
   （挂到 `.system/<项目名>`，需排在 `.system` 之后）、只读 `uploads`、只读技能快照（`/mnt/skills`，
   仅在快照目录存在时）。只挂当前会话目录，不挂父目录或 Docker socket；bash 不能修改 user-data
   顶层的 `.memory.lock` 等内部文件。
-- **同会话串行化**：sandbox 后端的文件/搜索/隐藏结果/Office 预览与 `bash_run` 共用按
+- **同会话串行化**：sandbox 后端的文件/搜索/隐藏结果/Office 预览与 `bash_run_in_sandbox` 共用按
   `workspace_root` + event loop 的 operation lock；同轮并行 tool calls 的读改写和
   `changed_files` 指纹不再交错。local 后端保持无锁原行为。
 - **加密 uploads**：开启 `CHAT_DATA_UPLOAD_ENCRYPTION_KEY` 且存在密文上传时，本次沙箱使用
@@ -82,10 +82,10 @@
 
 - **路径校验是护栏，不是安全墙**：它防模型无意越界、给直白注入制造审计记录，防不住脚本/
   编码/变量拼接的蓄意绕过。
-- 真正的安全边界：sandbox 后端（容器隔离、只有 `bash_run` 在一次性容器内执行）、env 白名单
+- 真正的安全边界：sandbox 后端（容器隔离、只有 `bash_run_in_sandbox` 在一次性容器内执行）、env 白名单
   裁剪、文件 mode 只读区、网络白名单、全量事件审计。
 - Host Volume 把共享存储直接挂进沙箱：文件工具与 `officecli_run` / Office 预览仍在宿主进程
-  执行，只有 `bash_run` 进入沙箱；写到 `workspace/`、`outputs/` 的变更对宿主立即可见。
+  执行，只有 `bash_run_in_sandbox` 进入沙箱；写到 `workspace/`、`outputs/` 的变更对宿主立即可见。
 - `local 后端 = 可信部署前提`；不可信流量必须使用 sandbox 后端，且应认识到 `officecli_run`
   无论后端都由宿主机执行，文档解析漏洞面在应用节点。若在
   `ToolDefinition.enabled` 中开启 Bash，`local` 组合属于高危配置（见上级 README）。

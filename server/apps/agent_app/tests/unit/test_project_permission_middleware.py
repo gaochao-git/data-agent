@@ -33,7 +33,7 @@ async def test_project_permission_middleware_denies_membership_and_project_write
     async def handler(_request):
         return "ok"
 
-    denied = await middleware.awrap_tool_call(_request("bash_run"), handler)
+    denied = await middleware.awrap_tool_call(_request("bash_run_in_sandbox"), handler)
     assert denied.status == "error"
     assert "无权访问项目" in denied.content
     assert checked == [("project-1", "用户一")]

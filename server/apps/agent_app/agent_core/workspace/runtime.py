@@ -893,7 +893,7 @@ def create_workspace_backend(name: str) -> WorkspaceBackend:
     return factory()
 
 
-def _absolute_command_path_tokens(command: str, *, tool_name: str = "bash_run") -> list[str]:
+def _absolute_command_path_tokens(command: str, *, tool_name: str = "bash_run_in_sandbox") -> list[str]:
     try:
         tokens = shlex.split(command)
     except ValueError as exc:

@@ -1,0 +1,56 @@
+# OpenSandbox Lifecycle Server 配置模板（宿主机进程部署，单机 Docker runtime）
+# 完整配置说明：https://github.com/opensandbox-group/OpenSandbox/blob/main/server/configuration.md
+# 部署前必须替换：allowed_host_paths、host_ip、publish_host（示例值为占位）
+
+[server]
+host = "0.0.0.0"
+port = 8090
+# 允许创建沙箱的最大初始超时（秒）；data-agent 侧默认创建 900s 生命周期沙箱
+max_sandbox_timeout_seconds = 86400
+# 鉴权：不要在此写明文 key；由环境变量 OPENSANDBOX_SERVER_API_KEY 注入
+# （未设置时非交互环境拒绝启动，见 .env.example 与 opensandbox-server.service）
+
+[log]
+level = "INFO"
+
+[runtime]
+type = "docker"
+execd_image = "opensandbox/execd:release-1.3.1"
+# 1.3.0 起默认 true（server 注入 EXECD_INIT=1，execd 接管沙箱进程树）。
+# 如自定义沙箱镜像与 execd-as-init 拓扑不兼容，可设为 false 回退经典拓扑。
+# execd_run_as_init = true
+
+[storage]
+# Host Volume 挂载白名单前缀，必须包含共享存储上 CHAT_DATA_HOME 的挂载路径；
+# data-agent 侧传入的 host path 需要在这台机器上以相同绝对路径存在。
+# 部署时替换为实际挂载路径（示例占位：/data/chat_data）
+allowed_host_paths = ["/data/chat_data"]
+
+[store]
+type = "sqlite"
+path = "~/.opensandbox/opensandbox.db"
+
+[docker]
+# egress + networkPolicy 需要 bridge
+network_mode = "bridge"
+# 数据面地址：SDK 直连沙箱端口时使用，必须是 data-agent 机器可达的沙箱机内网 IP（示例占位）
+host_ip = "10.0.0.10"
+# 沙箱端口发布地址（IPv4）：写内网 IP 避免发布到公网，同时让 data-agent 可直连
+publish_host = "10.0.0.10"
+# 每个沙箱约占 2-3 个端口（带 egress 为 3 个）；范围至少跨 100
+port_range_min = 40000
+port_range_max = 60000
+drop_capabilities = ["AUDIT_WRITE", "MKNOD", "NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_TIME", "SYS_TTY_CONFIG"]
+no_new_privileges = true
+pids_limit = 4096
+
+[ingress]
+mode = "direct"
+
+[egress]
+image = "opensandbox/egress:release-1.3.1"
+mode = "dns"
+readiness_timeout_seconds = 30.0
+
+[renew_intent]
+enabled = false

@@ -749,7 +749,7 @@ async def test_run_bash_reports_observed_changed_files(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_bash_inherits_officecli_resident_opt_out(tmp_path):
-    """agent 可能经 bash_run 调 officecli：子 shell 环境同样禁用 resident 自动拉起。"""
+    """agent 可能经 bash_run_in_sandbox 调 officecli：子 shell 环境同样禁用 resident 自动拉起。"""
     runtime, _root = _runtime(tmp_path)
     if shutil.which("bash") is None:
         pytest.skip("宿主机未安装 bash")

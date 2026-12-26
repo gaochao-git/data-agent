@@ -45,9 +45,9 @@ def _workspace_root(tmp_path: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def _disable_bash_kill_switch(monkeypatch):
-    """bash_run 的代码级总闸（BASH_RUN_DISABLED=True）默认拒绝一切执行；
+    """bash_run_in_sandbox 的总闸（CHAT_DATA_BASH_ENABLE 默认 false 禁用）默认拒绝一切执行；
     本文件测的是执行/路径校验机制本身，统一绕过总闸（总闸行为在 test_bash_run.py 覆盖）。"""
-    monkeypatch.setattr(bash_run, "BASH_RUN_DISABLED", False)
+    monkeypatch.setattr(bash_run, "BASH_RUN_ENABLED", True)
 
 
 def test_validate_workspace_backend_requires_absolute_chat_data_home(tmp_path, monkeypatch):

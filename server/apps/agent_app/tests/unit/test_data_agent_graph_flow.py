@@ -86,7 +86,7 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
         "ask_user_question",
         "officecli_run",
     ]
-    assert "bash_run" not in tool_names
+    assert "bash_run_in_sandbox" not in tool_names
 
 
 def test_create_default_agent_uses_standard_middleware_without_model_fallback(monkeypatch, tmp_path):
@@ -233,7 +233,7 @@ def test_build_subagent_middleware_explore_excludes_write_tools(monkeypatch, tmp
         SimpleNamespace(name="file_grep"),
         SimpleNamespace(name="file_write"),
         SimpleNamespace(name="file_edit"),
-        SimpleNamespace(name="bash_run"),
+        SimpleNamespace(name="bash_run_in_sandbox"),
         SimpleNamespace(name="officecli_run"),
         SimpleNamespace(name="ask_user_question"),
         SimpleNamespace(name="present_artifacts"),
@@ -260,7 +260,7 @@ def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, t
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="file_write"),
-        SimpleNamespace(name="bash_run"),
+        SimpleNamespace(name="bash_run_in_sandbox"),
         SimpleNamespace(name="subagent"),
         SimpleNamespace(name="officecli_run"),
         SimpleNamespace(name="ask_user_question"),
@@ -361,7 +361,7 @@ def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="file_write"),
-        SimpleNamespace(name="bash_run"),
+        SimpleNamespace(name="bash_run_in_sandbox"),
     ]
     model = object()
 

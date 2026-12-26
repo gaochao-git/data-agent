@@ -28,7 +28,7 @@ setToolDisplayNames({
   mcp_ontology_help: '查看本体查询说明',
   mcp_chatdata_query_execute: '执行数据查询',
   calculator_tool: '精确计算',
-  bash_run: '运行脚本',
+  bash_run_in_sandbox: '运行脚本',
   officecli_run: '运行 OfficeCLI',
   ask_user_question: '询问用户',
   write_todos: '更新任务计划',

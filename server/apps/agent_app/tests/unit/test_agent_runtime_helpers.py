@@ -136,6 +136,6 @@ def test_on_tool_error_includes_tool_name_in_log(monkeypatch):
     logs = []
     monkeypatch.setattr(ar.logger, "error", lambda *args, **_kwargs: logs.append(args))
 
-    request = SimpleNamespace(tool=None, tool_call={"name": "bash_run"})
+    request = SimpleNamespace(tool=None, tool_call={"name": "bash_run_in_sandbox"})
     assert ar.on_tool_error(RuntimeError("boom"), request) == "工具执行失败: boom"
-    assert logs and "bash_run" in str(logs[0])
+    assert logs and "bash_run_in_sandbox" in str(logs[0])

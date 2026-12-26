@@ -151,9 +151,9 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
         note="OfficeCLI 编辑/查询 Office 文件",
     ),
     ToolBuildGroup(
-        provides=("bash_run",),
+        provides=("bash_run_in_sandbox",),
         build=lambda ctx: [create_bash_run_tool(ctx.workspace_runtime)],
-        note="受 ToolDefinition.enabled 控制的执行工具；bash_run.BASH_RUN_DISABLED 代码级总闸生效时即使注册也拒绝执行",
+        note="受 ToolDefinition.enabled 控制的沙箱执行工具；CHAT_DATA_BASH_ENABLE 总闸（默认禁用）未开启时即使注册也拒绝执行",
     ),
 )
 
@@ -216,7 +216,7 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         display_name="运行 OfficeCLI",
         required_skills=(OFFICE_SKILL,),
     ),
-    "bash_run": ToolDefinition(
+    "bash_run_in_sandbox": ToolDefinition(
         approval="allow",
         risk="high",
         display_name="运行脚本",

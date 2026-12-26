@@ -975,7 +975,7 @@ const isCurrentWorkspaceFilePreviewRequest = (
 // 预览内容缓存按路径命中短路（见 utils/workspacePreviewCache.ts），磁盘上的新内容不会自愈，
 // 必须由「知道文件已变」的一方显式 forceReload；工具 args 里的路径先归一化成与
 // selectedConsoleFilePath 同一口径（剥掉 /mnt/user-data 前缀）再比较。
-// bash_run / officecli_run 的间接写入没有结构化 args 路径，从结果 payload 的
+// bash_run_in_sandbox / officecli_run 的间接写入没有结构化 args 路径，从结果 payload 的
 // changed_files（服务端 manifest 前后对比产出）补齐归因。
 const reloadPreviewIfSelected = (toolInfo?: ToolCallInfo | null) => {
   const conversationId = props.conversationId

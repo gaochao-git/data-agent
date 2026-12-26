@@ -3,7 +3,7 @@
 标准用法（与 local 后端同一份文件真源）：
 - 文件读写/列目录/搜索/产物加载直接走 ``LocalWorkspaceBackend``：文件真源在
   应用侧共享存储 ``CHAT_DATA_HOME``，不再是远端沙箱文件系统副本。
-- 只有 ``bash_run`` 通过 ``execution_sandbox`` 创建一次性沙箱执行：Host 卷直接挂载
+- 只有 ``bash_run_in_sandbox`` 通过 ``execution_sandbox`` 创建一次性沙箱执行：Host 卷直接挂载
   当前会话 ``user-data`` 及只读上下文，执行结束即销毁；不缓存沙箱、不续期、不做两端同步。
 - ``officecli_run`` 与 Office HTML 预览继承本地实现，在应用节点用宿主机 ``officecli``
   执行，不再为单次结构化文件操作创建沙箱。

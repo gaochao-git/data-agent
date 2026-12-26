@@ -19,7 +19,7 @@ def test_tool_catalog_covers_builtin_and_middleware_tools():
     assert by_name["file_read"].display_name == "读取文件"
     assert by_name["officecli_run"].required_skills
     assert by_name["ask_user_question"].requires_user_interaction is True
-    assert by_name["bash_run"].enabled is False
+    assert by_name["bash_run_in_sandbox"].enabled is False
     assert catalog.to_dicts()[0]["display_name"]
 
 

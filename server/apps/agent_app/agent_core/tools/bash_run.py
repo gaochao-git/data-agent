@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from langchain_core.tools import BaseTool, tool
 
+from apps.agent_app.agent_core.runtime_config import read_bool_env
 from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 from apps.agent_app.agent_core.workspace.workspace_sandbox_api import truncate_output
 
@@ -13,13 +14,14 @@ DEFAULT_TIMEOUT_SECONDS = 20
 MAX_TIMEOUT_SECONDS = 120
 
 # ============================================================================
-# Bash 执行代码级总闸（优先级高于所有运行选项与 env）。
+# Bash 执行总闸（由环境变量 CHAT_DATA_BASH_ENABLE 控制，默认 false 禁用）。
 # 产品决定生产环境不开放 bash：即使 ToolDefinition.enabled 被误改为开启，
-# bash_run 执行时也直接拒绝，命令不会触达运行时。工具注册后模型拿到的是明确的
+# bash_run_in_sandbox 执行时也直接拒绝，命令不会触达运行时。工具注册后模型拿到的是明确的
 # 「已禁用」结论并转告用户，而不是工具凭空消失导致的静默失败。
-# 这是刻意「下线而非删除」：恢复须同时把本常量改回 False、启用 ToolDefinition，并仅使用 sandbox 后端。
+# 这是刻意「下线而非删除」：恢复须显式配置 CHAT_DATA_BASH_ENABLE=true、
+# 启用 ToolDefinition，并仅使用 sandbox 后端；非法取值由 read_bool_env 启动即报错。
 # ============================================================================
-BASH_RUN_DISABLED = True
+BASH_RUN_ENABLED = read_bool_env("CHAT_DATA_BASH_ENABLE", False)
 
 BASH_RUN_DISABLED_MESSAGE = (
     "bash 执行功能已在服务端禁用，本次未执行任何命令。"
@@ -38,7 +40,7 @@ def _disabled_payload(
     message: str = BASH_RUN_DISABLED_MESSAGE,
     next_required_action: str = "告知用户 bash 执行功能已被禁用；不要重试，也不要寻找替代执行途径。",
 ) -> dict:
-    """总闸生效时的统一返回结构：字段与正常执行结果同形，消费方无需特判。"""
+    """禁用态（总闸未开启或非 sandbox 后端）的统一返回结构：字段与正常执行结果同形，消费方无需特判。"""
     return {
         "success": False,
         "disabled": True,
@@ -68,7 +70,7 @@ def _validate_command(command: str) -> str:
     blocked_tokens = (" nohup ", " setsid ", " disown", " systemctl ", " service ", " sudo ", " su ")
     padded = f" {lowered} "
     if any(token in padded for token in blocked_tokens) or lowered.endswith("&"):
-        raise ValueError("bash_run 不支持后台进程、提权命令或服务管理命令")
+        raise ValueError("bash_run_in_sandbox 不支持后台进程、提权命令或服务管理命令")
     return value
 
 
@@ -80,8 +82,8 @@ async def run_bash_command(
     workspace_runtime: ConversationWorkspaceRuntime,
 ) -> dict:
     """在当前工作区执行受限 Bash 命令。"""
-    # 代码级总闸：优先于一切运行选项，命中时不做任何校验、不触达命令
-    if BASH_RUN_DISABLED:
+    # 总闸（默认关闭禁用）：未显式启用时优先于一切运行选项，命中时不做任何校验、不触达命令
+    if not BASH_RUN_ENABLED:
         return _disabled_payload(command)
     # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，validate_bash_paths 的命令字符串扫描
     # 只是误操作护栏（脚本、相对路径、解释执行、变量拼接都能绕过），无法真正限制读写范围。
@@ -129,14 +131,14 @@ async def run_bash_command(
 
 
 def create_bash_run_tool(workspace_runtime: ConversationWorkspaceRuntime) -> BaseTool:
-    @tool("bash_run", parse_docstring=True)
-    async def bash_run(
+    @tool("bash_run_in_sandbox", parse_docstring=True)
+    async def bash_run_in_sandbox(
         command: str,
         cwd: str = "/mnt/user-data/workspace",
         timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
         intent: str = "",
     ) -> str:
-        """在当前会话工作区执行非交互命令，可用于 ls/find/python3/node/bash 等。
+        """在一次性沙箱的当前会话工作区执行非交互命令，可用于 ls/find/python3/node/bash 等。
 
         command 必须是短生命周期非交互命令：不支持后台进程、服务管理或提权命令。
 
@@ -152,6 +154,6 @@ def create_bash_run_tool(workspace_runtime: ConversationWorkspaceRuntime) -> Bas
             timeout_seconds=timeout_seconds,
             workspace_runtime=workspace_runtime,
         )
-        return tool_result_payload("bash_run", payload)
+        return tool_result_payload("bash_run_in_sandbox", payload)
 
-    return bash_run
+    return bash_run_in_sandbox

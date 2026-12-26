@@ -292,7 +292,7 @@ const TOOL_DESCRIPTION_BUILDERS: Record<string, DescriptionBuilder> = {
   mcp_chatdata_query_execute: args => compactInlineText(args.semantic_config_id),
   calculator_tool: calculatorDescription,
   officecli_run: args => Array.isArray(args.command_args) ? compactInlineText(args.command_args.join(' ')) : '',
-  bash_run: args => compactInlineText(args.command),
+  bash_run_in_sandbox: args => compactInlineText(args.command),
   subagent: subagentDescription,
   task: legacyTaskDescription,
   write_todos: args => {
@@ -442,7 +442,7 @@ export function getToolTechnicalDescription(
  * 覆盖：文件类工具的 file_path/target_path/destination_path/path、
  * 插件工具通用的 action_payload.save_as、
  * present_artifacts 的 files[]（字符串数组）。
- * 间接写入（bash_run / officecli_run）改走 extractChangedFilePathsFromResult：
+ * 间接写入（bash_run_in_sandbox / officecli_run）改走 extractChangedFilePathsFromResult：
  * 服务端在命令执行后用工作区 manifest 前后对比产出 changed_files，是权威归因来源。
  * 返回值未做可见路径归一化，由调用方按自己的口径（如剥 /mnt/user-data 前缀）再处理。
  */
@@ -460,7 +460,7 @@ export function extractWrittenFilePathCandidates(args: ToolArgs = {}): string[] 
 }
 
 /**
- * 从工具结果 payload 中提取命令类工具（bash_run / officecli_run）的间接写入路径。
+ * 从工具结果 payload 中提取命令类工具（bash_run_in_sandbox / officecli_run）的间接写入路径。
  * 服务端 payload 形如 ``[tool_name]\n{"changed_files":{"created":[...],"updated":[...],"deleted":[...]}}``，
  * 覆盖 ``-o``/重定向等命令文本里没有结构化路径的写入。解析失败或字段缺省返回空数组。
  * 返回值未做可见路径归一化，由调用方按自己的口径再处理。

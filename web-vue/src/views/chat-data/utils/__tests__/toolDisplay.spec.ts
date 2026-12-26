@@ -19,7 +19,7 @@ describe('toolDisplay', () => {
       present_artifacts: '展示文件',
       get_current_time: '获取当前时间',
       calculator_tool: '精确计算',
-      bash_run: '运行脚本',
+      bash_run_in_sandbox: '运行脚本',
       officecli_run: '运行 OfficeCLI',
       ask_user_question: '询问用户',
       write_todos: '更新任务计划',
@@ -145,7 +145,7 @@ describe('toolDisplay', () => {
     expect(getToolCompactDescription('officecli_run', {
       command_args: ['view', '/mnt/user-data/workspace/报告.docx', 'outline'],
     })).toBe('view /mnt/user-data/workspace/报告.docx outline')
-    expect(getToolCompactDescription('bash_run', {
+    expect(getToolCompactDescription('bash_run_in_sandbox', {
       command: 'python3 scripts/build_report.py\n--output outputs/report.md',
     })).toBe('python3 scripts/build_report.py --output outputs/report.md')
     expect(getToolCompactDescription('ask_user_question', {
@@ -361,7 +361,7 @@ describe('extractWrittenFilePathCandidates', () => {
 })
 
 describe('extractChangedFilePathsFromResult', () => {
-  it('parses changed_files from bash_run/officecli_run result payload', () => {
+  it('parses changed_files from bash_run_in_sandbox/officecli_run result payload', () => {
     const result = '[officecli_run]\n' + JSON.stringify({
       success: true,
       changed_files: {
@@ -383,11 +383,11 @@ describe('extractChangedFilePathsFromResult', () => {
   })
 
   it('skips non-string entries and tolerates malformed payloads', () => {
-    const result = '[bash_run]\n' + JSON.stringify({
+    const result = '[bash_run_in_sandbox]\n' + JSON.stringify({
       changed_files: { created: ['/mnt/user-data/outputs/x.csv', 42, ''], updated: null },
     })
     expect(extractChangedFilePathsFromResult(result)).toEqual(['/mnt/user-data/outputs/x.csv'])
-    expect(extractChangedFilePathsFromResult('[bash_run]\nnot-json')).toEqual([])
+    expect(extractChangedFilePathsFromResult('[bash_run_in_sandbox]\nnot-json')).toEqual([])
     expect(extractChangedFilePathsFromResult('no-newline')).toEqual([])
     expect(extractChangedFilePathsFromResult('')).toEqual([])
     expect(extractChangedFilePathsFromResult(null)).toEqual([])

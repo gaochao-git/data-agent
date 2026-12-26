@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""把项目文件目录从 ``project_id`` 迁移到 ``project_directory``。
+"""把项目文件目录从 ``project_id`` 迁移到 ``project_directory`` 并规范非法目录名。
 
 新版本物理目录为 ``CHAT_DATA_HOME/projects/<project_directory>``，其中
-``project_directory`` 取项目创建时的项目名。存量数据仍是
+``project_directory`` 取项目创建时的项目名或来源目录名。存量数据仍是
 ``projects/<project_id>``，需要本脚本改名；脚本同时回填数据库的
-``project_directory`` 列（为空时）。
+``project_directory`` 列（为空时），并把含冒号等 Docker 挂载不支持字符的
+历史目录名规范为安全名称（与新建项目同一规则）。
 
 默认只做 dry-run，确认映射后加 ``--apply``。脚本可重复执行：目录已迁移或
 数据库已回填时会跳过。项目名/目录在未删除项目内必须唯一，发现重复会直接
@@ -37,7 +38,7 @@ from sqlalchemy import select  # noqa: E402
 from utils.database import close_database, get_session  # noqa: E402
 from utils.models import ChatDataProject  # noqa: E402
 from utils.storage_paths import PROJECTS_DIR  # noqa: E402
-from utils.workspace_system_paths import validate_project_directory_name  # noqa: E402
+from utils.workspace_system_paths import sanitize_project_directory_name  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -53,10 +54,8 @@ class ProjectPlan:
 
 
 def _normalize_directory(row: ChatDataProject) -> str:
-    """目标目录名：优先已有 project_directory，否则取创建时的项目名。"""
-    if row.project_directory:
-        return validate_project_directory_name(row.project_directory)
-    return validate_project_directory_name(row.project_name)
+    """目标目录名：优先已有 project_directory，否则取创建时的项目名；并规范非法字符。"""
+    return sanitize_project_directory_name(row.project_directory or row.project_name)
 
 
 async def _load_projects() -> list[ChatDataProject]:
@@ -85,7 +84,7 @@ def _build_plans(rows: list[ChatDataProject]) -> tuple[list[ProjectPlan], list[s
                 project_id=row.project_id,
                 project_name=row.project_name,
                 project_directory=target,
-                old_path=PROJECTS_DIR / row.project_id,
+                old_path=PROJECTS_DIR / (row.project_directory or row.project_id),
                 new_path=PROJECTS_DIR / target,
                 needs_db_update=row.project_directory != target,
             )
@@ -102,7 +101,7 @@ def _build_plans(rows: list[ChatDataProject]) -> tuple[list[ProjectPlan], list[s
 def _apply_one(plan: ProjectPlan) -> tuple[str, str]:
     """迁移单个项目目录，返回 (状态, 说明)。"""
     if plan.old_path.name == plan.new_path.name:
-        return "skip", "目录名与 project_id 相同"
+        return "skip", "目录名已符合要求"
     if plan.old_path.exists() and not plan.old_path.is_dir():
         return "conflict", f"项目路径不是目录: {plan.old_path.name}"
     if plan.old_path.is_dir() and plan.new_path.exists():
@@ -117,11 +116,11 @@ def _apply_one(plan: ProjectPlan) -> tuple[str, str]:
 
 def _print_plans(plans: list[ProjectPlan]) -> None:
     for plan in plans:
-        action = "rename" if plan.old_path.is_dir() else "keep"
+        action = "rename" if plan.old_path.is_dir() and plan.old_path.name != plan.new_path.name else "keep"
         db_action = "update" if plan.needs_db_update else "keep"
         print(
-            f"  {plan.project_id}  name={plan.project_name!r} directory={plan.project_directory!r} "
-            f"dir={action} db={db_action}"
+            f"  {plan.project_id}  name={plan.project_name!r} current={plan.old_path.name!r} "
+            f"directory={plan.project_directory!r} dir={action} db={db_action}"
         )
 
 

@@ -63,7 +63,7 @@ REASONING_TOOL_DISPLAY_NAMES = {
     "file_mkdir": "创建目录",
     "file_list": "列出目录",
     "file_image_read": "读取图片",
-    "bash_run": "运行脚本",
+    "bash_run_in_sandbox": "运行脚本",
     "officecli_run": "运行 OfficeCLI",
     "get_current_time": "获取当前时间",
     "present_artifacts": "展示文件",
