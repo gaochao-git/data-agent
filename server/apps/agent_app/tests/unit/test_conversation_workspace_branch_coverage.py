@@ -2,7 +2,7 @@
 
 聚焦既有 test_conversation_workspace.py 未触达的分支：技能快照解析异常、
 输出技能目录导入校验、Office 预览（本地渲染 + 会话入口）、原始字节读取、
-路径映射遮蔽、命令路径 token 校验与向后兼容 re-export。
+路径映射遮蔽与向后兼容 re-export。
 全部使用 tmp_path / monkeypatch，不访问真实数据库与外部服务。
 """
 
@@ -29,9 +29,7 @@ from apps.agent_app.agent_service.workspace.conversation_workspace import (
     ConversationWorkspaceRuntime,
     ConversationWorkspaceTree,
     WorkspacePathMapping,
-    _absolute_command_path_tokens,
     _ensure_workspace_root_in_chat_data_home,
-    _officecli_selector_token_indices,
     _render_local_office_html,
     _validate_office_preview_source,
     can_access_conversation_workspace,
@@ -710,45 +708,6 @@ async def test_can_access_conversation_workspace_branches(monkeypatch):
     monkeypatch.setattr(cw.conversation_dao, "exists_user_agent_thread", fake_exists)
     assert await can_access_conversation_workspace("conv_ok", "user_a") is True
     assert await can_access_conversation_workspace("conv_no", "user_a") is False
-
-
-# ---------------------------------------------------------------------------
-# 命令路径 token 校验
-# ---------------------------------------------------------------------------
-
-
-def test_absolute_command_path_tokens_branches():
-    assert _absolute_command_path_tokens("cat /mnt/user-data/workspace/a.txt") == ["/mnt/user-data/workspace/a.txt"]
-    with pytest.raises(ValueError, match="command 解析失败"):
-        _absolute_command_path_tokens("cat 'unclosed")
-    with pytest.raises(ValueError, match="不允许路径越界"):
-        _absolute_command_path_tokens("cat /etc/../passwd")
-    # <> 重定向占位与路径段一起被剥离后再判断
-    assert _absolute_command_path_tokens("cat </dev/null") == ["/dev/null"]
-
-
-def test_officecli_selector_token_indices_variants():
-    assert _officecli_selector_token_indices(["python", "script.py"]) == set()
-    assert _officecli_selector_token_indices(["officecli", "view", "a.docx"]) == set()
-    # get/query/... 的第三个 token 是 DOM 选择器
-    assert _officecli_selector_token_indices(["officecli", "get", "/tmp/a.docx", "//w:p[1]"]) == {3}
-    # move：目标选择器 + --to/--after/--before 的后一个 token
-    assert _officecli_selector_token_indices(
-        ["officecli", "slide", "move", "/tmp/a.pptx", "//p:slide[2]", "--to", "//p:slide[9]"]
-    ) == {4, 6}
-    # swap：紧随其后的两个选择器
-    assert _officecli_selector_token_indices(
-        ["officecli", "slide", "swap", "/tmp/a.pptx", "//p:slide[1]", "//p:slide[2]"]
-    ) == {4, 5}
-    # 只有 officecli 没有子命令 → 不产生选择器索引
-    assert _officecli_selector_token_indices(["officecli", "run", "/tmp/a.docx"]) == set()
-
-
-def test_absolute_command_path_tokens_skips_officecli_selectors():
-    paths = _absolute_command_path_tokens("officecli get /tmp/a.docx /mnt/user-data/workspace/selector")
-    # 选择器位置不参与路径校验，因此不出现在结果里
-    assert "/tmp/a.docx" in paths
-    assert "/mnt/user-data/workspace/selector" not in paths
 
 
 # ---------------------------------------------------------------------------

@@ -219,7 +219,7 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "bash_run_in_sandbox": ToolDefinition(
         approval="allow",
         risk="high",
-        display_name="运行脚本",
+        display_name="沙箱脚本",
         enabled=True,
     ),
     "write_todos": ToolDefinition(approval="allow", risk="low", display_name="更新任务计划"),

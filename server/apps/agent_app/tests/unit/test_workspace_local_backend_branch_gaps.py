@@ -1,7 +1,7 @@
 """workspace_local_backend.py 覆盖率补充测试。
 
 覆盖文本分页读取、写入/替换/删除/移动/拷贝、工具结果与产物载荷、
-目录遍历边界、技能路径委派、bash 路径校验与 officecli 超时收口。
+目录遍历边界、技能路径委派、bash cwd 校验与 officecli 超时收口。
 全部使用 tmp_path 与 monkeypatch，不依赖真实 officecli/数据库。
 """
 
@@ -565,27 +565,7 @@ async def test_backend_list_search_copy_and_grep_non_skill_paths(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_validate_bash_paths_allows_workspace_and_skill_rejects_others(tmp_path):
-    runtime, _root = _runtime_with_skill(tmp_path)
-    backend = runtime.backend
-
-    await backend.validate_bash_paths(
-        runtime,
-        command="cat /mnt/user-data/workspace/x.txt /mnt/skills/demo-skill/SKILL.md",
-    )
-    # 目录路径带尾斜杠是 bash 常见写法，合法会话路径不应被误判。
-    await backend.validate_bash_paths(
-        runtime,
-        command="ls -la /mnt/user-data/workspace/.system/",
-    )
-    with pytest.raises(ValueError, match="只允许访问当前会话目录"):
-        await backend.validate_bash_paths(runtime, command="cat /etc/passwd")
-    with pytest.raises(ValueError, match="只允许访问当前会话目录"):
-        await backend.validate_bash_paths(runtime, command="cat /mnt/skills/unknown/SKILL.md")
-
-
-@pytest.mark.asyncio
-async def test_validate_bash_paths_and_cwd_allow_project_mount(tmp_path):
+async def test_bash_cwd_allows_project_mount(tmp_path):
     runtime, root = _runtime(tmp_path)
     source = tmp_path / "projects" / "proj-a"
     source.mkdir(parents=True)
@@ -593,7 +573,6 @@ async def test_validate_bash_paths_and_cwd_allow_project_mount(tmp_path):
     prepare_project_mount(root, source, "proj-a")
     project_virtual = "/mnt/user-data/workspace/.system/proj-a"
 
-    await runtime.backend.validate_bash_paths(runtime, command=f"cat {project_virtual}/AGENTS.md")
     result = await runtime.run_bash(
         command=f"cat {project_virtual}/AGENTS.md",
         cwd=project_virtual,

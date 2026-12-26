@@ -41,10 +41,11 @@
 
 - **文件工具**：结构化解析——`resolve_workspace_path` 剥规范前缀 → 校验（`..`/symlink/越界/可见根）
   → 拼物理路径；返回值用相对路径现拼规范形式，物理路径不进模型视野。
-- **bash/officecli 命令**：文本翻译——`WorkspacePathMapping.translate` 把命令文本里的虚拟路径
-  翻成物理路径执行；`mask` 把输出里的物理路径反向遮蔽。物理根含 `/mnt/user-data/` 会被构造期
-  拒绝（防替换自引用膨胀）。
-- `_ALIAS_RE` 裸别名翻译**仅存在于 bash 文本通道**：是防宿主机同名目录被访问的纵深防御 +
+- **officecli_run 与 local 后端保留的 `run_bash` 基线实现**：`WorkspacePathMapping.translate`
+  把虚拟路径翻成宿主物理路径（officecli 按 argv 逐项翻译，不经 shell），`mask` 把输出里的
+  物理路径反向遮蔽。物理根含 `/mnt/user-data/` 会被构造期拒绝（防替换自引用膨胀）。
+  `bash_run_in_sandbox` 在沙箱内直接使用规范虚拟路径，不再走本地文本翻译。
+- `_ALIAS_RE` 裸别名翻译**仅存在于本地命令翻译通道**：是防宿主机同名目录被访问的纵深防御 +
   容错层，不是输入接口（结构化入口一律严格拒绝）。
 
 ## sandbox 后端（标准 OpenSandbox 用法，仅 `bash_run_in_sandbox` 进沙箱）

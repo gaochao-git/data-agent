@@ -98,9 +98,9 @@ ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯�
 运行环境后端（`workspace_backend`）、Bash 开关（`CHAT_DATA_BASH_ENABLE`）与工具注册表（`ToolDefinition.enabled`）职责不同：
 
 - **`workspace_backend` 是「运行环境标准化」，不是安全设备。** 选 `sandbox`（OpenSandbox）的目的只是把代码执行场所钉死为统一的 Python 版本、预装依赖、可复现环境，且不让 `pip install` / 临时进程 / 环境变量污染宿主生产服务。它的容器隔离（FS/网络/进程边界）只是顺带能力，本职是给代码一个一致的运行场所。
-- **`ToolDefinition.enabled` 是工具注册开关。** `bash_run_in_sandbox` 注册表常开（`enabled=true`），工具始终会暴露给模型；是否真正执行由环境变量和 sandbox 后端决定。执行前仍对命令做黑名单（`nohup` / `setsid` / `su` / `sudo` / ...）+ 路径词法校验（`agent_app/tools/bash_run.py` 的 `_validate_command` / runtime 的 `validate_bash_paths`）。这些只是护栏，不是安全边界。
+- **`ToolDefinition.enabled` 是工具注册开关。** `bash_run_in_sandbox` 注册表常开（`enabled=true`），工具始终会暴露给模型；是否真正执行由环境变量和 sandbox 后端决定。执行前仍对命令做黑名单（`nohup` / `setsid` / `su` / `sudo` / ...，`agent_app/tools/bash_run.py` 的 `_validate_command`）；Bash 不再做绝对路径白名单（容器内 `/` 是沙箱镜像自己的根，真正的边界是沙箱挂载）。这些只是护栏，不是安全边界。
 - **环境变量开关（2026-09-18 起，2026-12-26 改为变量控制）：`bash_run.py` 读取 `CHAT_DATA_BASH_ENABLE`，默认 `false` 禁用。** 产品决定生产环境不开放 bash：总闸关闭时 `bash_run_in_sandbox` 调用直接返回「功能已禁用」的结构化结论，命令不触达运行时。这是刻意「下线而非删除」——恢复 bash 须把该变量设为 `true` 并使用 sandbox 后端（非法取值启动即报错，不静默回退）。
-- **sandbox-only 后端硬闸**：即使 `CHAT_DATA_BASH_ENABLE=true`，`run_bash_command` 仍要求 `workspace_runtime.backend_name == "sandbox"`；local、空值和未知后端都直接返回 disabled，不进入路径校验或 runtime。
+- **sandbox-only 后端硬闸**：即使 `CHAT_DATA_BASH_ENABLE=true`，`run_bash_command` 仍要求 `workspace_runtime.backend_name == "sandbox"`；local、空值和未知后端都直接返回 disabled，不进入命令校验或 runtime。
 
 **但 Bash 工具的校验是「策略轨道」而非「执行之墙」：** agent 可先用 `file_edit` 把任意脚本写到 `workspace/`，再 `bash evil.sh` 执行——脚本内容完全不被检查；local 模式下子进程以宿主权限运行，校验可被引号/进程替换绕过。因此 local 后端永远不执行 bash_run_in_sandbox，**enforcement（真正把越界代码关住）要由沙箱容器兜底**。
 

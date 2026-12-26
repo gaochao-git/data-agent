@@ -40,7 +40,7 @@ def _disabled_payload(
     message: str = BASH_RUN_DISABLED_MESSAGE,
     next_required_action: str = "告知用户 bash 执行功能已被禁用；不要重试，也不要寻找替代执行途径。",
 ) -> dict:
-    """禁用态（总闸未开启或非 sandbox 后端）的统一返回结构：字段与正常执行结果同形，消费方无需特判。"""
+    """禁用态（总闸未开启或非 sandbox 后端）的统一返回结构：主体字段与执行结果同形，但没有 execution_note。"""
     return {
         "success": False,
         "disabled": True,
@@ -85,9 +85,9 @@ async def run_bash_command(
     # 总闸（默认关闭禁用）：未显式启用时优先于一切运行选项，命中时不做任何校验、不触达命令
     if not BASH_RUN_ENABLED:
         return _disabled_payload(command)
-    # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，validate_bash_paths 的命令字符串扫描
-    # 只是误操作护栏（脚本、相对路径、解释执行、变量拼接都能绕过），无法真正限制读写范围。
-    # 因此仅 sandbox 后端允许执行：项目、技能、uploads、.system 均为只读 bind mount，写入由内核拒绝。
+    # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，命令字符串校验可被脚本、相对路径、
+    # 解释执行等方式绕过，无法真正限制读写范围。因此仅 sandbox 后端允许执行：项目、技能、
+    # uploads、.system 均为只读 bind mount，写入由内核拒绝。
     if str(getattr(workspace_runtime, "backend_name", "") or "").strip().lower() != "sandbox":
         return _disabled_payload(
             command,
@@ -95,7 +95,6 @@ async def run_bash_command(
             next_required_action="告知用户 bash 仅在 sandbox 工作区后端可用；本次未执行任何命令，不要重试。",
         )
     safe_command = _validate_command(command)
-    await workspace_runtime.validate_bash_paths(command=safe_command)
     try:
         requested_timeout = int(timeout_seconds)
     except (TypeError, ValueError):
@@ -110,6 +109,7 @@ async def run_bash_command(
         "success": success,
         "backend": execution["backend"],
         "sandbox_id": execution["sandbox_id"],
+        "execution_note": "本次命令在沙箱中执行，未在应用宿主机执行。",
         "cwd": execution["cwd"],
         "command": safe_command,
         "exit_code": execution["exit_code"],

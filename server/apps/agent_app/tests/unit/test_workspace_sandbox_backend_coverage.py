@@ -182,7 +182,6 @@ def test_run_bash_allows_project_readonly_path_and_cwd(workspace, monkeypatch):
     _install_sandbox(monkeypatch, handle)
     project_virtual = project_virtual_root("支付监管")
 
-    asyncio.run(runtime.validate_bash_paths(command=f"cat {project_virtual}/AGENTS.md"))
     result = asyncio.run(
         runtime.run_bash(
             command=f"cat {project_virtual}/AGENTS.md",
@@ -195,9 +194,7 @@ def test_run_bash_allows_project_readonly_path_and_cwd(workspace, monkeypatch):
     assert handle.commands[0][0] == (
         f"bash -o pipefail -lc {shlex.quote(f'cd {shlex.quote(project_virtual)} && cat {project_virtual}/AGENTS.md')}"
     )
-    # 越界与非规范路径仍在进沙箱前拒绝
-    with pytest.raises(ValueError):
-        asyncio.run(runtime.validate_bash_paths(command=f"cat {project_virtual}/../x"))
+    # 非规范 cwd 仍在进沙箱前拒绝
     with pytest.raises(ValueError):
         asyncio.run(runtime.run_bash(command="ls", cwd=f"{project_virtual}//x", timeout_seconds=5))
 

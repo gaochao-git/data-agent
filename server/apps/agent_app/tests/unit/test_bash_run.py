@@ -25,9 +25,6 @@ class _FakeRuntime:
         self._execution = execution
         self.calls: list[tuple] = []
 
-    async def validate_bash_paths(self, *, command: str) -> None:
-        self.calls.append(("validate", command))
-
     async def run_bash(self, *, command: str, cwd, timeout_seconds: int) -> dict:
         self.calls.append(("run", command, cwd, timeout_seconds))
         return dict(self._execution)
@@ -104,6 +101,7 @@ async def test_run_bash_command_success_and_timeout_clamp():
     assert result["success"] is True
     assert result["timeout_seconds"] == 1
     assert result["next_required_action"].startswith("如果命令生成了 workspace 中间产物")
+    assert result["execution_note"] == "本次命令在沙箱中执行，未在应用宿主机执行。"
 
     runtime2 = _FakeRuntime(_execution())
     result2 = await run_bash_command(command="echo hi", timeout_seconds=9999, workspace_runtime=runtime2)
@@ -182,7 +180,7 @@ def test_bash_run_disabled_reads_env_flag(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_kill_switch_refuses_execution_without_touching_runtime(monkeypatch):
-    """总闸未开启时直接拒绝：不做路径校验、不触达命令，返回统一的禁用结构。"""
+    """总闸未开启时直接拒绝：不做命令校验、不触达命令，返回统一的禁用结构。"""
     monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", False)
     runtime = _FakeRuntime(_execution())
 
@@ -192,6 +190,7 @@ async def test_kill_switch_refuses_execution_without_touching_runtime(monkeypatc
     assert result["disabled"] is True
     assert "已在服务端禁用" in result["message"]
     assert result["exit_code"] is None
+    assert "execution_note" not in result
     assert runtime.calls == []
 
 
@@ -228,7 +227,7 @@ async def test_bash_run_tool_reports_disabled(monkeypatch):
 @pytest.mark.parametrize("backend_name", ["local", "", None])
 @pytest.mark.asyncio
 async def test_non_sandbox_backend_refuses_execution_without_touching_runtime(monkeypatch, backend_name):
-    """总闸开启但后端不是 sandbox 时仍拒绝：路径校验挡不住脚本，执行边界只认 sandbox。"""
+    """总闸开启但后端不是 sandbox 时仍拒绝：词法校验挡不住脚本，执行边界只认 sandbox。"""
     monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
     runtime = _FakeRuntime(_execution())
     runtime.backend_name = backend_name
@@ -239,6 +238,7 @@ async def test_non_sandbox_backend_refuses_execution_without_touching_runtime(mo
     assert result["disabled"] is True
     assert "sandbox" in result["message"]
     assert result["exit_code"] is None
+    assert "execution_note" not in result
     assert runtime.calls == []
 
 

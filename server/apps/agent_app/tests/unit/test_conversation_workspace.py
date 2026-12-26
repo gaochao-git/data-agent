@@ -1187,9 +1187,6 @@ async def test_file_read_delegates_to_runtime_backend():
         async def list_dir(self, *_args, **_kwargs):
             raise AssertionError("unexpected list")
 
-        async def validate_bash_paths(self, *_args, **_kwargs):
-            raise AssertionError("unexpected bash validation")
-
         async def run_bash(self, *_args, **_kwargs):
             raise AssertionError("unexpected bash run")
 

@@ -18,7 +18,6 @@ from apps.agent_app.agent_core.workspace import (
 )
 from apps.agent_app.agent_core.workspace.runtime import (
     ConversationWorkspaceRuntime,
-    _absolute_command_path_tokens,
 )
 from apps.agent_app.agent_core.workspace.runtime_skill_snapshot import runtime_skills_snapshot_dir_from_workspace
 from apps.agent_app.agent_core.workspace.workspace_change_tracking import (
@@ -59,21 +58,6 @@ def test_validate_workspace_backend_requires_absolute_chat_data_home(tmp_path, m
 
     monkeypatch.setattr(we_api, "CHAT_DATA_HOME", str(tmp_path))
     we_api._validate_workspace_backend_config(str(workspace_root))
-
-
-def test_bash_path_validation_allows_officecli_dom_selectors():
-    command = "officecli get '/mnt/user-data/workspace/报告.docx' /body/p[1] --depth 2 --json"
-    assert _absolute_command_path_tokens(command) == ["/mnt/user-data/workspace/报告.docx"]
-    assert _absolute_command_path_tokens(
-        "officecli get '/mnt/user-data/workspace/销售.xlsx' '/Sheet1/A1:D20' --json"
-    ) == ["/mnt/user-data/workspace/销售.xlsx"]
-    assert _absolute_command_path_tokens(
-        "officecli add '/mnt/user-data/workspace/报告.docx' /body --type paragraph"
-    ) == ["/mnt/user-data/workspace/报告.docx"]
-
-
-def test_bash_path_validation_still_rejects_real_absolute_paths():
-    assert _absolute_command_path_tokens("cat /etc/passwd") == ["/etc/passwd"]
 
 
 def test_local_bash_is_disabled_for_loaded_skill_path(tmp_path, monkeypatch):

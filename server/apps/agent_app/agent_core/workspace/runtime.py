@@ -16,14 +16,13 @@ import asyncio
 import contextlib
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from apps.agent_app.agent_core.workspace.runtime_skill_snapshot import (
@@ -203,13 +202,6 @@ class WorkspaceBackend(Protocol):
 @runtime_checkable
 class ExecutableWorkspaceBackend(WorkspaceBackend, Protocol):
     """Workspace backend extension whose commands share the file environment."""
-
-    async def validate_bash_paths(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        command: str,
-    ) -> None: ...
 
     async def run_bash(
         self,
@@ -499,9 +491,6 @@ class ConversationWorkspaceRuntime:
                 output_mode=output_mode,
             )
 
-    async def validate_bash_paths(self, *, command: str) -> None:
-        await self._executable_backend().validate_bash_paths(self, command=command)
-
     async def run_bash(
         self,
         *,
@@ -731,11 +720,11 @@ def resolve_output_skill_directory(workspace_root: str, path: str) -> Path:
 
 @dataclass
 class WorkspacePathMapping:
-    """虚拟路径 ↔ 物理路径映射，本地模式命令翻译与输出遮蔽的单一入口。
+    """虚拟路径 ↔ 物理路径映射，本地命令翻译（officecli_run / local 后端 run_bash 基线）与输出遮蔽的单一入口。
 
     虚拟前缀（白名单）：
       - 工作区：``/mnt/user-data/{workspace,outputs,uploads}`` 及其裸别名
-        ``/workspace``、``/outputs``、``/uploads``（仅限 bash 命令文本翻译容错；
+        ``/workspace``、``/outputs``、``/uploads``（仅限本地命令翻译容错；
         文件工具等结构化入口只接受规范形式，非规范输入由路径策略直接拒绝）
       - 会话技能快照：``/mnt/skills/<name>/...``
 
@@ -891,79 +880,6 @@ def create_workspace_backend(name: str) -> WorkspaceBackend:
         supported = ", ".join(sorted(factories))
         raise ValueError(f"不支持的工作区后端: {name}；可用后端: {supported}")
     return factory()
-
-
-def _absolute_command_path_tokens(command: str, *, tool_name: str = "bash_run_in_sandbox") -> list[str]:
-    try:
-        tokens = shlex.split(command)
-    except ValueError as exc:
-        raise ValueError(f"command 解析失败: {exc}") from exc
-    officecli_selector_indices = _officecli_selector_token_indices(tokens)
-    invalid = []
-    paths: list[str] = []
-    for index, token in enumerate(tokens):
-        if index in officecli_selector_indices:
-            continue
-        normalized = token.lstrip("<>")
-        if ".." in PurePosixPath(normalized).parts:
-            invalid.append(token)
-        elif normalized.startswith("/"):
-            paths.append(normalized)
-    if invalid:
-        raise ValueError(f"{tool_name} 不允许路径越界: " + ", ".join(invalid[:3]))
-    return paths
-
-
-_OFFICECLI_SELECTOR_COMMANDS = {"get", "query", "set", "add", "remove"}
-
-
-def _officecli_selector_token_indices(tokens: list[str]) -> set[int]:
-    """Exclude OfficeCLI DOM selectors from host-path validation."""
-    selector_indices: set[int] = set()
-    for officecli_index, token in enumerate(tokens):
-        if Path(token).name not in {"officecli", "officecli.exe"}:
-            continue
-        verb_index = _officecli_verb_index(tokens, officecli_index)
-        if verb_index is None:
-            continue
-        selector_indices.update(_selector_indices_after_verb(tokens, verb_index))
-    return selector_indices
-
-
-def _officecli_verb_index(tokens: list[str], officecli_index: int) -> int | None:
-    """定位 officecli 可执行文件后的第一个动词（选择器类或 move/swap）。"""
-    return next(
-        (
-            index
-            for index in range(officecli_index + 1, len(tokens))
-            if tokens[index] in _OFFICECLI_SELECTOR_COMMANDS | {"move", "swap"}
-        ),
-        None,
-    )
-
-
-def _selector_indices_after_verb(tokens: list[str], verb_index: int) -> set[int]:
-    """按动词种类返回 selector token 的下标集合。"""
-    verb = tokens[verb_index]
-    if verb in _OFFICECLI_SELECTOR_COMMANDS and verb_index + 2 < len(tokens):
-        return {verb_index + 2}
-    if verb == "move":
-        return _move_selector_indices(tokens, verb_index)
-    if verb == "swap":
-        return {index for index in (verb_index + 2, verb_index + 3) if index < len(tokens)}
-    return set()
-
-
-def _move_selector_indices(tokens: list[str], verb_index: int) -> set[int]:
-    """move 动词：本体 selector + --to/--after/--before 选项的取值。"""
-    indices: set[int] = set()
-    if verb_index + 2 < len(tokens):
-        indices.add(verb_index + 2)
-    for option in ("--to", "--after", "--before"):
-        for index in range(verb_index + 3, len(tokens) - 1):
-            if tokens[index] == option:
-                indices.add(index + 1)
-    return indices
 
 
 def __getattr__(name: str) -> Any:

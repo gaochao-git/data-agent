@@ -29,7 +29,6 @@ from apps.agent_app.agent_core.workspace.officecli_adapter import (
 from apps.agent_app.agent_core.workspace.runtime import (
     ConversationWorkspaceRuntime,
     WorkspacePathMapping,
-    _absolute_command_path_tokens,
     _ensure_workspace_root_in_chat_data_home,
     _render_local_office_html,
     is_system_result_workspace_path,
@@ -1148,31 +1147,6 @@ class LocalWorkspaceBackend:
             output_mode,
         )
 
-    async def validate_bash_paths(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        command: str,
-    ) -> None:
-        for raw_token in _absolute_command_path_tokens(command):
-            # 命令里的目录路径常带尾斜杠（如 ls -la dir/），这里归一化后再走
-            # 规范路径校验，避免把合法会话目录误判为越界；根本身仍会交给策略拒绝。
-            token = raw_token.rstrip("/") or "/"
-            if token.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
-                try:
-                    await runtime.resolve_readonly_skill_path_async(token)
-                except ValueError as exc:
-                    raise ValueError(
-                        "bash_run_in_sandbox 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token
-                    ) from exc
-                continue
-            try:
-                resolve_workspace_path(runtime.workspace_root, token)
-            except ValueError as exc:
-                raise ValueError(
-                    "bash_run_in_sandbox 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token
-                ) from exc
-
     async def run_bash(
         self,
         runtime: ConversationWorkspaceRuntime,
@@ -1282,8 +1256,8 @@ class LocalWorkspaceBackend:
     ) -> dict[str, Any]:
         """本地后端：用宿主机 ``officecli`` 二进制以 argv 数组直接 execve，不经过 shell。
 
-        路径按 bash 的越界校验（已排除 OfficeCLI DOM 选择器）后，**逐个 argv 元素**做
-        虚拟→物理翻译。不能走"拼串翻译再 shlex.split 还原"：物理根一旦含空格
+        路径值（已排除 OfficeCLI DOM 选择器）逐个经 ``resolve_workspace_path`` 校验后，
+        **逐个 argv 元素**做虚拟→物理翻译。不能走"拼串翻译再 shlex.split 还原"：物理根一旦含空格
         （如 ``/Users/gao chao/...``），还原时参数会被劈成多个 token。
         环境变量按 bash_run_in_sandbox 同样的白名单裁剪，避免把服务进程的数据库口令等配置带给子进程。
         """
