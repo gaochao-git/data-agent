@@ -185,7 +185,9 @@ kill -9 $(lsof -ti :5001)
 - `CHAT_DATA_MODELS_FILE`：**已废弃**，服务端不再读取。模型清单唯一真值是 DB 表 `chat_data_model_registry`（大模型管理页维护），表为空即空清单，不回源任何文件自动导入，模型直接在管理页添加（可先用「探测」拉上游可用模型）。旧变量 `CHAT_DATA_MODEL` 已废弃，残留会导致启动报错；`CHAT_DATA_API_KEY` / `CHAT_DATA_BASE_URL` 同样废弃
 - 模型注册键（`model_key`）：服务端生成 `{请求名slug}-{8位随机hex}`（如 `deepseek-v4-flash-3f2a9c1d`），URL 安全、编辑不改变；管理端写接口用 body/query 传键（`PUT /admin/models`、`PATCH /admin/models/enabled|default`、`DELETE /admin/models?model_key=`），旧路径接口保留一个发布周期兼容；存量含 `#`/`/` 的老注册键继续可用（入口自动还原网关重复编码）
 - `CHAT_DATA_HTTP_*`：HTTP 模式下对接外部 Hive/查询服务，其中 `CHAT_DATA_HTTP_AUTH_TOKEN` 存放 SM4 加密后的密文
-- `OPENSANDBOX_API_KEY`：智能分析 OpenSandbox API Key，存放 SM4 加密后的密文；留空表示不传 API Key
+- `CHAT_DATA_DEFAULT_WORKSPACE_BACKEND`：工作区后端，`local` 或 `sandbox`（OpenSandbox）；部署级配置，不接受前端动态传参
+- `CHAT_DATA_BASH_ENABLE`：`bash_run_in_sandbox` 执行总闸，默认 `false` 禁用；仅显式设为 `true` 且工作区后端为 `sandbox` 时才允许执行（工具在注册表常开，关闭时模型调用返回禁用结论）
+- `OPENSANDBOX_URL` / `OPENSANDBOX_API_KEY` / `OPENSANDBOX_IMAGE`：OpenSandbox 控制面地址、SM4 加密后的 API Key（留空表示不传）与一次性沙箱业务镜像（默认 `ubuntu-chatdata:22.04-amd64`）
 - `CHATDATA_ROW_LIMIT`：查询返回行数限制
 - `CHAT_DATA_TOOL_RESULT_OFFLOAD_SIZE`：普通工具结果卸载阈值，默认 32000 字符；查询结果与普通工具大结果统一保存到会话 `workspace/.system/tool-result/<id>.json|txt`
 - `CHAT_DATA_FILE_READ_MAX_CHARS`：`file_read` 单次返回给模型的正文上限，默认 25000 字符；按请求源行分页，单行最多返回 500 字符

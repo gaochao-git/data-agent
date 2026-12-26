@@ -1,4 +1,4 @@
-# opensandbox
+# OpenSandbox 独立部署
 
 OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装了 Docker 的机器**专门跑 OpenSandbox server 与其创建的沙箱容器，data-agent 应用通过 HTTP 调用它。
 
@@ -21,6 +21,7 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
 ## 前置条件
 
 - Linux + Docker Engine 20.10+（server 进程需要访问 `/var/run/docker.sock`）
+- Linux 内核支持 nftables（模板 `[egress] mode = "dns+nft"` 依赖它做 L3/L4 默认拒绝；不支持 gVisor，使用 runc 或 Kata）
 - Python 3.10+
 - 共享存储在沙箱机上挂载到与 data-agent 相同的绝对路径（例如 `/data/chat_data`），并确认 data-agent 命令进程的 uid/gid 对该目录有写权限
 - 沙箱机内网 IP，data-agent 机器可访问：`8090`（控制面）与 `40000-60000`（沙箱数据面端口段）
@@ -73,7 +74,7 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
 
 ## data-agent 侧配置
 
-在 data-agent 机器的 `server/.env` 中：
+在 data-agent 机器的环境配置文件（`server/conf/.env-{env}`，本地 dev 为 `server/conf/.env-dev`）中：
 
 ```
 OPENSANDBOX_URL=http://<SANDBOX_HOST_INTRANET_IP>:8090
@@ -82,6 +83,15 @@ OPENSANDBOX_IMAGE=ubuntu-chatdata:22.04-amd64
 ```
 
 防火墙只需放行 data-agent 机器到沙箱机的 `8090` 与 `40000-60000`（端口段按并发量可收窄，但范围至少跨 100）。
+
+## 沙箱网络策略
+
+模板 `[egress] mode = "dns+nft"` 与 data-agent 默认的 `OPENSANDBOX_NETWORK_DEFAULT_ACTION=deny`（`OPENSANDBOX_NETWORK_ALLOW_TARGETS` 为空）配合时：
+
+- 外部域名解析由 egress DNS 代理直接返回 `NXDOMAIN`，不会转发到上游 DNS；
+- nftables 默认拒绝直连 IP、未放行端口和 DoT 等绕过路径，沙箱不能主动访问外部网络；
+- 如需放行特定域名/地址，在 data-agent 侧配置 `OPENSANDBOX_NETWORK_ALLOW_TARGETS`；
+- 不要改成 `mode = "dns"`：该模式只过滤域名，无法阻断直接按 IP 发起的连接。也不要设置 `OPENSANDBOX_NETWORK_DEFAULT_ACTION=allow`，否则请求不带 `networkPolicy`，server 不会挂载 egress sidecar。
 
 ## 升级与运维注意
 

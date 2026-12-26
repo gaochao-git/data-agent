@@ -4,7 +4,7 @@
 
 ## 规范路径（严进严出，唯一口径）
 
-- 读写域：`/mnt/user-data/{workspace,outputs,uploads}/...`
+- 读写域：`/mnt/user-data/{workspace,outputs,uploads,memory}/...`
 - 技能只读：`/mnt/skills/<name>/...`
 - 其它形式（裸别名 `/workspace/...`、相对形式 `workspace/...`、`./` 前缀）一律被
   `workspace_path_policy.WORKSPACE_PATH_POLICY.parse` 拒绝，错误消息携带规范形式要求，模型可自纠。
@@ -77,7 +77,9 @@
   应用节点需安装 `officecli` 和 ripgrep（`file_grep` 复用本地实现，使用宿主 `rg`；
   缺失时返回明确的安装提示）。
 - **控制面与数据面**：SDK 直连沙箱数据面，不启用已弃用的 server proxy 通道；网络默认
-  `defaultAction=deny`，白名单为空时沙箱无外网。
+  `defaultAction=deny`，白名单为空时沙箱无外网（域名返回 `NXDOMAIN`、直连 IP 被丢弃）。
+  这依赖 OpenSandbox server 的 `[docker] network_mode=bridge` 与 `[egress] mode=dns+nft`；
+  仅 `mode=dns` 只能过滤域名，无法阻断直接按 IP 发起的连接。
 
 ## 安全边界定位（重要）
 
