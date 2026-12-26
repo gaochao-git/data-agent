@@ -65,7 +65,7 @@ def create_present_artifacts_tool(workspace_runtime: ConversationWorkspaceRuntim
         """
         将 outputs 中已经生成的最终产物显式呈现给用户。
 
-        - 支持图表、技能、Markdown、自包含 HTML 页面、表格、文档、演示文稿、PDF、图片等已注册产物类型。
+        - 支持图表、技能、Markdown、自包含 HTML 页面、表格、文档、演示文稿、PDF、图片（PNG/JPG/GIF/WebP/SVG）等已注册产物类型。
         - 技能只能传 /mnt/user-data/outputs/<skill-name>/SKILL.md，frontmatter 的 name 必须与目录名一致。
         - workspace 中间文件不会被展示。
 

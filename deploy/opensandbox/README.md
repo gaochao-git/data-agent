@@ -65,14 +65,16 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
    ```bash
    cd deploy/opensandbox
    ./start-local.sh          # 前台运行，Ctrl+C 停止
-   ./start-local.sh start    # 后台启动（pid/日志在 .run/）
+   ./start-local.sh start    # 后台启动（pid 与控制台输出在 .run/）
    ./start-local.sh status   # 查看运行状态、监听地址与 health
    ./start-local.sh stop     # 停止
    ./start-local.sh restart  # 重启后台进程
    ```
 
    - 脚本读取本目录 `config.toml`，自动在 `opensandbox-server` conda 环境或 `/opt/opensandbox/venv/bin` 中定位可执行文件
-   - 可用环境变量覆盖：`OPENSANDBOX_CONFIG`（配置文件路径）、`OPENSANDBOX_SERVER_BIN`（可执行文件路径）、`OPENSANDBOX_RUN_DIR`（pid/日志目录）；若设置 `OPENSANDBOX_SERVER_API_KEY`，它会覆盖 `config.toml` 的 `server.api_key`
+   - 日志由 `config.toml` 的 `[log]` 配置，server 自己写 `file_path` / `access_file_path`；启动脚本不解析或改写日志配置。仅在 `start` 后台模式把进程 stdout/stderr 另外重定向到 `.run/opensandbox-server.console.log`（启动排错用）
+   - OpenSandbox server 本身不支持 pid 文件配置，pid 由启动脚本维护在 `OPENSANDBOX_RUN_DIR`（默认 `.run/`）下
+   - 可用环境变量覆盖：`OPENSANDBOX_CONFIG`（配置文件路径）、`OPENSANDBOX_SERVER_BIN`（可执行文件路径）、`OPENSANDBOX_RUN_DIR`（pid/控制台输出目录）；若设置 `OPENSANDBOX_SERVER_API_KEY`，它会覆盖 `config.toml` 的 `server.api_key`
    - server 进程需要能访问 Docker socket（例如当前用户属于 `docker` 组）。当前不启用 systemd；后续需要托管时再使用 `opensandbox-server.service`。
 
 4. 验证：
@@ -112,4 +114,4 @@ OPENSANDBOX_IMAGE=chatdata-sandbox:3.12
 - 升级时 **server、`execd_image`、`egress.image` 同版本一起升**（当前目标版本 `1.3.1`）
 - 1.3.0 起 `runtime.execd_run_as_init` 默认 `true`（server 注入 `EXECD_INIT=1`，execd 接管沙箱进程树）；如业务沙箱镜像不兼容可显式设 `false` 回退经典拓扑
 - 单机为单点；当前手动启动不会自动拉起，data-agent 侧对 OpenSandbox 不可达已有可读降级。高可用不是靠前置 nginx，需多宿主或用官方 Kubernetes 部署
-- 改 `config.toml` 后先 `Ctrl+C` 停止手动进程，再用同样的命令重新启动；以后若启用 systemd，则改用 `systemctl restart opensandbox-server`
+- 改 `config.toml` 后执行 `./start-local.sh restart`（前台运行时先 `Ctrl+C` 再重新启动）；以后若启用 systemd，则改用 `systemctl restart opensandbox-server`

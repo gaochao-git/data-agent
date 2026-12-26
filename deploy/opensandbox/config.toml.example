@@ -15,6 +15,12 @@ api_key = ""
 
 [log]
 level = "INFO"
+# 启用后由 server 写轮转文件（不再写 stdout）；不启用时日志走 stdout
+# file_enabled = true
+# file_path = "/var/log/opensandbox/server.log"        # 未设置时默认 ~/logs/opensandbox/server.log
+# access_file_path = "/var/log/opensandbox/access.log" # HTTP access 日志，未设置时默认 ~/logs/opensandbox/access.log
+# file_max_bytes = 104857600
+# file_backup_count = 5
 
 [runtime]
 type = "docker"

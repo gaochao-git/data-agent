@@ -728,6 +728,16 @@ def test_outputs_standard_file_artifact_detected_by_native_suffix():
     assert artifact["renderer"] == "document"
 
 
+def test_outputs_svg_image_artifact_detected_by_native_suffix():
+    artifact = _artifact_payload_from_bytes(
+        visible_path="/mnt/user-data/outputs/dimension_chart.svg",
+        data=b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    )
+
+    assert artifact["artifact_type"] == "image"
+    assert artifact["renderer"] == "image"
+
+
 @pytest.mark.asyncio
 async def test_file_write_accepts_structured_content(monkeypatch):
     paths = ensure_conversation_workspace("conv_workspace_file_edit")
@@ -846,6 +856,26 @@ async def test_present_artifacts_returns_outputs_artifact_payload(monkeypatch):
     assert payload["artifacts"][0]["renderer"] == "chart"
     assert "artifact_payload" not in payload["artifacts"][0]
     assert "chart_spec" not in payload["artifacts"][0]
+
+
+@pytest.mark.asyncio
+async def test_present_artifacts_returns_svg_image(monkeypatch):
+    paths = ensure_conversation_workspace("conv_present_artifacts_svg")
+    svg_path = Path(paths["outputs"]) / "dimension_chart.svg"
+    svg_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>',
+        encoding="utf-8",
+    )
+    tools = _create_local_workspace_tools(monkeypatch, paths)
+
+    result = await tools["present_artifacts"].ainvoke({"files": ["/mnt/user-data/outputs/dimension_chart.svg"]})
+
+    payload = json.loads(result.replace("[present_artifacts]\n", "", 1))
+    assert payload["artifact_count"] == 1
+    assert payload["errors"] == []
+    assert payload["artifacts"][0]["artifact_type"] == "image"
+    assert payload["artifacts"][0]["renderer"] == "image"
+    assert payload["artifacts"][0]["mime_type"] == "image/svg+xml"
 
 
 @pytest.mark.asyncio
@@ -1027,6 +1057,7 @@ def test_present_artifacts_display_name_and_mime_helpers():
     assert present_artifacts_tool_module._artifact_display_name("/mnt/user-data/outputs/README") == "README"
     assert present_artifacts_tool_module._artifact_display_name("") == ""
     assert present_artifacts_tool_module._artifact_mime_type("report.pdf", "file") == "application/pdf"
+    assert present_artifacts_tool_module._artifact_mime_type("chart.svg", "image") == "image/svg+xml"
     assert present_artifacts_tool_module._artifact_mime_type("unknown.bin", "dashboard_spec") == "application/json"
 
 

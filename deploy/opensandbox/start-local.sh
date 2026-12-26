@@ -2,10 +2,10 @@
 # 本地管理 OpenSandbox server（macOS/Linux 通用，默认使用本目录实际配置 config.toml）
 # 用法: ./start-local.sh [run|start|stop|restart|status]
 #   run(默认) 前台运行，Ctrl+C 停止
-#   start     后台启动（pid 与日志放在 .run/）
+#   start     后台启动（pid 与控制台输出放在 .run/）
 #   stop      停止进程
 #   restart   重启后台进程
-#   status    查看运行状态与监听地址
+#   status    查看运行状态、监听地址与健康检查
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,15 +13,8 @@ CONFIG_PATH="${OPENSANDBOX_CONFIG:-$SCRIPT_DIR/config.toml}"
 CONDA_ENV="${OPENSANDBOX_CONDA_ENV:-opensandbox-server}"
 RUN_DIR="${OPENSANDBOX_RUN_DIR:-$SCRIPT_DIR/.run}"
 PID_FILE="$RUN_DIR/opensandbox-server.pid"
-LOG_FILE="$RUN_DIR/opensandbox-server.log"
+CONSOLE_LOG_FILE="$RUN_DIR/opensandbox-server.console.log"
 COMMAND="${1:-run}"
-
-if [[ -f "$SCRIPT_DIR/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$SCRIPT_DIR/.env"
-  set +a
-fi
 
 if [[ ! -f "$CONFIG_PATH" ]]; then
   echo "缺少实际配置文件: $CONFIG_PATH" >&2
@@ -68,14 +61,22 @@ resolve_server_bin() {
   fi
 }
 
+process_matches_config() {
+  local pid="$1"
+  local cmdline
+  cmdline="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+  [[ -n "$cmdline" && "$cmdline" == *"opensandbox-server --config $CONFIG_PATH"* ]]
+}
+
 find_running_pid() {
   if [[ -f "$PID_FILE" ]]; then
     local pid
     pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && process_matches_config "$pid"; then
       echo "$pid"
       return 0
     fi
+    rm -f "$PID_FILE"
   fi
   local pid
   pid="$(pgrep -f "opensandbox-server --config $CONFIG_PATH" 2>/dev/null | head -1 || true)"
@@ -100,20 +101,20 @@ cmd_start() {
   fi
   resolve_server_bin
   mkdir -p "$RUN_DIR"
-  nohup "$SERVER_BIN" --config "$CONFIG_PATH" >>"$LOG_FILE" 2>&1 &
+  nohup "$SERVER_BIN" --config "$CONFIG_PATH" >>"$CONSOLE_LOG_FILE" 2>&1 &
   pid=$!
   echo "$pid" >"$PID_FILE"
   sleep 1
   if ! kill -0 "$pid" 2>/dev/null; then
-    echo "启动失败，最近日志 ($LOG_FILE):" >&2
-    tail -n 30 "$LOG_FILE" >&2 || true
+    echo "启动失败，最近日志 ($CONSOLE_LOG_FILE):" >&2
+    tail -n 30 "$CONSOLE_LOG_FILE" >&2 || true
     rm -f "$PID_FILE"
     return 1
   fi
   echo "OpenSandbox server 已后台启动 (pid=$pid)"
   echo "server: $SERVER_BIN"
   echo "config: $CONFIG_PATH"
-  echo "log: $LOG_FILE"
+  echo "console log: $CONSOLE_LOG_FILE"
 }
 
 cmd_stop() {
@@ -153,8 +154,9 @@ cmd_status() {
     echo "监听: $listen"
   fi
   if [[ -n "$listen" ]] && command -v curl >/dev/null 2>&1; then
-    local health
-    health="$(curl -fsS --max-time 3 "http://$listen/health" 2>/dev/null || true)"
+    local health_host health
+    health_host="$(printf '%s' "$listen" | sed -e 's/^\*:/127.0.0.1:/' -e 's/^0\.0\.0\.0:/127.0.0.1:/' -e 's/^\[::\]:/127.0.0.1:/')"
+    health="$(curl -fsS --max-time 3 "http://$health_host/health" 2>/dev/null || true)"
     if [[ -n "$health" ]]; then
       echo "health: $health"
     else
