@@ -36,6 +36,7 @@ import {
 import { useConversationHistoryBrowser } from '../../composables/useConversationHistoryBrowser'
 import { useModelOptions } from '../../composables/useModelOptions'
 import { useSaveToPanel } from '../../composables/useSaveToPanel'
+import { sidebarWidth } from '../../composables/useSidebarLayout'
 import Conversation from './Conversation.vue'
 import ConversationSidebar from '../sidebars/ConversationSidebar.vue'
 import ChatDataSidebarShell from '../layout/ChatDataSidebarShell.vue'
@@ -152,6 +153,8 @@ const setPreserveProjectlessContext = (value: boolean) => {
   }
 }
 const selectableProjects = computed(() => allProjects.value)
+// 与侧栏 footer 内的触发框同宽：去掉侧栏左右各 12px padding，避免弹层宽出侧栏。
+const projectContextPopoverWidth = computed(() => Math.max(160, sidebarWidth.value - 24))
 const currentProject = computed(() => (
   selectableProjects.value.find(project => project.project_id === selectedProjectId.value) || null
 ))
@@ -828,7 +831,7 @@ defineExpose({
             v-model:visible="showProjectPopover"
             placement="top-start"
             trigger="click"
-            :width="360"
+            :width="projectContextPopoverWidth"
             :show-arrow="false"
             popper-class="project-context-popover"
             @show="handleProjectPopoverShow"
