@@ -1,14 +1,17 @@
 # OpenSandbox Lifecycle Server 配置模板（宿主机进程部署，单机 Docker runtime）
 # 完整配置说明：https://github.com/opensandbox-group/OpenSandbox/blob/main/server/configuration.md
 # 部署前必须替换：allowed_host_paths、host_ip、publish_host（示例值为占位）
+# 跨机/生产还应设置 [server].api_key
 
 [server]
 host = "0.0.0.0"
 port = 8090
 # 允许创建沙箱的最大初始超时（秒）；data-agent 侧默认创建 900s 生命周期沙箱
 max_sandbox_timeout_seconds = 86400
-# 鉴权：不要在此写明文 key；由环境变量 OPENSANDBOX_SERVER_API_KEY 注入
-# （未设置时非交互环境拒绝启动，见 .env.example 与 opensandbox-server.service）
+# 生命周期 API 鉴权 key（明文）；本地 config.toml 已 gitignore。
+# 留空时不启用单租户鉴权（仅限本机调试），跨机/生产必须设置。
+# 若同时设置环境变量 OPENSANDBOX_SERVER_API_KEY，环境变量会覆盖此值。
+api_key = ""
 
 [log]
 level = "INFO"

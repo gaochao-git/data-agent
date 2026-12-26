@@ -31,7 +31,7 @@ from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT
 from utils.storage_paths import CHAT_DATA_HOME, assert_workspace_root
 from utils.upload_storage_crypto import encryption_enabled, is_encrypted_file, read_plaintext_bytes
-from utils.workspace_system_paths import project_virtual_root
+from utils.workspace_system_paths import TOOL_RESULT_DIR_NAME, project_virtual_root
 
 from ..tool_execution_timing import mark_tool_execution_started
 from .officecli_adapter import OFFICECLI_NO_AUTO_RESIDENT_ENV
@@ -217,9 +217,29 @@ def _cleanup_sandbox_temp_paths(paths: list[Path]) -> None:
             logger.warning("清理沙箱临时目录失败: path=%s error=%s", path, exc)
 
 
-def _execution_volumes(runtime: Any, *, uploads_source: Path | None = None) -> list[Any]:
+def _build_system_view(workspace_root: Path) -> Path:
+    """创建空白的 ``.system`` 只读视图目录。
+
+    宿主 ``workspace/.system`` 里包含指向项目源的符号链接（供本地文件工具使用），
+    直接把它挂进沙箱后，嵌套的项目 bind mount 目标会被 Docker 解析成宿主机绝对路径，
+    导致容器根目录泄漏 ``/Users/...`` 路径。这里用临时空目录作为只读视图，内部只
+    创建 ``tool-result`` 与当前项目目录两个真实挂载点，项目源以独立只读卷挂入。
+    """
+    view = Path(tempfile.mkdtemp(prefix=".sandbox-system-", dir=str(workspace_root.parent)))
+    view.chmod(0o755)
+    return view
+
+
+def _execution_volumes(
+    runtime: Any,
+    *,
+    uploads_source: Path | None = None,
+    system_view: Path | None = None,
+) -> list[Any]:
     """构建当前会话的一次性 Host 卷集合（只暴露本会话目录与只读上下文）。"""
     workspace_root = _validate_workspace_backend_config(runtime.workspace_root)
+    if system_view is None:
+        system_view = _build_system_view(workspace_root)
     volumes = [
         _host_volume(
             name="user-data",
@@ -242,20 +262,31 @@ def _execution_volumes(runtime: Any, *, uploads_source: Path | None = None) -> l
             )
         )
     system_root = workspace_root / "workspace" / ".system"
-    system_root.mkdir(parents=True, exist_ok=True)
+    tool_result_root = system_root / TOOL_RESULT_DIR_NAME
+    tool_result_root.mkdir(parents=True, exist_ok=True)
+    (system_view / TOOL_RESULT_DIR_NAME).mkdir(parents=True, exist_ok=True)
     volumes.append(
         _host_volume(
             name="system-readonly",
-            host_path=system_root,
+            host_path=system_view,
             mount_path="/mnt/user-data/workspace/.system",
+            read_only=True,
+        )
+    )
+    volumes.append(
+        _host_volume(
+            name="tool-result-readonly",
+            host_path=tool_result_root,
+            mount_path=f"/mnt/user-data/workspace/.system/{TOOL_RESULT_DIR_NAME}",
             read_only=True,
         )
     )
     project = current_project_mount(workspace_root)
     if project is not None:
-        # 嵌套挂载在 .system 之下：必须排在 system-readonly 之后，覆盖只读目录里的
-        # 项目映射路径。宿主侧该路径是指向项目源的受控符号链接，容器内由 bind mount
-        # 替换为真实目录。
+        # 嵌套挂载在 .system 之下：必须在 system-readonly 之后，覆盖视图中的空占位目录。
+        # 不能把宿主 .system 直接挂进来：其中的项目映射符号链接会让 Docker 把目标
+        # 解析成宿主机绝对路径并挂到容器根目录的 /Users/... 下。
+        (system_view / project.project_name).mkdir(parents=True, exist_ok=True)
         volumes.append(
             _host_volume(
                 name="project-context",
@@ -408,6 +439,8 @@ async def open_execution_sandbox(runtime: Any) -> ExecutionSandbox:
     uploads_source = await asyncio.to_thread(_build_plaintext_uploads_view, workspace_root)
     cleanup_paths = [uploads_source] if uploads_source is not None else []
     try:
+        system_view = await asyncio.to_thread(_build_system_view, workspace_root)
+        cleanup_paths.append(system_view)
         create_kwargs: dict[str, Any] = {
             "image": image,
             "timeout": timedelta(seconds=lifetime_seconds),
@@ -420,7 +453,7 @@ async def open_execution_sandbox(runtime: Any) -> ExecutionSandbox:
                 "workspace_backend": "sandbox",
                 "execution_mode": "ephemeral",
             },
-            "volumes": _execution_volumes(runtime, uploads_source=uploads_source),
+            "volumes": _execution_volumes(runtime, uploads_source=uploads_source, system_view=system_view),
         }
         network_policy = _build_network_policy()
         if network_policy is not None:

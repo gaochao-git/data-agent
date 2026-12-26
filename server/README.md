@@ -187,7 +187,7 @@ kill -9 $(lsof -ti :5001)
 - `CHAT_DATA_HTTP_*`：HTTP 模式下对接外部 Hive/查询服务，其中 `CHAT_DATA_HTTP_AUTH_TOKEN` 存放 SM4 加密后的密文
 - `CHAT_DATA_DEFAULT_WORKSPACE_BACKEND`：工作区后端，`local` 或 `sandbox`（OpenSandbox）；部署级配置，不接受前端动态传参
 - `CHAT_DATA_BASH_ENABLE`：`bash_run_in_sandbox` 执行总闸，默认 `false` 禁用；仅显式设为 `true` 且工作区后端为 `sandbox` 时才允许执行（工具在注册表常开，关闭时模型调用返回禁用结论）
-- `OPENSANDBOX_URL` / `OPENSANDBOX_API_KEY` / `OPENSANDBOX_IMAGE`：OpenSandbox 控制面地址、SM4 加密后的 API Key（留空表示不传）与一次性沙箱业务镜像（默认 `ubuntu-chatdata:22.04-amd64`）
+- `OPENSANDBOX_URL` / `OPENSANDBOX_API_KEY` / `OPENSANDBOX_IMAGE`：OpenSandbox 控制面地址、SM4 加密后的 API Key（留空表示不传）与一次性沙箱业务镜像（示例 `chatdata-sandbox:3.12`，由 `deploy/opensandbox/Dockerfile` 自建）
 - `CHATDATA_ROW_LIMIT`：查询返回行数限制
 - `CHAT_DATA_TOOL_RESULT_OFFLOAD_SIZE`：普通工具结果卸载阈值，默认 32000 字符；查询结果与普通工具大结果统一保存到会话 `workspace/.system/tool-result/<id>.json|txt`
 - `CHAT_DATA_FILE_READ_MAX_CHARS`：`file_read` 单次返回给模型的正文上限，默认 25000 字符；按请求源行分页，单行最多返回 500 字符

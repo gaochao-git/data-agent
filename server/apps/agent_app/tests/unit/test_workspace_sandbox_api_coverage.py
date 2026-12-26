@@ -208,6 +208,7 @@ def test_execution_volumes_mounts_ro_user_data_and_writable_roots(env, monkeypat
         "outputs-rw",
         "memory-rw",
         "system-readonly",
+        "tool-result-readonly",
         "uploads-readonly",
     ]
     assert volumes[0]["mount_path"] == "/mnt/user-data"
@@ -219,9 +220,15 @@ def test_execution_volumes_mounts_ro_user_data_and_writable_roots(env, monkeypat
         assert volumes[index]["read_only"] is False
     assert volumes[4]["mount_path"] == "/mnt/user-data/workspace/.system"
     assert volumes[4]["read_only"] is True
-    assert volumes[5]["mount_path"] == "/mnt/user-data/uploads"
+    assert volumes[4]["host_path"] != root / "workspace" / ".system"
+    assert (volumes[4]["host_path"] / "tool-result").is_dir()
+    assert volumes[5]["mount_path"] == "/mnt/user-data/workspace/.system/tool-result"
+    assert volumes[5]["host_path"] == root / "workspace" / ".system" / "tool-result"
     assert volumes[5]["read_only"] is True
+    assert volumes[6]["mount_path"] == "/mnt/user-data/uploads"
+    assert volumes[6]["read_only"] is True
     assert (root / "workspace" / ".system").is_dir()
+    api_mod._cleanup_sandbox_temp_paths([volumes[4]["host_path"]])
 
 
 def test_execution_volumes_includes_project_and_skills_when_present(env, monkeypatch, tmp_path):
@@ -245,18 +252,25 @@ def test_execution_volumes_includes_project_and_skills_when_present(env, monkeyp
         "outputs-rw",
         "memory-rw",
         "system-readonly",
+        "tool-result-readonly",
         "project-context",
         "uploads-readonly",
         "runtime-skills",
     ]
-    project = volumes[5]
+    system_view = volumes[4]["host_path"]
+    assert system_view != root / "workspace" / ".system"
+    assert (system_view / "tool-result").is_dir()
+    assert (system_view / "支付监管").is_dir()
+    assert not (system_view / "支付监管").is_symlink()
+    project = volumes[6]
     assert project["host_path"] == source.resolve()
     assert project["mount_path"] == project_virtual_root("支付监管")
     assert project["read_only"] is True
-    skills = volumes[7]
+    skills = volumes[8]
     assert skills["host_path"] == skills_dir
     assert skills["mount_path"] == "/mnt/skills"
     assert skills["read_only"] is True
+    api_mod._cleanup_sandbox_temp_paths([system_view])
 
 
 def test_execution_volumes_skips_missing_skills_dir(env, monkeypatch, tmp_path):
@@ -272,8 +286,10 @@ def test_execution_volumes_skips_missing_skills_dir(env, monkeypatch, tmp_path):
         "outputs-rw",
         "memory-rw",
         "system-readonly",
+        "tool-result-readonly",
         "uploads-readonly",
     ]
+    api_mod._cleanup_sandbox_temp_paths([volumes[4]["host_path"]])
 
 
 def test_ensure_runtime_skills_invokes_optional_snapshot_hook():
@@ -356,10 +372,15 @@ def test_open_execution_sandbox_builds_create_kwargs(env, monkeypatch):
         "outputs-rw",
         "memory-rw",
         "system-readonly",
+        "tool-result-readonly",
         "project-context",
         "uploads-readonly",
         "runtime-skills",
     ]
+    system_view = Path(kwargs["volumes"][4]["host_path"])
+    assert system_view.is_dir()
+    asyncio.run(handle.close())
+    assert not system_view.exists()
     assert isinstance(kwargs["network_policy"], FakeNetworkPolicy)
     assert handle.sandbox_id == "sbx_fake"
 
@@ -685,3 +706,4 @@ def test_open_execution_sandbox_cleans_upload_view_when_create_fails(env, monkey
     with pytest.raises(RuntimeError, match="sandbox create failed"):
         asyncio.run(open_execution_sandbox(runtime))
     assert list(root.parent.glob(".sandbox-uploads-*")) == []
+    assert list(root.parent.glob(".sandbox-system-*")) == []

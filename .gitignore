@@ -103,6 +103,11 @@ server/logs/
 /server/chat_data/
 /server/.pytest-tmp/
 
+# OpenSandbox 实际部署配置（模板见 deploy/opensandbox/config.toml.example）
+/deploy/opensandbox/config.toml
+/deploy/opensandbox/.env
+/deploy/opensandbox/.run/
+
 # mcp_servers 本地配置
 mcp_servers/.env
 mcp_servers/*/.env

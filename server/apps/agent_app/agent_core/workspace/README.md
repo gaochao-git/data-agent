@@ -61,9 +61,11 @@
   继承 `LocalWorkspaceBackend` 的本地实现，由应用节点安装的 `officecli` 执行，结果 `backend`
   字段如实报告 `local`（沙箱镜像无需内置 `officecli`）。
 - **Host Volume 挂载**（创建参数按序传入）：`user-data` 根（`/mnt/user-data`，ro，只作挂载点）、
-  `workspace`/`outputs`/`memory`（rw，白名单）、只读 `workspace/.system`、只读项目源目录
-  （挂到 `.system/<项目名>`，需排在 `.system` 之后）、只读 `uploads`、只读技能快照（`/mnt/skills`，
-  仅在快照目录存在时）。只挂当前会话目录，不挂父目录或 Docker socket；bash 不能修改 user-data
+  `workspace`/`outputs`/`memory`（rw，白名单）、`workspace/.system` 的只读空白视图（内部仅挂
+  `tool-result` 只读卷与当前项目只读卷）、只读项目源目录（挂到 `.system/<项目名>`）、只读
+  `uploads`、只读技能快照（`/mnt/skills`，仅在快照目录存在时）。不直接挂宿主 `.system` 目录：
+  其中的项目映射符号链接会让 Docker 将嵌套挂载目标解析成宿主机绝对路径，在容器根目录泄漏
+  `/Users/...` 路径。只挂当前会话目录，不挂父目录或 Docker socket；bash 不能修改 user-data
   顶层的 `.memory.lock` 等内部文件。
 - **同会话串行化**：sandbox 后端的文件/搜索/隐藏结果/Office 预览与 `bash_run_in_sandbox` 共用按
   `workspace_root` + event loop 的 operation lock；同轮并行 tool calls 的读改写和

@@ -2,20 +2,22 @@
 
 OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装了 Docker 的机器**专门跑 OpenSandbox server 与其创建的沙箱容器，data-agent 应用通过 HTTP 调用它。
 
-部署方式：**宿主机进程 + systemd**（server 不走容器；Docker 只作为沙箱 runtime）。
+部署方式：**宿主机进程手动启动**（server 不走容器；Docker 只作为沙箱 runtime）。当前暂不使用 systemd，`opensandbox-server.service` 保留为后续可选的托管模板。
 
 ## 目录内容
 
 | 文件 | 用途 |
 |---|---|
-| `config.toml` | server 配置模板（`[runtime]` / `[storage]` / `[docker]` / `[egress]` 等） |
-| `opensandbox-server.service` | systemd unit 模板 |
-| `.env.example` | 部署变量与 API Key 示例（占位，不含真实密钥） |
+| `config.toml.example` | server 配置模板（`[runtime]` / `[storage]` / `[docker]` / `[egress]` 等）；按实际环境复制为 `config.toml`，不入库 |
+| `config.toml` | 本机实际 server 配置，手动启动的 `--config` 参数使用；已 gitignore，不入库 |
+| `opensandbox-server.service` | systemd unit 模板（当前手动启动不使用，后续可选） |
+| `start-local.sh` | 本地管理脚本：`run/start/stop/restart/status`，读取本目录 `config.toml`，自动定位 conda 环境中的 `opensandbox-server` |
+| `Dockerfile` | 自建业务沙箱镜像定义（当前为最小 `python:3.12-slim-bookworm`，仅含 Python，后续按需追加依赖） |
 
 本目录不包含以下运行时组件，由 server 按配置在目标机器上拉起：
 
-- `opensandbox/execd`、`opensandbox/egress`：server 创建沙箱时使用的 sidecar 镜像（版本见 `config.toml`）
-- 业务沙箱镜像 `ubuntu-chatdata:22.04-amd64`：data-agent 侧 `OPENSANDBOX_IMAGE` 指定，需提前 `docker load` 或从镜像仓库拉取
+- `opensandbox/execd`、`opensandbox/egress`：server 创建沙箱时使用的 sidecar 镜像（版本见 `config.toml.example`）
+- 业务沙箱镜像 `chatdata-sandbox:3.12`：由本目录 `Dockerfile` 自建，data-agent 侧 `OPENSANDBOX_IMAGE` 指定；沙箱默认断网，需要新增 Python 依赖或系统工具时修改 `Dockerfile` 重新构建并分发到沙箱宿主机
 - 共享存储：宿主机需把 data-agent 的 `CHAT_DATA_HOME` 以**相同绝对路径**挂载进来
 
 ## 前置条件
@@ -29,7 +31,12 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
   ```bash
   docker pull opensandbox/execd:release-1.3.1
   docker pull opensandbox/egress:release-1.3.1
-  docker load -i ubuntu-chatdata-22.04-amd64.tar   # 或从镜像仓库 pull
+
+  # 自建业务沙箱镜像（在本目录执行；需要 Python 依赖或系统工具时改 Dockerfile 后重建）
+  docker build -t chatdata-sandbox:3.12 .
+  # 离线分发到沙箱宿主机：
+  # docker save chatdata-sandbox:3.12 -o chatdata-sandbox-3.12.tar
+  # docker load -i chatdata-sandbox-3.12.tar
   ```
 
 ## 部署步骤
@@ -41,27 +48,32 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
    /opt/opensandbox/venv/bin/pip install opensandbox-server==1.3.1
    ```
 
-2. 准备配置与密钥：
+2. 在仓库目录内准备配置与密钥（当前手动部署，不使用 `/etc/opensandbox`）：
 
    ```bash
-   sudo mkdir -p /etc/opensandbox
-   sudo cp config.toml /etc/opensandbox/config.toml
-   sudo cp .env.example /etc/opensandbox/opensandbox-server.env
-   sudo chmod 600 /etc/opensandbox/opensandbox-server.env
+   cd deploy/opensandbox
+   cp config.toml.example config.toml   # 已有本地 config.toml 时不要覆盖
+   chmod 600 config.toml
    ```
 
-   - 修改 `/etc/opensandbox/config.toml`：`storage.allowed_host_paths` 改为共享存储挂载路径；`docker.host_ip` 与 `docker.publish_host` 改为沙箱机内网 IP
-   - 在 `/etc/opensandbox/opensandbox-server.env` 写入 `OPENSANDBOX_SERVER_API_KEY=<明文 API Key>`
+   - 修改 `config.toml`：`storage.allowed_host_paths` 改为共享存储挂载路径；`docker.host_ip` 与 `docker.publish_host` 改为沙箱机内网 IP
+   - 在 `config.toml` 的 `[server]` 写 `api_key = "<明文 API Key>"`；留空时不启用单租户鉴权（仅限本机调试）
+   - `config.toml` 已加入 `.gitignore`，不要提交真实环境配置和密钥
 
-3. 启动 systemd 服务：
+3. 启动与管理 server：
 
    ```bash
-   sudo useradd --system --home-dir /var/lib/opensandbox --shell /usr/sbin/nologin opensandbox
-   sudo usermod -aG docker opensandbox
-   sudo cp opensandbox-server.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now opensandbox-server
+   cd deploy/opensandbox
+   ./start-local.sh          # 前台运行，Ctrl+C 停止
+   ./start-local.sh start    # 后台启动（pid/日志在 .run/）
+   ./start-local.sh status   # 查看运行状态、监听地址与 health
+   ./start-local.sh stop     # 停止
+   ./start-local.sh restart  # 重启后台进程
    ```
+
+   - 脚本读取本目录 `config.toml`，自动在 `opensandbox-server` conda 环境或 `/opt/opensandbox/venv/bin` 中定位可执行文件
+   - 可用环境变量覆盖：`OPENSANDBOX_CONFIG`（配置文件路径）、`OPENSANDBOX_SERVER_BIN`（可执行文件路径）、`OPENSANDBOX_RUN_DIR`（pid/日志目录）；若设置 `OPENSANDBOX_SERVER_API_KEY`，它会覆盖 `config.toml` 的 `server.api_key`
+   - server 进程需要能访问 Docker socket（例如当前用户属于 `docker` 组）。当前不启用 systemd；后续需要托管时再使用 `opensandbox-server.service`。
 
 4. 验证：
 
@@ -78,9 +90,11 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
 
 ```
 OPENSANDBOX_URL=http://<SANDBOX_HOST_INTRANET_IP>:8090
-OPENSANDBOX_API_KEY=<SM4 加密后的 API Key，明文与 OPENSANDBOX_SERVER_API_KEY 一致>
-OPENSANDBOX_IMAGE=ubuntu-chatdata:22.04-amd64
+OPENSANDBOX_API_KEY=<SM4 加密后的 API Key，明文与沙箱机 config.toml 的 server.api_key 一致>
+OPENSANDBOX_IMAGE=chatdata-sandbox:3.12
 ```
+
+业务镜像演进：需要新增 Python 包或 CLI 工具时，修改本目录 `Dockerfile` 后重新 `docker build`、`docker save`、在沙箱宿主机 `docker load`，再更新 `OPENSANDBOX_IMAGE` 的 tag（建议每次变更递增 tag，避免宿主机缓存旧镜像）。
 
 防火墙只需放行 data-agent 机器到沙箱机的 `8090` 与 `40000-60000`（端口段按并发量可收窄，但范围至少跨 100）。
 
@@ -97,5 +111,5 @@ OPENSANDBOX_IMAGE=ubuntu-chatdata:22.04-amd64
 
 - 升级时 **server、`execd_image`、`egress.image` 同版本一起升**（当前目标版本 `1.3.1`）
 - 1.3.0 起 `runtime.execd_run_as_init` 默认 `true`（server 注入 `EXECD_INIT=1`，execd 接管沙箱进程树）；如业务沙箱镜像不兼容可显式设 `false` 回退经典拓扑
-- 单机为单点：systemd 已配 `Restart=always`；data-agent 侧对 OpenSandbox 不可达已有可读降级。高可用不是靠前置 nginx，需多宿主或用官方 Kubernetes 部署
-- 改 `config.toml` 后执行 `sudo systemctl restart opensandbox-server`
+- 单机为单点；当前手动启动不会自动拉起，data-agent 侧对 OpenSandbox 不可达已有可读降级。高可用不是靠前置 nginx，需多宿主或用官方 Kubernetes 部署
+- 改 `config.toml` 后先 `Ctrl+C` 停止手动进程，再用同样的命令重新启动；以后若启用 systemd，则改用 `systemctl restart opensandbox-server`

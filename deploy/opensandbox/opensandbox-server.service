@@ -2,7 +2,7 @@
 # 安装：复制到 /etc/systemd/system/opensandbox-server.service 后
 #   sudo systemctl daemon-reload && sudo systemctl enable --now opensandbox-server
 # 前置：/opt/opensandbox/venv 已安装 opensandbox-server==1.3.1；
-#      /etc/opensandbox/config.toml 与 /etc/opensandbox/opensandbox-server.env 已就绪。
+#      /etc/opensandbox/config.toml 已就绪（api_key 直接写在 [server] 中）。
 
 [Unit]
 Description=OpenSandbox Lifecycle Server
@@ -18,7 +18,6 @@ Group=opensandbox
 # 进程需要通过 /var/run/docker.sock 创建沙箱容器
 SupplementaryGroups=docker
 Environment=SANDBOX_CONFIG_PATH=/etc/opensandbox/config.toml
-EnvironmentFile=/etc/opensandbox/opensandbox-server.env
 ExecStart=/opt/opensandbox/venv/bin/opensandbox-server --config /etc/opensandbox/config.toml
 Restart=always
 RestartSec=5
