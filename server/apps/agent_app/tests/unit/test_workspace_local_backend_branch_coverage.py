@@ -168,8 +168,27 @@ def test_delete_local_path_branches(tmp_path):
     }
     assert not (workspace / "a.txt").exists()
     assert lb._delete_local_path(str(root), "/mnt/user-data/workspace/empty", False, "dir")["type"] == "dir"
+    with pytest.raises(ValueError, match="目录非空，请设置 recursive=true") as exc_info:
+        lb._delete_local_path(str(root), "/mnt/user-data/workspace/sub", False)
+    assert str(root) not in str(exc_info.value)
+    assert (workspace / "sub").exists()
     assert lb._delete_local_path(str(root), "/mnt/user-data/workspace/sub", True, "dir")["type"] == "dir"
     assert not (workspace / "sub").exists()
+
+    (workspace / "auto.txt").write_text("a", encoding="utf-8")
+    assert lb._delete_local_path(str(root), "/mnt/user-data/workspace/auto.txt", False)["type"] == "file"
+    (workspace / "autodir" / "inner").mkdir(parents=True)
+    (workspace / "autodir" / "inner" / "deep.txt").write_text("d", encoding="utf-8")
+    assert lb._delete_local_path(str(root), "/mnt/user-data/workspace/autodir", True)["type"] == "dir"
+    assert not (workspace / "autodir").exists()
+
+    memory = root / "memory"
+    memory.mkdir(exist_ok=True)
+    (memory / "notes.md").write_text("keep", encoding="utf-8")
+    with pytest.raises(ValueError, match="不允许操作工作区根目录"):
+        lb._delete_local_path(str(root), "/mnt/user-data/memory", True)
+    assert (memory / "notes.md").exists()
+    assert lb._delete_local_path(str(root), "/mnt/user-data/memory/notes.md", False)["type"] == "file"
 
 
 def test_move_local_path_branches(tmp_path):

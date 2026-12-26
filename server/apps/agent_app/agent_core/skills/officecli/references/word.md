@@ -212,7 +212,7 @@ file_write(file_path="/mnt/user-data/workspace/_batch.json",
 # 2) 用 --input 交给 batch（--input 指向的文件在 workspace 内，只读，不在 uploads）
 officecli_run(command_args=["batch", "/mnt/user-data/workspace/report.docx", "--input", "/mnt/user-data/workspace/_batch.json"])
 # 3) 可选清理
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 ```
 
 > 注意：word 的 batch 与 pptx/xlsx 同构，但 `props` 里的 key 仍是 `--prop` 的 `key=value`（如 `text`、`style`、`color`）。`merge` 仍是独立子命令（见上），不要与 batch 混用。
@@ -229,7 +229,7 @@ batch 能力边界与常见用法（实测确认）：
 把含 `{{key}}` 占位符的模板与 JSON 数据合并，生成成品——报告/合同/信函批量生成的主力命令。`<template>` 与 `<output>` 是位置参数，`--data` 接 JSON 字符串（也是单个 argv 元素），`--force` 覆盖已存在输出。
 
 ```text
-# 1) 建模板（上传的 .docx 亦可，用 file_copy 进 workspace）
+# 1) 建模板（上传的 .docx 亦可，用 file_transfer(operation="copy") 进 workspace）
 officecli_run(command_args=["create", "/mnt/user-data/workspace/tpl.docx"])
 officecli_run(command_args=["add", "/mnt/user-data/workspace/tpl.docx", "/body", "--type", "paragraph", "--prop", "text=尊敬的 {{name}}："])
 officecli_run(command_args=["add", "/mnt/user-data/workspace/tpl.docx", "/body", "--type", "paragraph", "--prop", "text=感谢您 {{action}}，本期金额 {{amount}}。"])
@@ -363,7 +363,7 @@ officecli_run(command_args=["set", "F", "/body/tbl[1]/tr[1]/tc[1]/p[1]", "--prop
 | `merge` 写成 `-o` | 位置参数：先 `<template>` 再 `<output>`，数据走 `--data` |
 | batch 条目漏 `command` 字段 | 每个条目必须有 `command`（裸动词 `add`/`set`/…），缺了整批被拒 `missing required 'command' field` |
 | batch/单条命令里属性裸写 `text=xxx` | 单条命令必须 `--prop text=xxx`；batch JSON 里属性是 `props` 对象的 key，不带 `--prop` 前缀，两种形态别混 |
-| 用 `file_write` 造 .docx，或指望 `add` 自动建文件 | .docx 是 ZIP 包，0 字节不是合法文档——新建唯一入口是 `officecli create`（或 `file_copy` 已有文件），`add`/`batch` 只能改已存在的合法文档 |
+| 用 `file_write` 造 .docx，或指望 `add` 自动建文件 | .docx 是 ZIP 包，0 字节不是合法文档——新建唯一入口是 `officecli create`（或 `file_transfer(operation="copy")` 已有文件），`add`/`batch` 只能改已存在的合法文档 |
 | 在 `get`/`query` 的 JSON 顶层找分节属性 | 分节属性在 `data.results[N].format` 下（`pageStart`/`titlePage`/`type`…），先看原始返回再写解析 |
 | 用 HTML 预览/screenshot 判断分节、页码对错 | 结构回读（`get`/`query` section）是唯一可信依据；HTML 预览不分页、截图页码不保证反映 `pageStart` |
 | 想给中间节挂独立页脚就反复 `set` 试探 | 中间节 `footerRef` 只读，高层 API 挂不了；需求能收敛成"统一页脚 + titlePage + first 页脚"就别跨节挂接 |

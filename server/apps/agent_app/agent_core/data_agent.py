@@ -283,7 +283,7 @@ SUBAGENT_TOOL_ALLOWLISTS: dict[str, frozenset[str]] = {
             "file_glob",
             "file_grep",
             "file_diff",
-            "dir_list",
+            "file_list",
             "parse_document",
             "read_image",
             "get_current_time",

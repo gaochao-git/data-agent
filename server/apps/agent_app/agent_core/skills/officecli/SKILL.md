@@ -39,16 +39,16 @@ OfficeCLI 是 Office Open XML 的结构化编辑器，不需要安装 Microsoft 
    - 用户提供或明确指定模板：保留用户模板，不套系统默认模板。
    - 党政机关正式公文（请示、通知、决定、函等）：按 `/mnt/skills/officecli/references/gb-t-9704-2012.md` 和用户单位模板处理，不使用标准汇报模版冒充正式公文。
    - 其他新建 Word（经营分析、专题汇报、工作总结、情况报告、调研报告等普通报告）：默认执行标准汇报模版的样式约定，读取 `/mnt/skills/officecli/references/standard-report.md`，从 `officecli create` 起步并按样式映射表逐级显式设置字体/字号/行距（按标准配置，不是自由发挥）；可用 `view annotated` / `outline` 查看样板 `/mnt/skills/officecli/assets/standard-report-template.docx`；样板已包含标题、摘要、正文与真实 `Heading 1/2/3` 样式、表格案例、柱状图案例，从样板起步时可直接复用样式；用户提供模板或明确要求样式时按用户执行。
-4. 编辑已有上传文件时，先复制到 workspace，例如：`file_copy(source_path="/mnt/user-data/uploads/原文件.docx", destination_path="/mnt/user-data/workspace/修订稿.docx")`。不要覆盖 uploads 中的原文件。
+4. 编辑已有上传文件时，先复制到 workspace，例如：`file_transfer(operation="copy", source_path="/mnt/user-data/uploads/原文件.docx", destination_path="/mnt/user-data/workspace/修订稿.docx")`。不要覆盖 uploads 中的原文件。
    技能内的 .docx 是只读样式样板，仅供 `view`/`get` 查看参考；新建起点按第 3 条执行；`/mnt/skills/` 禁止作为 OfficeCLI 的写入目标。
 5. 用 `view`、`get` 或 `query` 读取当前文件结构，例如 `officecli_run(command_args=["view", "/mnt/user-data/workspace/报告.docx", "outline"])`；每次编辑前重新读取目标结构。DOM 选择器（如 `/body/p[1]`、`/slide[1]`、`/Sheet1/A1`）是文档内部定位，作为独立数组元素原样传入即可。
 6. 用 `create`、`add`、`set`、`remove`、`move` 或 `batch` 完成修改，例如 `officecli_run(command_args=["set", "/mnt/user-data/workspace/报告.docx", "/body/p[1]", "--prop", "bold=true"])`。**按场景选择写入方式**：
    - 新建文档铺整篇（段落/表格/幻灯片较多时）：优先用一个 `batch` 提交全部结构（一次工具调用写完，实测 200 段约 0.4s，逐段 `add` 每段一轮工具调用，很慢）；段落只有两三个时逐条 `add` 更简单；
    - 编辑已有文档：先 `view`/`query` 读取结构，建议用 `@paraId` 选择器定位目标段落后再修改；注意 `batch` 内的 remove/move 会使后续**位置索引**动态重算，按删除前快照写 `p[N]` 会错位——含 remove/move 的批量应改用 `@paraId` 定位；
-   - 修改已存在文件先 `file_copy` 到 workspace 再操作。
+   - 修改已存在文件先 `file_transfer(operation="copy")` 到 workspace 再操作。
    `batch` 不接受内联 JSON 位置参数，须先用 `file_write` 把 JSON 数组写入 workspace 临时文件，再 `officecli_run(command_args=["batch", "<file>", "--input", "<json临时文件>"])` 提交；batch 是原子的，一条失败整批不落盘（exit=1），按逐条 ERROR 修复后整批重提。**batch JSON 不解释 `\\n`/`\\v`/`\\t` 两字符转义**，要传真实字符用 JSON 转义（`"\n"` 新段落、`"\u000b"` 软换行）；而单条命令的 `--prop` 里 `\\n`/`\\v`/`\\t` 会被 CLI 解释，两种形态别混（详见各格式参考文档）。不使用 `raw`、`raw-set` 或 `add-part` 直接改 OOXML XML。
 7. 修改命令成功后，当前运行时会将 `workspace`/`outputs` 的变更同步到应用侧；需要显式确认 OfficeCLI 已刷新文件时可调用 `save`，但不必在每条修改后重复调用。随后执行 `validate` 和 `view ... issues` 校验。校验失败或样式未解析时先修复，不交付损坏或显示异常的文件。（`open`/`close` 被禁用；视觉检查：优先 `view screenshot` 截图后用 `read_image` 看图复核，报 `No headless browser available` 时改用 `view html`，不要尝试自行安装浏览器。）
-8. 用 `file_copy` 把最终文件复制到 `/mnt/user-data/outputs/<业务名>.<docx|xlsx|pptx>`，确认文件存在后调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>"])`。
+8. 用 `file_transfer(operation="copy")` 把最终文件复制到 `/mnt/user-data/outputs/<业务名>.<docx|xlsx|pptx>`，确认文件存在后调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>"])`。
 
 ## 输出要求
 

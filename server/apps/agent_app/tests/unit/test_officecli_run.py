@@ -417,7 +417,7 @@ async def test_run_officecli_command_success_shape(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_uploads_is_read_only_for_mutating_subcommands(tmp_path):
-    """修改类子命令禁止写入/修改 uploads；报错需提示先 file_copy 到 workspace。"""
+    """修改类子命令禁止写入/修改 uploads；报错需提示先 file_transfer 到 workspace。"""
     runtime = _local_runtime(tmp_path)
     with pytest.raises(ValueError, match="uploads"):
         await run_officecli_command(
@@ -426,7 +426,7 @@ async def test_uploads_is_read_only_for_mutating_subcommands(tmp_path):
             timeout_seconds=30,
             workspace_runtime=runtime,
         )
-    with pytest.raises(ValueError, match="file_copy"):
+    with pytest.raises(ValueError, match="file_transfer"):
         await run_officecli_command(
             args=["save", "/mnt/user-data/uploads/original.docx"],
             cwd="/mnt/user-data/workspace",
@@ -488,7 +488,7 @@ async def test_dump_from_uploads_to_workspace_is_allowed(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_dump_out_into_uploads_is_rejected(tmp_path):
     runtime = _local_runtime(tmp_path)
-    with pytest.raises(ValueError, match="file_copy"):
+    with pytest.raises(ValueError, match="file_transfer"):
         await run_officecli_command(
             args=["dump", "/mnt/user-data/workspace/src.docx", "--out=/mnt/user-data/uploads/out.json"],
             cwd="/mnt/user-data/workspace",
@@ -499,12 +499,12 @@ async def test_dump_out_into_uploads_is_rejected(tmp_path):
 
 @pytest.mark.asyncio
 async def test_tool_wrapper_surfaces_uploads_violation(tmp_path):
-    """uploads 违规以 ValueError 抛出，报错含 file_copy 指引。"""
+    """uploads 违规以 ValueError 抛出，报错含 file_transfer 指引。"""
     runtime = _local_runtime(tmp_path)
     tool = create_officecli_run_tool(runtime)
     with pytest.raises(ValueError, match="uploads") as excinfo:
         await tool.ainvoke({"command_args": ["add", "/mnt/user-data/uploads/x.docx", "/body", "--type", "p"]})
-    assert "file_copy" in str(excinfo.value)
+    assert "file_transfer" in str(excinfo.value)
 
 
 @pytest.mark.asyncio

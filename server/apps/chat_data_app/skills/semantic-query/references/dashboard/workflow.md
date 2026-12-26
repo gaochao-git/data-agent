@@ -54,7 +54,7 @@
 7. **一次批量校验整份规格**：调用 `semantic_query_tool(action="validate_dashboard", action_payload={"dashboard_spec": dashboard_spec})`，`dashboard_spec` 必须是包含 `dashboard_name` 和完整 `cards` 数组的整个规格；数据源组由项目绑定，不需要也不允许传 `datasource_id`。
 8. 工具返回绑定数据源、`valid_count`、逐卡 `panels` 和 `warnings`；不要为每张卡片单独调用校验。如果有卡片失败，修正完整 `dashboard_spec` 后再次整体提交，不能拆卡片重试。
 9. 校验通过后用 `file_write(file_path="/mnt/user-data/workspace/dashboard_draft.json", content=dashboard_spec)` 写入草稿
-10. 校验完成后用 `file_move(source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将草稿移入最终产物区；不要再次用 `file_write` 重写相同内容
+10. 校验完成后用 `file_transfer(operation="move", source_path="/mnt/user-data/workspace/dashboard_draft.json", destination_path="/mnt/user-data/outputs/<业务主题>-<唯一后缀>.dashboard.json")` 将草稿移入最终产物区；不要再次用 `file_write` 重写相同内容
 11. 只有用户明确要求修改某个已有看板预览文件时，才先 `file_read` 该 outputs 文件并用 `file_edit(file_path, old_content, new_content)` 精确替换一段完整且唯一的原文；需要整体覆盖时改用 `file_write`
 12. 调用 `present_artifacts(files=["/mnt/user-data/outputs/<实际文件名>.dashboard.json"])` 展示最终看板预览
 13. 简短总结预览结果

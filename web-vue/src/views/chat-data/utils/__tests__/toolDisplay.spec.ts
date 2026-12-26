@@ -8,16 +8,14 @@ describe('toolDisplay', () => {
       file_read: '读取文件',
       file_edit: '修改文件',
       file_write: '写入文件',
-      file_move: '移动文件',
-      file_copy: '复制文件',
-      file_delete: '删除文件',
+      file_transfer: '移动/复制文件',
+      file_delete: '删除文件或目录',
       parse_document: '解析文档',
       read_image: '读取图片',
       file_glob: '查找文件',
       file_grep: '搜索文本',
-      dir_create: '创建目录',
-      dir_list: '列出目录',
-      dir_delete: '删除目录',
+      file_mkdir: '创建目录',
+      file_list: '列出目录',
       present_artifacts: '展示文件',
       get_current_time: '获取当前时间',
       calculator_tool: '精确计算',
@@ -39,6 +37,14 @@ describe('toolDisplay', () => {
     expect(getToolDisplayName('semantic_tool')).toBe('工具调用')
     expect(getToolDisplayName('  ')).toBe('工具调用')
     expect(getToolDisplayName(null)).toBe('工具调用')
+  })
+
+  it('keeps legacy file tool names readable in historical conversations', () => {
+    expect(getToolDisplayName('file_move')).toBe('移动文件')
+    expect(getToolDisplayName('file_copy')).toBe('复制文件')
+    expect(getToolDisplayName('dir_create')).toBe('创建目录')
+    expect(getToolDisplayName('dir_list')).toBe('列出目录')
+    expect(getToolDisplayName('dir_delete')).toBe('删除目录')
   })
 
   it('passes MCP complete tool names through without local mapping', () => {
@@ -98,11 +104,12 @@ describe('toolDisplay', () => {
     })).toBe('/mnt/user-data/outputs/语义模型分析报告.md')
     expect(getToolCompactDescription('file_read', { path: String.raw`workspace\reports\a.md` })).toBe('workspace/reports/a.md')
     expect(getToolCompactDescription('file_delete', {
-      file_path: '/mnt/user-data/workspace/临时文件.md',
+      path: '/mnt/user-data/workspace/临时文件.md',
     })).toBe('/mnt/user-data/workspace/临时文件.md')
-    expect(getToolCompactDescription('file_move', {
+    expect(getToolCompactDescription('file_transfer', {
       source_path: 'workspace/草稿.md',
-      target_path: 'outputs/报告.md',
+      destination_path: 'outputs/报告.md',
+      operation: 'move',
     })).toBe('workspace/草稿.md -> outputs/报告.md')
     expect(getToolCompactDescription('file_glob', {
       path: 'workspace/reports',
@@ -112,7 +119,8 @@ describe('toolDisplay', () => {
       path: 'workspace/reports',
       pattern: '销售额|订单量',
     })).toBe('workspace/reports · 销售额|订单量')
-    expect(getToolCompactDescription('dir_delete', { path: 'workspace/temp' })).toBe('workspace/temp')
+    expect(getToolCompactDescription('file_list', { path: 'workspace/temp' })).toBe('workspace/temp')
+    expect(getToolCompactDescription('file_mkdir', { path: 'workspace/temp' })).toBe('workspace/temp')
     expect(getToolCompactDescription('parse_document', {
       source_path: '/mnt/user-data/uploads/报告.docx',
       target_path: '/mnt/user-data/workspace/报告.md',
@@ -393,4 +401,3 @@ describe('extractChangedFilePathsFromResult', () => {
       setToolDisplayNames(null)
     }
   })
-

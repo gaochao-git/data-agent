@@ -156,7 +156,7 @@ class WorkspaceBackend(Protocol):
         *,
         path: str,
         recursive: bool,
-        expected_type: Literal["file", "dir"],
+        expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]: ...
 
     async def move_path(
@@ -431,7 +431,7 @@ class ConversationWorkspaceRuntime:
         *,
         path: str,
         recursive: bool,
-        expected_type: Literal["file", "dir"],
+        expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]:
         async with self._serialized_operation():
             return await self._resolved_backend.delete_path(

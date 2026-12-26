@@ -313,7 +313,7 @@ officecli_run(
     command_args=["batch", "/mnt/user-data/workspace/deck.pptx", "--input", "/mnt/user-data/workspace/_batch.json"]
 )
 # 3) 可选清理
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 ```
 
 ## Deck 级配方（Deck-level recipes）
@@ -553,7 +553,7 @@ file_write(
     '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Step4","preset":"roundRect","fill":"CADCFC","line":"none","x":"26.37cm","y":"8cm","width":"6cm","height":"3cm","text":"Step 4","font":"Georgia","size":"20","bold":"true","color":"1E2761","align":"center","valign":"middle"}}]',
 )
 officecli_run(command_args=["batch", file, "--input", "/mnt/user-data/workspace/_batch.json"])
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 # 连接器：每个盒子之间一个，复用此模式
 officecli_run(
     command_args=[
@@ -608,7 +608,7 @@ file_write(
     '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"text":"+8% — watch","x":"22.58cm","y":"9cm","width":"9.78cm","height":"0.8cm","font":"Calibri","size":"14","bold":"true","color":"FFFFFF","align":"center"}}]',
 )
 officecli_run(command_args=["batch", file, "--input", "/mnt/user-data/workspace/_batch.json"])
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 ```
 
 ### (f) 决策树（YES/NO 分支）
@@ -626,7 +626,7 @@ file_write(
     '{"command":"add","parent":"/slide[last()]","type":"shape","props":{"name":"Done","preset":"roundRect","fill":"2C5F2D","line":"none","x":"13.94cm","y":"13cm","width":"6cm","height":"2.5cm","text":"开始作业","font":"Calibri","size":"16","bold":"true","color":"FFFFFF","align":"center","valign":"middle"}}]',
 )
 officecli_run(command_args=["batch", file, "--input", "/mnt/user-data/workspace/_batch.json"])
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 # 4 个连接器：Decide→YesBox、Decide→NoBox、YesBox→Done、NoBox→Done（复用 (c) 的 connector 模式）
 ```
 

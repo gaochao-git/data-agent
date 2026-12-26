@@ -99,7 +99,9 @@ const batchSelectAll = (label: string) => {
 const approvalIcon = (toolName: string) => {
   if (toolName.includes('dir_delete')) return 'fa-folder-minus text-red-500'
   if (toolName.includes('delete')) return 'fa-trash-can text-red-500'
-  if (toolName.includes('move')) return 'fa-arrows-turn-right text-amber-500'
+  if (toolName.includes('move') || toolName.includes('copy') || toolName === 'file_transfer') {
+    return 'fa-arrows-turn-right text-amber-500'
+  }
   if (toolName.startsWith('mcp_')) return 'fa-plug text-purple-500'
   return 'fa-screwdriver-wrench text-slate-500'
 }

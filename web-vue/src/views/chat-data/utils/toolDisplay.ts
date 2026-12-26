@@ -1,7 +1,16 @@
 import { shallowRef } from 'vue'
 
-// 工具展示名唯一来源是后端 /config 的 tool_display_names；前端不再维护第二张表。
+// 当前工具展示名来自后端 /config 的 tool_display_names；前端只保留旧工具名的历史展示兜底。
 const backendToolDisplayNames = shallowRef<Record<string, string>>({})
+
+// 合并前的旧文件工具名：旧会话仍持久化这些 tool_name，仅做历史展示兜底。
+const LEGACY_FILE_TOOL_DISPLAY_NAMES: Record<string, string> = {
+  file_move: '移动文件',
+  file_copy: '复制文件',
+  dir_create: '创建目录',
+  dir_list: '列出目录',
+  dir_delete: '删除目录',
+}
 
 export type SubagentOperation = 'dispatch' | 'send' | 'manage'
 
@@ -85,7 +94,7 @@ export function getToolDisplayName(toolName?: string | null, args: ToolArgs = {}
   }
   const taskActionName = isSubagentDisplayToolName(toolName) ? getSubagentActionDisplayName(toolName, args) : ''
   if (taskActionName) return taskActionName
-  const backendName = backendToolDisplayNames.value[name]
+  const backendName = backendToolDisplayNames.value[name] || LEGACY_FILE_TOOL_DISPLAY_NAMES[name]
   if (backendName) return backendName
   // 普通 MCP 完整工具名由后端 tools.<name>.label / display_name 下发；缺失时展示完整名。
   if (name.startsWith('mcp_')) return name
@@ -260,6 +269,9 @@ const TOOL_DESCRIPTION_BUILDERS: Record<string, DescriptionBuilder> = {
   file_edit: filePathDescription,
   file_write: filePathDescription,
   file_delete: filePathDescription,
+  file_transfer: transferDescription,
+  file_mkdir: args => normalizeVisiblePath(args.path),
+  file_list: args => normalizeVisiblePath(args.path || 'workspace'),
   file_move: transferDescription,
   file_copy: transferDescription,
   file_glob: args => joinPathDetail(args.path || 'workspace', args.pattern),

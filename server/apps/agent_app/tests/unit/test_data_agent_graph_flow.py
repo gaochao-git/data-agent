@@ -69,15 +69,13 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
         "file_read",
         "file_edit",
         "file_write",
-        "file_move",
-        "file_copy",
+        "file_transfer",
         "file_delete",
         "file_glob",
         "file_grep",
         "file_diff",
-        "dir_create",
-        "dir_list",
-        "dir_delete",
+        "file_mkdir",
+        "file_list",
         "parse_document",
         "read_image",
         "data2image",
@@ -529,7 +527,11 @@ def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, t
 
     captured: dict = {}
     runtime, options = _runtime(tmp_path)
-    tools = [SimpleNamespace(name="file_read"), SimpleNamespace(name="file_delete"), SimpleNamespace(name="file_move")]
+    tools = [
+        SimpleNamespace(name="file_read"),
+        SimpleNamespace(name="file_delete"),
+        SimpleNamespace(name="file_transfer"),
+    ]
 
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: list(tools))
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: SimpleNamespace())
@@ -548,7 +550,7 @@ def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, t
     names = [getattr(tool, "name", "") for tool in captured["tools"]]
     assert "file_read" in names
     assert "file_delete" in names
-    assert "file_move" in names
+    assert "file_transfer" in names
 
 
 def test_describe_agent_assembly_exposes_resolved_tools_and_middleware(monkeypatch, tmp_path):

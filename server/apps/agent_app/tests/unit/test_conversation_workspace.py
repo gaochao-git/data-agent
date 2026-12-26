@@ -479,7 +479,7 @@ async def test_file_copy_rejects_invalid_source_and_destination(monkeypatch, tmp
 
 @pytest.mark.asyncio
 async def test_file_copy_accepts_readonly_skill_source_and_keeps_skill_immutable(tmp_path, monkeypatch):
-    """/mnt/skills 只读技能文件可作为 file_copy 源，且技能路径不能作为复制目标。"""
+    """/mnt/skills 只读技能文件可作为 file_transfer(operation='copy') 源，且技能路径不能作为复制目标。"""
     monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
     workspace_root = tmp_path / "threads" / "u1" / "conv_skill_copy" / "user-data"
     (workspace_root / "workspace").mkdir(parents=True)

@@ -41,13 +41,53 @@ async def test_project_permission_middleware_denies_membership_and_project_write
     project_write = await middleware.awrap_tool_call(
         _request(
             "file_write",
-            args={"path": "/mnt/user-data/workspace/.system/支付监管/AGENTS.md"},
+            args={"file_path": "/mnt/user-data/workspace/.system/支付监管/AGENTS.md"},
         ),
         handler,
     )
     assert project_write.status == "error"
     assert "只读上下文" in project_write.content
     assert len(checked) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "args"),
+    [
+        ("file_edit", {"file_path": "/mnt/user-data/workspace/.system/支付监管/AGENTS.md"}),
+        (
+            "file_transfer",
+            {
+                "operation": "move",
+                "source_path": "/mnt/user-data/workspace/.system/支付监管/AGENTS.md",
+                "destination_path": "/mnt/user-data/workspace/a.md",
+            },
+        ),
+        (
+            "file_transfer",
+            {
+                "operation": "copy",
+                "source_path": "/mnt/user-data/workspace/a.md",
+                "destination_path": "/mnt/user-data/workspace/.system/支付监管/a.md",
+            },
+        ),
+        ("file_delete", {"path": "/mnt/user-data/workspace/.system/支付监管/AGENTS.md"}),
+        ("file_mkdir", {"path": "/mnt/user-data/workspace/.system/支付监管/newdir"}),
+    ],
+)
+async def test_project_permission_denies_all_project_write_argument_shapes(monkeypatch, tool_name, args):
+    async def allow(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(project_permission, "authorize_tool_call", allow)
+    middleware = project_permission.create_project_permission_middleware()
+
+    async def handler(_request):
+        raise AssertionError("命中项目写保护时不应继续执行工具")
+
+    denied = await middleware.awrap_tool_call(_request(tool_name, args=args), handler)
+    assert denied.status == "error"
+    assert "只读上下文" in denied.content
 
 
 @pytest.mark.asyncio

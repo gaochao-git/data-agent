@@ -28,7 +28,7 @@ def _synthetic_system_approval_policy(monkeypatch):
     """审批中间件单测使用合成策略：真实系统工具已统一 allow，MCP 仍默认 ask。"""
     from apps.agent_app.agent_core.tools import registry as registry_module
 
-    for tool_name in ("file_delete", "dir_delete", "file_move"):
+    for tool_name in ("file_delete", "file_transfer"):
         monkeypatch.setitem(registry_module.SYSTEM_TOOL_APPROVALS, tool_name, "ask")
 
 
@@ -375,16 +375,10 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     executed: list[str] = []
 
     @lc_tool
-    def file_delete(path: str) -> str:
-        """删除文件（测试用）。"""
+    def file_delete(path: str, recursive: bool = False) -> str:
+        """删除文件或目录（测试用）。"""
         executed.append(f"delete:{path}")
         return f"deleted {path}"
-
-    @lc_tool
-    def dir_delete(path: str) -> str:
-        """删除目录（测试用）。"""
-        executed.append(f"rmdir:{path}")
-        return f"removed {path}"
 
     class _ToolCallingFakeModel(FakeMessagesListChatModel):
         def bind_tools(self, _tools, **_kwargs):
@@ -396,7 +390,7 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
                 content="",
                 tool_calls=[
                     {"id": "d1", "type": "tool_call", "name": "file_delete", "args": {"path": "/a"}},
-                    {"id": "d2", "type": "tool_call", "name": "dir_delete", "args": {"path": "/b"}},
+                    {"id": "d2", "type": "tool_call", "name": "file_delete", "args": {"path": "/b", "recursive": True}},
                 ],
             ),
             AIMessage(content="全部删除完成"),
@@ -404,9 +398,9 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     )
     graph = create_agent(
         model=model,
-        tools=[file_delete, dir_delete],
+        tools=[file_delete],
         system_prompt="test",
-        middleware=[create_tool_approval_middleware([file_delete, dir_delete])],
+        middleware=[create_tool_approval_middleware([file_delete])],
         state_schema=ChatDataAgentState,
         checkpointer=MemorySaver(),
     )
@@ -416,7 +410,7 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     assert result.get("__interrupt__")
     assert executed == []
     await graph.ainvoke(Command(resume=_batch_answer({"d1": APPROVAL_ALLOW_LABEL, "d2": APPROVAL_ALLOW_LABEL})), config)
-    assert sorted(executed) == ["delete:/a", "rmdir:/b"]
+    assert sorted(executed) == ["delete:/a", "delete:/b"]
 
 
 @pytest.mark.asyncio
@@ -453,7 +447,7 @@ async def test_after_model_interrupt_channel_error_denies_all(monkeypatch):
             _ai_message(
                 [
                     {"id": "c1", "type": "tool_call", "name": "file_delete", "args": {}},
-                    {"id": "c2", "type": "tool_call", "name": "dir_delete", "args": {}},
+                    {"id": "c2", "type": "tool_call", "name": "file_delete", "args": {}},
                 ]
             )
         ]
@@ -532,7 +526,7 @@ def test_create_middleware_skips_tools_without_name():
 
 def test_single_approval_payload_includes_item_with_call_id():
     payload = build_approval_payload(
-        "file_delete", {"id": "call-9", "args": {"file_path": "/mnt/user-data/workspace/a.txt", "intent": "删除 a"}}
+        "file_delete", {"id": "call-9", "args": {"path": "/mnt/user-data/workspace/a.txt", "intent": "删除 a"}}
     )
     assert payload["approval_items"] == [
         {
@@ -540,7 +534,7 @@ def test_single_approval_payload_includes_item_with_call_id():
             "tool_name": "file_delete",
             "label": "file_delete",
             "intent": "删除 a",
-            "args_summary": {"file_path": "/mnt/user-data/workspace/a.txt"},
+            "args_summary": {"path": "/mnt/user-data/workspace/a.txt"},
         }
     ]
 

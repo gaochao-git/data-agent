@@ -453,7 +453,7 @@ def _resolve_list_target(
     runtime: ConversationWorkspaceRuntime,
     raw: str,
 ) -> tuple[Path, str, bool]:
-    """把 dir_list 入参解析为 (实际路径, 技能可见根, 是否技能路径)。"""
+    """把 file_list 入参解析为 (实际路径, 技能可见根, 是否技能路径)。"""
     if raw.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
         target, visible_root = _resolve_local_skill_path(runtime, raw)
         return target, visible_root, True
@@ -597,6 +597,7 @@ def _resolve_local_mutable_path(
     mutable_roots = {
         resolve_workspace_path(workspace_root, "/mnt/user-data/workspace"),
         resolve_workspace_path(workspace_root, "/mnt/user-data/outputs"),
+        resolve_workspace_path(workspace_root, "/mnt/user-data/memory"),
     }
     if allow_uploads:
         mutable_roots.add(resolve_workspace_path(workspace_root, "/mnt/user-data/uploads"))
@@ -617,7 +618,7 @@ def _delete_local_path(
     workspace_root: str,
     path: str,
     recursive: bool,
-    expected_type: Literal["file", "dir"],
+    expected_type: Literal["file", "dir"] | None = None,
     *,
     allow_uploads: bool = False,
 ) -> dict[str, Any]:
@@ -632,9 +633,11 @@ def _delete_local_path(
         raise FileNotFoundError(f"路径不存在: {path}")
     is_dir = target.is_dir()
     actual_type = "dir" if is_dir else "file"
-    if actual_type != expected_type:
+    if expected_type is not None and actual_type != expected_type:
         raise ValueError(f"目标是{actual_type}，不能作为{expected_type}删除")
     if is_dir:
+        if not recursive and any(target.iterdir()):
+            raise ValueError(f"目录非空，请设置 recursive=true 后再删除: {path}")
         if recursive:
             shutil.rmtree(target)
         else:
@@ -696,7 +699,7 @@ def _copy_local_resolved_path(
     if not source.exists():
         raise FileNotFoundError(f"源路径不存在: {source_visible_path}")
     if not source.is_file():
-        raise ValueError(f"file_copy 只支持复制单个文件: {source_visible_path}")
+        raise ValueError(f"file_transfer(operation='copy') 只支持复制单个文件: {source_visible_path}")
     destination = _resolve_local_mutable_path(workspace_root, destination_path)
     if destination.exists() or destination.is_symlink():
         raise ValueError(f"目标路径已存在: {destination_path}")
@@ -1049,7 +1052,7 @@ class LocalWorkspaceBackend:
         *,
         path: str,
         recursive: bool,
-        expected_type: Literal["file", "dir"],
+        expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]:
         return await asyncio.to_thread(
             _delete_local_path,

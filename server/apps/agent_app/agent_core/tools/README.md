@@ -7,7 +7,7 @@
 
 | 工具 | 模块 | 说明 |
 |---|---|---|
-| `file_read`/`file_write`/`file_edit`/`file_move`/`file_copy`/`file_delete`/`dir_create`/`dir_list`/`file_glob`/`file_grep` | `filesystem.py` | 会话工作区文件操作（统一由 `create_filesystem_tools` 构建） |
+| `file_read`/`file_write`/`file_edit`/`file_transfer`/`file_delete`/`file_glob`/`file_grep`/`file_diff`/`file_mkdir`/`file_list` | `filesystem.py` | 会话工作区文件操作（统一由 `create_filesystem_tools` 构建） |
 | `read_image` | `read_image.py` | 图片读入视觉上下文（下一轮注入） |
 | `data2image` | `data2image.py` | 系统查询结果转 PNG；只读 result_path，不接受模型生成数据；X 轴仅时间、单图最多 5 条，不满足报错并要求调整 SQL |
 | `parse_document` | `parse_document.py` | 上传文件解析为 Markdown 写入工作区 |

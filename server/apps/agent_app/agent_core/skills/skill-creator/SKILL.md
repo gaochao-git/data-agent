@@ -144,7 +144,7 @@ metadata:
 └── assets/
 ```
 
-初始化完成后再写入或修改文件。对会话中的待导入技能，先依次调用 `dir_create` 创建 `/mnt/user-data/outputs/<skill-name>`、`references`、`assets`，再用 `file_write` 写入 `SKILL.md` 和需要的子文件。不要在未初始化目录结构的情况下直接输出零散文件。
+初始化完成后再写入或修改文件。对会话中的待导入技能，先依次调用 `file_mkdir` 创建 `/mnt/user-data/outputs/<skill-name>`、`references`、`assets`，再用 `file_write` 写入 `SKILL.md` 和需要的子文件。不要在未初始化目录结构的情况下直接输出零散文件。
 
 ### 4. 生成技能草稿
 

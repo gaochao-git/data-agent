@@ -121,7 +121,7 @@ async def _invoke(runtime, name: str, args: dict) -> str:
 
 
 def _payload(text: str) -> dict:
-    # 工具返回形如 "[file_move]\n{json}"
+    # 工具返回形如 "[file_transfer]\n{json}"
     return json.loads(text.split("\n", 1)[1])
 
 
@@ -157,17 +157,19 @@ def test_validate_filename_pattern_rules():
 
 
 @pytest.mark.asyncio
-async def test_file_move_tool_success_and_error():
+async def test_file_transfer_move_tool_success_and_error():
     runtime = StubRuntime()
     text = await _invoke(
         runtime,
-        "file_move",
+        "file_transfer",
         {
             "source_path": "/mnt/user-data/workspace/a.txt",
             "destination_path": "/mnt/user-data/workspace/b.txt",
+            "operation": "move",
         },
     )
     payload = _payload(text)
+    assert payload["operation"] == "move"
     assert payload["destination_path"] == "/mnt/user-data/workspace/b.txt"
     assert runtime.calls == [
         (
@@ -184,28 +186,37 @@ async def test_file_move_tool_success_and_error():
     with pytest.raises(ValueError, match="目标路径已存在"):
         await _invoke(
             failing,
-            "file_move",
+            "file_transfer",
             {
                 "source_path": "/mnt/user-data/workspace/a.txt",
                 "destination_path": "/mnt/user-data/workspace/b.txt",
+                "operation": "move",
             },
         )
 
 
 @pytest.mark.asyncio
-async def test_file_copy_tool_success_and_unexpected_error():
+async def test_file_transfer_copy_tool_success_and_unexpected_error():
     runtime = StubRuntime()
     payload = _payload(
         await _invoke(
             runtime,
-            "file_copy",
+            "file_transfer",
             {
                 "source_path": "/mnt/user-data/uploads/a.csv",
                 "destination_path": "/mnt/user-data/workspace/a.csv",
+                "operation": "copy",
             },
         )
     )
-    assert payload == {"type": "file", "bytes": 3}
+    assert payload == {"operation": "copy", "type": "file", "bytes": 3}
+    assert runtime.calls[0] == (
+        "copy_path",
+        {
+            "source_path": "/mnt/user-data/uploads/a.csv",
+            "destination_path": "/mnt/user-data/workspace/a.csv",
+        },
+    )
 
     # 失败改为 raise 原异常，由 ToolErrorMiddleware 统一转成 status="error" 的 ToolMessage
     failing = StubRuntime()
@@ -213,34 +224,51 @@ async def test_file_copy_tool_success_and_unexpected_error():
     with pytest.raises(RuntimeError, match="connection pool exhausted"):
         await _invoke(
             failing,
-            "file_copy",
+            "file_transfer",
             {
                 "source_path": "/mnt/user-data/uploads/a.csv",
                 "destination_path": "/mnt/user-data/workspace/a.csv",
+                "operation": "copy",
             },
         )
 
 
 @pytest.mark.asyncio
-async def test_file_delete_tool_pins_file_semantics():
+async def test_file_transfer_rejects_unknown_operation():
     runtime = StubRuntime()
-    await _invoke(runtime, "file_delete", {"file_path": "/mnt/user-data/workspace/a.txt"})
+    with pytest.raises(ValueError, match="operation 必须是 move 或 copy"):
+        await _invoke(
+            runtime,
+            "file_transfer",
+            {
+                "source_path": "/mnt/user-data/workspace/a.txt",
+                "destination_path": "/mnt/user-data/workspace/b.txt",
+                "operation": "rename",
+            },
+        )
+    assert runtime.calls == []
+
+
+@pytest.mark.asyncio
+async def test_file_delete_tool_delegates_auto_type():
+    runtime = StubRuntime()
+    await _invoke(runtime, "file_delete", {"path": "/mnt/user-data/workspace/a.txt"})
     assert runtime.calls == [
         (
             "delete_path",
             {
                 "path": "/mnt/user-data/workspace/a.txt",
                 "recursive": False,
-                "expected_type": "file",
+                "expected_type": None,
             },
         )
     ]
 
 
 @pytest.mark.asyncio
-async def test_dir_delete_tool_passes_recursive_flag():
+async def test_file_delete_tool_passes_recursive_flag():
     runtime = StubRuntime()
-    text = await _invoke(runtime, "dir_delete", {"path": "/mnt/user-data/workspace/sub", "recursive": True})
+    text = await _invoke(runtime, "file_delete", {"path": "/mnt/user-data/workspace/sub", "recursive": True})
     assert _payload(text)["type"] == "file"  # 桩返回复用，重点在参数透传
     assert runtime.calls == [
         (
@@ -248,24 +276,24 @@ async def test_dir_delete_tool_passes_recursive_flag():
             {
                 "path": "/mnt/user-data/workspace/sub",
                 "recursive": True,
-                "expected_type": "dir",
+                "expected_type": None,
             },
         )
     ]
 
     shallow = StubRuntime()
-    await _invoke(shallow, "dir_delete", {"path": "/mnt/user-data/workspace/sub"})
+    await _invoke(shallow, "file_delete", {"path": "/mnt/user-data/workspace/sub"})
     assert shallow.calls[0][1]["recursive"] is False
 
 
 @pytest.mark.asyncio
-async def test_dir_create_tool_success_and_error():
+async def test_file_mkdir_tool_success_and_error():
     runtime = StubRuntime()
-    assert _payload(await _invoke(runtime, "dir_create", {"path": "/mnt/user-data/workspace/new"}))["type"] == "dir"
+    assert _payload(await _invoke(runtime, "file_mkdir", {"path": "/mnt/user-data/workspace/new"}))["type"] == "dir"
     failing = StubRuntime()
     failing.fail_with = ValueError("目录已存在")
     with pytest.raises(ValueError, match="目录已存在"):
-        await _invoke(failing, "dir_create", {"path": "/mnt/user-data/workspace/new"})
+        await _invoke(failing, "file_mkdir", {"path": "/mnt/user-data/workspace/new"})
 
 
 # ---------------------------------------------------------------------------
@@ -449,15 +477,15 @@ async def test_file_grep_tool_files_and_count_modes():
 
 
 # ---------------------------------------------------------------------------
-# dir_list
+# file_list
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_dir_list_tool_formats_entries_and_bounds_depth():
+async def test_file_list_tool_formats_entries_and_bounds_depth():
     runtime = StubRuntime()
-    text = await _invoke(runtime, "dir_list", {"path": "workspace", "max_depth": 3})
-    assert text.startswith("[dir_list]")
+    text = await _invoke(runtime, "file_list", {"path": "workspace", "max_depth": 3})
+    assert text.startswith("[file_list]")
     assert "path=workspace" in text and "count=2" in text
     assert "type=dir  path=/mnt/user-data/workspace/sub/  size=-" in text
     assert "type=file  path=/mnt/user-data/workspace/a.txt  size=3" in text
@@ -465,25 +493,25 @@ async def test_dir_list_tool_formats_entries_and_bounds_depth():
 
     for bad_depth in (0, 6):
         with pytest.raises(ValueError, match="max_depth 必须在 1-5 之间"):
-            await _invoke(StubRuntime(), "dir_list", {"max_depth": bad_depth})
+            await _invoke(StubRuntime(), "file_list", {"max_depth": bad_depth})
 
     empty = StubRuntime()
     empty.results["list_dir"] = []
-    out = await _invoke(empty, "dir_list", {"path": "workspace"})
+    out = await _invoke(empty, "file_list", {"path": "workspace"})
     assert "count=0" in out and "(空目录)" in out
 
     # 反斜杠路径统一成正斜杠后原样交给 runtime（规范化由策略层负责）
     slashed = StubRuntime()
-    await _invoke(slashed, "dir_list", {"path": "/mnt/user-data/workspace\\sub"})
+    await _invoke(slashed, "file_list", {"path": "/mnt/user-data/workspace\\sub"})
     assert slashed.calls[0][1]["path"] == "/mnt/user-data/workspace/sub"
 
 
 @pytest.mark.asyncio
-async def test_dir_list_tool_error_raises_unexpected_exception():
+async def test_file_list_tool_error_raises_unexpected_exception():
     runtime = StubRuntime()
     runtime.fail_with = RuntimeError("sandbox unreachable")
     with pytest.raises(RuntimeError, match="sandbox unreachable"):
-        await _invoke(runtime, "dir_list", {"path": "workspace"})
+        await _invoke(runtime, "file_list", {"path": "workspace"})
 
 
 @pytest.mark.asyncio

@@ -239,41 +239,38 @@ async def _file_write_impl(
     return tool_result_payload("file_write", payload)
 
 
-async def _file_move_impl(
+async def _file_transfer_impl(
     workspace_runtime: ConversationWorkspaceRuntime,
     *,
     source_path: str,
     destination_path: str,
+    operation: str,
 ) -> str:
-    payload = await workspace_runtime.move_path(
-        source_path=source_path,
-        destination_path=destination_path,
-    )
-    return tool_result_payload("file_move", payload)
-
-
-async def _file_copy_impl(
-    workspace_runtime: ConversationWorkspaceRuntime,
-    *,
-    source_path: str,
-    destination_path: str,
-) -> str:
-    payload = await workspace_runtime.copy_path(
-        source_path=source_path,
-        destination_path=destination_path,
-    )
-    return tool_result_payload("file_copy", payload)
+    if operation == "move":
+        payload = await workspace_runtime.move_path(
+            source_path=source_path,
+            destination_path=destination_path,
+        )
+    elif operation == "copy":
+        payload = await workspace_runtime.copy_path(
+            source_path=source_path,
+            destination_path=destination_path,
+        )
+    else:
+        raise ValueError("operation 必须是 move 或 copy")
+    return tool_result_payload("file_transfer", {"operation": operation, **payload})
 
 
 async def _file_delete_impl(
     workspace_runtime: ConversationWorkspaceRuntime,
     *,
-    file_path: str,
+    path: str,
+    recursive: bool,
 ) -> str:
     payload = await workspace_runtime.delete_path(
-        path=file_path,
-        recursive=False,
-        expected_type="file",
+        path=path,
+        recursive=recursive,
+        expected_type=None,
     )
     return tool_result_payload("file_delete", payload)
 
@@ -437,7 +434,7 @@ async def _file_diff_impl(
     )
 
 
-async def _dir_list_impl(
+async def _file_list_impl(
     workspace_runtime: ConversationWorkspaceRuntime,
     *,
     path: str,
@@ -448,25 +445,11 @@ async def _dir_list_impl(
     raw = str(path or "/mnt/user-data/workspace").strip().replace("\\", "/")
     entries = await workspace_runtime.list_dir(path=raw, max_depth=max_depth)
     if not entries:
-        return f"[dir_list]\npath={raw}\nis_dir=true\ncount=0\n(空目录)"
-    lines = ["[dir_list]", f"path={raw}", "is_dir=true", f"count={len(entries)}", ""]
+        return f"[file_list]\npath={raw}\nis_dir=true\ncount=0\n(空目录)"
+    lines = ["[file_list]", f"path={raw}", "is_dir=true", f"count={len(entries)}", ""]
     for item in entries:
         lines.append(f"type={item['type']}  path={item['path']}  size={item['size']}  mtime={item['mtime']}")
     return "\n".join(lines)
-
-
-async def _dir_delete_impl(
-    workspace_runtime: ConversationWorkspaceRuntime,
-    *,
-    path: str,
-    recursive: bool,
-) -> str:
-    payload = await workspace_runtime.delete_path(
-        path=path,
-        recursive=recursive,
-        expected_type="dir",
-    )
-    return tool_result_payload("dir_delete", payload)
 
 
 def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> list:
@@ -547,37 +530,47 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
         """
         return await _file_write_impl(workspace_runtime, file_path=file_path, content=content)
 
-    @tool("file_move", parse_docstring=True)
-    async def file_move(source_path: str, destination_path: str, intent: str = "") -> str:
-        """移动或重命名文件/目录。目标路径不得存在，且其父目录必须已存在。
+    @tool("file_transfer", parse_docstring=True)
+    async def file_transfer(
+        source_path: str,
+        destination_path: str,
+        operation: str,
+        intent: str = "",
+    ) -> str:
+        """
+        移动或复制文件。operation 必填：
+        - move：移动或重命名文件/目录；
+        - copy：复制单个文件（不支持目录）。
+
+        目标路径不得存在，且其父目录必须已存在。
 
         Args:
             source_path: 源文件或目录路径。
             destination_path: 目标路径，不得存在，父目录必须已存在。
+            operation: 操作类型，必须是 move 或 copy。
             intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
         """
-        return await _file_move_impl(workspace_runtime, source_path=source_path, destination_path=destination_path)
-
-    @tool("file_copy", parse_docstring=True)
-    async def file_copy(source_path: str, destination_path: str, intent: str = "") -> str:
-        """复制单个文件（不支持目录）。目标路径不得存在，且其父目录必须已存在。
-
-        Args:
-            source_path: 源文件路径，仅支持单个文件。
-            destination_path: 目标文件路径，不得存在，父目录必须已存在。
-            intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
-        """
-        return await _file_copy_impl(workspace_runtime, source_path=source_path, destination_path=destination_path)
+        return await _file_transfer_impl(
+            workspace_runtime,
+            source_path=source_path,
+            destination_path=destination_path,
+            operation=operation,
+        )
 
     @tool("file_delete", parse_docstring=True)
-    async def file_delete(file_path: str, intent: str = "") -> str:
-        """删除单个文件。不能删除目录或根目录；workspace/.system 下的系统结果文件不可删改。
+    async def file_delete(
+        path: str,
+        recursive: bool = False,
+        intent: str = "",
+    ) -> str:
+        """删除文件或目录。非空目录必须显式设置 recursive=true；不能删除根目录，workspace/.system 下的系统结果文件不可删改。
 
         Args:
-            file_path: 要删除的文件路径。
+            path: 要删除的文件或目录路径。
+            recursive: 非空目录是否递归删除，默认 false；删除文件时忽略。
             intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
         """
-        return await _file_delete_impl(workspace_runtime, file_path=file_path)
+        return await _file_delete_impl(workspace_runtime, path=path, recursive=recursive)
 
     @tool("file_glob", parse_docstring=True)
     async def file_glob(
@@ -655,18 +648,18 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
         """
         return await _file_diff_impl(workspace_runtime, file_a=file_a, file_b=file_b)
 
-    @tool("dir_create", parse_docstring=True)
-    async def dir_create(path: str, intent: str = "") -> str:
+    @tool("file_mkdir", parse_docstring=True)
+    async def file_mkdir(path: str, intent: str = "") -> str:
         """创建目录。不能创建根目录，也不能在 workspace/.system 下创建。
 
         Args:
             path: 要创建的目录路径。
             intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
         """
-        return tool_result_payload("dir_create", await workspace_runtime.create_dir(path=path))
+        return tool_result_payload("file_mkdir", await workspace_runtime.create_dir(path=path))
 
-    @tool("dir_list", parse_docstring=True)
-    async def dir_list(path: str = "/mnt/user-data/workspace", max_depth: int = 2, intent: str = "") -> str:
+    @tool("file_list", parse_docstring=True)
+    async def file_list(path: str = "/mnt/user-data/workspace", max_depth: int = 2, intent: str = "") -> str:
         """
         列出当前会话目录内容。path 必须是规范形式：/mnt/user-data/workspace、/mnt/user-data/outputs、/mnt/user-data/uploads 之一，或只读技能路径 /mnt/skills/<技能名>/...。
 
@@ -677,32 +670,19 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
             max_depth: 递归列出的最大深度，范围 1-5，默认 2。
             intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
         """
-        return await _dir_list_impl(workspace_runtime, path=path, max_depth=max_depth)
-
-    @tool("dir_delete", parse_docstring=True)
-    async def dir_delete(path: str, recursive: bool = False, intent: str = "") -> str:
-        """删除目录。非空目录必须显式设置 recursive=true，不能删除根目录。
-
-        Args:
-            path: 要删除的目录路径。
-            recursive: 是否递归删除非空目录，默认 false。
-            intent: 一句中文说明本次调用目的（不超过50字，写目的不写动作），面向用户展示。
-        """
-        return await _dir_delete_impl(workspace_runtime, path=path, recursive=recursive)
+        return await _file_list_impl(workspace_runtime, path=path, max_depth=max_depth)
 
     return [
         file_read,
         file_edit,
         file_write,
-        file_move,
-        file_copy,
+        file_transfer,
         file_delete,
         file_glob,
         file_grep,
         file_diff,
-        dir_create,
-        dir_list,
-        dir_delete,
+        file_mkdir,
+        file_list,
     ]
 
 

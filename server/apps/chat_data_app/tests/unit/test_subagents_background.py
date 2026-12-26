@@ -239,7 +239,7 @@ def test_terminal_report_returns_full_text_when_not_offloaded():
         is_terminal=True,
         report=report,
         error="",
-        progress={"phase": "running", "tool_calls": 0, "last_tool": "dir_list"},
+        progress={"phase": "running", "tool_calls": 0, "last_tool": "file_list"},
     )
 
     result = _format_task_report(record)
