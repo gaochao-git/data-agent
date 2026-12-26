@@ -1,6 +1,7 @@
 """Tests for the officecli_run tool and the run_officecli backend capability."""
 
 import stat
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -302,33 +303,29 @@ async def test_local_run_officecli_selector_not_treated_as_path(monkeypatch, tmp
 
 
 @pytest.mark.asyncio
-async def test_sandbox_run_officecli_passes_command_and_validates_bounds(monkeypatch, tmp_path):
-    captured = {}
+async def test_sandbox_backend_runs_officecli_locally_without_sandbox(monkeypatch, tmp_path):
+    """sandbox 后端下 officecli_run 仍走宿主机本地执行，不创建沙箱。"""
+    log_path = tmp_path / "args.log"
+    fake_bin = _write_fake_officecli(tmp_path, log_path)
+    monkeypatch.setattr(cw_runtime_module.shutil, "which", lambda *a, **k: fake_bin)
 
-    class FakeSandbox:
-        id = "sbx-officecli"
+    calls = {"opened": 0}
 
-    class FakeSession:
-        sandbox_id = "sbx-officecli"
-        sandbox = FakeSandbox()
-        operation_lock = __import__("asyncio").Lock()
+    @asynccontextmanager
+    async def fail_if_opened(_runtime):
+        calls["opened"] += 1
+        raise AssertionError("officecli_run 不应创建沙箱")
+        yield  # pragma: no cover
 
-    async def fake_get_session(*_args, **_kwargs):
-        return FakeSession()
-
-    async def fake_run(*, session, command, timeout_seconds):
-        captured["command"] = command
-        return 0, "sandbox-out", ""
-
-    async def fake_sync(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(sandbox_backend_module, "get_workspace_execution_session", fake_get_session)
-    monkeypatch.setattr(sandbox_backend_module, "run_command_in_sandbox", fake_run)
-    monkeypatch.setattr(sandbox_backend_module, "sync_sandbox_working_trees", fake_sync)
+    monkeypatch.setattr(sandbox_backend_module, "execution_sandbox", fail_if_opened)
 
     backend = SandboxWorkspaceBackend()
-    runtime = _local_runtime(tmp_path)
+    local_runtime = _local_runtime(tmp_path)
+    runtime = ConversationWorkspaceRuntime(
+        workspace_root=local_runtime.workspace_root,
+        user_id=local_runtime.user_id,
+        backend=backend,
+    )
 
     result = await backend.run_officecli(
         runtime,
@@ -336,11 +333,17 @@ async def test_sandbox_run_officecli_passes_command_and_validates_bounds(monkeyp
         cwd="/mnt/user-data/workspace",
         timeout_seconds=30,
     )
-    assert result["backend"] == "opensandbox"
-    assert captured["command"].startswith("cd /mnt/user-data/workspace && officecli ")
-    assert "/mnt/user-data/workspace/report.docx" in captured["command"]
+    assert calls["opened"] == 0
+    assert result["backend"] == "local"
+    assert result["sandbox_id"] == ""
+    assert result["exit_code"] == 0
+    assert "OFFICECLI_CALLED" in result["stdout"]
+    assert "changed_files" not in result
+    logged = log_path.read_text()
+    assert "ARG:view" in logged and "ARG:outline" in logged
+    assert "ARG:/mnt/user-data/workspace/report.docx" not in logged
 
-    # out-of-bounds absolute path must be rejected before reaching the sandbox
+    # out-of-bounds absolute path must be rejected before reaching officecli
     with pytest.raises(ValueError):
         await backend.run_officecli(
             runtime,

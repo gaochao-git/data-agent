@@ -1,4 +1,4 @@
-"""ChatData Bash tool for local and OpenSandbox workspaces."""
+"""ChatData Bash tool for OpenSandbox workspaces; local backend is always refused."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ MAX_TIMEOUT_SECONDS = 120
 # 产品决定生产环境不开放 bash：即使 ToolDefinition.enabled 被误改为开启，
 # bash_run 执行时也直接拒绝，命令不会触达运行时。工具注册后模型拿到的是明确的
 # 「已禁用」结论并转告用户，而不是工具凭空消失导致的静默失败。
-# 这是刻意「下线而非删除」：恢复方式 = 把本常量改回 False 并重启进程。
+# 这是刻意「下线而非删除」：恢复须同时把本常量改回 False、启用 ToolDefinition，并仅使用 sandbox 后端。
 # ============================================================================
 BASH_RUN_DISABLED = True
 
@@ -26,8 +26,18 @@ BASH_RUN_DISABLED_MESSAGE = (
     "请直接告知用户该功能当前不可用；不要重试，也不要尝试用其他工具间接执行命令。"
 )
 
+BASH_RUN_SANDBOX_ONLY_MESSAGE = (
+    "bash 执行仅在 sandbox 工作区后端可用，当前会话处于非 sandbox 后端，本次未执行任何命令。"
+    "请直接告知用户该功能当前不可用；不要重试，也不要尝试用其他工具间接执行命令。"
+)
 
-def _disabled_payload(command: str) -> dict:
+
+def _disabled_payload(
+    command: str,
+    *,
+    message: str = BASH_RUN_DISABLED_MESSAGE,
+    next_required_action: str = "告知用户 bash 执行功能已被禁用；不要重试，也不要寻找替代执行途径。",
+) -> dict:
     """总闸生效时的统一返回结构：字段与正常执行结果同形，消费方无需特判。"""
     return {
         "success": False,
@@ -43,8 +53,8 @@ def _disabled_payload(command: str) -> dict:
         "stderr": "",
         "stdout_truncated": False,
         "stderr_truncated": False,
-        "message": BASH_RUN_DISABLED_MESSAGE,
-        "next_required_action": "告知用户 bash 执行功能已被禁用；不要重试，也不要寻找替代执行途径。",
+        "message": message,
+        "next_required_action": next_required_action,
     }
 
 
@@ -73,6 +83,15 @@ async def run_bash_command(
     # 代码级总闸：优先于一切运行选项，命中时不做任何校验、不触达命令
     if BASH_RUN_DISABLED:
         return _disabled_payload(command)
+    # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，validate_bash_paths 的命令字符串扫描
+    # 只是误操作护栏（脚本、相对路径、解释执行、变量拼接都能绕过），无法真正限制读写范围。
+    # 因此仅 sandbox 后端允许执行：项目、技能、uploads、.system 均为只读 bind mount，写入由内核拒绝。
+    if str(getattr(workspace_runtime, "backend_name", "") or "").strip().lower() != "sandbox":
+        return _disabled_payload(
+            command,
+            message=BASH_RUN_SANDBOX_ONLY_MESSAGE,
+            next_required_action="告知用户 bash 仅在 sandbox 工作区后端可用；本次未执行任何命令，不要重试。",
+        )
     safe_command = _validate_command(command)
     await workspace_runtime.validate_bash_paths(command=safe_command)
     try:

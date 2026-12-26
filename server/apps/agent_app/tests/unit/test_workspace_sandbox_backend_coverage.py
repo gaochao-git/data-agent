@@ -1,474 +1,274 @@
-"""SandboxWorkspaceBackend 覆盖率补充：适配转发、会话缓存与命令执行边界。
+"""SandboxWorkspaceBackend 测试：共享存储复用、bash 一次性沙箱与本地 office 能力。
 
-全部通过 monkeypatch 替换模块级 sandbox_* 函数与 SDK 调用，不访问真实 OpenSandbox。
+全部通过 monkeypatch 替换 ``execution_sandbox`` 上下文，不访问真实 OpenSandbox。
 """
 
 import asyncio
-from types import SimpleNamespace
+import shlex
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 
-from apps.agent_app.agent_core.workspace import workspace_sandbox_backend as backend_mod
-from apps.agent_app.agent_core.workspace.workspace_sandbox_api import SandboxExecutionSessionRef
+from apps.agent_app.agent_core.workspace import (
+    workspace_local_backend as local_backend_mod,
+)
+from apps.agent_app.agent_core.workspace import (
+    workspace_sandbox_backend as backend_mod,
+)
+from apps.agent_app.agent_core.workspace.runtime import (
+    ConversationWorkspaceRuntime,
+)
+from apps.agent_app.agent_core.workspace.workspace_local_backend import LocalWorkspaceBackend
 from apps.agent_app.agent_core.workspace.workspace_sandbox_backend import SandboxWorkspaceBackend
+from utils.workspace_system_paths import project_virtual_root
 
 
-class FakeRuntime:
-    def __init__(self):
-        self.workspace_root = "/host/user-data"
-        self.user_id = "u1"
-        self.runtime_skills_dir = None
-        self.snapshot_calls = 0
-
-    async def _ensure_snapshot_async(self):
-        self.snapshot_calls += 1
-
-
-def _backend_with_session():
-    backend = SandboxWorkspaceBackend()
-    backend.session_ref.current = SimpleNamespace(sandbox_id="sbx")
-    return backend
-
-
-def _record(monkeypatch, name, payload):
-    calls = []
-
-    async def fake(**kwargs):
-        calls.append(kwargs)
-        return payload
-
-    monkeypatch.setattr(backend_mod, name, fake)
-    return calls
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    """建一个落在 CHAT_DATA_HOME 内的会话根，sandbox 后端与本地校验共享真源。"""
+    monkeypatch.setattr(backend_mod, "CHAT_DATA_HOME", str(tmp_path), raising=False)
+    monkeypatch.setattr(
+        "apps.agent_app.agent_core.workspace.workspace_sandbox_api.CHAT_DATA_HOME",
+        str(tmp_path),
+    )
+    monkeypatch.setattr(
+        "apps.agent_app.agent_core.workspace.runtime.CHAT_DATA_HOME",
+        str(tmp_path),
+    )
+    root = tmp_path / "threads" / "user_a" / "conv_a" / "user-data"
+    for name in ("workspace", "outputs", "uploads", "workspace/.system/tool-result"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    runtime = ConversationWorkspaceRuntime(
+        workspace_root=str(root),
+        user_id="user_a",
+        backend="sandbox",
+    )
+    return runtime, root
 
 
-def test_all_adapter_methods_forward_to_workspace_ops(monkeypatch):
-    backend = _backend_with_session()
-    runtime = FakeRuntime()
+class FakeSandboxHandle:
+    def __init__(self, *, exit_code=0, stdout="ok\n", stderr="", effect=None):
+        self.exit_code = exit_code
+        self.stdout = stdout
+        self.stderr = stderr
+        self.effect = effect
+        self.commands = []
+        self.sandbox_id = "sbx-test"
 
-    calls = {}
-    for name in (
-        "sandbox_read_text_file",
-        "sandbox_write_text_file",
-        "sandbox_write_tool_result",
-        "sandbox_replace_text_file",
-        "sandbox_artifact_payload",
-        "sandbox_render_office_html",
-        "sandbox_list_dir",
-        "sandbox_create_dir",
-        "sandbox_delete_path",
-        "sandbox_move_path",
-        "sandbox_copy_path",
-        "sandbox_search_files",
-        "sandbox_grep_text",
-    ):
-        calls[name] = _record(monkeypatch, name, {"func": name})
-
-    assert asyncio.run(backend.read_text_file(runtime, file_path="/a.txt", offset=1, limit=2, max_chars=3)) == {
-        "func": "sandbox_read_text_file"
-    }
-    assert asyncio.run(backend.write_text_file(runtime, file_path="/a.txt", content="x", mode="overwrite")) == {
-        "func": "sandbox_write_text_file"
-    }
-    assert asyncio.run(backend.write_tool_result(runtime, file_path="/outputs/r.json", content="{}")) == {
-        "func": "sandbox_write_tool_result"
-    }
-    assert asyncio.run(backend.replace_text_file(runtime, file_path="/a.txt", old_content="a", new_content="b")) == {
-        "func": "sandbox_replace_text_file"
-    }
-    assert asyncio.run(backend.artifact_payload(runtime, file_path="/outputs/r.json")) == {
-        "func": "sandbox_artifact_payload"
-    }
-    assert asyncio.run(backend.render_office_html(runtime, file_path="/a.docx", max_chars=10)) == {
-        "func": "sandbox_render_office_html"
-    }
-    assert asyncio.run(backend.list_dir(runtime, path="/workspace", max_depth=1)) == {"func": "sandbox_list_dir"}
-    assert asyncio.run(backend.create_dir(runtime, path="/workspace/d")) == {"func": "sandbox_create_dir"}
-    assert asyncio.run(backend.delete_path(runtime, path="/workspace/a", recursive=False, expected_type="file")) == {
-        "func": "sandbox_delete_path"
-    }
-    assert asyncio.run(backend.move_path(runtime, source_path="/a", destination_path="/b")) == {
-        "func": "sandbox_move_path"
-    }
-    assert asyncio.run(backend.copy_path(runtime, source_path="/a", destination_path="/b")) == {
-        "func": "sandbox_copy_path"
-    }
-    assert asyncio.run(backend.search_files(runtime, path="/workspace", pattern="*.csv", max_results=1)) == {
-        "func": "sandbox_search_files"
-    }
-    assert asyncio.run(
-        backend.grep_text(
-            runtime,
-            path="/workspace",
-            patterns=["x"],
-            glob="**/*",
-            max_results=1,
-            max_chars=10,
-            use_regex=True,
-            ignore_case=True,
-            context_lines=2,
-            output_mode="count",
-        )
-    ) == {"func": "sandbox_grep_text"}
-
-    assert all(call["session_ref"] is backend.session_ref for call in (c[0] for c in calls.values()))
-    assert calls["sandbox_read_text_file"][0] == {
-        "session_ref": backend.session_ref,
-        "file_path": "/a.txt",
-        "offset": 1,
-        "limit": 2,
-        "max_chars": 3,
-        "max_line_chars": 500,
-    }
-    grep_kwargs = calls["sandbox_grep_text"][0]
-    assert grep_kwargs["use_regex"] is True and grep_kwargs["ignore_case"] is True
-    assert grep_kwargs["context_lines"] == 2 and grep_kwargs["output_mode"] == "count"
-    assert runtime.snapshot_calls == 0
+    async def run_command(self, *, command, timeout_seconds):
+        self.commands.append((command, timeout_seconds))
+        if self.effect is not None:
+            self.effect(command)
+        return self.exit_code, self.stdout, self.stderr
 
 
-def test_session_ref_caches_initialization_failure(monkeypatch):
-    backend = SandboxWorkspaceBackend()
+def _install_sandbox(monkeypatch, handle):
+    opened = {"calls": 0, "closed": 0}
 
-    async def failing_session(*_args, **_kwargs):
-        raise RuntimeError("")
+    @asynccontextmanager
+    async def fake_execution_sandbox(_runtime):
+        opened["calls"] += 1
+        try:
+            yield handle
+        finally:
+            opened["closed"] += 1
 
-    monkeypatch.setattr(backend_mod, "get_workspace_execution_session", failing_session)
-    runtime = FakeRuntime()
-
-    with pytest.raises(RuntimeError):
-        asyncio.run(backend._session_ref(runtime))
-    assert backend._session_error == "OpenSandbox 执行环境初始化失败"
-    assert runtime.snapshot_calls == 1
-
-    # 初始化失败后不再重复打 SDK，直接复用缓存的错误信息
-    with pytest.raises(ValueError, match="OpenSandbox 执行环境初始化失败"):
-        asyncio.run(backend._session_ref(runtime))
-    assert backend._session_error
-    assert runtime.snapshot_calls == 1
+    monkeypatch.setattr(backend_mod, "execution_sandbox", fake_execution_sandbox)
+    return opened
 
 
-def test_session_ref_returns_session_created_by_racing_lock(monkeypatch):
-    backend = SandboxWorkspaceBackend()
-    runtime = FakeRuntime()
+def test_sandbox_backend_inherits_local_file_operations(workspace):
+    runtime, root = workspace
+    assert isinstance(runtime.backend, SandboxWorkspaceBackend)
+    assert isinstance(runtime.backend, LocalWorkspaceBackend)
+    assert runtime.backend.name == "sandbox"
 
-    class RacingLock:
-        async def __aenter__(self):
-            backend.session_ref.current = SimpleNamespace(sandbox_id="raced")
-            return self
-
-        async def __aexit__(self, *_exc):
-            return False
-
-    backend._session_lock = RacingLock()
-    assert asyncio.run(backend._session_ref(runtime)) is backend.session_ref
-    assert backend.session_ref.current.sandbox_id == "raced"
-    assert runtime.snapshot_calls == 0
-
-
-def test_validate_bash_paths_rejects_out_of_boundary_absolute_paths():
-    backend = SandboxWorkspaceBackend()
-    runtime = FakeRuntime()
-
-    asyncio.run(backend.validate_bash_paths(runtime, command="cat /mnt/user-data/workspace/a.txt"))
-    with pytest.raises(ValueError, match="bash_run 只允许访问"):
-        asyncio.run(backend.validate_bash_paths(runtime, command="cat /etc/passwd"))
-
-
-def _no_session_ref(backend, monkeypatch):
-    async def no_session(_runtime):
-        return SandboxExecutionSessionRef()
-
-    monkeypatch.setattr(backend, "_session_ref", no_session)
-
-
-def test_run_bash_requires_prepared_session(monkeypatch):
-    backend = SandboxWorkspaceBackend()
-    _no_session_ref(backend, monkeypatch)
-    with pytest.raises(ValueError, match="OpenSandbox 执行环境未准备"):
-        asyncio.run(backend.run_bash(FakeRuntime(), command="ls", cwd=None, timeout_seconds=10))
-
-
-def test_run_bash_wraps_sync_failure(monkeypatch):
-    backend = _backend_with_session()
-    session = SimpleNamespace(operation_lock=asyncio.Lock(), sandbox_id="sbx")
-
-    async def fake_session_ref(_runtime):
-        ref = SandboxExecutionSessionRef()
-        ref.current = session
-        return ref
-
-    async def fake_run(**_kwargs):
-        return 0, "ok", ""
-
-    async def failing_sync(_session):
-        raise RuntimeError("sync down")
-
-    monkeypatch.setattr(backend, "_session_ref", fake_session_ref)
-    monkeypatch.setattr(backend_mod, "run_command_in_sandbox", fake_run)
-    monkeypatch.setattr(backend_mod, "sync_sandbox_working_trees", failing_sync)
-
-    with pytest.raises(ValueError, match="Bash 执行后的工作区同步失败: sync down"):
-        asyncio.run(backend.run_bash(FakeRuntime(), command="ls", cwd="/mnt/user-data/workspace", timeout_seconds=10))
-
-
-def test_run_officecli_rejects_skills_cwd():
-    backend = SandboxWorkspaceBackend()
-    with pytest.raises(ValueError, match="不允许将 cwd 设置为技能目录"):
-        asyncio.run(
-            backend.run_officecli(
-                FakeRuntime(),
-                args=["create", "/mnt/user-data/workspace/a.docx"],
-                cwd="/mnt/skills/demo",
-                timeout_seconds=10,
-            )
-        )
-
-
-def test_run_officecli_requires_prepared_session(monkeypatch):
-    backend = SandboxWorkspaceBackend()
-    _no_session_ref(backend, monkeypatch)
-    with pytest.raises(ValueError, match="OpenSandbox 执行环境未准备"):
-        asyncio.run(
-            backend.run_officecli(
-                FakeRuntime(),
-                args=["create", "/mnt/user-data/workspace/a.docx"],
-                cwd=None,
-                timeout_seconds=10,
-            )
-        )
-
-
-def _officecli_session(monkeypatch):
-    backend = SandboxWorkspaceBackend()
-    session = SimpleNamespace(operation_lock=asyncio.Lock(), sandbox_id="sbx_office")
-
-    async def fake_session_ref(_runtime):
-        ref = SandboxExecutionSessionRef()
-        ref.current = session
-        return ref
-
-    async def fake_run(**_kwargs):
-        return 0, "done", ""
-
-    monkeypatch.setattr(backend, "_session_ref", fake_session_ref)
-    monkeypatch.setattr(backend_mod, "run_command_in_sandbox", fake_run)
-    return backend
-
-
-def test_run_officecli_syncs_changes_for_mutating_command(monkeypatch):
-    backend = _officecli_session(monkeypatch)
-    observed = {"created": ["/mnt/user-data/outputs/a.docx"], "updated": [], "deleted": [], "truncated": False}
-
-    async def fake_sync(_session):
-        return observed
-
-    monkeypatch.setattr(backend_mod, "sync_sandbox_working_trees", fake_sync)
-    result = asyncio.run(
-        backend.run_officecli(
-            FakeRuntime(),
-            args=["create", "/mnt/user-data/workspace/a.docx"],
-            cwd="/mnt/user-data/workspace",
-            timeout_seconds=10,
+    asyncio.run(
+        runtime.write_text_file(
+            file_path="/mnt/user-data/workspace/hello.txt",
+            content="hi",
+            mode="overwrite",
         )
     )
+    assert (root / "workspace" / "hello.txt").read_text(encoding="utf-8") == "hi"
+
+
+def test_sandbox_workspace_operations_serialize(workspace, monkeypatch):
+    """同轮并行 tool calls 的共享存储操作必须串行，避免读改写互相覆盖。"""
+    runtime, _root = workspace
+    original_replace = runtime.backend.replace_text_file
+    active = 0
+    peak = 0
+
+    async def slow_replace(runtime_arg, *, file_path, old_content, new_content):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.02)
+            return await original_replace(
+                runtime_arg,
+                file_path=file_path,
+                old_content=old_content,
+                new_content=new_content,
+            )
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(runtime.backend, "replace_text_file", slow_replace)
+
+    async def scenario():
+        await runtime.write_text_file(file_path="/mnt/user-data/workspace/a.txt", content="a", mode="overwrite")
+        await runtime.write_text_file(file_path="/mnt/user-data/workspace/b.txt", content="b", mode="overwrite")
+        await asyncio.gather(
+            runtime.replace_text_file(file_path="/mnt/user-data/workspace/a.txt", old_content="a", new_content="A"),
+            runtime.replace_text_file(file_path="/mnt/user-data/workspace/b.txt", old_content="b", new_content="B"),
+        )
+
+    asyncio.run(scenario())
+    assert peak == 1
+    assert (Path(runtime.workspace_root) / "workspace" / "a.txt").read_text() == "A"
+    assert (Path(runtime.workspace_root) / "workspace" / "b.txt").read_text() == "B"
+
+
+def test_run_bash_executes_once_and_reports_host_changed_files(workspace, monkeypatch):
+    runtime, root = workspace
+
+    def effect(_command):
+        (root / "workspace" / "new.txt").write_text("made", encoding="utf-8")
+
+    handle = FakeSandboxHandle(stdout="done\n", effect=effect)
+    opened = _install_sandbox(monkeypatch, handle)
+
+    result = asyncio.run(runtime.run_bash(command="ls -la", cwd=None, timeout_seconds=15))
+
+    assert opened == {"calls": 1, "closed": 1}
+    assert handle.commands == [("bash -o pipefail -lc 'cd /mnt/user-data/workspace && ls -la'", 15)]
+    assert result["backend"] == "opensandbox"
+    assert result["sandbox_id"] == "sbx-test"
+    assert result["cwd"] == "/mnt/user-data/workspace"
     assert result["exit_code"] == 0
-    assert result["changed_files"] == observed
+    assert result["stdout"] == "done\n"
+    assert result["stderr"] == ""
+    assert result["timed_out"] is False
+    assert result["changed_files"] == {
+        "created": ["/mnt/user-data/workspace/new.txt"],
+        "updated": [],
+        "deleted": [],
+        "truncated": False,
+    }
 
 
-def test_run_officecli_wraps_sync_failure(monkeypatch):
-    backend = _officecli_session(monkeypatch)
+def test_run_bash_marks_timeout_from_stderr(workspace, monkeypatch):
+    runtime, _root = workspace
+    handle = FakeSandboxHandle(exit_code=124, stderr="command timed out")
+    _install_sandbox(monkeypatch, handle)
 
-    async def failing_sync(_session):
-        raise RuntimeError("sync down")
+    result = asyncio.run(runtime.run_bash(command="sleep 99", cwd="/mnt/user-data/outputs", timeout_seconds=3))
 
-    monkeypatch.setattr(backend_mod, "sync_sandbox_working_trees", failing_sync)
-    with pytest.raises(ValueError, match="officecli 执行后的工作区同步失败: sync down"):
+    assert result["timed_out"] is True
+    assert result["exit_code"] == 124
+    assert handle.commands[0][0] == "bash -o pipefail -lc 'cd /mnt/user-data/outputs && sleep 99'"
+
+
+def test_run_bash_allows_project_readonly_path_and_cwd(workspace, monkeypatch):
+    """项目目录在沙箱里是只读 bind mount，bash 可读（含作为 cwd）。"""
+    runtime, root = workspace
+    source = root.parents[3] / "projects" / "p1"
+    source.mkdir(parents=True)
+    (root / "workspace" / ".system" / "支付监管").symlink_to(source, target_is_directory=True)
+    handle = FakeSandboxHandle()
+    _install_sandbox(monkeypatch, handle)
+    project_virtual = project_virtual_root("支付监管")
+
+    asyncio.run(runtime.validate_bash_paths(command=f"cat {project_virtual}/AGENTS.md"))
+    result = asyncio.run(
+        runtime.run_bash(
+            command=f"cat {project_virtual}/AGENTS.md",
+            cwd=project_virtual,
+            timeout_seconds=5,
+        )
+    )
+
+    assert result["cwd"] == project_virtual
+    assert handle.commands[0][0] == (
+        f"bash -o pipefail -lc {shlex.quote(f'cd {shlex.quote(project_virtual)} && cat {project_virtual}/AGENTS.md')}"
+    )
+    # 越界与非规范路径仍在进沙箱前拒绝
+    with pytest.raises(ValueError):
+        asyncio.run(runtime.validate_bash_paths(command=f"cat {project_virtual}/../x"))
+    with pytest.raises(ValueError):
+        asyncio.run(runtime.run_bash(command="ls", cwd=f"{project_virtual}//x", timeout_seconds=5))
+
+
+def test_run_bash_allows_validated_skill_cwd(workspace, monkeypatch):
+    runtime, _root = workspace
+    validated = []
+
+    async def fake_resolve_skill(path):
+        validated.append(path)
+        return Path("/host/skills/demo/references"), "/mnt/skills/demo"
+
+    monkeypatch.setattr(runtime, "resolve_readonly_skill_path_async", fake_resolve_skill)
+    handle = FakeSandboxHandle()
+    _install_sandbox(monkeypatch, handle)
+
+    result = asyncio.run(
+        runtime.run_bash(
+            command="ls",
+            cwd="/mnt/skills/demo/references",
+            timeout_seconds=5,
+        )
+    )
+
+    assert validated == ["/mnt/skills/demo/references"]
+    assert result["cwd"] == "/mnt/skills/demo/references"
+    assert handle.commands[0][0] == "bash -o pipefail -lc 'cd /mnt/skills/demo/references && ls'"
+
+
+def test_officecli_and_preview_use_local_implementation_without_sandbox(workspace, monkeypatch):
+    """officecli_run / Office 预览继承 LocalWorkspaceBackend，不创建沙箱。"""
+    runtime, root = workspace
+    opened = {"calls": 0}
+
+    @asynccontextmanager
+    async def fail_if_opened(_runtime):
+        opened["calls"] += 1
+        raise AssertionError("officecli 与 Office 预览不应创建沙箱")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(backend_mod, "execution_sandbox", fail_if_opened)
+    assert SandboxWorkspaceBackend.run_officecli is LocalWorkspaceBackend.run_officecli
+    assert SandboxWorkspaceBackend.render_office_html is LocalWorkspaceBackend.render_office_html
+
+    # 本地实现仍执行路径边界校验，非法路径在进 officecli 前就被拒绝
+    with pytest.raises(ValueError, match="路径校验失败"):
         asyncio.run(
-            backend.run_officecli(
-                FakeRuntime(),
-                args=["create", "/mnt/user-data/workspace/a.docx"],
-                cwd=None,
-                timeout_seconds=10,
+            runtime.run_officecli(
+                args=["validate", "/etc/passwd"],
+                cwd="/mnt/user-data/workspace",
+                timeout_seconds=5,
             )
         )
 
+    (root / "workspace" / "report.docx").write_bytes(b"docx")
+    captured = {}
 
-def test_renew_sandbox_async_skips_without_active_session(monkeypatch):
-    """模型调用前没有 sandbox 时不创建、不续期。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    backend = SandboxWorkspaceBackend()
-    asyncio.run(backend.renew_sandbox_async())
-    assert backend.session_ref.current is None
+    def fake_render(_root, file_path, max_chars):
+        captured.update(root=_root, file_path=file_path, max_chars=max_chars)
+        return {
+            "renderer": "officecli-html",
+            "source_path": file_path,
+            "html": "<p>local</p>",
+            "truncated": False,
+        }
 
+    monkeypatch.setattr(local_backend_mod, "_render_local_office_html", fake_render)
+    preview = asyncio.run(runtime.render_office_html(file_path="/mnt/user-data/workspace/report.docx", max_chars=100))
 
-def test_renew_sandbox_async_renews_active_session(monkeypatch):
-    """模型调用前后续期：按 OPENSANDBOX_TIMEOUT_SECONDS 续到 now+900。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    monkeypatch.setenv("OPENSANDBOX_TIMEOUT_SECONDS", "900")
-    backend = SandboxWorkspaceBackend()
-    calls: list = []
-
-    async def _renew(timeout):
-        calls.append(timeout)
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew))
-    asyncio.run(backend.renew_sandbox_async())
-    assert len(calls) == 1
-    assert calls[0].total_seconds() == 900
-
-
-def test_renew_sandbox_async_can_be_disabled(monkeypatch):
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "false")
-    backend = SandboxWorkspaceBackend()
-    calls: list = []
-
-    async def _renew(timeout):
-        calls.append(timeout)
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew))
-    asyncio.run(backend.renew_sandbox_async())
-    assert calls == []
-
-
-def test_renew_sandbox_async_failure_is_logged_not_raised(monkeypatch):
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    backend = SandboxWorkspaceBackend()
-    calls: list = []
-
-    async def _renew(timeout):
-        calls.append(timeout)
-        raise RuntimeError("control plane unavailable")
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew))
-    asyncio.run(backend.renew_sandbox_async())
-    assert len(calls) == 1
-
-
-def test_renew_before_tool_is_throttled_and_session_ref_triggers_it(monkeypatch):
-    """工具执行前续期：首次（上次续期较旧）续一次，30s 内第二次跳过。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    monkeypatch.setenv("OPENSANDBOX_TIMEOUT_SECONDS", "900")
-    backend = SandboxWorkspaceBackend()
-    calls: list = []
-
-    async def _renew(timeout):
-        calls.append(timeout)
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew))
-    asyncio.run(backend._session_ref(FakeRuntime()))
-    assert len(calls) == 1
-    asyncio.run(backend._session_ref(FakeRuntime()))
-    assert len(calls) == 1
-
-
-def test_read_sandbox_lifetime_seconds_default_and_env(monkeypatch):
-    """创建与续期共用同一配置读取入口。"""
-    from apps.agent_app.agent_core.workspace.workspace_session import read_sandbox_lifetime_seconds
-
-    monkeypatch.delenv("OPENSANDBOX_TIMEOUT_SECONDS", raising=False)
-    assert read_sandbox_lifetime_seconds() == 900
-    monkeypatch.setenv("OPENSANDBOX_TIMEOUT_SECONDS", "600")
-    assert read_sandbox_lifetime_seconds() == 600
-
-
-def test_session_ref_rebuilds_when_renew_fails(monkeypatch):
-    """续期失败（沙箱已过期）时丢弃旧 session，重新创建后再执行工具。"""
-    new_session = SimpleNamespace(sandbox_id="new", sandbox=SimpleNamespace(renew=None))
-    old_session = SimpleNamespace(sandbox_id="old", sandbox=SimpleNamespace(renew=None))
-
-    async def _get_session(*_args, **_kwargs):
-        return new_session
-
-    async def _invalidate(_session):
-        return None
-
-    monkeypatch.setattr(backend_mod, "get_workspace_execution_session", _get_session)
-    monkeypatch.setattr(backend_mod, "invalidate_workspace_execution_session", _invalidate)
-
-    backend = SandboxWorkspaceBackend()
-    backend.session_ref.current = old_session
-
-    async def _fail_renew():
-        return False
-
-    monkeypatch.setattr(backend, "_renew_before_tool", _fail_renew)
-    result = asyncio.run(backend._session_ref(FakeRuntime()))
-    assert result.current is new_session
-
-
-def test_renew_sandbox_async_skips_when_sandbox_has_no_renew(monkeypatch):
-    """session 没有 renew 能力时安全跳过，不抛异常。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    backend = SandboxWorkspaceBackend()
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace())
-    asyncio.run(backend.renew_sandbox_async())
-
-
-def test_renew_sandbox_async_throttles_model_calls(monkeypatch):
-    """模型调用频繁时 30s 内只续一次，避免控制面请求放大。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    backend = SandboxWorkspaceBackend()
-    calls: list = []
-
-    async def _renew(timeout):
-        calls.append(timeout)
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew))
-    asyncio.run(backend.renew_sandbox_async())
-    asyncio.run(backend.renew_sandbox_async())
-    assert len(calls) == 1
-
-
-def test_renew_failure_warning_is_deduplicated(monkeypatch):
-    """连续续期失败只告警一次，避免日志刷屏。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    backend = SandboxWorkspaceBackend()
-    calls: list = []
-
-    async def _renew(timeout):
-        calls.append(timeout)
-        raise RuntimeError("control plane unavailable")
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew))
-    warnings: list[str] = []
-    monkeypatch.setattr(backend_mod.logger, "warning", lambda message, *args, **kwargs: warnings.append(str(message)))
-    for _ in range(2):
-        backend._last_renew_at = 0.0
-        asyncio.run(backend.renew_sandbox_async())
-    assert len(calls) == 2
-    assert sum("续期失败" in message for message in warnings) == 1
-
-
-def test_renew_failure_keeps_sandbox_when_get_info_succeeds(monkeypatch):
-    """续期失败但 get_info 探活成功：不销毁沙箱，返回可用。"""
-    monkeypatch.setenv("OPENSANDBOX_RENEW_ENABLED", "true")
-    backend = SandboxWorkspaceBackend()
-    info_calls: list = []
-
-    async def _renew(timeout):
-        raise RuntimeError("control plane 500")
-
-    async def _get_info():
-        info_calls.append(True)
-
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace(renew=_renew, get_info=_get_info))
-    asyncio.run(backend.renew_sandbox_async())
-    assert info_calls == [True]
-    assert backend.session_ref.current is not None
-
-
-def test_reset_session_recovers_pending_persistence_before_invalidate(monkeypatch):
-    """重建前必须先回写 pending 变更，再销毁旧沙箱。"""
-    backend = SandboxWorkspaceBackend()
-    calls: list[str] = []
-
-    async def _recover(_session):
-        calls.append("recover")
-
-    async def _invalidate(_session):
-        calls.append("invalidate")
-
-    monkeypatch.setattr(backend_mod, "recover_pending_persistence", _recover)
-    monkeypatch.setattr(backend_mod, "invalidate_workspace_execution_session", _invalidate)
-    backend.session_ref.current = SimpleNamespace(sandbox=SimpleNamespace())
-    asyncio.run(backend._reset_session())
-    assert calls == ["recover", "invalidate"]
+    assert opened["calls"] == 0
+    assert captured["root"] == str(root)
+    assert captured["file_path"] == "/mnt/user-data/workspace/report.docx"
+    assert captured["max_chars"] == 100
+    assert preview["html"] == "<p>local</p>"

@@ -1,8 +1,8 @@
 """子图中间件组装顺序守卫。
 
 ``SUBAGENT_MIDDLEWARE_CANONICAL_ORDER`` 是子图唯一权威顺序表；本测试枚举
-控制/审批/沙箱续期/租约围栏的启用组合，断言装配结果与规范顺序表过滤后
-逐一致。位置约束不再靠 ``_compile_subagent`` 里的 insert/append 保证。
+控制/审批/租约围栏的启用组合，断言装配结果与规范顺序表过滤后逐一一致。
+位置约束不再靠 ``_compile_subagent`` 里的 insert/append 保证。
 """
 
 from itertools import product
@@ -30,7 +30,6 @@ _MANDATORY_NAMES = [
 _OPTIONAL_NAMES = {
     "control": "SubagentControlMiddleware",
     "approval": "ToolApprovalMiddleware",
-    "sandbox": "SandboxRenewalMiddleware",
     "fence": "ToolExecutionFenceMiddleware",
 }
 
@@ -39,13 +38,11 @@ def _assemble(
     *,
     control: bool = False,
     approval: bool = False,
-    sandbox: bool = False,
     fence: bool = False,
 ) -> list:
     dynamic = {
         "control": control,
         "approval": approval,
-        "sandbox": sandbox,
         "fence": fence,
     }
     slots = {name: (SimpleNamespace(name=name) if dynamic[key] else None) for key, name in _OPTIONAL_NAMES.items()}
@@ -55,7 +52,6 @@ def _assemble(
         context_usage_middleware=SimpleNamespace(name="ContextUsageMiddleware"),
         control_middleware=slots["SubagentControlMiddleware"],
         approval_middleware=slots["ToolApprovalMiddleware"],
-        sandbox_renewal_middleware=slots["SandboxRenewalMiddleware"],
         execution_fence_middleware=slots["ToolExecutionFenceMiddleware"],
     )
 
@@ -75,17 +71,16 @@ def test_canonical_order_covers_every_subagent_slot():
 
 
 def test_assembled_order_matches_canonical_order_for_all_combinations():
-    for control, approval, sandbox, fence in product([False, True], repeat=4):
+    for control, approval, fence in product([False, True], repeat=3):
         if approval and not control:
             # 审批只在控制中间件启用（可中断后台任务）时才有意义。
             continue
-        flags = {"control": control, "approval": approval, "sandbox": sandbox, "fence": fence}
+        flags = {"control": control, "approval": approval, "fence": fence}
         enabled = {name for key, name in _OPTIONAL_NAMES.items() if flags[key]}
-        middleware = _assemble(control=control, approval=approval, sandbox=sandbox, fence=fence)
+        middleware = _assemble(control=control, approval=approval, fence=fence)
         actual = [getattr(item, "name", "") for item in middleware]
         assert actual == _expected_names(enabled), (
-            f"组合 control={control} approval={approval} sandbox={sandbox} fence={fence} "
-            f"的组装顺序与规范表不符: {actual}"
+            f"组合 control={control} approval={approval} fence={fence} 的组装顺序与规范表不符: {actual}"
         )
 
 

@@ -580,7 +580,7 @@ async def test_validate_bash_paths_allows_workspace_and_skill_rejects_others(tmp
 
 
 @pytest.mark.asyncio
-async def test_validate_bash_paths_rejects_project_mount_and_run_bash_cwd(tmp_path):
+async def test_validate_bash_paths_and_cwd_allow_project_mount(tmp_path):
     runtime, root = _runtime(tmp_path)
     source = tmp_path / "projects" / "proj-a"
     source.mkdir(parents=True)
@@ -588,10 +588,16 @@ async def test_validate_bash_paths_rejects_project_mount_and_run_bash_cwd(tmp_pa
     prepare_project_mount(root, source, "proj-a")
     project_virtual = "/mnt/user-data/workspace/.system/proj-a"
 
-    with pytest.raises(ValueError, match="只读映射"):
-        await runtime.backend.validate_bash_paths(runtime, command=f"cat {project_virtual}/AGENTS.md")
-    with pytest.raises(ValueError, match="不允许将工作目录设置为项目只读映射"):
-        await runtime.run_bash(command="pwd", cwd=project_virtual, timeout_seconds=5)
+    await runtime.backend.validate_bash_paths(runtime, command=f"cat {project_virtual}/AGENTS.md")
+    result = await runtime.run_bash(
+        command=f"cat {project_virtual}/AGENTS.md",
+        cwd=project_virtual,
+        timeout_seconds=5,
+    )
+    assert result["cwd"] == project_virtual
+    assert result["exit_code"] == 0
+    assert result["stdout"].strip() == "rules"
+    assert str(source) not in result["stdout"]
 
 
 @pytest.mark.asyncio

@@ -1,11 +1,5 @@
-"""子智能体沙箱续期测试。"""
+"""子智能体提示词与默认参数契约测试。"""
 
-import asyncio
-from types import SimpleNamespace
-
-from langchain_core.messages import AIMessage
-
-from apps.agent_app.agent_core.middleware.sandbox_renewal import create_sandbox_renewal_middleware
 from apps.agent_app.agent_core.middleware.subagents import (
     _SUBAGENT_TOOL_DESCRIPTION_TEMPLATE,
     DispatchArgs,
@@ -58,20 +52,3 @@ def test_subagent_tool_description_does_not_repeat_system_prompt_policy():
         assert phrase in prompt
     assert "仅异步任务运行中可插话" in _SUBAGENT_TOOL_DESCRIPTION_TEMPLATE
     assert "并发规则见系统提示" not in _SUBAGENT_TOOL_DESCRIPTION_TEMPLATE
-
-
-def test_sandbox_renewal_middleware_renews_before_and_after_model():
-    """子图 model 调用同样续期：前/后各一次，覆盖子智能体长任务。"""
-    calls: list[str] = []
-
-    async def renewal():
-        calls.append("renew")
-
-    middleware = create_sandbox_renewal_middleware(renewal)
-    request = SimpleNamespace(system_message=None, messages=[], tools=[])
-
-    async def handler(_request):
-        return AIMessage(content="ok")
-
-    asyncio.run(middleware.awrap_model_call(request, handler))
-    assert len(calls) == 2

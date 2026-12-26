@@ -36,15 +36,15 @@ from apps.agent_app.agent_core.workspace.runtime import (
     resolve_workspace_path,
     to_visible_path,
 )
+from apps.agent_app.agent_core.workspace.workspace_change_tracking import (
+    capture_mutable_manifest,
+    diff_mutable_manifests,
+)
 from apps.agent_app.agent_core.workspace.workspace_project_mount import current_project_mount
 from apps.agent_app.agent_core.workspace.workspace_search import (
     build_rg_args,
     parse_rg_files_or_counts,
     parse_rg_output,
-)
-from apps.agent_app.agent_core.workspace.workspace_sync import (
-    capture_mutable_manifest,
-    diff_mutable_manifests,
 )
 from apps.agent_app.agent_core.workspace.workspace_text_budget import (
     MAX_FILE_READ_LINE_CHARS,
@@ -1151,8 +1151,6 @@ class LocalWorkspaceBackend:
         *,
         command: str,
     ) -> None:
-        project = current_project_mount(runtime.workspace_root)
-        project_virtual = project.virtual_root if project is not None else ""
         for token in _absolute_command_path_tokens(command):
             if token.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
                 try:
@@ -1160,8 +1158,6 @@ class LocalWorkspaceBackend:
                 except ValueError as exc:
                     raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
                 continue
-            if project_virtual and (token == project_virtual or token.startswith(f"{project_virtual}/")):
-                raise ValueError("项目文件目录是只读映射，bash_run 不允许访问；请用 file_read / file_grep 读取")
             try:
                 resolve_workspace_path(runtime.workspace_root, token)
             except ValueError as exc:
@@ -1182,10 +1178,6 @@ class LocalWorkspaceBackend:
             # to_visible_path（它只认识 /mnt/user-data 根）。
             visible_cwd = raw_cwd
         else:
-            project = current_project_mount(runtime.workspace_root)
-            project_virtual = project.virtual_root if project is not None else ""
-            if project_virtual and (raw_cwd == project_virtual or raw_cwd.startswith(f"{project_virtual}/")):
-                raise ValueError("bash_run 不允许将工作目录设置为项目只读映射；请使用文件工具读取")
             local_cwd = resolve_workspace_path(runtime.workspace_root, raw_cwd)
             visible_cwd = to_visible_path(runtime.workspace_root, local_cwd)
         path_mapping = WorkspacePathMapping(
@@ -1339,7 +1331,9 @@ class LocalWorkspaceBackend:
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
             result = {
-                "backend": self.name,
+                # officecli 始终在应用进程宿主执行；即使 runtime 使用 sandbox 后端，
+                # 这里也如实报告 local（sandbox 只用于 bash_run）。
+                "backend": "local",
                 "sandbox_id": "",
                 "cwd": to_visible_path(runtime.workspace_root, local_cwd),
                 "args": args,
@@ -1351,7 +1345,7 @@ class LocalWorkspaceBackend:
         except TimeoutError:
             await self._terminate_process_group(process)
             result = {
-                "backend": self.name,
+                "backend": "local",
                 "sandbox_id": "",
                 "cwd": to_visible_path(runtime.workspace_root, local_cwd),
                 "args": args,

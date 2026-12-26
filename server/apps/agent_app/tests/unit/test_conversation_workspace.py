@@ -25,23 +25,10 @@ from apps.agent_app.agent_core.workspace import runtime as workspace_runtime_mod
 from apps.agent_app.agent_core.workspace import (
     workspace_local_backend as workspace_local_backend_module,
 )
-from apps.agent_app.agent_core.workspace import (
-    workspace_ops as we_ops,  # noqa: F401  # 测试按模块属性引用 workspace_ops，属有意重导出
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_sandbox_api as we_api,  # noqa: F401  # 测试按模块属性引用 workspace_sandbox_api，属有意重导出
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_sandbox_backend as workspace_sandbox_backend_module,
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_sandbox_paths as we_paths,  # noqa: F401  # 测试按模块属性引用 workspace_sandbox_paths，属有意重导出
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_search as we_search,  # noqa: F401  # 测试按模块属性引用 workspace_search，属有意重导出
+from apps.agent_app.agent_core.workspace.artifact_registry import (
+    parse_output_artifact as _artifact_payload_from_bytes,
 )
 from apps.agent_app.agent_core.workspace.runtime_skill_snapshot import runtime_skills_snapshot_dir_from_workspace
-from apps.agent_app.agent_core.workspace.workspace_ops import _artifact_payload_from_bytes
 from apps.agent_app.agent_core.workspace.workspace_project_mount import prepare_project_mount
 from apps.agent_app.agent_core.workspace.workspace_special_services import (
     WorkspaceOfficePreviewService,
@@ -95,39 +82,6 @@ def test_workspace_runtime_from_state_rebuilds_runtime_context(tmp_path):
 def test_workspace_backend_factory_fails_for_unknown_backend():
     with pytest.raises(ValueError, match="不支持的工作区后端"):
         create_workspace_backend("unknown-backend")
-
-
-@pytest.mark.asyncio
-async def test_sandbox_backend_reuses_initialization_error_within_runtime(tmp_path, monkeypatch):
-    attempts = 0
-
-    async def no_op():
-        return None
-
-    async def fail_to_create_session(*_args, **_kwargs):
-        nonlocal attempts
-        attempts += 1
-        raise ValueError("OpenSandbox 服务不可达")
-
-    backend = conversation_workspace_module.SandboxWorkspaceBackend()
-    runtime = ConversationWorkspaceRuntime(
-        workspace_root=str(tmp_path),
-        user_id="u1",
-        backend=backend,
-    )
-    monkeypatch.setattr(runtime, "_ensure_snapshot_async", no_op)
-    monkeypatch.setattr(
-        workspace_sandbox_backend_module,
-        "get_workspace_execution_session",
-        fail_to_create_session,
-    )
-
-    with pytest.raises(ValueError, match="OpenSandbox 服务不可达"):
-        await backend._session_ref(runtime)
-    with pytest.raises(ValueError, match="OpenSandbox 服务不可达"):
-        await backend._session_ref(runtime)
-
-    assert attempts == 1
 
 
 @pytest.mark.asyncio

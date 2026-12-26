@@ -283,19 +283,3 @@ def test_write_todos_middleware_uses_compact_chinese_prompt():
     assert "write_todos" in system_prompt
     # 多步任务/in_progress/completed 已由工具描述承担，系统提示不重复
     assert "多步任务" not in system_prompt
-
-
-def test_sandbox_renewal_callback_only_for_sandbox_backend():
-    """local 模式返回 None（零续期开销）；sandbox 返回绑定的续期方法。"""
-    from types import SimpleNamespace
-
-    from apps.agent_app.agent_core.data_agent import _sandbox_renewal_callback
-
-    async def _renew():
-        return None
-
-    local = SimpleNamespace(backend_name="local")
-    assert _sandbox_renewal_callback(local) is None
-
-    sandbox = SimpleNamespace(backend_name="sandbox", renew_sandbox_async=_renew)
-    assert _sandbox_renewal_callback(sandbox) is _renew

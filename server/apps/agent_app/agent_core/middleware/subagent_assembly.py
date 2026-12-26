@@ -37,7 +37,6 @@ SUBAGENT_MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "ToolCallNameNormalizerMiddleware",  # 内层模型同样可能返回重复工具名/字符串 args
     "ToolResultMiddleware",  # 查询工具返回内部协议 JSON，需在出口统一处理
     "ToolErrorMiddleware",  # 恒为最内层工具兜底
-    "SandboxRenewalMiddleware",  # 仅 wrap_model_call，最内层续期覆盖模型思考与随后的工具执行
 )
 
 # 注：围栏只挂 wrap_tool_call，不参与 before_model / after_model；控制中间件
@@ -51,7 +50,6 @@ def assemble_subagent_middleware(
     context_usage_middleware: Any,
     control_middleware: Any | None = None,
     approval_middleware: Any | None = None,
-    sandbox_renewal_middleware: Any | None = None,
     execution_fence_middleware: Any | None = None,
 ) -> list[Any]:
     """按子图规范顺序表装配 middleware；位置性逻辑只允许出现在这张表里。"""
@@ -69,6 +67,5 @@ def assemble_subagent_middleware(
         "ToolCallNameNormalizerMiddleware": create_tool_call_name_normalizer_middleware(tools),
         "ToolResultMiddleware": create_tool_result_middleware(),
         "ToolErrorMiddleware": ToolErrorMiddleware(on_tool_error),
-        "SandboxRenewalMiddleware": sandbox_renewal_middleware,
     }
     return assemble_middleware(SUBAGENT_MIDDLEWARE_CANONICAL_ORDER, slots)

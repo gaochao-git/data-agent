@@ -1679,17 +1679,15 @@ def test_compile_subagent_enables_approval_middleware(monkeypatch):
     monkeypatch.setattr(sm, "resolve_approval_policies", lambda tools: {"policy": tools})
     monkeypatch.setattr(sm, "ask_tool_names", lambda policies: {"ask_tool"})
     monkeypatch.setattr(sm, "create_tool_approval_middleware", lambda tools, approval_policies: "approval")
-    monkeypatch.setattr(sm, "create_sandbox_renewal_middleware", lambda value: "sandbox")
     monkeypatch.setattr(sm, "create_subagent_execution_fence_middleware", lambda: "fence")
     monkeypatch.setattr(
         sm, "assemble_subagent_middleware", lambda *args, **kwargs: captured.setdefault("assemble", kwargs)
     )
     monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
 
-    spec = _spec(tools=[object()], sandbox_renewal="renew")
+    spec = _spec(tools=[object()])
     sm._compile_subagent(spec, control_enabled=True)
 
     assert captured["assemble"]["control_middleware"] == "control"
     assert captured["assemble"]["approval_middleware"] == "approval"
-    assert captured["assemble"]["sandbox_renewal_middleware"] == "sandbox"
     assert captured["assemble"]["execution_fence_middleware"] == "fence"

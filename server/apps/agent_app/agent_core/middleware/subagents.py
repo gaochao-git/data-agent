@@ -81,7 +81,6 @@ from ..contracts.subagent_task import (
 )
 from .context_compression import create_context_compression_middleware
 from .context_usage import create_context_usage_middleware
-from .sandbox_renewal import create_sandbox_renewal_middleware
 from .subagent_assembly import assemble_subagent_middleware
 from .subagent_async import (
     _append_partial_report,
@@ -279,8 +278,6 @@ class SubagentSpec:
     # 主图同源）；在 dataclass 默认值里直接写死常量会在 import 时固化取值，
     # 运行时改配置表 / env / monkeypatch 都不生效。
     recursion_limit: int | None = None
-    # 仅 sandbox 模式：模型调用前后续期同一个沙箱（子智能体与主智能体共用工作区）。
-    sandbox_renewal: Any = None
     # 编译期创建、压缩/用量展示共享的同一份请求预算；运行期由
     # ``_compile_subagent`` 写入（frozen dataclass 内部构建缓存，不参与身份），
     # 避免三处重复解析模型预算与静态 token。
@@ -428,9 +425,6 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
             # 审批只在后台任务启用（有独立 checkpointer 才能中断/恢复）；
             # 前台同步派发保持原有行为，不引入无法恢复的悬挂中断。
             approval_middleware = create_tool_approval_middleware(tools, approval_policies=approval_policies)
-    sandbox_renewal_middleware = (
-        create_sandbox_renewal_middleware(spec.sandbox_renewal) if spec.sandbox_renewal is not None else None
-    )
     execution_fence_middleware = (
         create_tool_execution_fence_middleware(
             run_id=run_controls.run_id,
@@ -456,7 +450,6 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         context_usage_middleware=context_usage_middleware,
         control_middleware=control_middleware,
         approval_middleware=approval_middleware,
-        sandbox_renewal_middleware=sandbox_renewal_middleware,
         execution_fence_middleware=execution_fence_middleware,
     )
     return create_agent(

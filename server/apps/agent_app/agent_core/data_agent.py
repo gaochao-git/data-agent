@@ -349,7 +349,6 @@ def build_subagent_middleware(
     available_skills_xml: str | None = None,
     memory_block: str | None = None,
     approval_policies: dict[str, str] | None = None,
-    sandbox_renewal: Any | None = None,
 ) -> SubagentMiddleware | None:
     """按运行选项构建子智能体中间件；没有任何子智能体启用时返回 None。
 
@@ -380,7 +379,6 @@ def build_subagent_middleware(
                 model_id=model_id,
                 available_skills_xml=available_skills_xml or "",
                 memory_block=memory_block or "",
-                sandbox_renewal=sandbox_renewal,
             )
         )
     if runtime_options.general_subagent_enabled:
@@ -399,7 +397,6 @@ def build_subagent_middleware(
                 model_id=model_id,
                 available_skills_xml=available_skills_xml or "",
                 memory_block=memory_block or "",
-                sandbox_renewal=sandbox_renewal,
             )
         )
     if not specs:
@@ -619,13 +616,6 @@ def _with_mcp_control_tools(tools: list, mcp_tools: list, search_service: Any) -
     ]
 
 
-def _sandbox_renewal_callback(runtime: ConversationWorkspaceRuntime) -> Any:
-    """仅 sandbox 后端需要模型前/后续期；local 模式返回 None，零额外调用。"""
-    if runtime.backend_name == "sandbox":
-        return runtime.renew_sandbox_async
-    return None
-
-
 @dataclass(frozen=True)
 class _AgentAssemblyInputs:
     """一次装配解析后的稳定输入，供各 builder 共享。"""
@@ -822,14 +812,12 @@ def _assemble_middleware(
         available_skills_xml=inputs.invocation.available_skills_xml,
         memory_block=inputs.invocation.memory_block,
         approval_policies=assembled.approval_policies,
-        sandbox_renewal=_sandbox_renewal_callback(inputs.runtime),
     )
     context_usage_middleware = create_request_context_usage_middleware(
         inputs.model_id,
         tools=assembled.tools,
         context_runtime=context_runtime,
         state_schema=ChatDataAgentState,
-        sandbox_renewal=_sandbox_renewal_callback(inputs.runtime),
     )
     context_compression_middleware = create_context_compression_middleware(
         system_prompt=system_prompt,

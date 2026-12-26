@@ -16,7 +16,9 @@ from apps.agent_app.agent_core.tools.bash_run import (
 
 
 class _FakeRuntime:
-    """只实现 bash_run 依赖的两个运行时方法，避免起真实子进程。"""
+    """只实现 bash_run 依赖的运行时接口，避免起真实子进程。"""
+
+    backend_name = "sandbox"
 
     def __init__(self, execution: dict):
         self._execution = execution
@@ -202,6 +204,26 @@ async def test_bash_run_tool_reports_disabled(monkeypatch):
     assert payload["disabled"] is True
     assert "已在服务端禁用" in payload["message"]
     assert "不要重试" in payload["next_required_action"]
+
+
+# ============ 后端绑定硬闸（仅 sandbox 后端允许执行） ============
+
+
+@pytest.mark.parametrize("backend_name", ["local", "", None])
+@pytest.mark.asyncio
+async def test_non_sandbox_backend_refuses_execution_without_touching_runtime(monkeypatch, backend_name):
+    """总闸关闭但后端不是 sandbox 时仍拒绝：路径校验挡不住脚本，执行边界只认 sandbox。"""
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_DISABLED", False)
+    runtime = _FakeRuntime(_execution())
+    runtime.backend_name = backend_name
+
+    result = await run_bash_command(command="echo hi", workspace_runtime=runtime)
+
+    assert result["success"] is False
+    assert result["disabled"] is True
+    assert "sandbox" in result["message"]
+    assert result["exit_code"] is None
+    assert runtime.calls == []
 
 
 # ---------------------------------------------------------------------------
