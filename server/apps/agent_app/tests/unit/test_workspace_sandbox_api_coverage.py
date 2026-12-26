@@ -508,6 +508,7 @@ def test_execution_sandbox_run_command_builds_opts_and_resolves_status(monkeypat
     assert opts["uid"] == 1001 and opts["gid"] == 1002
     assert opts["envs"]["HOME"] == "/tmp"
     assert opts["envs"]["LANG"] == "C.UTF-8"
+    assert opts["envs"]["TZ"] == "Asia/Shanghai"
     assert opts["envs"]["OFFICECLI_NO_AUTO_RESIDENT"] == "1"
     assert (exit_code, stdout, stderr) == (7, "line1\nline2", "warn")
 

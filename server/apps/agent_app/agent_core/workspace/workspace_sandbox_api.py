@@ -359,7 +359,7 @@ class ExecutionSandbox:
             uid=uid,
             gid=gid,
             # 禁用 officecli resident 自动拉起：一次性命令返回即代表写盘完成。
-            envs={"HOME": "/tmp", "LANG": "C.UTF-8", **OFFICECLI_NO_AUTO_RESIDENT_ENV},
+            envs={"HOME": "/tmp", "LANG": "C.UTF-8", "TZ": "Asia/Shanghai", **OFFICECLI_NO_AUTO_RESIDENT_ENV},
         )
         mark_tool_execution_started()
         execution = await self.sandbox.commands.run(command, opts=options)

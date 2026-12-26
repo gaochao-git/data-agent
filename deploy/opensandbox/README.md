@@ -12,7 +12,7 @@ OpenSandbox 控制面（`opensandbox-server`）的独立部署包：**一台装�
 | `conf/config.toml` | 本机实际 server 配置，手动启动的 `--config` 参数使用；已 gitignore，不入库                                          |
 | `opensandbox-server.service` | systemd unit 模板（当前手动启动不使用，后续可选）                                                               |
 | `start-local.sh` | 本地管理脚本：`run/start/stop/restart/status`，读取 `conf/config.toml`，自动定位 conda 环境中的 `opensandbox-server` |
-| `Dockerfile` | 自建业务沙箱镜像定义（当前为最小 `python:3.12-slim-bookworm`，仅含 Python，后续按需追加依赖）                              |
+| `Dockerfile` | 自建业务沙箱镜像定义（当前为最小 `python:3.12-slim-bookworm`，仅含 Python，时区固定为 `Asia/Shanghai`，后续按需追加依赖）                              |
 
 本目录不包含以下运行时组件，由 server 按配置在目标机器上拉起：
 
