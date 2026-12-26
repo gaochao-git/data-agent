@@ -1,9 +1,9 @@
-"""视觉注入边界：read_image 工具结果与用户上传图片附件。
+"""视觉注入边界：file_image_read 工具结果与用户上传图片附件。
 
 两条来源统一在本中间件收口，base64 只存在于模型请求层，不写入
 state、checkpoint 与事件表：
 
-- read_image 工具结果只携带文本回执（协议安全、checkpoint 轻量），
+- file_image_read 工具结果只携带文本回执（协议安全、checkpoint 轻量），
   按 ``tool_call_id`` 反查 ``file_path`` 参数后装载。
 - 用户上传图片附件在构造消息时仅打 ``vision_attachments`` 路径标记
   （additional_kwargs），本中间件按标记装载。
@@ -14,7 +14,7 @@ block），前端不可见。
 
 - vlm-on：按当轮模型能力位装载并注入。会话中途切换模型时历史图片
   附件自动恢复/停止可见。
-- vlm-off：不注入图片；read_image 工具结果改写为"不支持视觉"提示
+- vlm-off：不注入图片；file_image_read 工具结果改写为"不支持视觉"提示
   （模型主动动作需被告知失败原因），用户上传附件静默跳过（附件占位
   行已告知模型文件位置）。
 - 注入发生在 ``context_compression`` / ``context_usage`` 外层，
@@ -41,7 +41,9 @@ from utils.model_runtime import get_model_config
 
 logger = get_logger(__name__)
 
-READ_IMAGE_TOOL_NAME = "read_image"
+FILE_IMAGE_READ_TOOL_NAME = "file_image_read"
+LEGACY_READ_IMAGE_TOOL_NAME = "read_image"
+_IMAGE_READ_TOOL_NAMES = frozenset({FILE_IMAGE_READ_TOOL_NAME, LEGACY_READ_IMAGE_TOOL_NAME})
 USER_UPLOAD_SOURCE = "user_upload"
 # 单次注入的图片上限：与用户消息附件准入保持同一量级，防止上下文被图片占满
 MAX_INJECTED_IMAGES = 4
@@ -50,12 +52,21 @@ VISION_ATTACHMENTS_KEY = "vision_attachments"
 _VLM_DISABLED_NOTE = "\n当前模型未开启视觉能力（vlm-off），无法读取图片内容；请如实告知用户当前模型不支持直接查看图片。"
 
 
+def _is_successful_image_read_message(message: Any) -> bool:
+    """当前与历史读图工具名的成功 ToolMessage 都进入视觉注入流程。"""
+    return (
+        isinstance(message, ToolMessage)
+        and str(getattr(message, "name", "") or "") in _IMAGE_READ_TOOL_NAMES
+        and getattr(message, "status", None) != "error"
+    )
+
+
 def create_image_injection_middleware(
     model_id: str | None = None,
     *,
     state_schema: Any | None = None,
 ) -> AgentMiddleware:
-    """创建视觉注入 middleware（read_image 结果 + 用户上传图片附件）。"""
+    """创建视觉注入 middleware（file_image_read 结果 + 用户上传图片附件）。"""
 
     @wrap_model_call(name="ImageInjectionMiddleware", state_schema=state_schema)
     async def image_injection_middleware(
@@ -65,19 +76,13 @@ def create_image_injection_middleware(
         pending_requests = _collect_pending_image_requests(messages)
 
         if not bool(get_model_config(model_id).get("vlm")):
-            read_image_pendings = [
-                message
-                for message in messages
-                if isinstance(message, ToolMessage)
-                and str(getattr(message, "name", "") or "") == READ_IMAGE_TOOL_NAME
-                and getattr(message, "status", None) != "error"
-            ]
-            if not read_image_pendings:
+            file_image_read_pendings = [message for message in messages if _is_successful_image_read_message(message)]
+            if not file_image_read_pendings:
                 return await handler(request)
             return await handler(
                 _override_request(
                     request,
-                    messages=_append_vlm_disabled_notes(messages, read_image_pendings),
+                    messages=_append_vlm_disabled_notes(messages, file_image_read_pendings),
                 )
             )
 
@@ -108,13 +113,9 @@ def _collect_message_image_requests(
     """收集单条消息的待注入图片请求 ``(source, path)``。"""
     if isinstance(message, HumanMessage):
         return _user_upload_requests(message)
-    if (
-        isinstance(message, ToolMessage)
-        and str(getattr(message, "name", "") or "") == READ_IMAGE_TOOL_NAME
-        and getattr(message, "status", None) != "error"
-    ):
+    if _is_successful_image_read_message(message):
         path = paths_by_call_id.get(str(message.tool_call_id or "")) or ""
-        return [(READ_IMAGE_TOOL_NAME, path)]
+        return [(FILE_IMAGE_READ_TOOL_NAME, path)]
     return []
 
 
@@ -122,7 +123,7 @@ def _collect_pending_image_requests(messages: list[Any]) -> list[tuple[str, str]
     """按消息序（旧→新）收集待注入图片请求 ``(source, path)``。
 
     来源一：带 ``vision_attachments`` 标记的用户消息（路径直接来自标记）。
-    来源二：成功的 read_image 工具结果，经配对 AIMessage.tool_calls 反查
+    来源二：成功的 file_image_read 工具结果，经配对 AIMessage.tool_calls 反查
     ``file_path`` 参数；反查不到的记录空路径，由装载阶段给出失败说明。
     消费方从最新往旧扫描，配合去重即得"最近优先"滚动窗口。
     """
@@ -134,7 +135,7 @@ def _collect_pending_image_requests(messages: list[Any]) -> list[tuple[str, str]
 
 
 def _tool_file_path_for_call(tool_call: Any) -> str:
-    """反查单个 tool_call 的 read_image file_path 参数（解析失败返回空串）。"""
+    """反查单个 tool_call 的 file_image_read file_path 参数（解析失败返回空串）。"""
     if not isinstance(tool_call, dict) or not tool_call.get("id"):
         return ""
     args = tool_call.get("args")
@@ -143,7 +144,7 @@ def _tool_file_path_for_call(tool_call: Any) -> str:
 
 
 def _tool_file_paths_by_call_id(messages: list[Any]) -> dict[str, str]:
-    """从配对的 AIMessage.tool_calls 反查 read_image 的 file_path 参数。"""
+    """从配对的 AIMessage.tool_calls 反查 file_image_read 的 file_path 参数。"""
     args_by_call_id: dict[str, str] = {}
     for message in messages:
         if not isinstance(message, AIMessage):
@@ -186,10 +187,10 @@ def _build_image_injection_message(
         lines.append(
             f"- 用户上传附件 {len(loaded_sources[USER_UPLOAD_SOURCE])} 张：{'、'.join(loaded_sources[USER_UPLOAD_SOURCE])}"
         )
-    if loaded_sources[READ_IMAGE_TOOL_NAME]:
+    if loaded_sources[FILE_IMAGE_READ_TOOL_NAME]:
         lines.append(
-            f"- 通过 {READ_IMAGE_TOOL_NAME} 加载 {len(loaded_sources[READ_IMAGE_TOOL_NAME])} 张："
-            f"{'、'.join(loaded_sources[READ_IMAGE_TOOL_NAME])}"
+            f"- 通过 {FILE_IMAGE_READ_TOOL_NAME} 加载 {len(loaded_sources[FILE_IMAGE_READ_TOOL_NAME])} 张："
+            f"{'、'.join(loaded_sources[FILE_IMAGE_READ_TOOL_NAME])}"
         )
     for failure in failures:
         lines.append(f"- 读取失败: {failure}")
@@ -208,17 +209,17 @@ def _load_injection_images(
     """按逆序加载待注入图片（上限 MAX_INJECTED_IMAGES，按物理路径去重）。
 
     返回 (image_blocks, loaded_sources, failures)：失败的路径进入 failures，
-    成功的按来源（用户上传 / read_image 工具）归入 loaded_sources。
+    成功的按来源（用户上传 / file_image_read 工具）归入 loaded_sources。
     """
     image_blocks: list[dict[str, Any]] = []
-    loaded_sources: dict[str, list[str]] = {USER_UPLOAD_SOURCE: [], READ_IMAGE_TOOL_NAME: []}
+    loaded_sources: dict[str, list[str]] = {USER_UPLOAD_SOURCE: [], FILE_IMAGE_READ_TOOL_NAME: []}
     loaded_paths: set[str] = set()
     failures: list[str] = []
     for source, file_path in reversed(pending_requests):
         if len(image_blocks) >= MAX_INJECTED_IMAGES:
             break
         if not file_path:
-            failures.append(f"{READ_IMAGE_TOOL_NAME} 结果缺少可追溯的 file_path 参数")
+            failures.append(f"{FILE_IMAGE_READ_TOOL_NAME} 结果缺少可追溯的 file_path 参数")
             continue
         physical = _resolve_injection_image_path(workspace_root, file_path, failures)
         if physical is None:
@@ -226,7 +227,7 @@ def _load_injection_images(
         physical_key = str(physical)
         if physical_key in loaded_paths:
             continue
-        outcome = _read_image_block(physical, file_path, max_image_size=max_image_size)
+        outcome = _file_image_read_block(physical, file_path, max_image_size=max_image_size)
         if outcome[0] is None:  # 不变量：block 为 None 当且仅当失败
             failures.append(outcome[1])
             continue
@@ -245,7 +246,7 @@ def _resolve_injection_image_path(workspace_root: Any, file_path: str, failures:
         return None
 
 
-def _read_image_block(
+def _file_image_read_block(
     physical: Any,
     file_path: str,
     *,
@@ -274,7 +275,7 @@ def _append_vlm_disabled_notes(
     messages: list[Any],
     pending: list[ToolMessage],
 ) -> list[Any]:
-    """vlm-off 时在 read_image 工具结果后追加不支持视觉的说明，不注入图片。"""
+    """vlm-off 时在 file_image_read 工具结果后追加不支持视觉的说明，不注入图片。"""
     pending_ids = {id(message) for message in pending}
     rewritten = []
     for message in messages:

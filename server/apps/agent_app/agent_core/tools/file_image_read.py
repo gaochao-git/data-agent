@@ -1,6 +1,6 @@
 """Agent 工具：按需读取会话内的图片文件。
 
-与 ``parse_document``（文档转 Markdown）互补：图片无法转文本阅读，
+与 ``file_parse``（文档转 Markdown）互补：图片无法转文本阅读，
 本工具只做准入校验并返回文本回执；真正的图片内容由
 ``ImageInjectionMiddleware`` 在下一次模型调用前以 content block 注入，
 base64 不进入工具结果，避免 checkpoint 膨胀。
@@ -27,11 +27,11 @@ from .common import tool_result_payload
 logger = get_logger(__name__)
 
 
-def create_read_image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> list:
+def create_file_image_read_tool(workspace_runtime: ConversationWorkspaceRuntime) -> list:
     """构建按需读取图片的单一工具。"""
 
-    @tool("read_image", parse_docstring=True)
-    async def read_image(file_path: str, intent: str = "") -> str:
+    @tool("file_image_read", parse_docstring=True)
+    async def file_image_read(file_path: str, intent: str = "") -> str:
         """读取当前会话中的图片文件（png/jpg/jpeg/webp/gif），把图片内容加载进视觉上下文。单张不超过 5MB。
 
         Args:
@@ -42,29 +42,29 @@ def create_read_image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
         try:
             physical = resolve_workspace_path(root, file_path, writable=False)
         except ValueError as exc:
-            return tool_result_payload("read_image", {"success": False, "error": f"file_path 无效: {exc}"})
+            return tool_result_payload("file_image_read", {"success": False, "error": f"file_path 无效: {exc}"})
 
         suffix = physical.suffix.lower().lstrip(".")
         if suffix not in IMAGE_EXTENSIONS:
             return tool_result_payload(
-                "read_image",
+                "file_image_read",
                 {
                     "success": False,
                     "error": f"不支持的图片格式: .{suffix or '(无后缀)'}，仅支持 " + "/".join(sorted(IMAGE_EXTENSIONS)),
                 },
             )
         if not physical.exists() or not physical.is_file():
-            return tool_result_payload("read_image", {"success": False, "error": "file_path 指向的文件不存在"})
+            return tool_result_payload("file_image_read", {"success": False, "error": "file_path 指向的文件不存在"})
 
         try:
             size_bytes = physical.stat().st_size
         except OSError as exc:
-            logger.error("read_image 读取文件信息失败: %s", exc, exc_info=True)
-            return tool_result_payload("read_image", {"success": False, "error": "读取文件信息失败"})
+            logger.error("file_image_read 读取文件信息失败: %s", exc, exc_info=True)
+            return tool_result_payload("file_image_read", {"success": False, "error": "读取文件信息失败"})
         _, max_image_size = await get_image_size_limit()
         if size_bytes > max_image_size:
             return tool_result_payload(
-                "read_image",
+                "file_image_read",
                 {
                     "success": False,
                     "error": f"图片超过大小上限（{size_bytes} > {max_image_size} 字节）",
@@ -72,7 +72,7 @@ def create_read_image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
             )
 
         return tool_result_payload(
-            "read_image",
+            "file_image_read",
             {
                 "success": True,
                 "file_path": to_visible_path(root, physical),
@@ -81,4 +81,4 @@ def create_read_image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
             },
         )
 
-    return [read_image]
+    return [file_image_read]

@@ -9,7 +9,7 @@
 1. 用 `officecli_run(command_args=["validate", file])` 检查 OpenXML 结构。
 2. 用 `officecli_run(command_args=["view", file, "issues"])` 检查空内容、溢出、破损引用、缺失资源和格式问题。
 3. 用 `officecli_run(command_args=["view", file, "text"])` 检查占位符、残留转义字符和明显的截断内容。以下令牌出现在标题、正文、封面、页眉页脚或图表标题即为交付失败：`$xxx$`、`{var}`、`{{name}}`、`<TODO>`、`lorem`、`xxxx`，以及残留的 `\$`/`\t`/`\n` 字面转义；确实供人填写的说明令牌只能放进明显的"使用说明"段落，不能当正文交付。
-4. 需要视觉确认时优先 `view screenshot` 截图后用 `read_image` 读图复核（报 `No headless browser available` 时改用 `view html`）；结构校验通过不等于页面排版正确。
+4. 需要视觉确认时优先 `view screenshot` 截图后用 `file_image_read` 读图复核（报 `No headless browser available` 时改用 `view html`）；结构校验通过不等于页面排版正确。
 5. 通过检查后，将最终文件放入 `outputs/` 并调用 `present_artifacts`。任何一项检查失败：修复后**重跑整轮**（一次修复常引入新问题），不声称已交付。
 
 ## Word

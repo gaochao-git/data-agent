@@ -102,7 +102,7 @@ const {
               <!-- 上传入口挂在 uploads 目录行：它是 uploads 的唯一写入方，
                    与「往这个目录补文件」在语义上就近绑定，比塞在面板头部更好找。
                    该目录行由 PRODUCED_FILE_DIRECTORIES 常驻渲染，空会话也有入口。
-                   文件只落 uploads（不进消息附件），智能体需要时经 parse_document / file_list 自行读取。 -->
+                   文件只落 uploads（不进消息附件），智能体需要时经 file_parse / file_list 自行读取。 -->
               <button
                 v-if="directory.name === 'uploads'"
                 type="button"

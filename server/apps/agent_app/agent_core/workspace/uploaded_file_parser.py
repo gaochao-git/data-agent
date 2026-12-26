@@ -52,7 +52,7 @@ CSV_PARSE_MAX_ROWS = int(os.getenv("CHAT_DATA_CSV_PARSE_MAX_ROWS", "20000"))
 class EmptyExtractionError(ValueError):
     """markitdown 未提取到任何内容（典型：扫描版 PDF 无文本层）。
 
-    是 ValueError 子类保持既有兼容；parse_document 据此对 PDF 走扫描版视觉转写兜底。
+    是 ValueError 子类保持既有兼容；file_parse 据此对 PDF 走扫描版视觉转写兜底。
     """
 
 

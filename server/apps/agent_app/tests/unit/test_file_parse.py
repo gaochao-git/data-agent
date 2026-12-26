@@ -1,4 +1,4 @@
-"""parse_document 工具测试——覆盖路径校验、解析/写入异常与成功路径。"""
+"""file_parse 工具测试——覆盖路径校验、解析/写入异常与成功路径。"""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from apps.agent_app.agent_core.tools import parse_document as parse_document_module
-from apps.agent_app.agent_core.tools.parse_document import create_parse_document_tool
+from apps.agent_app.agent_core.tools import file_parse as file_parse_module
+from apps.agent_app.agent_core.tools.file_parse import create_file_parse_tool
 from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 from apps.agent_app.agent_core.workspace.workspace_project_mount import prepare_project_mount
 
@@ -23,7 +23,7 @@ def _make_runtime(tmp_path) -> ConversationWorkspaceRuntime:
 
 
 def _payload(result: str) -> dict:
-    """工具返回形如 ``[parse_document]\n{json}``，取出行 JSON 部分。"""
+    """工具返回形如 ``[file_parse]\n{json}``，取出行 JSON 部分。"""
     return json.loads(result.split("\n", 1)[1])
 
 
@@ -35,15 +35,15 @@ def _ok_parse(_path):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_success(tmp_path, monkeypatch):
+async def test_file_parse_success(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
 
     async def _fake_parse(path):
         assert path.name == "a.txt"
         return "# parsed"
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _fake_parse)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/a.txt",
@@ -57,7 +57,7 @@ async def test_parse_document_success(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_success_falls_back_to_target_path(tmp_path, monkeypatch):
+async def test_file_parse_success_falls_back_to_target_path(tmp_path, monkeypatch):
     """运行时未回传 file_path 时，用调用方给定的 target_path。"""
     runtime = _make_runtime(tmp_path)
 
@@ -67,9 +67,9 @@ async def test_parse_document_success_falls_back_to_target_path(tmp_path, monkey
     async def _fake_write(*, file_path, content, mode):
         return {}
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _fake_parse)
     monkeypatch.setattr(runtime, "write_text_file", _fake_write)
-    tool = create_parse_document_tool(runtime)[0]
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/a.txt",
@@ -82,9 +82,9 @@ async def test_parse_document_success_falls_back_to_target_path(tmp_path, monkey
 
 
 @pytest.mark.asyncio
-async def test_parse_document_rejects_invalid_source_path(tmp_path):
+async def test_file_parse_rejects_invalid_source_path(tmp_path):
     runtime = _make_runtime(tmp_path)
-    tool = create_parse_document_tool(runtime)[0]
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/etc/passwd",
@@ -97,7 +97,7 @@ async def test_parse_document_rejects_invalid_source_path(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_accepts_workspace_source(tmp_path, monkeypatch):
+async def test_file_parse_accepts_workspace_source(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
     (Path(runtime.workspace_root) / "workspace" / "a.txt").write_text("hello", encoding="utf-8")
 
@@ -105,8 +105,8 @@ async def test_parse_document_accepts_workspace_source(tmp_path, monkeypatch):
         assert path.name == "a.txt"
         return "# parsed"
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _fake_parse)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/workspace/a.txt",
@@ -118,7 +118,7 @@ async def test_parse_document_accepts_workspace_source(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_accepts_project_mount_source(tmp_path, monkeypatch):
+async def test_file_parse_accepts_project_mount_source(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
     project_root = tmp_path / "projects" / "project-files"
     project_root.mkdir(parents=True)
@@ -129,8 +129,8 @@ async def test_parse_document_accepts_project_mount_source(tmp_path, monkeypatch
         assert path.name == "规则.pdf"
         return "# 规则"
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _fake_parse)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/workspace/.system/支付监管/规则.pdf",
@@ -142,9 +142,9 @@ async def test_parse_document_accepts_project_mount_source(tmp_path, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_parse_document_rejects_missing_file(tmp_path):
+async def test_file_parse_rejects_missing_file(tmp_path):
     runtime = _make_runtime(tmp_path)
-    tool = create_parse_document_tool(runtime)[0]
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/missing.txt",
@@ -157,14 +157,14 @@ async def test_parse_document_rejects_missing_file(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_parse_failure(tmp_path, monkeypatch):
+async def test_file_parse_parse_failure(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
 
     async def _boom(path):
         raise RuntimeError("parse exploded")
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _boom)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _boom)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/a.txt",
@@ -177,15 +177,15 @@ async def test_parse_document_parse_failure(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_write_failure(tmp_path, monkeypatch):
+async def test_file_parse_write_failure(tmp_path, monkeypatch):
     """目标落在只读的 uploads 区，写入阶段应被兜底为失败结果。"""
     runtime = _make_runtime(tmp_path)
 
     async def _fake_parse(path):
         return "content"
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _fake_parse)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _fake_parse)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/a.txt",
@@ -203,7 +203,7 @@ async def test_parse_document_write_failure(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_pdf_falls_back_to_vision_transcribe(tmp_path, monkeypatch):
+async def test_file_parse_pdf_falls_back_to_vision_transcribe(tmp_path, monkeypatch):
     import fitz
 
     runtime = _make_runtime(tmp_path)
@@ -214,14 +214,14 @@ async def test_parse_document_pdf_falls_back_to_vision_transcribe(tmp_path, monk
     document.close()
 
     async def _empty_parse(path):
-        raise parse_document_module.EmptyExtractionError("文件未提取到可分析内容")
+        raise file_parse_module.EmptyExtractionError("文件未提取到可分析内容")
 
     async def _fake_transcribe(path):
         return "## 第 1 页\n\n扫描转写内容"
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _empty_parse)
-    monkeypatch.setattr(parse_document_module, "transcribe_scanned_pdf", _fake_transcribe)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _empty_parse)
+    monkeypatch.setattr(file_parse_module, "transcribe_scanned_pdf", _fake_transcribe)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/scan.pdf",
@@ -235,18 +235,18 @@ async def test_parse_document_pdf_falls_back_to_vision_transcribe(tmp_path, monk
 
 
 @pytest.mark.asyncio
-async def test_parse_document_non_pdf_empty_extraction_not_transcribed(tmp_path, monkeypatch):
+async def test_file_parse_non_pdf_empty_extraction_not_transcribed(tmp_path, monkeypatch):
     runtime = _make_runtime(tmp_path)
 
     async def _empty_parse(path):
-        raise parse_document_module.EmptyExtractionError("文件未提取到可分析内容")
+        raise file_parse_module.EmptyExtractionError("文件未提取到可分析内容")
 
     async def _should_not_be_called(path):
         raise AssertionError("非 PDF 不应触发视觉转写")
 
-    monkeypatch.setattr(parse_document_module, "parse_uploaded_file_to_markdown", _empty_parse)
-    monkeypatch.setattr(parse_document_module, "transcribe_scanned_pdf", _should_not_be_called)
-    tool = create_parse_document_tool(runtime)[0]
+    monkeypatch.setattr(file_parse_module, "parse_uploaded_file_to_markdown", _empty_parse)
+    monkeypatch.setattr(file_parse_module, "transcribe_scanned_pdf", _should_not_be_called)
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/a.txt",

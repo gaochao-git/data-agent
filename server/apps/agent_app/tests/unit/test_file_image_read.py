@@ -15,7 +15,7 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
 from apps.agent_app.agent_core.middleware import image_injection
-from apps.agent_app.agent_core.tools import read_image as read_image_module
+from apps.agent_app.agent_core.tools import file_image_read as file_image_read_module
 from apps.agent_app.agent_core.workspace import runtime as workspace_runtime_module
 from apps.agent_app.agent_service.workspace import conversation_workspace
 
@@ -29,7 +29,7 @@ def _init_workspace(monkeypatch, tmp_path):
 
 
 def _payload(tool_result: str) -> dict:
-    """去掉工具回执的 ``[read_image]`` 前缀行后解析 JSON。"""
+    """去掉工具回执的 ``[file_image_read]`` 前缀行后解析 JSON。"""
     _, _, body = tool_result.partition("\n")
     return json.loads(body)
 
@@ -52,15 +52,15 @@ def _request(paths):
     )
 
 
-def _read_image_exchange(file_path: str, *, call_id: str = "call_img"):
-    """构造一轮 AI tool_calls + read_image ToolMessage。"""
+def _file_image_read_exchange(file_path: str, *, call_id: str = "call_img", tool_name: str = "file_image_read"):
+    """构造一轮 AI tool_calls + 读图 ToolMessage（可指定历史 read_image 名）。"""
     ai_message = AIMessage(
         content="",
-        tool_calls=[{"id": call_id, "name": "read_image", "args": {"file_path": file_path}}],
+        tool_calls=[{"id": call_id, "name": tool_name, "args": {"file_path": file_path}}],
     )
     tool_message = ToolMessage(
-        content=f'[read_image]\n{{"success": true, "file_path": "{file_path}"}}',
-        name="read_image",
+        content=f'[{tool_name}]\n{{"success": true, "file_path": "{file_path}"}}',
+        name=tool_name,
         tool_call_id=call_id,
     )
     return [ai_message, tool_message]
@@ -72,11 +72,11 @@ def _read_image_exchange(file_path: str, *, call_id: str = "call_img"):
 
 
 @pytest.mark.asyncio
-async def test_read_image_tool_success(monkeypatch, tmp_path):
+async def test_file_image_read_tool_success(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     (Path(paths["uploads"]) / "chart.png").write_bytes(PNG_BYTES)
 
-    tool = read_image_module.create_read_image_tool(_runtime(paths))[0]
+    tool = file_image_read_module.create_file_image_read_tool(_runtime(paths))[0]
     result = _payload(await tool.ainvoke({"file_path": "/mnt/user-data/uploads/chart.png"}))
 
     assert result["success"] is True
@@ -85,11 +85,11 @@ async def test_read_image_tool_success(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_read_image_tool_rejects_non_image(monkeypatch, tmp_path):
+async def test_file_image_read_tool_rejects_non_image(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     (Path(paths["uploads"]) / "data.txt").write_text("hello")
 
-    tool = read_image_module.create_read_image_tool(_runtime(paths))[0]
+    tool = file_image_read_module.create_file_image_read_tool(_runtime(paths))[0]
     result = _payload(await tool.ainvoke({"file_path": "/mnt/user-data/uploads/data.txt"}))
 
     assert result["success"] is False
@@ -97,10 +97,10 @@ async def test_read_image_tool_rejects_non_image(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_read_image_tool_rejects_missing_file_and_escape(monkeypatch, tmp_path):
+async def test_file_image_read_tool_rejects_missing_file_and_escape(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     runtime = _runtime(paths)
-    tool = read_image_module.create_read_image_tool(runtime)[0]
+    tool = file_image_read_module.create_file_image_read_tool(runtime)[0]
 
     missing = _payload(await tool.ainvoke({"file_path": "/mnt/user-data/uploads/nope.png"}))
     assert missing["success"] is False
@@ -111,12 +111,12 @@ async def test_read_image_tool_rejects_missing_file_and_escape(monkeypatch, tmp_
 
 
 @pytest.mark.asyncio
-async def test_read_image_tool_rejects_oversize(monkeypatch, tmp_path):
+async def test_file_image_read_tool_rejects_oversize(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     big_path = Path(paths["workspace"]) / "big.png"
     big_path.write_bytes(b"0" * (5 * 1024 * 1024 + 1))
 
-    tool = read_image_module.create_read_image_tool(_runtime(paths))[0]
+    tool = file_image_read_module.create_file_image_read_tool(_runtime(paths))[0]
     result = _payload(await tool.ainvoke({"file_path": "/mnt/user-data/workspace/big.png"}))
 
     assert result["success"] is False
@@ -153,7 +153,7 @@ async def test_injection_appends_hidden_human_message(monkeypatch, tmp_path):
     request = _request(paths)
     request.messages = [
         HumanMessage(content="帮我看看这张图"),
-        *_read_image_exchange("/mnt/user-data/outputs/report.png"),
+        *_file_image_read_exchange("/mnt/user-data/outputs/report.png"),
     ]
 
     captured = {}
@@ -172,7 +172,7 @@ async def test_injection_appends_hidden_human_message(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_injection_skipped_without_read_image_messages(monkeypatch, tmp_path):
+async def test_injection_skipped_without_file_image_read_messages(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     request = _request(paths)
     request.messages = [HumanMessage(content="普通问题")]
@@ -185,11 +185,44 @@ async def test_injection_skipped_without_read_image_messages(monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_injection_accepts_legacy_read_image_tool_message(monkeypatch, tmp_path):
+    paths = _init_workspace(monkeypatch, tmp_path)
+    (Path(paths["outputs"]) / "legacy.png").write_bytes(PNG_BYTES)
+    request = _request(paths)
+    request.messages = [
+        HumanMessage(content="继续看这张图"),
+        *_file_image_read_exchange("/mnt/user-data/outputs/legacy.png", tool_name="read_image"),
+    ]
+
+    captured = {}
+    await _middleware(monkeypatch=monkeypatch).awrap_model_call(request, _handler_capturing(captured))
+
+    injected = captured["request"].messages[-1]
+    assert isinstance(injected, HumanMessage)
+    assert any(isinstance(block, dict) and block.get("type") == "image_url" for block in injected.content)
+
+
+@pytest.mark.asyncio
+async def test_injection_vlm_off_rewrites_legacy_read_image_result(monkeypatch, tmp_path):
+    paths = _init_workspace(monkeypatch, tmp_path)
+    request = _request(paths)
+    request.messages = [
+        HumanMessage(content="继续看这张图"),
+        *_file_image_read_exchange("/mnt/user-data/outputs/legacy.png", tool_name="read_image"),
+    ]
+
+    captured = {}
+    await _middleware(monkeypatch=monkeypatch, vlm=False).awrap_model_call(request, _handler_capturing(captured))
+
+    assert "vlm-off" in str(captured["request"].messages[-1].content)
+
+
+@pytest.mark.asyncio
 async def test_injection_vlm_off_rewrites_tool_result_only(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     (Path(paths["uploads"]) / "a.png").write_bytes(PNG_BYTES)
     request = _request(paths)
-    exchange = _read_image_exchange("/mnt/user-data/uploads/a.png")
+    exchange = _file_image_read_exchange("/mnt/user-data/uploads/a.png")
     original_content = exchange[1].content
     request.messages = [HumanMessage(content="看图"), *exchange]
 
@@ -214,7 +247,7 @@ async def test_injection_notes_missing_file_instead_of_crashing(monkeypatch, tmp
     request = _request(paths)
     request.messages = [
         HumanMessage(content="看图"),
-        *_read_image_exchange("/mnt/user-data/uploads/gone.png"),
+        *_file_image_read_exchange("/mnt/user-data/uploads/gone.png"),
     ]
 
     captured = {}
@@ -238,8 +271,8 @@ async def test_injection_dedupes_same_file_and_caps_count(monkeypatch, tmp_path)
     request = _request(paths)
     messages = [HumanMessage(content="多图")]
     for index in range(6):
-        messages.extend(_read_image_exchange(f"/mnt/user-data/uploads/img-{index}.png", call_id=f"call_{index}"))
-    messages.extend(_read_image_exchange("/mnt/user-data/uploads/img-0.png", call_id="call_dup"))
+        messages.extend(_file_image_read_exchange(f"/mnt/user-data/uploads/img-{index}.png", call_id=f"call_{index}"))
+    messages.extend(_file_image_read_exchange("/mnt/user-data/uploads/img-0.png", call_id="call_dup"))
     request.messages = messages
 
     captured = {}
@@ -306,7 +339,7 @@ async def test_injection_merges_sources_dedupes_by_physical_path(monkeypatch, tm
     (Path(paths["uploads"]) / "same.png").write_bytes(PNG_BYTES)
     request = _request(paths)
     request.messages = [
-        *_read_image_exchange("/mnt/user-data/uploads/same.png"),
+        *_file_image_read_exchange("/mnt/user-data/uploads/same.png"),
         _marked_user_message(["/mnt/user-data/uploads/same.png"]),
     ]
 
@@ -319,7 +352,7 @@ async def test_injection_merges_sources_dedupes_by_physical_path(monkeypatch, tm
     assert len(image_blocks) == 1
     text_blocks = [block for block in injected.content if block.get("type") == "text"]
     assert "用户上传附件" in text_blocks[0]["text"]
-    assert "read_image 加载" not in text_blocks[0]["text"]
+    assert "file_image_read 加载" not in text_blocks[0]["text"]
 
 
 @pytest.mark.asyncio

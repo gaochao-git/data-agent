@@ -47,11 +47,11 @@ def test_load_injection_images_records_empty_path_and_resolve_failures(tmp_path)
     """空路径给出专属失败说明（183->184），解析失败计入 failures（187->188）。"""
     blocks, sources, failures = ii._load_injection_images(
         str(tmp_path),
-        [(ii.READ_IMAGE_TOOL_NAME, ""), (ii.READ_IMAGE_TOOL_NAME, "nonexistent/a.png")],
+        [(ii.FILE_IMAGE_READ_TOOL_NAME, ""), (ii.FILE_IMAGE_READ_TOOL_NAME, "nonexistent/a.png")],
         max_image_size=5 * 1024 * 1024,
     )
     assert blocks == []
-    assert sources == {ii.USER_UPLOAD_SOURCE: [], ii.READ_IMAGE_TOOL_NAME: []}
+    assert sources == {ii.USER_UPLOAD_SOURCE: [], ii.FILE_IMAGE_READ_TOOL_NAME: []}
     # 逆序处理：排在前面的路径先出结果
     assert "nonexistent/a.png" in failures[0]
     assert "缺少可追溯的 file_path" in failures[1]

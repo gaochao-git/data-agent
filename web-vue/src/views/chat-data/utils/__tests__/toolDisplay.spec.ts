@@ -10,8 +10,8 @@ describe('toolDisplay', () => {
       file_write: '写入文件',
       file_transfer: '移动/复制文件',
       file_delete: '删除文件或目录',
-      parse_document: '解析文档',
-      read_image: '读取图片',
+      file_parse: '解析文档',
+      file_image_read: '读取图片',
       file_glob: '查找文件',
       file_grep: '搜索文本',
       file_mkdir: '创建目录',
@@ -45,6 +45,8 @@ describe('toolDisplay', () => {
     expect(getToolDisplayName('dir_create')).toBe('创建目录')
     expect(getToolDisplayName('dir_list')).toBe('列出目录')
     expect(getToolDisplayName('dir_delete')).toBe('删除目录')
+    expect(getToolDisplayName('read_image')).toBe('读取图片')
+    expect(getToolDisplayName('parse_document')).toBe('解析文档')
   })
 
   it('passes MCP complete tool names through without local mapping', () => {
@@ -121,7 +123,7 @@ describe('toolDisplay', () => {
     })).toBe('workspace/reports · 销售额|订单量')
     expect(getToolCompactDescription('file_list', { path: 'workspace/temp' })).toBe('workspace/temp')
     expect(getToolCompactDescription('file_mkdir', { path: 'workspace/temp' })).toBe('workspace/temp')
-    expect(getToolCompactDescription('parse_document', {
+    expect(getToolCompactDescription('file_parse', {
       source_path: '/mnt/user-data/uploads/报告.docx',
       target_path: '/mnt/user-data/workspace/报告.md',
     })).toBe('/mnt/user-data/uploads/报告.docx -> /mnt/user-data/workspace/报告.md')
@@ -159,7 +161,7 @@ describe('toolDisplay', () => {
     expect(getToolCompactDescription('write_todos', {
       todos: [{ content: '唯一步骤', status: 'pending' }],
     })).toBe('共 1 项，已完成 0')
-    expect(getToolCompactDescription('read_image', {
+    expect(getToolCompactDescription('file_image_read', {
       file_path: '/mnt/user-data/uploads/登录页面.png',
     })).toBe('/mnt/user-data/uploads/登录页面.png')
     expect(getToolCompactDescription('subagent', {

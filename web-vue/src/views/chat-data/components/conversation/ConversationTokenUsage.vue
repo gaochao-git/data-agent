@@ -397,6 +397,32 @@ const formatTimingTitle = (item: TokenUsageRow): string => {
   return `${scope} ${format(item.startedAtMs)} ~ ${format(item.endedAtMs)}`
 }
 
+const ORCHESTRATION_TOOL_SCHEMA_NAMES = new Set([
+  'subagent',
+  'write_todos',
+  'mcp_tool_search',
+  'mcp_tool_call',
+])
+
+const toolSchemaName = (label: string): string => label.replace(/^工具定义\s*·\s*/, '').trim()
+
+const toolSchemaGroup = (label: string): number => {
+  const name = toolSchemaName(label)
+  if (name.startsWith('file_') || name.startsWith('dir_')) return 0
+  if (ORCHESTRATION_TOOL_SCHEMA_NAMES.has(name)) return 2
+  return 1
+}
+
+const sortToolSchemaChildren = (children: ChatDataTokenUsageBreakdown[]): ChatDataTokenUsageBreakdown[] => (
+  children
+    .map((child, index) => ({ child, index }))
+    .sort((left, right) => (
+      toolSchemaGroup(left.child.label) - toolSchemaGroup(right.child.label)
+      || left.index - right.index
+    ))
+    .map(({ child }) => child)
+)
+
 const messageRows = computed(() => {
   const rows: TokenUsageRow[] = []
   for (const item of breakdownRows.value) {
@@ -406,7 +432,7 @@ const messageRows = computed(() => {
         ...toTokenUsageRow(item, '', item.key),
         messageIndex: rows.length,
         // 父行已标明「工具定义」，子行只留工具名
-        children: item.children.map(child => ({
+        children: sortToolSchemaChildren(item.children).map(child => ({
           ...toTokenUsageRow(child, '', item.key),
           label: child.label.replace(/^工具定义\s*·\s*/, ''),
         })),

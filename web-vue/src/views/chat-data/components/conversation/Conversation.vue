@@ -658,7 +658,7 @@ const uploadValidatedFile = async (file: File): Promise<boolean> => {
     }
     pendingFiles.value.push(pending)
     scheduleWorkspacePanelRefresh()
-    // 上传即登记：不再预解析/链接到工作区，agent 在需要时通过 parse_document 工具按需解析
+    // 上传即登记：不再预解析/链接到工作区，agent 在需要时通过 file_parse 工具按需解析
     return true
   } catch {
     ElMessage.error('文件上传失败')

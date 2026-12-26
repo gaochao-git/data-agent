@@ -36,11 +36,11 @@ from .bash_run import create_bash_run_tool
 from .calculator import calculator_tool
 from .current_time import get_current_time_tool
 from .data2image import create_data2image_tool
+from .file_image_read import create_file_image_read_tool
+from .file_parse import create_file_parse_tool
 from .filesystem import create_filesystem_tools
 from .officecli_run import create_officecli_run_tool
-from .parse_document import create_parse_document_tool
 from .present_artifacts import create_present_artifacts_tool
-from .read_image import create_read_image_tool
 from .skill import create_skill_tool
 
 if TYPE_CHECKING:
@@ -100,13 +100,13 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
         note="会话工作区文件读写、检索与目录操作",
     ),
     ToolBuildGroup(
-        provides=("parse_document",),
-        build=lambda ctx: create_parse_document_tool(ctx.workspace_runtime),
+        provides=("file_parse",),
+        build=lambda ctx: create_file_parse_tool(ctx.workspace_runtime),
         note="解析 Office/PDF 等文档到工作区",
     ),
     ToolBuildGroup(
-        provides=("read_image",),
-        build=lambda ctx: create_read_image_tool(ctx.workspace_runtime),
+        provides=("file_image_read",),
+        build=lambda ctx: create_file_image_read_tool(ctx.workspace_runtime),
         note="读取工作区图片供多模态模型查看",
     ),
     ToolBuildGroup(
@@ -193,8 +193,8 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "file_diff": ToolDefinition(approval="allow", risk="low", display_name="对比文件"),
     "file_mkdir": ToolDefinition(approval="allow", risk="medium", display_name="创建目录"),
     "file_list": ToolDefinition(approval="allow", risk="low", display_name="列出目录"),
-    "parse_document": ToolDefinition(approval="allow", risk="low", display_name="解析文档"),
-    "read_image": ToolDefinition(approval="allow", risk="low", display_name="读取图片"),
+    "file_parse": ToolDefinition(approval="allow", risk="low", display_name="解析文档"),
+    "file_image_read": ToolDefinition(approval="allow", risk="low", display_name="读取图片"),
     "data2image": ToolDefinition(approval="allow", risk="low", display_name="数据转折线图"),
     "present_artifacts": ToolDefinition(
         approval="allow",

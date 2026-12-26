@@ -181,6 +181,60 @@ describe('ConversationTokenUsage', () => {
     wrapper.unmount()
   })
 
+  it('orders file tool schemas before general and orchestration tools', async () => {
+    const names = [
+      'subagent',
+      'write_todos',
+      'present_artifacts',
+      'file_read',
+      'mcp_tool_search',
+      'file_parse',
+      'file_image_read',
+      'mcp_tool_call',
+      'load_skill',
+    ]
+    const wrapper = mount(ConversationTokenUsage, {
+      props: {
+        usage: {
+          used: 100,
+          total: 1000,
+          breakdown: [{
+            key: 'tool_schema',
+            label: '工具定义',
+            tokens: 100,
+            children: names.map((name, index) => ({
+              key: `tool_schema_${index}`,
+              label: `工具定义 · ${name}`,
+              role: 'tool_schema',
+              tokens: 10,
+            })),
+          }],
+        },
+      },
+      attachTo: document.body,
+      global: { stubs: { teleport: true } },
+    })
+
+    await wrapper.get('button').trigger('click')
+    await wrapper.get('button[class*="grid"]').trigger('click')
+
+    const text = wrapper.text()
+    const positions = [
+      'file_read',
+      'file_parse',
+      'file_image_read',
+      'present_artifacts',
+      'load_skill',
+      'subagent',
+      'write_todos',
+      'mcp_tool_search',
+      'mcp_tool_call',
+    ].map(name => text.indexOf(name))
+    expect(positions.every(index => index >= 0)).toBe(true)
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+    wrapper.unmount()
+  })
+
   it('resolves row content from loaded conversation messages by message_id when payload has no content', async () => {
     const wrapper = mount(ConversationTokenUsage, {
       props: {

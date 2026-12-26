@@ -46,11 +46,11 @@ async def _extract_markdown_with_fallback(src_physical: Path) -> tuple[str, str]
     return await transcribe_scanned_pdf(src_physical), "vision_transcribe"
 
 
-def create_parse_document_tool(workspace_runtime: ConversationWorkspaceRuntime) -> list:
+def create_file_parse_tool(workspace_runtime: ConversationWorkspaceRuntime) -> list:
     """构建按需解析当前会话文件的单一工具。"""
 
-    @tool("parse_document", parse_docstring=True)
-    async def parse_document(source_path: str, target_path: str, intent: str = "") -> str:
+    @tool("file_parse", parse_docstring=True)
+    async def file_parse(source_path: str, target_path: str, intent: str = "") -> str:
         """把当前会话内的文件解析为 Markdown 并写入 workspace。
 
         Args:
@@ -62,16 +62,16 @@ def create_parse_document_tool(workspace_runtime: ConversationWorkspaceRuntime) 
         try:
             src_physical = resolve_workspace_path(root, source_path, writable=False)
         except (OSError, ValueError) as exc:
-            return tool_result_payload("parse_document", {"success": False, "error": f"source_path 无效: {exc}"})
+            return tool_result_payload("file_parse", {"success": False, "error": f"source_path 无效: {exc}"})
 
         if not src_physical.exists() or not src_physical.is_file():
-            return tool_result_payload("parse_document", {"success": False, "error": "source_path 指向的文件不存在"})
+            return tool_result_payload("file_parse", {"success": False, "error": "source_path 指向的文件不存在"})
 
         try:
             content, parse_source = await _extract_markdown_with_fallback(src_physical)
         except Exception as exc:
-            logger.error("parse_document 解析失败: %s", exc, exc_info=True)
-            return tool_result_payload("parse_document", {"success": False, "error": f"解析失败: {exc}"})
+            logger.error("file_parse 解析失败: %s", exc, exc_info=True)
+            return tool_result_payload("file_parse", {"success": False, "error": f"解析失败: {exc}"})
 
         try:
             # 走工作区运行时写入，与 file_write 等文件工具一致：
@@ -82,12 +82,12 @@ def create_parse_document_tool(workspace_runtime: ConversationWorkspaceRuntime) 
                 mode="overwrite",
             )
         except Exception as exc:
-            logger.error("parse_document 写入失败: %s", exc, exc_info=True)
-            return tool_result_payload("parse_document", {"success": False, "error": f"写入失败: {exc}"})
+            logger.error("file_parse 写入失败: %s", exc, exc_info=True)
+            return tool_result_payload("file_parse", {"success": False, "error": f"写入失败: {exc}"})
 
         written_path = str(write_payload.get("file_path") or target_path)
         return tool_result_payload(
-            "parse_document",
+            "file_parse",
             {
                 "success": True,
                 "target_path": written_path,
@@ -96,4 +96,4 @@ def create_parse_document_tool(workspace_runtime: ConversationWorkspaceRuntime) 
             },
         )
 
-    return [parse_document]
+    return [file_parse]

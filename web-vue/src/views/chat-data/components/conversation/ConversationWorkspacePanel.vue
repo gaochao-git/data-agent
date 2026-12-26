@@ -1470,7 +1470,7 @@ const handleDeleteConsoleFile = async (file: ProducedFile | null = null) => {
 }
 
 // 面板内补充文件：只把文件落进 uploads（会话工作区），**不**进入消息附件——
-// 智能体需要时通过 parse_document/file_list 自行读取。
+// 智能体需要时通过 file_parse/file_list 自行读取。
 // 这条链路是现成的：app 侧 uploads 为权威副本，沙箱在执行前按 manifest 增量镜像，
 // 而 agent 的文件工具对 uploads 只读，用户是 uploads 唯一合法写入者。
 const openWorkspaceUploadPicker = () => {

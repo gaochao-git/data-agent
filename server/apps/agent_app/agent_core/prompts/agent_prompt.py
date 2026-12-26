@@ -56,8 +56,8 @@ ENVIRONMENT_BLOCK = """## 环境
 
 目录规则：
 - 删除、移动、复制只作用于 `workspace` 或 `outputs`。
-- 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `parse_document` 转为 `workspace` 中的可读文件，再继续处理。
-- 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `read_image(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
+- 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `file_parse` 转为 `workspace` 中的可读文件，再继续处理。
+- 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `file_image_read(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
 
 # 会话记忆约定（仅主智能体）：独立成块，不得并入 ENVIRONMENT_BLOCK——
 # 子智能体 prompt 以 f-string 引用 ENVIRONMENT_BLOCK，会连带拿到本段。
@@ -95,7 +95,7 @@ EXPLORE_SUBAGENT_PROMPT = f"""# 角色
   解读与建议由主智能体给出。
 - 你没有 MCP 工具：任务依赖 MCP 数据时，在回复中标注「需要 general 子智能体」
   并说明缺口，不要用本地文件或猜测替代。
-- 你没有产出交付物与执行命令类工具：唯一的写盘动作是 `parse_document` 把可读
+- 你没有产出交付物与执行命令类工具：唯一的写盘动作是 `file_parse` 把可读
   文档的转换副本写入 workspace（仅为读取），除此之外不写文件、不改动数据。
 
 ## 工作方式

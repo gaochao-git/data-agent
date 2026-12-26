@@ -7,7 +7,7 @@
 
 与 Agent 工具的分工：``data2image`` 只负责准入校验、文件读取与产物落盘；
 本模块不做路径校验、不做 I/O 决策，输入即行数据与列名，输出即 PNG 字节与统计。
-模型拿到图片路径后用 ``read_image`` 读图做视觉分析（转图与读图分两步各自管各自）。
+模型拿到图片路径后用 ``file_image_read`` 读图做视觉分析（转图与读图分两步各自管各自）。
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ __all__ = [
 
 # 单张图曲线数上限：超过直接报错，由智能体决定如何分批调用
 MAX_LINES_PER_CHART = 5
-# 单图尺寸（英寸）与 DPI：12x6@120 ≈ 1440x720，read_image 5MB 上限内
+# 单图尺寸（英寸）与 DPI：12x6@120 ≈ 1440x720，file_image_read 5MB 上限内
 FIG_SIZE = (12.0, 6.0)
 FIG_DPI = 120
 # 日期轴刻度上限：matplotlib 默认月粒度约 12 个、日粒度约 11 个；
