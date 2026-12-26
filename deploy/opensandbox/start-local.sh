@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
-# 本地管理 OpenSandbox server（macOS/Linux 通用，默认使用本目录实际配置 config.toml）
+# 本地管理 OpenSandbox server（macOS/Linux 通用，默认使用 conf/config.toml）
 # 用法: ./start-local.sh [run|start|stop|restart|status]
 #   run(默认) 前台运行，Ctrl+C 停止
-#   start     后台启动（pid 与控制台输出放在 .run/）
+#   start     后台启动（pid 放在 pid/）
 #   stop      停止进程
 #   restart   重启后台进程
 #   status    查看运行状态、监听地址与健康检查
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_PATH="${OPENSANDBOX_CONFIG:-$SCRIPT_DIR/config.toml}"
+CONFIG_PATH="${OPENSANDBOX_CONFIG:-$SCRIPT_DIR/conf/config.toml}"
 CONDA_ENV="${OPENSANDBOX_CONDA_ENV:-opensandbox-server}"
-RUN_DIR="${OPENSANDBOX_RUN_DIR:-$SCRIPT_DIR/.run}"
+RUN_DIR="${OPENSANDBOX_RUN_DIR:-$SCRIPT_DIR/pid}"
 PID_FILE="$RUN_DIR/opensandbox-server.pid"
-CONSOLE_LOG_FILE="$RUN_DIR/opensandbox-server.console.log"
 COMMAND="${1:-run}"
 
 if [[ ! -f "$CONFIG_PATH" ]]; then
   echo "缺少实际配置文件: $CONFIG_PATH" >&2
-  echo "请先执行: cp \"$SCRIPT_DIR/config.toml.example\" \"$CONFIG_PATH\" 并按本地环境修改" >&2
+  echo "请先执行: cp \"$SCRIPT_DIR/conf/config.toml.example\" \"$CONFIG_PATH\" 并按本地环境修改" >&2
   exit 1
 fi
 
@@ -101,20 +100,18 @@ cmd_start() {
   fi
   resolve_server_bin
   mkdir -p "$RUN_DIR"
-  nohup "$SERVER_BIN" --config "$CONFIG_PATH" >>"$CONSOLE_LOG_FILE" 2>&1 &
+  nohup "$SERVER_BIN" --config "$CONFIG_PATH" >/dev/null 2>&1 &
   pid=$!
   echo "$pid" >"$PID_FILE"
   sleep 1
   if ! kill -0 "$pid" 2>/dev/null; then
-    echo "启动失败，最近日志 ($CONSOLE_LOG_FILE):" >&2
-    tail -n 30 "$CONSOLE_LOG_FILE" >&2 || true
+    echo "启动失败，请查看 conf/config.toml [log] 配置的日志文件，或前台执行 $0 排查" >&2
     rm -f "$PID_FILE"
     return 1
   fi
   echo "OpenSandbox server 已后台启动 (pid=$pid)"
   echo "server: $SERVER_BIN"
   echo "config: $CONFIG_PATH"
-  echo "console log: $CONSOLE_LOG_FILE"
 }
 
 cmd_stop() {
