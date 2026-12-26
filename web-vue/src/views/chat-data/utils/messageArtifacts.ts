@@ -90,7 +90,7 @@ export const getPresentedArtifactTools = (message: Message, artifactType: string
   return tools
 }
 
-export type PresentedDeliveryArtifactType = 'document' | 'spreadsheet' | 'presentation' | 'markdown' | 'html' | 'yaml'
+export type PresentedDeliveryArtifactType = 'document' | 'spreadsheet' | 'presentation' | 'markdown' | 'html' | 'yaml' | 'image'
 
 export interface PresentedDeliveryArtifact {
   path: string
@@ -105,6 +105,7 @@ export const PRESENTED_DELIVERY_ARTIFACT_TYPES = new Set<PresentedDeliveryArtifa
   'markdown',
   'html',
   'yaml',
+  'image',
 ])
 
 /** 消息里 outputs/ 下的可交付产物清单（同名去重，保留最后一次）。 */

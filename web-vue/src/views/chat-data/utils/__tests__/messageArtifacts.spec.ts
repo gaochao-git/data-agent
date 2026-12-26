@@ -115,9 +115,13 @@ describe('getPresentedDeliveryArtifacts', () => {
       { artifact_type: 'document', file_path: 'outputs/报告.docx' },
       { artifact_type: 'query_result', file_path: 'outputs/查询.csv' },
       { artifact_type: 'markdown', file_path: 'workspace/笔记.md' },
+      { artifact_type: 'image', file_path: '/mnt/user-data/outputs/趋势图.png' },
     ]))
     const artifacts = getPresentedDeliveryArtifacts(message)
-    expect(artifacts).toEqual([{ path: 'outputs/报告.docx', name: '报告.docx', artifactType: 'document' }])
+    expect(artifacts).toEqual([
+      { path: 'outputs/报告.docx', name: '报告.docx', artifactType: 'document' },
+      { path: 'outputs/趋势图.png', name: '趋势图.png', artifactType: 'image' },
+    ])
   })
 })
 
