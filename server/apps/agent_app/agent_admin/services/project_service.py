@@ -1025,6 +1025,10 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
         user_name=user_name,
     )
     project_directory = project_directory or project_name
+    try:
+        project_directory = validate_project_directory_name(project_directory)
+    except ValueError as exc:
+        raise ProjectValidationError(f"项目目录名非法: {exc}") from exc
     async with _project_directory_lock(project_directory):
         await _ensure_project_name_available(project_name)
         if bindings:

@@ -3,7 +3,7 @@
  *
  * 覆盖三类：
  * - present_artifacts 的通用 payload 解析（artifact_payload= 行或工具结果 JSON）；
- * - 交付产物（document/spreadsheet/presentation/markdown/html/yaml）清单；
+ * - 交付产物（document/spreadsheet/presentation/markdown/html/yaml/image）清单；
  * - 看板 spec / 图表 spec 预览卡片的派生信息。
  *
  * 全部为纯函数：涉及会话上下文的（数据源/会话 ID 兜底、产物内容缓存）

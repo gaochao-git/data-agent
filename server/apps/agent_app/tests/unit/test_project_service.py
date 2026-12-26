@@ -515,6 +515,17 @@ def test_build_project_runtime_context_treats_empty_bindings_as_directory_projec
 
 
 @pytest.mark.asyncio
+async def test_create_project_rejects_uploaded_directory_with_colon(project_db):
+    """上传目录名含冒号时返回项目校验错误，不因非法挂载目录名冒泡为未知错误。"""
+    with pytest.raises(project_service.ProjectValidationError, match="冒号"):
+        await project_service.create_project(
+            ProjectCreateRequest(project_name="冒号目录项目", project_files={"bad:dir/AGENTS.md": "rules"}),
+            user_id="u1",
+            user_name="用户一",
+        )
+
+
+@pytest.mark.asyncio
 async def test_create_project_mounts_uploaded_directory(project_db):
     created = await _create_and_grant(
         ProjectCreateRequest(

@@ -74,8 +74,8 @@ def create_file_parse_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
             return tool_result_payload("file_parse", {"success": False, "error": f"解析失败: {exc}"})
 
         try:
-            # 走工作区运行时写入，与 file_write 等文件工具一致：
-            # local 后端写本地、sandbox 后端同步到远程沙箱，否则 agent 后续 file_read 读不到。
+            # 走工作区运行时写入，与 file_write 等文件工具一致：local/sandbox 共用同一份
+            # 宿主共享存储，保证 agent 后续 file_read 读到同一份文件。
             write_payload = await workspace_runtime.write_text_file(
                 file_path=target_path,
                 content=content,
