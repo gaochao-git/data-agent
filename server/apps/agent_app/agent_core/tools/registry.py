@@ -153,7 +153,7 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
     ToolBuildGroup(
         provides=("bash_run_in_sandbox",),
         build=lambda ctx: [create_bash_run_tool(ctx.workspace_runtime)],
-        note="受 ToolDefinition.enabled 控制的沙箱执行工具；CHAT_DATA_BASH_ENABLE 总闸（默认禁用）未开启时即使注册也拒绝执行",
+        note="沙箱执行工具（注册表常开）；执行由 CHAT_DATA_BASH_ENABLE（默认禁用）与 sandbox 后端控制",
     ),
 )
 
@@ -220,7 +220,7 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         approval="allow",
         risk="high",
         display_name="运行脚本",
-        enabled=False,
+        enabled=True,
     ),
     "write_todos": ToolDefinition(approval="allow", risk="low", display_name="更新任务计划"),
     "subagent": ToolDefinition(approval="allow", risk="low", display_name="子智能体"),

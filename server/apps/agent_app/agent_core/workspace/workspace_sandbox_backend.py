@@ -41,6 +41,9 @@ async def _resolve_sandbox_cwd(
 ) -> str:
     """把模型 cwd 解析为沙箱内可见路径，并校验宿主侧真实边界。"""
     value = str(raw_cwd or "/mnt/user-data/workspace").strip()
+    # 目录尾斜杠是 bash 常见写法，先归一化再交给严格规范路径策略。
+    if value != "/":
+        value = value.rstrip("/") or "/"
     if value.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
         await runtime.resolve_readonly_skill_path_async(value)
         return WORKSPACE_PATH_POLICY.to_sandbox_path(WORKSPACE_PATH_POLICY.parse(value))

@@ -15,11 +15,11 @@ MAX_TIMEOUT_SECONDS = 120
 
 # ============================================================================
 # Bash 执行总闸（由环境变量 CHAT_DATA_BASH_ENABLE 控制，默认 false 禁用）。
-# 产品决定生产环境不开放 bash：即使 ToolDefinition.enabled 被误改为开启，
-# bash_run_in_sandbox 执行时也直接拒绝，命令不会触达运行时。工具注册后模型拿到的是明确的
+# 产品决定生产环境不开放 bash：工具在注册表常开（enabled=true），但总闸关闭时
+# bash_run_in_sandbox 执行直接拒绝，命令不会触达运行时。模型能看到工具，拿到明确的
 # 「已禁用」结论并转告用户，而不是工具凭空消失导致的静默失败。
-# 这是刻意「下线而非删除」：恢复须显式配置 CHAT_DATA_BASH_ENABLE=true、
-# 启用 ToolDefinition，并仅使用 sandbox 后端；非法取值由 read_bool_env 启动即报错。
+# 恢复执行须显式配置 CHAT_DATA_BASH_ENABLE=true 并仅使用 sandbox 后端；
+# 非法取值由 read_bool_env 启动即报错。
 # ============================================================================
 BASH_RUN_ENABLED = read_bool_env("CHAT_DATA_BASH_ENABLE", False)
 

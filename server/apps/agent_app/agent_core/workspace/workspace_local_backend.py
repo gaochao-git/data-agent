@@ -1154,7 +1154,10 @@ class LocalWorkspaceBackend:
         *,
         command: str,
     ) -> None:
-        for token in _absolute_command_path_tokens(command):
+        for raw_token in _absolute_command_path_tokens(command):
+            # 命令里的目录路径常带尾斜杠（如 ls -la dir/），这里归一化后再走
+            # 规范路径校验，避免把合法会话目录误判为越界；根本身仍会交给策略拒绝。
+            token = raw_token.rstrip("/") or "/"
             if token.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
                 try:
                     await runtime.resolve_readonly_skill_path_async(token)

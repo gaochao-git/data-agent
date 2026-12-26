@@ -59,7 +59,7 @@
 
 ## 运行选项与安全形态
 
-- `workspace_backend=local`：宿主机直接 IO，信任部署假设；`bash_run_in_sandbox` 在工具入口硬拒绝（即使 `CHAT_DATA_BASH_ENABLE=true` 或 `ToolDefinition.enabled=True`）。
+- `workspace_backend=local`：宿主机直接 IO，信任部署假设；`bash_run_in_sandbox` 在工具入口硬拒绝（即使 `CHAT_DATA_BASH_ENABLE=true`）。
 - `workspace_backend=sandbox`：文件操作复用共享存储（与 local 同一份 `LocalWorkspaceBackend`），仅 `bash_run_in_sandbox` 每次创建一次性 OpenSandbox 沙箱并通过 Host Volume 挂载当前会话目录；`officecli_run` / Office 预览仍用宿主机 `officecli` 本地执行；不缓存、不续期、不做两端同步。
 - `bash_run_in_sandbox` 由环境变量开关 `CHAT_DATA_BASH_ENABLE` 控制（默认 `false` 全局禁用）；且只有 `workspace_backend=sandbox` 才可能执行，local/未知后端始终返回 disabled。
 

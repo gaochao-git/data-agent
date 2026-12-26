@@ -53,7 +53,7 @@ def test_chat_data_agent_state_exposes_workspace_context_only():
     assert "conversation_datasource_id" not in annotations
 
 
-def test_assemble_tools_skips_disabled_bash(tmp_path):
+def test_assemble_tools_includes_bash_registered_by_default(tmp_path):
     runtime, options = _runtime(tmp_path)
 
     tool_names = [
@@ -85,8 +85,8 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
         "calculator_tool",
         "ask_user_question",
         "officecli_run",
+        "bash_run_in_sandbox",
     ]
-    assert "bash_run_in_sandbox" not in tool_names
 
 
 def test_create_default_agent_uses_standard_middleware_without_model_fallback(monkeypatch, tmp_path):

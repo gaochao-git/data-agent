@@ -27,8 +27,8 @@ from apps.agent_app.agent_service.workspace.conversation_workspace import (  # n
     ConversationWorkspaceRuntime,
 )
 
-# 与 TOOL_BUILD_GROUPS 声明一一对应（bash_run_in_sandbox 受运行选项控制，单独断言）
-EXPECTED_WITHOUT_BASH = [
+# 与 TOOL_BUILD_GROUPS 声明一一对应（bash_run_in_sandbox 注册表常开，执行由环境变量与后端控制）
+EXPECTED_TOOLS = [
     "file_read",
     "file_edit",
     "file_write",
@@ -48,6 +48,7 @@ EXPECTED_WITHOUT_BASH = [
     "calculator_tool",
     "ask_user_question",
     "officecli_run",
+    "bash_run_in_sandbox",
 ]
 
 
@@ -74,14 +75,14 @@ def _tool_names(tmp_path, *, run_controls=None):
 
 
 def test_assembled_tools_match_registry_order(tmp_path):
-    assert _tool_names(tmp_path) == EXPECTED_WITHOUT_BASH
+    assert _tool_names(tmp_path) == EXPECTED_TOOLS
 
 
-def test_bash_run_in_sandbox_is_disabled_by_declaration(tmp_path):
+def test_bash_run_in_sandbox_is_registered_and_guarded_at_runtime(tmp_path):
     from apps.agent_app.agent_core.tools.registry import TOOL_DEFINITIONS
 
-    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is False
-    assert "bash_run_in_sandbox" not in _tool_names(tmp_path)
+    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is True
+    assert "bash_run_in_sandbox" in _tool_names(tmp_path)
 
 
 def test_subagent_tool_selection_is_explicit_and_registered():
@@ -203,7 +204,7 @@ def test_tool_declarations_are_per_tool_and_complete():
     expected = {name for spec in TOOL_BUILD_GROUPS for name in spec.provides}
     expected |= set(MIDDLEWARE_INJECTED_APPROVAL_TOOLS)
     assert set(TOOL_DEFINITIONS) == expected
-    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is False
+    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is True
     assert {"allow", "ask", "deny"} >= {declaration.approval for declaration in TOOL_DEFINITIONS.values()}
     assert {"low", "medium", "high"} >= {declaration.risk for declaration in TOOL_DEFINITIONS.values()}
     assert not any(hasattr(spec, "risk_overrides") for spec in TOOL_BUILD_GROUPS)

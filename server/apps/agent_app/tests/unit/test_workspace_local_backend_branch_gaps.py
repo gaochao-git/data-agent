@@ -573,6 +573,11 @@ async def test_validate_bash_paths_allows_workspace_and_skill_rejects_others(tmp
         runtime,
         command="cat /mnt/user-data/workspace/x.txt /mnt/skills/demo-skill/SKILL.md",
     )
+    # 目录路径带尾斜杠是 bash 常见写法，合法会话路径不应被误判。
+    await backend.validate_bash_paths(
+        runtime,
+        command="ls -la /mnt/user-data/workspace/.system/",
+    )
     with pytest.raises(ValueError, match="只允许访问当前会话目录"):
         await backend.validate_bash_paths(runtime, command="cat /etc/passwd")
     with pytest.raises(ValueError, match="只允许访问当前会话目录"):

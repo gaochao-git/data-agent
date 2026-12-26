@@ -87,8 +87,8 @@
 - Host Volume 把共享存储直接挂进沙箱：文件工具与 `officecli_run` / Office 预览仍在宿主进程
   执行，只有 `bash_run_in_sandbox` 进入沙箱；写到 `workspace/`、`outputs/` 的变更对宿主立即可见。
 - `local 后端 = 可信部署前提`；不可信流量必须使用 sandbox 后端，且应认识到 `officecli_run`
-  无论后端都由宿主机执行，文档解析漏洞面在应用节点。若在
-  `ToolDefinition.enabled` 中开启 Bash，`local` 组合属于高危配置（见上级 README）。
+  无论后端都由宿主机执行，文档解析漏洞面在应用节点。即使开启 `CHAT_DATA_BASH_ENABLE`，
+  `local` 后端的 Bash 调用仍会被硬拒绝（见上级 README）。
 
 ## 会话编排
 
