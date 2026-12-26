@@ -129,6 +129,15 @@ const scrollBody = (wrapper: ReturnType<typeof mountPanel>) => {
 }
 
 describe('ConversationWorkspacePanel tab 容器', () => {
+  it('reserves header space for the parent console toggle', () => {
+    const wrapper = mountPanel()
+
+    const spacer = wrapper.find('[data-conversation-console-toggle-spacer]')
+    expect(spacer.exists()).toBe(true)
+    expect(spacer.classes()).toContain('w-4')
+    expect(spacer.classes()).toContain('shrink-0')
+  })
+
   it('打开工具/子智能体各占一个 tab，同对象再次打开只激活不重复', async () => {
     const wrapper = mountPanel()
     const vm = wrapper.vm as unknown as { openTool: (call: ToolCallInfo) => void }

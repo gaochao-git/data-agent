@@ -1737,6 +1737,11 @@ defineExpose({
         @close="closePanelTab"
       />
     </template>
+    <!-- 上层 Conversation 的「收起右侧栏」按钮绝对定位在右上角。16px 占位 + 外层 gap
+         刚好让 tab 条停在按钮左缘，避免文件 tab 多了以后滑到它下面。 -->
+    <template #header-extra>
+      <div class="w-4 shrink-0" data-conversation-console-toggle-spacer aria-hidden="true" />
+    </template>
 
     <template #subheader>
       <div v-if="isToolTabActive && displayTabIsSubagentTask && displaySubagentTask" class="flex w-full items-center justify-between gap-2" data-subagent-task-subheader>
