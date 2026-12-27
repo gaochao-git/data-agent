@@ -31,6 +31,7 @@ _OPTIONAL_NAMES = {
     "control": "SubagentControlMiddleware",
     "approval": "ToolApprovalMiddleware",
     "fence": "ToolExecutionFenceMiddleware",
+    "mcp_discovery": "MCPToolDiscoveryMiddleware",
 }
 
 
@@ -39,11 +40,13 @@ def _assemble(
     control: bool = False,
     approval: bool = False,
     fence: bool = False,
+    mcp_discovery: bool = False,
 ) -> list:
     dynamic = {
         "control": control,
         "approval": approval,
         "fence": fence,
+        "mcp_discovery": mcp_discovery,
     }
     slots = {name: (SimpleNamespace(name=name) if dynamic[key] else None) for key, name in _OPTIONAL_NAMES.items()}
     return assemble_subagent_middleware(
@@ -53,6 +56,7 @@ def _assemble(
         control_middleware=slots["SubagentControlMiddleware"],
         approval_middleware=slots["ToolApprovalMiddleware"],
         execution_fence_middleware=slots["ToolExecutionFenceMiddleware"],
+        mcp_tool_discovery_middleware=slots["MCPToolDiscoveryMiddleware"],
     )
 
 
@@ -71,13 +75,23 @@ def test_canonical_order_covers_every_subagent_slot():
 
 
 def test_assembled_order_matches_canonical_order_for_all_combinations():
-    for control, approval, fence in product([False, True], repeat=3):
+    for control, approval, fence, mcp_discovery in product([False, True], repeat=4):
         if approval and not control:
             # 审批只在控制中间件启用（可中断后台任务）时才有意义。
             continue
-        flags = {"control": control, "approval": approval, "fence": fence}
+        flags = {
+            "control": control,
+            "approval": approval,
+            "fence": fence,
+            "mcp_discovery": mcp_discovery,
+        }
         enabled = {name for key, name in _OPTIONAL_NAMES.items() if flags[key]}
-        middleware = _assemble(control=control, approval=approval, fence=fence)
+        middleware = _assemble(
+            control=control,
+            approval=approval,
+            fence=fence,
+            mcp_discovery=mcp_discovery,
+        )
         actual = [getattr(item, "name", "") for item in middleware]
         assert actual == _expected_names(enabled), (
             f"组合 control={control} approval={approval} fence={fence} 的组装顺序与规范表不符: {actual}"
@@ -87,6 +101,12 @@ def test_assembled_order_matches_canonical_order_for_all_combinations():
 def test_execution_fence_is_outermost_when_enabled():
     middleware = _assemble(fence=True)
     assert getattr(middleware[0], "name", "") == "ToolExecutionFenceMiddleware"
+
+
+def test_mcp_discovery_precedes_tool_approval():
+    middleware = _assemble(approval=True, mcp_discovery=True)
+    names = [getattr(item, "name", "") for item in middleware]
+    assert names.index("MCPToolDiscoveryMiddleware") < names.index("ToolApprovalMiddleware")
 
 
 def test_shared_assembler_rejects_unregistered_or_missing_slots():

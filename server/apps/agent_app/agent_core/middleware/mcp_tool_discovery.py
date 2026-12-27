@@ -5,9 +5,9 @@
 
 - ``awrap_tool_call``：拦截 ``mcp_tool_search`` 的执行结果，把命中工具名
   并入 state 的 ``discovered_tool_names``（会话累积、随 checkpoint 持久）。
-- ``awrap_model_call``：检索模式下过滤每次模型请求的 ``tools``——内置工具
-  与检索工具始终可见，MCP 工具只暴露"始终挂载 + 已发现"两类；未发现的
-  MCP 工具仍注册在 ToolNode 中可执行，只是不进入模型工具列表。
+- ``awrap_model_call``：检索模式下从每次模型请求的 ``tools`` 中移除全部
+  MCP 实体工具，只保留内置工具与 ``mcp_tool_search`` / ``mcp_tool_call`` 两个网关；
+  实体工具仍注册在 ToolNode 中，供 ``mcp_tool_call`` 代理执行。
 
 工具执行查找基于 create_agent 时的全量注册（``ToolNode.tools_by_name``），
 与本模块的请求级过滤无关；因此模型"先检索、后调用"链路无需额外注册。
@@ -75,7 +75,7 @@ def _discovered_from_history(messages: Any) -> list[str]:
 
 
 class MCPToolDiscoveryMiddleware(AgentMiddleware):
-    """检索模式下按"始终挂载 + 已发现"过滤每轮模型请求的 MCP 工具。"""
+    """检索模式下隐藏每轮模型请求的 MCP 实体工具，并维护代理调用的发现门禁。"""
 
     def __init__(self, *, search_active: bool) -> None:
         self.search_active = bool(search_active)

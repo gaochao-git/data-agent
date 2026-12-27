@@ -1691,3 +1691,30 @@ def test_compile_subagent_enables_approval_middleware(monkeypatch):
     assert captured["assemble"]["control_middleware"] == "control"
     assert captured["assemble"]["approval_middleware"] == "approval"
     assert captured["assemble"]["execution_fence_middleware"] == "fence"
+
+
+def test_compile_subagent_attaches_mcp_discovery_middleware(monkeypatch):
+    captured: dict = {}
+
+    monkeypatch.setattr(sm, "_subagent_system_prompt", lambda spec: "系统提示词")
+    monkeypatch.setattr(sm, "create_context_usage_middleware", lambda **kwargs: "usage")
+    monkeypatch.setattr(sm, "create_context_compression_middleware", lambda **kwargs: "compression")
+
+    def _capture_discovery(**kwargs):
+        captured["discovery"] = kwargs
+        return "discovery"
+
+    monkeypatch.setattr(sm, "MCPToolDiscoveryMiddleware", _capture_discovery)
+    monkeypatch.setattr(
+        sm,
+        "assemble_subagent_middleware",
+        lambda *args, **kwargs: captured.setdefault("assemble", kwargs),
+    )
+    monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
+
+    spec = _spec(tools=[], mcp_search_active=True)
+    sm._compile_subagent(spec)
+
+    assert captured["discovery"] == {"search_active": True}
+    assert captured["assemble"]["mcp_tool_discovery_middleware"] == "discovery"
+    assert "discovered_tool_names" in sm.ChatDataSubAgentState.__annotations__

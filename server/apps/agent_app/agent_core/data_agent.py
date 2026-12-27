@@ -124,7 +124,7 @@ class AgentAssemblySpec:
     - ``tool_includes`` / ``tool_excludes``：对 ``tools/registry.py`` 内置注册表
       的工具名级筛选；``tool_includes=None`` 表示全部内置工具，``tool_excludes``
       优先级更高。explore 子智能体只继承只读内置工具；general 默认继承内置与
-      MCP 实体工具（MCP 检索网关仍只属于主图）。
+      MCP 工具（含检索网关，统一走 search → call）。
     - ``enable_mcp_tools``：是否在装配时枚举 MCP/插件声明的动态工具
       （见 ``agent/mcp/manager.py``）；未配置任何 MCP server 时为空、零开销。
     - ``mcp_server_ids``：MCP server 白名单（``None`` 表示全部允许）；在
@@ -301,9 +301,6 @@ SUBAGENT_TOOL_DENYLISTS: dict[str, frozenset[str]] = {
             "write_todos",
             # 禁止嵌套派发子智能体。
             "subagent",
-            # MCP 检索网关依赖主图发现中间件与可见性过滤，子图直接继承实体工具。
-            "mcp_tool_search",
-            "mcp_tool_call",
         }
     ),
 }
@@ -337,6 +334,44 @@ def _subagent_approval_exclusions(approval_policies: dict[str, str] | None = Non
     return ask_tool_names(approval_policies or resolve_approval_policies([]))
 
 
+def _attach_general_mcp_gateway(
+    tools: list,
+    *,
+    allowed_mcp_tools: list,
+    all_mcp_tools: list,
+    mcp_search_service: "MCPToolSearchService | None",
+) -> list:
+    """为 general 构造按审批边界裁剪后的 MCP 检索网关。
+
+    不能复用主图的 ``mcp_tool_call`` 闭包：它持有完整 MCP 工具表，会把子图已剔除的
+    ``ask`` 档实体工具重新暴露给没有审批中间件的前台子图。
+    """
+    from .mcp.catalog import (
+        MCP_TOOL_CALL_TOOL_NAME,
+        MCP_TOOL_SEARCH_TOOL_NAME,
+        create_mcp_control_tools,
+    )
+
+    gateway_names = {MCP_TOOL_SEARCH_TOOL_NAME, MCP_TOOL_CALL_TOOL_NAME}
+    direct_tools = [tool for tool in tools if str(getattr(tool, "name", "") or "") not in gateway_names]
+    if mcp_search_service is None or not allowed_mcp_tools:
+        return direct_tools
+    allowed_names = {str(getattr(tool, "name", "") or "") for tool in allowed_mcp_tools}
+    blocked_names = frozenset(
+        str(getattr(tool, "name", "") or "")
+        for tool in all_mcp_tools
+        if str(getattr(tool, "name", "") or "") not in allowed_names
+    )
+    direct_tools.extend(
+        create_mcp_control_tools(
+            tools_by_name={str(getattr(tool, "name", "") or ""): tool for tool in allowed_mcp_tools},
+            search_service=mcp_search_service,
+            excluded_names=blocked_names,
+        )
+    )
+    return direct_tools
+
+
 def build_subagent_middleware(
     runtime_options: AgentRuntimeOptions,
     tools: list,
@@ -347,12 +382,16 @@ def build_subagent_middleware(
     available_skills_xml: str | None = None,
     memory_block: str | None = None,
     approval_policies: dict[str, str] | None = None,
+    mcp_search_service: "MCPToolSearchService | None" = None,
+    mcp_tools: list | None = None,
 ) -> SubagentMiddleware | None:
     """按运行选项构建子智能体中间件；没有任何子智能体启用时返回 None。
 
     子智能体使用与主智能体相同的模型，运行在隔离上下文中：explore 按只读白名单
-    fail-closed；general 默认继承主图可用工具（含 MCP 实体工具），仅按
-    ``SUBAGENT_TOOL_DENYLISTS`` 剔除不可安全承载的工具。
+    fail-closed；general 默认继承主图可用工具（含 MCP 检索网关与实体工具），仅按
+    ``SUBAGENT_TOOL_DENYLISTS`` 剔除不可安全承载的工具。MCP 检索模式下 general
+    子图同样挂 MCP 发现中间件：目标实体工具不直接暴露，模型须先
+    ``mcp_tool_search`` 再通过 ``mcp_tool_call`` 代理调用。
     ``model_id`` 与主图同源传入：子图据此取同一 ContextBudget 的压缩触发阈值，
     保证压缩与用量展示口径和主图一致。
     ``available_skills_xml`` 与主智能体同一会话技能清单（一致继承）：子图
@@ -380,21 +419,42 @@ def build_subagent_middleware(
             )
         )
     if runtime_options.general_subagent_enabled:
+        general_tools = _select_subagent_tools(
+            tools,
+            allowed=None,
+            denied=SUBAGENT_TOOL_DENYLISTS[GENERAL_SUBAGENT_NAME],
+            approval_excluded=approval_excluded,
+        )
+        all_mcp_tools = list(mcp_tools or [])
+        general_tool_names = {str(getattr(tool, "name", "") or "") for tool in general_tools}
+        allowed_mcp_tools = [
+            tool for tool in all_mcp_tools if str(getattr(tool, "name", "") or "") in general_tool_names
+        ]
+        general_tools = _attach_general_mcp_gateway(
+            general_tools,
+            allowed_mcp_tools=allowed_mcp_tools,
+            all_mcp_tools=all_mcp_tools,
+            mcp_search_service=mcp_search_service,
+        )
+        mcp_search_active = bool(allowed_mcp_tools)
+        general_prompt = GENERAL_SUBAGENT_PROMPT
+        if mcp_search_active:
+            general_prompt = _system_prompt_with_mcp_tools(
+                general_prompt,
+                search_active=True,
+                mcp_tools=allowed_mcp_tools,
+            )
         specs.append(
             SubagentSpec(
                 name=GENERAL_SUBAGENT_NAME,
                 description=GENERAL_SUBAGENT_DESCRIPTION,
-                system_prompt=GENERAL_SUBAGENT_PROMPT,
-                tools=_select_subagent_tools(
-                    tools,
-                    allowed=None,
-                    denied=SUBAGENT_TOOL_DENYLISTS[GENERAL_SUBAGENT_NAME],
-                    approval_excluded=approval_excluded,
-                ),
+                system_prompt=general_prompt,
+                tools=general_tools,
                 model=model,
                 model_id=model_id,
                 available_skills_xml=available_skills_xml or "",
                 memory_block=memory_block or "",
+                mcp_search_active=mcp_search_active,
             )
         )
     if not specs:
@@ -604,14 +664,10 @@ def _with_mcp_control_tools(tools: list, mcp_tools: list, search_service: Any) -
     """检索模式追加 search + proxy；独立函数控制装配函数复杂度。"""
     if search_service is None:
         return tools
-    from .mcp.catalog import create_mcp_tool_call_tool, create_mcp_tool_search_tool
+    from .mcp.catalog import create_mcp_control_tools
 
     mcp_tools_by_name = {str(tool.name): tool for tool in mcp_tools}
-    return [
-        *tools,
-        create_mcp_tool_search_tool(search_service),
-        create_mcp_tool_call_tool(mcp_tools_by_name),
-    ]
+    return [*tools, *create_mcp_control_tools(tools_by_name=mcp_tools_by_name, search_service=search_service)]
 
 
 @dataclass(frozen=True)
@@ -803,13 +859,15 @@ def _assemble_middleware(
 ) -> list[Any]:
     subagent_middleware = build_subagent_middleware(
         inputs.options,
-        [*assembled.builtin_tools, *assembled.mcp_tools],
+        assembled.tools,
         model=model,
         model_id=inputs.model_id,
         run_controls=inputs.run_controls,
         available_skills_xml=inputs.invocation.available_skills_xml,
         memory_block=inputs.invocation.memory_block,
         approval_policies=assembled.approval_policies,
+        mcp_search_service=assembled.search_service,
+        mcp_tools=assembled.mcp_tools,
     )
     context_usage_middleware = create_request_context_usage_middleware(
         inputs.model_id,

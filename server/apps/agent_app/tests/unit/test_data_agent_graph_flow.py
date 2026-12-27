@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 from types import SimpleNamespace
@@ -297,15 +298,31 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
         SimpleNamespace(name="write_todos"),
     ]
 
-    middleware = build_subagent_middleware(options, tools, model=object())
+    middleware = build_subagent_middleware(
+        options,
+        tools,
+        model=object(),
+        mcp_search_service=object(),
+        mcp_tools=[SimpleNamespace(name="mcp_crm_lookup")],
+    )
 
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["general"]
-    # 动态 MCP 实体工具默认继承；检索网关依赖主图发现中间件，不能进入子图。
-    assert [tool.name for tool in middleware.specs[0].tools] == ["file_read", "mcp_crm_lookup"]
+    general_spec = middleware.specs[0]
+    # 检索模式下 dynamic MCP 实体工具与网关一起继承；子图另挂发现中间件。
+    assert [tool.name for tool in general_spec.tools] == [
+        "file_read",
+        "mcp_crm_lookup",
+        "mcp_tool_search",
+        "mcp_tool_call",
+    ]
+    assert general_spec.mcp_search_active is True
+    assert "mcp_tool_search" in general_spec.system_prompt
 
 
 def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_path):
+    from langchain_core.tools import ToolException
+
     from apps.agent_app.agent_core.data_agent import build_subagent_middleware
     from apps.agent_app.agent_core.middleware import subagents as subagents_module
 
@@ -315,18 +332,49 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="mcp_secret_write"),
+        SimpleNamespace(name="mcp_public_read"),
     ]
+    search_service = SimpleNamespace()
+
+    async def lookup_text(names, *, excluded_names=frozenset()):
+        search_service.excluded = excluded_names
+        return '{"count": 0, "results": []}'
+
+    search_service.lookup_text = lookup_text
 
     middleware = build_subagent_middleware(
         options,
         tools,
         model=object(),
-        approval_policies={"file_read": "allow", "mcp_secret_write": "ask"},
+        approval_policies={"file_read": "allow", "mcp_secret_write": "ask", "mcp_public_read": "allow"},
+        mcp_search_service=search_service,
+        mcp_tools=tools[1:],
     )
 
     assert middleware is not None
     # 默认继承也必须服从审批边界：ask 档 MCP 工具在子图不可交互，直接剔除。
-    assert [tool.name for tool in middleware.specs[0].tools] == ["file_read"]
+    general = middleware.specs[0]
+    assert [tool.name for tool in general.tools] == [
+        "file_read",
+        "mcp_public_read",
+        "mcp_tool_search",
+        "mcp_tool_call",
+    ]
+    assert "mcp_secret_write" not in general.system_prompt
+
+    search_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_search")
+    asyncio.run(search_tool.coroutine(query="mcp_secret_write"))
+    assert search_service.excluded == {"mcp_secret_write"}
+
+    call_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_call")
+    with pytest.raises(ToolException, match="未找到 MCP 工具"):
+        asyncio.run(
+            call_tool.coroutine(
+                name="mcp_secret_write",
+                input={},
+                state={"discovered_tool_names": ["mcp_secret_write"]},
+            )
+        )
 
 
 def test_subagent_type_descriptions_explain_mcp_boundary():
@@ -348,7 +396,8 @@ def test_subagent_type_descriptions_explain_mcp_boundary():
     assert "依赖 MCP 数据或需要落盘产出的派 general" in prompt
     assert "只做只读事实核对派 explore" in prompt
     assert "需要 general 子智能体" in EXPLORE_SUBAGENT_PROMPT
-    assert "你会继承这些工具" in GENERAL_SUBAGENT_PROMPT
+    assert "mcp_tool_search" in GENERAL_SUBAGENT_PROMPT
+    assert "mcp_tool_call" in GENERAL_SUBAGENT_PROMPT
 
 
 def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):

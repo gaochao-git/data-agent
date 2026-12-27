@@ -1165,6 +1165,7 @@ def test_passthrough_keys_cover_subagent_state_schema_fields():
         "context_compression",
         "context_compression_events",
         "loaded_skills",
+        "discovered_tool_names",
         "token_usage",
         # 控制/审批通道：子图内部使用，不来自主图业务状态。
         "approval_decisions",

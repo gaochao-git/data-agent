@@ -2,7 +2,8 @@
 
 与主图共用「规范顺序表 + 槽位」机制，但子图有自己的中间件集合与相对顺序：
 
-- 不挂 Todo / MCP 发现 / 图片注入 / steering / subagent 等主图专属中间件；
+- 不挂 Todo / 图片注入 / steering / subagent 等主图专属中间件；
+- general 在 MCP 检索模式下发到网关工具，需挂 MCP 发现中间件；explore 不挂；
 - 控制与审批只对可中断的后台任务启用；
 - 租约围栏必须最外层：若被 ``ToolErrorMiddleware`` 包住，租约丢失会被转成
   普通工具失败，模型会继续调用工具而不是终止子图。
@@ -27,6 +28,7 @@ from .tool_timing import create_tool_timing_middleware
 # tests/unit/test_subagent_middleware_ordering.py 枚举校验。
 SUBAGENT_MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "ToolExecutionFenceMiddleware",  # 租约围栏必须最外层，错误不能被内层转成普通工具失败
+    "MCPToolDiscoveryMiddleware",  # 先拦未发现 MCP 工具的直调，再进入子图权限/审批
     "SubagentControlMiddleware",  # 插话注入先于压缩，避免补充说明被摘要吞掉
     "ProjectPermissionMiddleware",  # 项目成员与工具策略在每次真实调用前重新校验
     "ToolApprovalMiddleware",  # 先通过权限守卫，再向用户发起审批
@@ -51,10 +53,12 @@ def assemble_subagent_middleware(
     control_middleware: Any | None = None,
     approval_middleware: Any | None = None,
     execution_fence_middleware: Any | None = None,
+    mcp_tool_discovery_middleware: Any | None = None,
 ) -> list[Any]:
     """按子图规范顺序表装配 middleware；位置性逻辑只允许出现在这张表里。"""
     slots: dict[str, Any | None] = {
         "ToolExecutionFenceMiddleware": execution_fence_middleware,
+        "MCPToolDiscoveryMiddleware": mcp_tool_discovery_middleware,
         "SubagentControlMiddleware": control_middleware,
         "ToolApprovalMiddleware": approval_middleware,
         "ProjectPermissionMiddleware": create_project_permission_middleware(),

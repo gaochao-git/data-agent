@@ -8,9 +8,9 @@ LangChain tool-retrieval agent），把"枚举目录"与"请求挂载"分离：
   检索域 = 工具名 + 描述 + 参数文档；指纹（内容 hash）未变化时不重建。
 - ``MCPToolSearchService``：目录的会话内持有者，负责从 manager 同步枚举
   结果（TTL 缓存复用，不新增失效机制）并产出模型可读的检索结果 JSON。
-- ``mcp_tool_search`` 内置工具：模型先检索、后按命中的完整工具名直接调用；
-  发现结果由 ``agent_app/middleware/mcp_tool_discovery.py`` 并入后续请求的
-  工具列表。
+- ``mcp_tool_search`` / ``mcp_tool_call`` 网关：模型先检索 schema，再通过代理调用；
+  发现结果由 ``agent_app/middleware/mcp_tool_discovery.py`` 并入 state，
+  作为代理调用的门禁（实体 MCP 工具不进入模型请求工具列表）。
 """
 
 from __future__ import annotations
@@ -359,8 +359,13 @@ class MCPToolSearchService:
         )
 
 
-def create_mcp_tool_search_tool(service: MCPToolSearchService) -> StructuredTool:
+def create_mcp_tool_search_tool(
+    service: MCPToolSearchService,
+    *,
+    excluded_names: frozenset[str] | set[str] = frozenset(),
+) -> StructuredTool:
     """构建 ``mcp_tool_search``：query 按完整工具名取 schema，search 做关键词模糊检索。"""
+    excluded = frozenset(excluded_names)
 
     async def _search(
         query: str = "",
@@ -372,11 +377,14 @@ def create_mcp_tool_search_tool(service: MCPToolSearchService) -> StructuredTool
             raw = query.strip()
             if raw.lower().startswith("select:"):
                 raw = raw.split(":", 1)[1]
-            return await service.lookup_text([name.strip() for name in raw.split("|") if name.strip()])
+            return await service.lookup_text(
+                [name.strip() for name in raw.split("|") if name.strip()],
+                excluded_names=excluded,
+            )
         if search.strip():
             keywords = " ".join(term.strip() for term in search.split("|") if term.strip())
-            return await service.search_text(keywords, limit=limit)
-        return await service.lookup_text([])
+            return await service.search_text(keywords, limit=limit, excluded_names=excluded)
+        return await service.lookup_text([], excluded_names=excluded)
 
     args_model = create_model(
         f"{MCP_TOOL_SEARCH_TOOL_NAME}_args",
@@ -457,6 +465,19 @@ def create_mcp_tool_call_tool(tools_by_name: dict[str, Any]) -> Any:
     return _call
 
 
+def create_mcp_control_tools(
+    *,
+    tools_by_name: dict[str, Any],
+    search_service: MCPToolSearchService,
+    excluded_names: frozenset[str] | set[str] = frozenset(),
+) -> list[Any]:
+    """构造 MCP 检索网关；调用目标只能是 ``tools_by_name`` 里的实体工具。"""
+    return [
+        create_mcp_tool_search_tool(search_service, excluded_names=excluded_names),
+        create_mcp_tool_call_tool(dict(tools_by_name)),
+    ]
+
+
 def warn_long_mcp_descriptions(tools: list) -> None:
     """装配期告警：MCP 工具描述超长会放大 schema token 成本，提示插件作者精简。"""
     for tool in tools:
@@ -476,6 +497,7 @@ __all__ = [
     "MCPCatalog",
     "MCPToolSearchService",
     "ToolCatalogEntry",
+    "create_mcp_control_tools",
     "create_mcp_tool_search_tool",
     "warn_long_mcp_descriptions",
 ]

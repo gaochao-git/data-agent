@@ -23,20 +23,20 @@ MCP 动态工具，目标工具就全部隐藏，模型统一先检索、再调�
 
 检索模式下的运行方式：
 
-1. **执行注册全量、模型可见收敛**：全部 MCP 工具仍注册进 ToolNode（可执行），
-   但每次模型请求只暴露"内置工具 + `mcp_tool_search` + 始终挂载 + 已发现"。
-   过滤由 `agent_app/middleware/mcp_tool_discovery.py` 在请求侧完成（注册表与
-   可见性分离，参照 Anthropic Tool Search Tool 的 defer_loading 思路）。
-2. **先检索后调用**：模型先调 `mcp_tool_search(query, server_id?, limit?)`
-   拿到命中工具摘要（JSON：`results[].name/server_id/description`），再按
-   `name` 直接调用；命中名单由发现中间件并入 state 的 `discovered_tool_names`
-   （会话累积、随 checkpoint 持久），后续轮次免检索直出。
-3. **始终挂载**：规格 `always_mounted_tools` 声明的 MCP 完整工具名
-   （server 定义时的 `mcp_...`）免检索始终可见，用于核心高频工具。
-4. **目录失效**：`MCPCatalog.sync` 按工具清单内容指纹（完整工具名 +
+1. **全量注册、实体工具不进模型工具面**：全部 MCP 工具仍注册进 ToolNode，供
+   `mcp_tool_call` 代理执行；但每次模型请求只保留内置工具、`mcp_tool_search` 与
+   `mcp_tool_call`，所有实体 `mcp_*` 工具都不进入请求 tools。过滤由
+   `agent_app/middleware/mcp_tool_discovery.py` 在请求侧完成（注册表与可见性分离）；
+   模型直接调用实体工具会被中间件拒绝并提示改用代理。
+2. **先检索后调用**：模型先调 `mcp_tool_search`（`query` 传完整工具名，或 `search`
+   关键词检索）拿到命中工具的 schema，再通过 `mcp_tool_call({name,input})` 执行。
+   命中名单由发现中间件并入 state 的 `discovered_tool_names`（会话累积、随
+   checkpoint 持久），只用作 `mcp_tool_call` 的调用门禁；它不会把实体工具直出到
+   模型工具列表。
+3. **目录失效**：`MCPCatalog.sync` 按工具清单内容指纹（完整工具名 +
    描述 + 入参 schema + 展示名 + 必需技能）判断是否重建索引；枚举结果沿用 manager 的 TTL 缓存
    与插件变更 reset 机制，本模块不新增缓存。
-5. `mcp_server_ids`：server 白名单（`None` 全量），在 `MCPToolInfo` 层按
+4. `mcp_server_ids`：server 白名单（`None` 全量），在 `MCPToolInfo` 层按
    server_id 精确过滤，白名单外 server 不暴露；插件人员权限先于该白名单生效。
 
 装配可观测性：装配完成日志输出 builtin/mcp/search 工具数量与工具 schema
@@ -47,11 +47,11 @@ token 估算；MCP 工具描述超过 500 字符时告警（提示插件作者�
 工具完整名由 MCP server 在定义时给出（约定 `mcp_<server>_<tool>`，全部下划线分割），
 manager 原样使用，不做前缀拼接、字符清洗或重名改名。完整名必须匹配
 `^mcp_[A-Za-z0-9_]+$` 且长度不超过 64，并在全局唯一；非法或冲突时该 server
-整体跳过并记录错误。完整名与内置工具名空间隔离，杜绝撞名。MCP 实体工具会随
-general 子智能体的默认继承进入子图（explore 只读白名单不含 MCP）；
-`mcp_tool_search` / `mcp_tool_call` 检索网关依赖主图发现中间件，不下发子图。
-检索模式只收敛主图模型可见工具，子图直接继承实体工具，见
-`data_agent.create_agent_from_spec`。
+整体跳过并记录错误。完整名与内置工具名空间隔离，杜绝撞名。`general` 子智能体
+同样使用 MCP 检索网关，并挂 `MCPToolDiscoveryMiddleware`：代理模式下模型只看到
+`mcp_tool_search` / `mcp_tool_call`，目标实体工具通过代理调用，统一先 search 再 call；
+子图的网关与提示词按子图审批边界重建，`ask` 档 MCP 工具不会被检索或代理调用。
+explore 只读白名单不含 MCP。见 `data_agent.create_agent_from_spec`。
 
 ## 配置
 
@@ -150,8 +150,8 @@ JWT 中已签名的 `iat`。模型只能生成工具业务入参，不能覆盖�
 
 - 不做常驻连接池：每次枚举/调用按需建立会话、用完即关；枚举结果有 TTL + 配置指纹缓存兜开销
   （2026-07-28 远程传输已无状态化，该取舍与新协议方向一致）。
-- explore 子智能体不继承 MCP 工具；general 继承 MCP 实体工具，但 MCP 检索网关
-  仍只属于主图。子图侧只读约束由 explore 白名单保证，不在 MCP server 侧重复收紧。
+- explore 子智能体不继承 MCP 工具；general 继承 MCP 检索网关与实体工具，使用同样的
+  search → call 检索模式。子图侧只读约束由 explore 白名单保证，不在 MCP server 侧重复收紧。
 - 准入只校验顶层 schema（properties/required/类型合法性），嵌套结构与 `$ref` 仍按 Any 透传——
   2026-07-28 已将 inputSchema 放宽到完整 JSON Schema 2020-12，递归校验留待后续版本。
 - MCP 工具不携带内置工具的 `intent` 参数（那是内置工具的用户展示约定）。

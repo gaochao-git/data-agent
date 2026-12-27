@@ -2,8 +2,8 @@
 
 - ``catalog``：指纹同步失效、BM25 检索相关性、server 清单描述；
 - ``service/tool``：检索结果 JSON 契约（发现中间件按此解析）与无命中提示；
-- ``middleware``：检索模式下按"始终挂载 + 已发现"过滤模型请求工具，
-  检索结果并入 ``discovered_tool_names``。
+- ``middleware``：检索模式下模型请求只保留内置工具与 MCP 网关，
+  检索结果并入 ``discovered_tool_names`` 作为 ``mcp_tool_call`` 门禁。
 """
 
 import json
@@ -281,6 +281,17 @@ async def test_mcp_tool_search_tool_invocation():
     assert payload["count"] == 2
     fuzzy = json.loads(await tool.coroutine(search="CPU|状态", intent="检索系统状态工具"))
     assert fuzzy["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_search_tool_excludes_blocked_names():
+    service = MCPToolSearchService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
+    tool = create_mcp_tool_search_tool(service, excluded_names={"mcp_ssh_system_overview"})
+
+    exact = json.loads(await tool.coroutine(query="mcp_ssh_system_overview"))
+    assert exact["count"] == 0
+    fuzzy = json.loads(await tool.coroutine(search="CPU|状态"))
+    assert fuzzy["count"] == 0
 
 
 def test_warn_long_mcp_descriptions_logs_warning(monkeypatch):

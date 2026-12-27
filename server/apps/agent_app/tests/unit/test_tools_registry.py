@@ -119,18 +119,19 @@ def test_subagent_tool_selection_is_explicit_and_registered():
     denied = SUBAGENT_TOOL_DENYLISTS["general"]
     unknown_denied = denied - registered
     assert not unknown_denied, f"general 剔除集引用了未注册工具: {sorted(unknown_denied)}"
-    # 询问/审批、产物展示、任务计划、嵌套派发与 MCP 检索网关不能进入子图；
+    # 询问/审批、产物展示、任务计划、嵌套派发不能进入子图；
     # 新增工具默认继承，不在这张表里就自动可用。
     assert {
         "ask_user_question",
         "present_artifacts",
         "write_todos",
         "subagent",
-        "mcp_tool_search",
-        "mcp_tool_call",
     } <= denied
     # general 继承主图当前可用的工具；bash 是否在工具集里由主图装配决定。
     assert "bash_run_in_sandbox" not in denied
+    # MCP 检索网关同样由主图装配决定；检索模式下 general 与主图统一走 search → call。
+    assert "mcp_tool_search" not in denied
+    assert "mcp_tool_call" not in denied
 
 
 def test_built_tools_are_declared_in_provides(tmp_path):
