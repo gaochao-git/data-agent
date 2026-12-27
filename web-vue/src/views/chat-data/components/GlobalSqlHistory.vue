@@ -8,6 +8,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { cancelGlobalRunningQueryHistory, getGlobalQueryHistory } from '../api'
 import type { DataSource, SqlHistoryItem } from '../types'
 import { buildRecentDaysDateTimeRange, buildRecentMinutesRange, buildRecentHoursRange, buildRecentDaysRange, formatDateTimeRange } from '../utils/dateTime'
+import { copyTextToClipboard } from '../utils/clipboard'
 import { cleanDisplayError } from '../utils'
 
 const props = withDefaults(defineProps<{
@@ -222,8 +223,7 @@ const copySql = async (sql?: string) => {
     ElMessage.warning('暂无 SQL 可复制')
     return
   }
-  await navigator.clipboard.writeText(text)
-  ElMessage.success('已复制 SQL')
+  await copyTextToClipboard(text, '已复制 SQL')
 }
 
 const getSelectedDatasourceName = () => {
@@ -286,8 +286,7 @@ const copyErrorMessage = async () => {
     ElMessage.warning('暂无错误信息可复制')
     return
   }
-  await navigator.clipboard.writeText(text)
-  ElMessage.success('已复制错误信息')
+  await copyTextToClipboard(text, '已复制错误信息')
 }
 
 const handlePageChange = (nextPage: number) => {

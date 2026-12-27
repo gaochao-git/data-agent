@@ -20,6 +20,7 @@ import type { ChatDataSqlChangePayload, ExecutionTargetOption, SqlHistoryItem } 
 import type { SqlFunctionCatalogItem, SqlFunctionGroupKey } from '../utils'
 import { buildRecentDaysDateTimeRange, buildRecentMinutesRange, buildRecentHoursRange, buildRecentDaysRange, formatDateTimeRange } from '../utils/dateTime'
 import { buildExecutionTargets, isSameStringArray, normalizeSelectedMemberDatasourceIds } from '../utils/executionTargets'
+import { copyTextToClipboard } from '../utils/clipboard'
 import { isAbortError } from '../utils/abort'
 import { parseSQLStatements } from '../utils/sqlStatements'
 import { appleTheme } from './sqlEditorTheme'
@@ -660,13 +661,7 @@ const handleRunHistoryItem = async (item: SqlHistoryItem) => {
 }
 
 const handleCopyHistoryItem = async (item: SqlHistoryItem) => {
-  try {
-    await navigator.clipboard.writeText(item.query || '')
-    ElMessage.success('已复制')
-  } catch (err) {
-    console.error('复制查询历史失败:', err)
-    ElMessage.error('复制失败，请稍后重试')
-  }
+  await copyTextToClipboard(item.query || '')
 }
 
 const handleViewHistoryResult = async (item: SqlHistoryItem) => {
