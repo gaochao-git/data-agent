@@ -210,38 +210,80 @@ const getHistoryToolCall = (value: unknown): ToolCallInfo | null => {
   }
 }
 
-const finalizeHistoryToolCallStatuses = (messages: Message[], activeTurnId?: string | null): void => {
+const finalizeHistoryToolCallStatuses = (
+  messages: Message[],
+  activeTurnId?: string | null,
+  hasActiveRun = false,
+): void => {
   const activeTurn = String(activeTurnId || '').trim()
+  const runActive = Boolean(hasActiveRun) || Boolean(activeTurn)
   for (const message of messages) {
     if (message.role !== 'assistant' || !message.toolCalls?.length) continue
     const messageTurn = String(message.turnId || '').trim()
-    // legacy 消息可能没有 turn 标识：只要存在活动轮，就保守保留 running，
-    // 避免把正在执行的历史投影误判为已停止。
-    if (activeTurn && (!messageTurn || messageTurn === activeTurn)) continue
+    // 有活动 Run 但轮次标识缺失时保守保留 running；只有明确无活动 Run，
+    // 或明确属于其他轮次时，才把未完成调用标为已停止。
+    if (runActive && (!activeTurn || !messageTurn || messageTurn === activeTurn)) continue
     message.toolCalls = message.toolCalls.map(toolCall => (
-      toolCall.status === 'running' ? { ...toolCall, status: 'cancelled' } : toolCall
+      toolCall.status === 'running' || toolCall.status === 'generating'
+        ? { ...toolCall, status: 'cancelled' }
+        : toolCall
     ))
   }
 }
 
-// 首屏历史快照可能早于实时 tool_result。翻页重建时，同一助手消息上已经收口的
-// 实时工具调用优先于旧快照，避免已完成结果被 rebuilt 的 running/cancelled 覆盖。
-const mergeLiveTerminalToolCalls = (historyMessages: Message[], liveMessages: Message[]): void => {
+// 首屏历史快照可能早于实时 SSE。翻页重建时按 tool_call_id 取并集：
+// 实时终态覆盖旧调用，实时新增调用补入并同步 segments，活动轮次保留实时进度。
+const mergeLiveAssistantToolCalls = (
+  historyMessages: Message[],
+  liveMessages: Message[],
+  activeTurnId?: string | null,
+  hasActiveRun = false,
+): void => {
+  const activeTurn = String(activeTurnId || '').trim()
+  const runActive = Boolean(hasActiveRun) || Boolean(activeTurn)
   const liveAssistantById = new Map<string, Message>()
   for (const message of liveMessages) {
     if (message.role === 'assistant' && message.toolCalls?.length) liveAssistantById.set(message.id, message)
   }
-  for (const message of historyMessages) {
-    if (message.role !== 'assistant' || !message.toolCalls?.length) continue
-    const liveAssistant = liveAssistantById.get(message.id)
+  for (const historyMessage of historyMessages) {
+    if (historyMessage.role !== 'assistant') continue
+    const liveAssistant = liveAssistantById.get(historyMessage.id)
     if (!liveAssistant?.toolCalls?.length) continue
+    const historyTools = historyMessage.toolCalls || []
+    const historyToolIds = new Set(historyTools.map(toolCall => toolCall.tool_call_id))
     const liveToolById = new Map(liveAssistant.toolCalls.map(toolCall => [toolCall.tool_call_id, toolCall]))
-    message.toolCalls = message.toolCalls.map(toolCall => {
+    const messageTurn = String(historyMessage.turnId || '').trim()
+    const messageIsActive = runActive && (!activeTurn || !messageTurn || messageTurn === activeTurn)
+    const mergedTools = historyTools.map(toolCall => {
       const liveTool = liveToolById.get(toolCall.tool_call_id)
-      if (!liveTool || liveTool.status === 'running' || liveTool.status === 'generating') return toolCall
-      return { ...liveTool }
+      if (!liveTool) return toolCall
+      const liveTerminal = liveTool.status !== 'running' && liveTool.status !== 'generating'
+      return liveTerminal || messageIsActive ? { ...liveTool } : toolCall
     })
+    const appendedToolIds: string[] = []
+    for (const liveTool of liveAssistant.toolCalls) {
+      if (historyToolIds.has(liveTool.tool_call_id)) continue
+      mergedTools.push({ ...liveTool })
+      appendedToolIds.push(liveTool.tool_call_id)
+    }
+    historyMessage.toolCalls = mergedTools
+    if (!appendedToolIds.length) continue
+    const existingSegments = historyMessage.segments || []
+    const existingToolSegments = new Set<string>()
+    for (const segment of existingSegments) {
+      if (segment.type === 'toolCall') existingToolSegments.add(segment.toolCallId)
+    }
+    const appendedSegments = appendedToolIds
+      .filter(toolCallId => !existingToolSegments.has(toolCallId))
+      .map(toolCallId => (
+        liveAssistant.segments?.find(segment => segment.type === 'toolCall' && segment.toolCallId === toolCallId)
+        || { type: 'toolCall' as const, toolCallId }
+      ))
+    if (appendedSegments.length) {
+      historyMessage.segments = [...existingSegments, ...appendedSegments]
+    }
   }
+  finalizeHistoryToolCallStatuses(historyMessages, activeTurnId, hasActiveRun)
 }
 
 // 工具执行起止时间（epoch 毫秒）：tool_result 事件 payload 顶层字段，非法值丢弃
@@ -449,7 +491,11 @@ const withHistoryToolResult = (
   }
 }
 
-export const buildHistoryMessagesFromEvents = (historyEvents: unknown, activeTurnId?: string | null): Message[] => {
+export const buildHistoryMessagesFromEvents = (
+  historyEvents: unknown,
+  activeTurnId?: string | null,
+  hasActiveRun = false,
+): Message[] => {
   if (!Array.isArray(historyEvents)) return []
 
   const events = historyEvents
@@ -600,7 +646,7 @@ export const buildHistoryMessagesFromEvents = (historyEvents: unknown, activeTur
         : toolCall
     ))
   }
-  finalizeHistoryToolCallStatuses(displayMessages, activeTurnId)
+  finalizeHistoryToolCallStatuses(displayMessages, activeTurnId, hasActiveRun)
   return displayMessages
 }
 
@@ -608,6 +654,7 @@ export const buildHistoryMessages = (
   historyMessages: unknown,
   reasoningSegments: ThinkingSegment[],
   activeTurnId?: string | null,
+  hasActiveRun = false,
 ): Message[] => {
   if (!Array.isArray(historyMessages)) return []
 
@@ -749,7 +796,7 @@ export const buildHistoryMessages = (
   if (activeAssistant) {
     appendPendingThinkingSegments(activeAssistant)
   }
-  finalizeHistoryToolCallStatuses(displayMessages, activeTurnId)
+  finalizeHistoryToolCallStatuses(displayMessages, activeTurnId, hasActiveRun)
   return displayMessages
 }
 
@@ -808,6 +855,8 @@ interface UseConversationHistoryOptions {
   // 当前活动 Run 所属轮次：由宿主传入时与宿主共享同一个 ref，运行收口后的清空
   // 会立即作用到后续翻页重建，不会沿用已结束轮次。
   activeRunTurnId?: Ref<string | null>
+  // 是否存在活动 Run；用于 activeRunTurnId 缺失时保守保留未完成工具调用。
+  hasActiveRun?: Ref<boolean>
   onActiveRunLoaded?: (activeRun: {
     run_id: string
     status: string
@@ -839,6 +888,7 @@ export function useConversationHistory({
   messages,
   tokenUsage,
   activeRunTurnId: hostActiveRunTurnId,
+  hasActiveRun: hostHasActiveRun,
   onActiveRunLoaded,
 }: UseConversationHistoryOptions) {
   const isLoadingHistory = ref(false)
@@ -851,6 +901,8 @@ export function useConversationHistory({
   // 当前活动 Run 所属轮次：只有它的未完成工具调用保留 running，其余历史残缺调用标 cancelled。
   const localActiveRunTurnId = ref<string | null>(null)
   const activeRunTurnId = hostActiveRunTurnId ?? localActiveRunTurnId
+  const localHasActiveRun = ref(false)
+  const hasActiveRun = hostHasActiveRun ?? localHasActiveRun
   // 当前窗口之前已有多少轮：轮次导航显示真实序号，不按已加载窗口从 1 重新编号
   const turnOffset = ref(0)
   // 按轮次接口返回的最早轮次游标；不能直接用事件最小 sequence（会被并发长轮次骗过）
@@ -858,7 +910,7 @@ export function useConversationHistory({
 
   const applyHistoryEvents = (events: unknown[]) => {
     historyEvents.value = events
-    messages.value = buildHistoryMessagesFromEvents(events, activeRunTurnId.value)
+    messages.value = buildHistoryMessagesFromEvents(events, activeRunTurnId.value, hasActiveRun.value)
     isFirstMessage.value = messages.value.length === 0
   }
 
@@ -889,13 +941,19 @@ export function useConversationHistory({
         tokenUsage && (tokenUsage.value = historyTokenUsage && typeof historyTokenUsage === 'object' ? historyTokenUsage as ChatDataTokenUsage : null)
         const activeRun = normalizeActiveRun(data.data?.active_run)
         activeRunTurnId.value = activeRun?.turn_id || null
+        hasActiveRun.value = Boolean(activeRun)
         onActiveRunLoaded?.(activeRun)
 
         if (Array.isArray(historyEventsRaw) && historyEventsRaw.length > 0) {
           applyHistoryEvents(historyEventsRaw)
         } else {
           historyEvents.value = []
-          messages.value = buildHistoryMessages(historyMessages, historyReasoningSegments, activeRunTurnId.value)
+          messages.value = buildHistoryMessages(
+            historyMessages,
+            historyReasoningSegments,
+            activeRunTurnId.value,
+            hasActiveRun.value,
+          )
           isFirstMessage.value = messages.value.length === 0
         }
         hasMoreHistory.value = Boolean(data.data?.has_more_turns ?? data.data?.has_more)
@@ -977,8 +1035,8 @@ export function useConversationHistory({
           }
           // 本会话实时消息（已发送未落库、流式进行中）不在历史事件里，重建后追加保留。
           const liveMessages = messages.value.filter(item => item.isStreaming || !persistedIds.has(item.id))
-          const rebuiltHistory = buildHistoryMessagesFromEvents(allEvents, activeRunTurnId.value)
-          mergeLiveTerminalToolCalls(rebuiltHistory, messages.value)
+          const rebuiltHistory = buildHistoryMessagesFromEvents(allEvents, activeRunTurnId.value, hasActiveRun.value)
+          mergeLiveAssistantToolCalls(rebuiltHistory, messages.value, activeRunTurnId.value, hasActiveRun.value)
           messages.value = [...rebuiltHistory, ...liveMessages]
           isFirstMessage.value = messages.value.length === 0
           return 'loaded'
@@ -1022,6 +1080,7 @@ export function useConversationHistory({
     earliestTurnSequence.value = null
     turnOffset.value = 0
     activeRunTurnId.value = null
+    hasActiveRun.value = false
   }
 
   return {

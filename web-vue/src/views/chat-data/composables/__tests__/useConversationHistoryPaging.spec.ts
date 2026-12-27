@@ -23,6 +23,7 @@ type PagingMessage = {
   role: string
   content: string
   toolCalls?: PagingToolCall[]
+  segments?: Array<{ type: string; toolCallId?: string }>
 }
 
 const event = (sequenceNo: number, content: string) => ({
@@ -215,6 +216,7 @@ describe('useConversationHistory 分页', () => {
 
   it('运行结束后翻页重建不会把已结束轮次的工具调用重新标为运行中', async () => {
     const activeRunTurnId = ref<string | null>(null)
+    const hasActiveRun = ref(false)
     const messages = ref<PagingMessage[]>([])
     apiMocks.getConversationHistory
       .mockResolvedValueOnce(historyResponse([
@@ -236,6 +238,7 @@ describe('useConversationHistory 分页', () => {
       conversationId: ref('conv-1'),
       messages: messages as never,
       activeRunTurnId,
+      hasActiveRun,
     })
     await vi.waitFor(() => expect(history.isLoadingHistory.value).toBe(false))
     expect(activeRunTurnId.value).toBe('turn-active')
@@ -243,6 +246,7 @@ describe('useConversationHistory 分页', () => {
 
     // 父组件在 Run 收口后清空活动轮次；随后翻页重建不能再用旧轮次保留 running。
     activeRunTurnId.value = null
+    hasActiveRun.value = false
     await history.loadEarlierHistory()
 
     expect(messages.value.find(message => message.role === 'assistant' && message.id === 'assistant-active')?.toolCalls?.[0]?.status).toBe('cancelled')
@@ -250,6 +254,7 @@ describe('useConversationHistory 分页', () => {
 
   it('向上翻页不会用旧历史快照覆盖已实时完成的工具结果', async () => {
     const activeRunTurnId = ref<string | null>(null)
+    const hasActiveRun = ref(false)
     const messages = ref<PagingMessage[]>([])
     apiMocks.getConversationHistory
       .mockResolvedValueOnce(historyResponse([
@@ -271,6 +276,7 @@ describe('useConversationHistory 分页', () => {
       conversationId: ref('conv-1'),
       messages: messages as never,
       activeRunTurnId,
+      hasActiveRun,
     })
     await vi.waitFor(() => expect(history.isLoadingHistory.value).toBe(false))
     const assistant = messages.value.find(message => message.role === 'assistant' && message.id === 'assistant-active')
@@ -289,6 +295,7 @@ describe('useConversationHistory 分页', () => {
       message.id === 'assistant-active' ? { ...message, toolCalls: [liveTool] } : message
     ))
     activeRunTurnId.value = null
+    hasActiveRun.value = false
     await history.loadEarlierHistory()
 
     const restoredTool = messages.value.find(message => message.id === 'assistant-active')?.toolCalls?.[0]
@@ -298,6 +305,92 @@ describe('useConversationHistory 分页', () => {
       renderId: 'query-1',
     })
     expect(restoredTool).not.toBe(liveTool)
+  })
+
+  it('向上翻页补入实时新增的工具调用并同步片段', async () => {
+    const activeRunTurnId = ref<string | null>(null)
+    const messages = ref<PagingMessage[]>([])
+    apiMocks.getConversationHistory
+      .mockResolvedValueOnce(historyResponse([
+        { sequence_no: 5, turn_id: 'turn-active', event_type: 'user_message', payload: { id: 'user-active', content: '当前任务' } },
+        {
+          sequence_no: 6,
+          turn_id: 'turn-active',
+          event_type: 'assistant_message',
+          payload: {
+            id: 'assistant-active',
+            content: '',
+            tool_calls: [{ id: 'tool-active', name: 'file_read', args: {} }],
+          },
+        },
+      ], true))
+      .mockResolvedValueOnce(historyResponse([event(1, '更早问题'), assistantEvent(2, 'turn-1', 'a-1', '更早回答')], false))
+
+    const history = useConversationHistory({
+      conversationId: ref('conv-1'),
+      messages: messages as never,
+      activeRunTurnId,
+    })
+    await vi.waitFor(() => expect(history.isLoadingHistory.value).toBe(false))
+
+    const liveTool = {
+      tool_call_id: 'tool-new',
+      tool_name: 'file_read',
+      args: {},
+      status: 'completed',
+      result: '新增结果',
+      renderId: 'query-2',
+    }
+    messages.value = messages.value.map(message => (
+      message.id === 'assistant-active'
+        ? {
+            ...message,
+            toolCalls: [...(message.toolCalls || []), liveTool],
+            segments: [
+              ...(message.segments || []),
+              { type: 'toolCall', toolCallId: 'tool-new' },
+            ],
+          }
+        : message
+    ))
+    await history.loadEarlierHistory()
+
+    const restored = messages.value.find(message => message.id === 'assistant-active')
+    expect(restored?.toolCalls?.map(toolCall => toolCall.tool_call_id)).toEqual(['tool-active', 'tool-new'])
+    expect(restored?.toolCalls?.[1]).toMatchObject({
+      status: 'completed',
+      result: '新增结果',
+      renderId: 'query-2',
+    })
+    expect(restored?.segments?.filter(segment => segment.type === 'toolCall').map(segment => segment.toolCallId)).toEqual([
+      'tool-active',
+      'tool-new',
+    ])
+  })
+
+  it('活动 Run 缺少 turn_id 时保守保留未完成工具调用运行态', async () => {
+    const messages = ref<PagingMessage[]>([])
+    apiMocks.getConversationHistory.mockResolvedValueOnce(historyResponse([
+      { sequence_no: 5, turn_id: 'turn-active', event_type: 'user_message', payload: { id: 'user-active', content: '当前任务' } },
+      {
+        sequence_no: 6,
+        turn_id: 'turn-active',
+        event_type: 'assistant_message',
+        payload: {
+          id: 'assistant-active',
+          content: '',
+          tool_calls: [{ id: 'tool-active', name: 'file_read', args: {} }],
+        },
+      },
+    ], false, 0, { run_id: 'run-1', status: 'active' }))
+
+    const history = useConversationHistory({
+      conversationId: ref('conv-1'),
+      messages: messages as never,
+    })
+    await vi.waitFor(() => expect(history.isLoadingHistory.value).toBe(false))
+
+    expect(messages.value.find(message => message.id === 'assistant-active')?.toolCalls?.[0]?.status).toBe('running')
   })
 
   it('请求期间会话已切换时丢弃旧会话响应', async () => {

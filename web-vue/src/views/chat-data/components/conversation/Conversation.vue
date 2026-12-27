@@ -1449,7 +1449,9 @@ const {
   messages,
   tokenUsage,
   activeRunTurnId,
+  hasActiveRun,
   onActiveRunLoaded: (activeRun) => {
+    hasActiveRun.value = Boolean(activeRun)
     activeRunId.value = activeRun?.run_id || null
     activeRunStatus.value = (activeRun?.status || null) as RunActiveStatus | null
     activeRunTurnId.value = activeRun?.turn_id || null

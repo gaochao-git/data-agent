@@ -57,6 +57,11 @@ def _batch_answer(selected_by_id: dict[str, str]) -> dict:
     }
 
 
+def test_tool_approval_requires_entity_map_when_tool_labels_present():
+    with pytest.raises(ValueError, match="mcp_entity_names"):
+        tool_approval.ToolApprovalMiddleware({"file_delete": "file_delete"})
+
+
 def test_build_approval_payload_is_question_shaped():
     payload = build_approval_payload("file_delete", {"args": {"path": "/mnt/user-data/workspace/a.txt"}})
     assert payload["kind"] == "approval"
@@ -218,6 +223,46 @@ def test_tool_args_preview_falls_back_for_unserializable_args():
 
 def _ai_message(tool_calls: list[dict]) -> AIMessage:
     return AIMessage(content="", tool_calls=tool_calls)
+
+
+@pytest.mark.asyncio
+async def test_skill_prerequisite_filters_approval_before_interrupt(monkeypatch):
+    def fail_interrupt(_payload):
+        raise AssertionError("缺少技能不应发起审批")
+
+    monkeypatch.setattr(tool_approval, "interrupt", fail_interrupt)
+    middleware = create_tool_approval_middleware(
+        [SimpleNamespace(name="protected_tool", metadata={"required_skills": ["data-analyzing"]})]
+    )
+    state = {
+        "messages": [_ai_message([{"id": "c1", "type": "tool_call", "name": "protected_tool", "args": {}}])],
+        "loaded_skills": [],
+    }
+
+    assert await middleware.aafter_model(state, None) == {"approval_decisions": {}}
+
+    state["loaded_skills"] = ["data-analyzing"]
+    assert [call["tool_name"] for call in middleware._pending_calls(state)] == ["protected_tool"]
+
+
+def test_direct_mcp_entity_call_skips_approval_when_load_gate_active():
+    middleware = create_tool_approval_middleware(
+        [
+            SimpleNamespace(name="mcp_tool_load", metadata={}),
+            SimpleNamespace(name="mcp_tool_call", metadata={}),
+            SimpleNamespace(name="mcp_srv_search", metadata={"origin": "mcp", "approval": "ask"}),
+        ]
+    )
+
+    assert middleware._pending_call({"id": "c1", "name": "mcp_srv_search", "args": {}}, 0, set()) is None
+
+    proxy = middleware._pending_call(
+        {"id": "c2", "name": "mcp_tool_call", "args": {"name": "mcp_srv_search"}},
+        1,
+        set(),
+    )
+    assert proxy is not None
+    assert proxy["tool_name"] == "mcp_srv_search"
 
 
 @pytest.mark.asyncio

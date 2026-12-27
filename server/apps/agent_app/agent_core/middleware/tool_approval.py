@@ -39,9 +39,12 @@ from ..approval_policy import resolve_approval_policies
 from ..contracts.mcp_tools import (
     MCP_RESERVED_TOOL_NAMES,
     MCP_TOOL_CALL_TOOL_NAME,
+    MCP_TOOL_LOAD_TOOL_NAME,
     is_mcp_entity_tool,
     mcp_entity_tool_names,
 )
+from ..tools.registry import TOOL_REQUIRED_SKILLS
+from .skill_prerequisite import loaded_skill_names, merged_tool_required_skills
 
 logger = get_logger(__name__)
 
@@ -60,7 +63,11 @@ _ARGS_PREVIEW_MAX_CHARS = 500
 
 
 class ToolApprovalMiddleware(AgentMiddleware):
-    """工具审批：``after_model`` 批量中断 + ``wrap_tool_call`` 按决策放行/拒绝。"""
+    """工具审批：``after_model`` 批量中断 + ``wrap_tool_call`` 按决策放行/拒绝。
+
+    ``after_model`` 阶段会预先排除将被 Skill/MCP 前置门禁直接拒绝的调用，
+    避免先弹审批卡再由 ``wrap_tool_call`` 拒绝。
+    """
 
     def __init__(
         self,
@@ -69,6 +76,8 @@ class ToolApprovalMiddleware(AgentMiddleware):
         *,
         approval_policies: Mapping[str, str] | None = None,
         mcp_entity_names: Iterable[str] | None = None,
+        required_skills: Mapping[str, Iterable[str]] | None = None,
+        mcp_direct_calls_gated: bool = False,
     ) -> None:
         super().__init__()
         # 工具名 → 用户可见名（MCP 的 display_name；内置工具用原始名）
@@ -77,9 +86,17 @@ class ToolApprovalMiddleware(AgentMiddleware):
         self._run_id = str(run_id or "")
         # 统一审批策略映射：中间件不再区分系统工具/MCP 工具。
         self._approval_policies = dict(approval_policies or {})
+        if self._tool_labels and mcp_entity_names is None:
+            raise ValueError("提供 tool_labels 时必须同时提供 mcp_entity_names")
         # 装配期冻结的 MCP 实体名；None 表示装配工具集不可用，
         # 代理调用按未知目标保守走审批，不能静默放行。
         self._mcp_entity_names = frozenset(mcp_entity_names) if mcp_entity_names is not None else None
+        self._required_skills = {
+            str(tool_name): tuple(str(skill).strip() for skill in skills if str(skill or "").strip())
+            for tool_name, skills in (required_skills or {}).items()
+            if skills
+        }
+        self._mcp_direct_calls_gated = bool(mcp_direct_calls_gated)
 
     def _decision(self, tool_name: str) -> str:
         """查统一策略：allow / ask / deny；未知按 ask fail-closed。"""
@@ -136,15 +153,22 @@ class ToolApprovalMiddleware(AgentMiddleware):
         if latest_ai is None:
             return []
         decided = _string_set(state, "approval_decisions")
+        loaded_skills = loaded_skill_names(state)
         calls: list[dict[str, Any]] = []
         for index, tool_call in enumerate(latest_ai.tool_calls or []):
             call = self._pending_call(tool_call, index, decided)
-            if call is not None:
-                calls.append(call)
+            if call is None:
+                continue
+            required = self._required_skills.get(str(call["tool_name"]))
+            if required and any(skill not in loaded_skills for skill in required):
+                continue
+            calls.append(call)
         return calls
 
     def _pending_call(self, tool_call: Any, index: int, decided: set[str]) -> dict[str, Any] | None:
         tool_name = str(tool_call.get("name") or "")
+        if self._mcp_direct_calls_gated and self._mcp_entity_names and tool_name in self._mcp_entity_names:
+            return None
         if tool_name == MCP_TOOL_CALL_TOOL_NAME and not _has_proxy_target(tool_call, self._mcp_entity_names):
             return None
         target_name, effective_call = _approval_target(tool_name, tool_call, self._mcp_entity_names)
@@ -512,9 +536,13 @@ def create_tool_approval_middleware(
         labels[name] = display or name
     policies = dict(approval_policies) if approval_policies is not None else resolve_approval_policies(tools or [])
     mcp_entity_names = mcp_entity_tool_names(tools) if tools is not None else None
+    required_skills = merged_tool_required_skills(tools or [], TOOL_REQUIRED_SKILLS)
+    mcp_direct_calls_gated = MCP_TOOL_LOAD_TOOL_NAME in labels and MCP_TOOL_CALL_TOOL_NAME in labels
     return ToolApprovalMiddleware(
         labels,
         run_id=run_id,
         approval_policies=policies,
         mcp_entity_names=mcp_entity_names,
+        required_skills=required_skills,
+        mcp_direct_calls_gated=mcp_direct_calls_gated,
     )

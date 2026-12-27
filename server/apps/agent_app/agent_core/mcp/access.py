@@ -26,8 +26,5 @@ class MCPAccessView:
     def visible_tools(self, tools: Iterable[Any]) -> list[Any]:
         return [tool for tool in tools if _tool_name(tool) not in self.entity_names]
 
-    def is_entity_name(self, name: str) -> bool:
-        return name in self.entity_names
-
 
 __all__ = ["MCPAccessView", "is_mcp_entity_tool"]

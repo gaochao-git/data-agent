@@ -842,15 +842,16 @@ class _SubagentStreamState:
 
 
 def _subagent_usage_snapshot(usage_meta: dict[str, int], context_messages: list) -> dict[str, int]:
-    """按静态口径 + 完整模型上下文估算当前子图上下文用量快照。
+    """按静态口径 + state_messages 估算当前子图上下文用量快照。
 
     两个百分比口径明确分工：
     - ``percent``：占**模型上下文窗口**比例，与主对话「上下文 N%」同口径，可直接对比；
     - ``budget_percent``：占**压缩触发阈值**（窗口 × 压缩触发比例）比例，
       前端用它展示与主图一致的压缩水位。
     """
-    # 上下文占用以完整模型上下文（含追问 seed 历史与压缩后保留消息）为准；
+    # 上下文占用以 state_messages（含追问 seed 历史与压缩后保留消息）为准；
     # collected 只记本轮新增，不能用于上下文用量，更不能把历史排除在窗口占比外。
+    # 请求期注入的压缩摘要/图片不在 state_messages 中，本函数不包含这部分口径。
     used = usage_meta["static_tokens"] + count_messages_tokens(context_messages)
     threshold_tokens = max(usage_meta["threshold_tokens"], 1)
     context_window = max(int(usage_meta.get("context_window") or threshold_tokens), 1)
