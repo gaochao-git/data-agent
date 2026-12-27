@@ -690,6 +690,14 @@ def test_create_default_agent_rejects_mcp_tool_without_origin(monkeypatch, tmp_p
         )
 
 
+def test_validate_mcp_tool_origins_requires_explicit_marker():
+    with pytest.raises(RuntimeError, match="缺少 origin=mcp"):
+        data_agent._validate_mcp_tool_origins([SimpleNamespace(name="mcp_x", metadata={})])
+
+    data_agent._validate_mcp_tool_origins([SimpleNamespace(name="mcp_x", metadata={"origin": "mcp"})])
+    data_agent._validate_mcp_tool_origins([])
+
+
 def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_path):
     from apps.agent_app.agent_core.data_agent import AgentRunControls
 
