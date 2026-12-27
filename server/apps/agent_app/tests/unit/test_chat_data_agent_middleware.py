@@ -1139,7 +1139,6 @@ def test_tool_error_middleware_and_chat_data_agent_create_agent(monkeypatch):
         "calculator_tool",
         "ask_user_question",
         "officecli_run",
-        "bash_run_in_sandbox",
     ]
     assert len(captured["middleware"]) == 13
     assert captured["middleware"][0].name == "ProjectPermissionMiddleware"

@@ -27,7 +27,7 @@ from apps.agent_app.agent_service.workspace.conversation_workspace import (  # n
     ConversationWorkspaceRuntime,
 )
 
-# 与 TOOL_BUILD_GROUPS 声明一一对应（bash_run_in_sandbox 注册表常开，执行由环境变量与后端控制）
+# 与 TOOL_BUILD_GROUPS 声明一一对应（bash_run_in_sandbox 仅 sandbox + 开关开启时动态装配）
 EXPECTED_TOOLS = [
     "file_read",
     "file_edit",
@@ -48,20 +48,19 @@ EXPECTED_TOOLS = [
     "calculator_tool",
     "ask_user_question",
     "officecli_run",
-    "bash_run_in_sandbox",
 ]
 
 
-def _runtime(tmp_path):
+def _runtime(tmp_path, *, backend="local"):
     return ConversationWorkspaceRuntime(
         workspace_root=str(tmp_path),
         user_id="u1",
-        backend="local",
-    ), AgentRuntimeOptions(workspace_backend="local")
+        backend=backend,
+    ), AgentRuntimeOptions(workspace_backend=backend)
 
 
-def _tool_names(tmp_path, *, run_controls=None):
-    runtime, options = _runtime(tmp_path)
+def _tool_names(tmp_path, *, run_controls=None, backend="local"):
+    runtime, options = _runtime(tmp_path, backend=backend)
     return [
         tool.name
         for tool in assemble_tools(
@@ -78,11 +77,24 @@ def test_assembled_tools_match_registry_order(tmp_path):
     assert _tool_names(tmp_path) == EXPECTED_TOOLS
 
 
-def test_bash_run_in_sandbox_is_registered_and_guarded_at_runtime(tmp_path):
+def test_bash_run_in_sandbox_visibility_follows_env_and_backend(tmp_path, monkeypatch):
+    """bash_run_in_sandbox 静态声明存在，但只在实际支持（sandbox + 总闸开启）时进入模型工具面。"""
+    from apps.agent_app.agent_core.tools import bash_run as bash_run_module
     from apps.agent_app.agent_core.tools.registry import TOOL_DEFINITIONS
 
     assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is True
-    assert "bash_run_in_sandbox" in _tool_names(tmp_path)
+
+    # local 后端即使总闸开启也不可见
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    assert "bash_run_in_sandbox" not in _tool_names(tmp_path, backend="local")
+
+    # sandbox 后端但总闸关闭也不可见
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", False)
+    assert "bash_run_in_sandbox" not in _tool_names(tmp_path, backend="sandbox")
+
+    # sandbox + 总闸开启才可见
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    assert "bash_run_in_sandbox" in _tool_names(tmp_path, backend="sandbox")
 
 
 def test_subagent_tool_selection_is_explicit_and_registered():
@@ -205,6 +217,7 @@ def test_tool_declarations_are_per_tool_and_complete():
     expected |= set(MIDDLEWARE_INJECTED_APPROVAL_TOOLS)
     assert set(TOOL_DEFINITIONS) == expected
     assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is True
+    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].availability is not None
     assert {"allow", "ask", "deny"} >= {declaration.approval for declaration in TOOL_DEFINITIONS.values()}
     assert {"low", "medium", "high"} >= {declaration.risk for declaration in TOOL_DEFINITIONS.values()}
     assert not any(hasattr(spec, "risk_overrides") for spec in TOOL_BUILD_GROUPS)
@@ -221,7 +234,7 @@ def test_tool_declarations_are_per_tool_and_complete():
 def test_port_declared_tools_join_registry(monkeypatch):
     """业务端口声明的工具必须进入注册表与工具目录。
 
-    漏声明不会报错，只会在装配时被 ``tool_enabled`` 过滤掉——工具从模型工具面
+    未声明或 ``enabled=False`` 的工具会在装配时被 ``tool_available`` 过滤掉——工具从模型工具面
     静默消失，所以这里正反两面都钉住：声明的进得来、``enabled=False`` 的不出现。
     """
     import importlib

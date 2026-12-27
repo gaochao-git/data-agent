@@ -32,7 +32,7 @@ from utils.builtin_skills import OFFICE_SKILL
 
 from ..contracts.project_capability import build_project_tools, project_tool_specs
 from .ask_user_question import ask_user_question_tool
-from .bash_run import create_bash_run_tool
+from .bash_run import bash_run_available, create_bash_run_tool
 from .calculator import calculator_tool
 from .current_time import get_current_time_tool
 from .data2image import create_data2image_tool
@@ -153,7 +153,7 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
     ToolBuildGroup(
         provides=("bash_run_in_sandbox",),
         build=lambda ctx: [create_bash_run_tool(ctx.workspace_runtime)],
-        note="沙箱执行工具（注册表常开）；执行由 CHAT_DATA_BASH_ENABLE（默认禁用）与 sandbox 后端控制",
+        note="沙箱执行工具；仅 sandbox 后端且开启 CHAT_DATA_BASH_ENABLE 时装配，否则从模型工具面隐藏",
     ),
 )
 
@@ -177,8 +177,14 @@ class ToolDefinition:
     display_name: str = ""
     required_skills: tuple[str, ...] = ()
     requires_user_interaction: bool = False
-    # 唯一启停开关：False 时装配阶段不构建该工具，不再依赖环境变量。
+    # 静态启停开关：False 时装配阶段不构建该工具，不再依赖环境变量。
     enabled: bool = True
+    # 动态可用性判断（按当前运行上下文，如环境变量/会话后端）；返回 False 时不进入模型工具面。
+    availability: Callable[[ToolBuildContext], bool] | None = None
+
+
+def _bash_run_availability(context: ToolBuildContext) -> bool:
+    return bash_run_available(context.workspace_runtime)
 
 
 # 每个工具一条声明：构建可以按 ToolBuildGroup 分组，策略必须逐工具独立。
@@ -221,6 +227,7 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         risk="high",
         display_name="沙箱脚本",
         enabled=True,
+        availability=_bash_run_availability,
     ),
     "write_todos": ToolDefinition(approval="allow", risk="low", display_name="更新任务计划"),
     "subagent": ToolDefinition(approval="allow", risk="low", display_name="子智能体"),
@@ -284,9 +291,17 @@ def tool_display_names() -> dict[str, str]:
 
 
 def tool_enabled(tool_name: str) -> bool:
-    """工具是否启用；未知工具按 False 处理（不构建）。"""
+    """工具静态是否启用；未知工具按 False 处理（不构建）。"""
     declaration = tool_declaration(tool_name)
     return bool(declaration.enabled) if declaration else False
+
+
+def tool_available(tool_name: str, context: ToolBuildContext) -> bool:
+    """工具在当前装配上下文是否可用（静态 enabled 且动态 availability 通过）。"""
+    declaration = tool_declaration(tool_name)
+    if declaration is None or not declaration.enabled:
+        return False
+    return declaration.availability is None or bool(declaration.availability(context))
 
 
 def tool_requires_user_interaction(tool_name: str) -> bool:
@@ -343,6 +358,7 @@ __all__ = [
     "SYSTEM_TOOL_APPROVALS",
     "TOOL_RISK",
     "tool_display_names",
+    "tool_available",
     "tool_enabled",
     "tool_requires_user_interaction",
     "tool_risk",

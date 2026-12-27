@@ -15,13 +15,24 @@ MAX_TIMEOUT_SECONDS = 120
 
 # ============================================================================
 # Bash 执行总闸（由环境变量 CHAT_DATA_BASH_ENABLE 控制，默认 false 禁用）。
-# 产品决定生产环境不开放 bash：工具在注册表常开（enabled=true），但总闸关闭时
-# bash_run_in_sandbox 执行直接拒绝，命令不会触达运行时。模型能看到工具，拿到明确的
-# 「已禁用」结论并转告用户，而不是工具凭空消失导致的静默失败。
+# 产品决定生产环境不开放 bash：只有总闸开启且当前会话为 sandbox 后端时才支持。
+# 装配阶段会据此把 bash_run_in_sandbox 从模型工具面隐藏（不支持就看不到）；执行入口
+# 仍保留同口径硬闸，防止直接构造或历史消息绕过装配过滤。
 # 恢复执行须显式配置 CHAT_DATA_BASH_ENABLE=true 并仅使用 sandbox 后端；
 # 非法取值由 read_bool_env 启动即报错。
 # ============================================================================
 BASH_RUN_ENABLED = read_bool_env("CHAT_DATA_BASH_ENABLE", False)
+
+
+def _is_sandbox_backend(workspace_runtime: object | None) -> bool:
+    backend_name = str(getattr(workspace_runtime, "backend_name", "") or "").strip().lower()
+    return backend_name == "sandbox"
+
+
+def bash_run_available(workspace_runtime: object | None) -> bool:
+    """当前环境与会话后端是否支持 bash_run_in_sandbox（装配期动态隐藏与执行入口共用口径）。"""
+    return bool(BASH_RUN_ENABLED and _is_sandbox_backend(workspace_runtime))
+
 
 BASH_RUN_DISABLED_MESSAGE = (
     "bash 执行功能已在服务端禁用，本次未执行任何命令。"
@@ -88,7 +99,7 @@ async def run_bash_command(
     # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，命令字符串校验可被脚本、相对路径、
     # 解释执行等方式绕过，无法真正限制读写范围。因此仅 sandbox 后端允许执行：项目、技能、
     # uploads、.system 均为只读 bind mount，写入由内核拒绝。
-    if str(getattr(workspace_runtime, "backend_name", "") or "").strip().lower() != "sandbox":
+    if not _is_sandbox_backend(workspace_runtime):
         return _disabled_payload(
             command,
             message=BASH_RUN_SANDBOX_ONLY_MESSAGE,

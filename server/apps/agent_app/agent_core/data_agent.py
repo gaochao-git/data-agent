@@ -50,8 +50,8 @@ from .tools.catalog import build_tool_catalog
 from .tools.registry import (
     TOOL_BUILD_GROUPS,
     ToolBuildContext,
+    tool_available,
     tool_declaration,
-    tool_enabled,
     tool_requires_user_interaction,
 )
 from .workspace.runtime import ConversationWorkspaceRuntime, ensure_conversation_workspace
@@ -240,23 +240,22 @@ def assemble_tools(
 
 
 def _build_enabled_tools(context: ToolBuildContext, *, skip_user_interaction: bool) -> list:
-    """按构建组装配并按单工具定义过滤；禁用/交互工具不会进入模型工具面。"""
+    """按构建组装配并按单工具定义过滤；禁用/当前不可用/交互工具不会进入模型工具面。"""
     tools: list = []
     for tool_spec in TOOL_BUILD_GROUPS:
-        # 静态 provides 全禁用才整组跳过；provides_from_port 的槽位名在运行期才确定，
-        # 组级不预判，交给下方逐工具 tool_enabled 过滤。
-        if tool_spec.provides and all(not tool_enabled(name) for name in tool_spec.provides):
+        # 当前上下文下整组都不可用才跳过；provides_from_port 的槽位名在运行期才确定，
+        # 组级不预判，交给下方逐工具 tool_available 过滤。
+        if tool_spec.provides and all(not tool_available(name, context) for name in tool_spec.provides):
             continue
         for tool in tool_spec.build(context):
             name = str(getattr(tool, "name", "") or "")
             if skip_user_interaction and tool_requires_user_interaction(name):
                 continue
-            declaration = tool_declaration(name)
-            if declaration is None:
+            if tool_declaration(name) is None:
                 # 构建了但注册表没有它（典型：项目端口漏写 tool_specs）→ 静默消失，必须留痕。
                 logger.warning("工具已构建但未在注册表声明，跳过装配: %s", name)
                 continue
-            if not declaration.enabled:
+            if not tool_available(name, context):
                 continue
             tools.append(tool)
     return tools

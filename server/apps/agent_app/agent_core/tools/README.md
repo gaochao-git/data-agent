@@ -11,7 +11,7 @@
 | `file_image_read` | `file_image_read.py` | 图片读入视觉上下文（下一轮注入） |
 | `data2image` | `data2image.py` | 系统查询结果转 PNG；只读 result_path，不接受模型生成数据；X 轴仅时间、单图最多 5 条，不满足报错并要求调整 SQL |
 | `file_parse` | `file_parse.py` | 上传文件解析为 Markdown 写入工作区 |
-| `bash_run_in_sandbox` | `bash_run.py` | 受限命令执行（一次性沙箱）；**注册表常开；仅 sandbox 后端 + `CHAT_DATA_BASH_ENABLE=true`（默认 false 禁用）才执行，local/未知后端硬拒绝** |
+| `bash_run_in_sandbox` | `bash_run.py` | 受限命令执行（一次性沙箱）；**仅 sandbox 后端 + `CHAT_DATA_BASH_ENABLE=true`（默认 false 禁用）时装配进模型工具面，否则隐藏；执行入口同样硬拒绝 local/未知后端** |
 | `officecli_run` | `officecli_run.py` | OfficeCLI 文档解析/编辑（argv 直 execve，非通用执行器） |
 | `present_artifacts` | `present_artifacts.py` | 展示 outputs 最终产物 |
 | `semantic_query_tool` | 业务端口（`chat_data_app/services/project_capabilities/`） | 项目已绑定数据源组时装配：`list_execution_targets` / `validate_dsl` / `execute_query` / `validate_dashboard`；未绑定或未装配实现时不出现 |
@@ -36,7 +36,8 @@
 
 - `ToolBuildGroup`（`TOOL_BUILD_GROUPS`）只描述构建组：哪些工具共享一次构建、如何构建；
 - `ToolDefinition`（`TOOL_DEFINITIONS`）逐工具声明审批、风险、展示名、技能前置、
-  交互需求和启停，构建组不再携带 `approval` / `risk` / `risk_overrides`；
+  交互需求、静态启停 `enabled` 和按装配上下文动态判断的 `availability`，构建组不再携带
+  `approval` / `risk` / `risk_overrides`；两者任一不满足时工具不进入模型工具面；
 - 项目专属工具（`provides_from_port=True` 的槽位）不在内核写死工具名：业务端口经
   `ProjectToolPort.tool_specs()` 声明 `name` / `approval` / `risk` / `display_name` /
   `enabled` / `requires_user_interaction`，注册表的 `tool_declaration` /
