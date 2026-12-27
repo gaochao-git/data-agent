@@ -21,6 +21,17 @@ from .. import BINARY_RESPONSES, JSON_API_RESPONSES
 router = APIRouter(tags=["ChatData 技能"], responses=JSON_API_RESPONSES)
 
 
+async def _resolve_runtime_skill_scope(project_id: str, *, user_name: str) -> tuple[tuple[str, ...], dict[str, str]]:
+    """运行期技能列表的项目插件边界与专属技能绑定。"""
+    runtime_project_id = str(project_id or "").strip()
+    if not runtime_project_id:
+        return (), {}
+    project_context = await project_service.get_runtime_context(runtime_project_id, user_name=user_name)
+    if project_context is None:
+        return (), {}
+    return project_context.plugin_names, dict(project_context.bindings)
+
+
 @router.get("/skills")
 async def list_skills(
     request: Request,
@@ -40,16 +51,11 @@ async def list_skills(
         plugin_names: tuple[str, ...] | None = None
         project_bindings: dict[str, str] = {}
         if normalized_scope == "runtime":
-            runtime_project_id = str(project_id or "").strip()
-            project_context = (
-                await project_service.get_runtime_context(runtime_project_id, user_name=user_name)
-                if runtime_project_id
-                else None
+            # 运行期菜单与 Agent 技能快照使用同一项目插件边界与专属技能绑定。
+            plugin_names, project_bindings = await _resolve_runtime_skill_scope(
+                str(project_id or "").strip(),
+                user_name=user_name,
             )
-            # 运行期菜单必须与 Agent 技能快照使用同一项目插件边界。
-            plugin_names = project_context.plugin_names if project_context is not None else ()
-            # 项目专属技能同样按项目绑定决定，与工具装配同源。
-            project_bindings = dict(project_context.bindings) if project_context is not None else {}
         skills = await skill_service.list_skills_async(
             search=search,
             category=category,

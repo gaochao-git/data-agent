@@ -18,6 +18,7 @@ from apps.agent_app.agent_core.middleware.subagent_assembly import (
 
 _MANDATORY_NAMES = [
     "ProjectPermissionMiddleware",
+    "ImageInjectionMiddleware",
     "ContextCompressionMiddleware",
     "ContextUsageMiddleware",
     "SkillPrerequisiteMiddleware",
@@ -53,6 +54,7 @@ def _assemble(
         [],
         context_compression_middleware=SimpleNamespace(name="ContextCompressionMiddleware"),
         context_usage_middleware=SimpleNamespace(name="ContextUsageMiddleware"),
+        image_injection_middleware=SimpleNamespace(name="ImageInjectionMiddleware"),
         control_middleware=slots["SubagentControlMiddleware"],
         approval_middleware=slots["ToolApprovalMiddleware"],
         execution_fence_middleware=slots["ToolExecutionFenceMiddleware"],
@@ -107,6 +109,13 @@ def test_mcp_load_precedes_tool_approval():
     middleware = _assemble(approval=True, mcp_load=True)
     names = [getattr(item, "name", "") for item in middleware]
     assert names.index("MCPToolLoadMiddleware") < names.index("ToolApprovalMiddleware")
+
+
+def test_image_injection_is_outside_context_budget_middlewares():
+    middleware = _assemble()
+    names = [getattr(item, "name", "") for item in middleware]
+    assert names.index("ImageInjectionMiddleware") < names.index("ContextCompressionMiddleware")
+    assert names.index("ImageInjectionMiddleware") < names.index("ContextUsageMiddleware")
 
 
 def test_shared_assembler_rejects_unregistered_or_missing_slots():

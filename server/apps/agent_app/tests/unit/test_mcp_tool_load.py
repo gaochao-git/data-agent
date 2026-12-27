@@ -131,6 +131,21 @@ def test_model_visible_tools_hides_entity_tools_but_keeps_gateways():
     ]
 
 
+def test_middleware_warns_when_load_active_without_allowed_names(monkeypatch):
+    from apps.agent_app.agent_core.middleware import mcp_tool_load as load_module
+
+    logged: list[str] = []
+    monkeypatch.setattr(
+        load_module.logger,
+        "warning",
+        lambda message, *args, **kwargs: logged.append(message % args if args else message),
+    )
+
+    _middleware(load_active=True, allowed_names=())
+
+    assert logged and "allowed_names" in logged[0]
+
+
 # ---- wrap_tool_call / awrap_tool_call：加载捕获与非加载直通 ----
 
 
@@ -288,10 +303,11 @@ def test_capture_load_merges_query_fallback_into_wrapped_command():
 def test_capture_load_does_not_fallback_for_valid_zero_result_or_error():
     query = {"name": MCP_TOOL_LOAD_TOOL_NAME, "args": {"query": "mcp_missing"}}
     valid_zero = _load_tool_message(json.dumps({"count": 0, "missing": ["mcp_missing"], "guidance": "none"}))
-    assert _middleware().wrap_tool_call(_FakeRequest(tool_call=query), lambda _req: valid_zero) is valid_zero
+    middleware = _middleware(allowed_names={"mcp_missing"})
+    assert middleware.wrap_tool_call(_FakeRequest(tool_call=query), lambda _req: valid_zero) is valid_zero
 
-    failed = _load_tool_message("tool failed", status="error")
-    assert _middleware().wrap_tool_call(_FakeRequest(tool_call=query), lambda _req: failed) is failed
+    failed = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/failed-load.txt", status="error")
+    assert middleware.wrap_tool_call(_FakeRequest(tool_call=query), lambda _req: failed) is failed
 
 
 def test_load_result_parser_handles_command_without_message_and_plain_result():

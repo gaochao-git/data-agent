@@ -1634,6 +1634,31 @@ def test_history_serialization_drops_incomplete_tool_call_group():
     assert [message.type for message in restored] == ["human"]
 
 
+def test_history_roundtrip_keeps_loaded_state_after_message_truncation(monkeypatch):
+    monkeypatch.setattr(subagent_history_module, "SUBAGENT_HISTORY_TOTAL_MAX_CHARS", 40)
+    history = subagent_history_module.SubagentHistory(
+        [
+            HumanMessage(content="很早的任务书"),
+            AIMessage(content="x" * 100),
+            HumanMessage(content="最近的追问"),
+        ],
+        loaded_state={
+            "loaded_tool_names": ["mcp_crm_lookup"],
+            "loaded_skills": ["data-analyzing"],
+        },
+    )
+
+    payloads = subagents_module.serialize_subagent_messages(history, loaded_state=history.loaded_state)
+    restored = subagents_module.deserialize_subagent_messages(payloads)
+
+    assert payloads[0] == {"type": "human", "content": subagent_history_module.SUBAGENT_HISTORY_TRUNCATED_NOTE}
+    assert len(restored) < len(history)
+    assert restored.loaded_state == {
+        "loaded_tool_names": ["mcp_crm_lookup"],
+        "loaded_skills": ["data-analyzing"],
+    }
+
+
 def test_history_trimming_drops_orphans_and_notes_truncation(monkeypatch):
     monkeypatch.setattr(subagent_history_module, "SUBAGENT_HISTORY_TOTAL_MAX_CHARS", 60)
     messages = [

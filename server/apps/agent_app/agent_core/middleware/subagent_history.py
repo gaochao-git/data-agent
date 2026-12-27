@@ -11,17 +11,41 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from xml.etree import ElementTree
 
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
+from utils.tool_call_args import iter_tool_calls
+
+from ..agent_state import merge_loaded_skill_names, merge_loaded_tool_names
 from ..contracts.subagent_task import SubagentTaskView
+from ..tools.skill import SKILL_TOOL_NAME
+from .mcp_tool_load import MCPToolLoadMiddleware, mcp_entity_tool_names
 from .message_integrity import repair_tool_call_messages
+
+if TYPE_CHECKING:
+    from .subagents import SubagentSpec
 
 SUBAGENT_HISTORY_MESSAGE_MAX_CHARS = 100_000
 SUBAGENT_HISTORY_TOTAL_MAX_CHARS = 2_000_000
 SUBAGENT_HISTORY_TRUNCATED_NOTE = "…[更早的会话历史因长度限制已省略]"
+SUBAGENT_LOADED_STATE_TYPE = "subagent_loaded_state"
+_LOADED_STATE_FIELDS = ("loaded_tool_names", "loaded_skills")
+
+
+class SubagentHistory(list[Any]):
+    """子会话消息历史，附带独立于消息的加载态元数据。"""
+
+    def __init__(
+        self,
+        messages: Sequence[Any] = (),
+        *,
+        loaded_state: dict[str, list[str]] | None = None,
+    ) -> None:
+        super().__init__(messages)
+        self.loaded_state = loaded_state or {}
 
 
 def _plain_text(content: Any) -> str:
@@ -86,7 +110,25 @@ def _message_payload(message: Any) -> dict[str, Any] | None:
     }
 
 
-def serialize_subagent_messages(messages: list[Any]) -> list[dict[str, Any]]:
+def _normalize_loaded_state(values: Any) -> dict[str, list[str]]:
+    if not isinstance(values, dict):
+        return {}
+    state: dict[str, list[str]] = {}
+    for key in _LOADED_STATE_FIELDS:
+        names = values.get(key)
+        if not isinstance(names, list):
+            continue
+        normalized = [str(name).strip() for name in names if str(name).strip()]
+        if normalized:
+            state[key] = normalized
+    return state
+
+
+def serialize_subagent_messages(
+    messages: list[Any],
+    *,
+    loaded_state: dict[str, list[str]] | None = None,
+) -> list[dict[str, Any]]:
     """把最终状态消息序列化成会话快照；从旧到新丢弃直到总长度受控。
 
     超时/取消可能停在工具调用中途，快照末尾会留下没有 ToolMessage 的
@@ -106,7 +148,17 @@ def serialize_subagent_messages(messages: list[Any]) -> list[dict[str, Any]]:
         payloads.pop(0)
     if dropped:
         payloads.insert(0, {"type": "human", "content": SUBAGENT_HISTORY_TRUNCATED_NOTE})
+    normalized_state = _normalize_loaded_state(loaded_state)
+    if normalized_state:
+        payloads.append({"type": SUBAGENT_LOADED_STATE_TYPE, **normalized_state})
     return payloads
+
+
+def snapshot_loaded_state(captured: Any, history: Any) -> dict[str, list[str]] | None:
+    """收口快照优先用 values 流捕获的最终加载态；无捕获时回退历史附带态。"""
+    if isinstance(captured, dict) and captured.get("loaded_state"):
+        return captured["loaded_state"]
+    return getattr(history, "loaded_state", None)
 
 
 def _deserialize_message(item: dict[str, Any]) -> Any:
@@ -133,16 +185,105 @@ def _deserialize_message(item: dict[str, Any]) -> Any:
     return None
 
 
-def deserialize_subagent_messages(payloads: Sequence[dict[str, Any]]) -> list[Any]:
-    """把会话快照还原成 LangChain 消息；损坏条目跳过，保证续聊可降级。"""
+def deserialize_subagent_messages(payloads: Sequence[dict[str, Any]]) -> SubagentHistory:
+    """把会话快照还原成 LangChain 消息与独立加载态；损坏条目跳过。"""
     messages: list[Any] = []
+    loaded_state: dict[str, list[str]] = {}
     for item in payloads:
         if not isinstance(item, dict):
+            continue
+        if item.get("type") == SUBAGENT_LOADED_STATE_TYPE:
+            loaded_state = _normalize_loaded_state(item)
             continue
         message = _deserialize_message(item)
         if message is not None:
             messages.append(message)
-    return messages
+    return SubagentHistory(messages, loaded_state=loaded_state)
+
+
+def _tool_call_argument(tool_call: dict[str, Any], tool_name: str, argument: str) -> tuple[str, str] | None:
+    if str(tool_call.get("name") or "") != tool_name:
+        return None
+    args = tool_call.get("args")
+    if not isinstance(args, dict):
+        return None
+    call_id = str(tool_call.get("id") or "").strip()
+    value = str(args.get(argument) or "").strip()
+    return (call_id, value) if call_id and value else None
+
+
+def _tool_call_argument_by_id(messages: Sequence[Any], tool_name: str, argument: str) -> dict[str, str]:
+    args_by_id: dict[str, str] = {}
+    for tool_call in iter_tool_calls(messages):
+        parsed = _tool_call_argument(tool_call, tool_name, argument)
+        if parsed is not None:
+            call_id, value = parsed
+            args_by_id[call_id] = value
+    return args_by_id
+
+
+def _allowed_skill_names_from_xml(available_skills_xml: str) -> set[str]:
+    xml = str(available_skills_xml or "").strip()
+    if not xml:
+        return set()
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError:
+        return set()
+    names: set[str] = set()
+    for skill_node in root.iter("skill"):
+        name = (skill_node.findtext("name") or skill_node.get("name") or "").strip()
+        if name:
+            names.add(name)
+    return names
+
+
+def _loaded_skill_names_from_history(
+    messages: Sequence[Any],
+    allowed_skill_names: set[str],
+) -> list[str]:
+    names_by_call_id = _tool_call_argument_by_id(messages, SKILL_TOOL_NAME, "name")
+    loaded: list[str] = []
+    for message in messages:
+        if not isinstance(message, ToolMessage) or message.status == "error":
+            continue
+        if str(getattr(message, "name", "") or "") != SKILL_TOOL_NAME:
+            continue
+        skill_name = names_by_call_id.get(str(message.tool_call_id or ""))
+        if skill_name and skill_name in allowed_skill_names:
+            loaded = merge_loaded_skill_names(loaded, [skill_name])
+    return loaded
+
+
+def restored_subagent_loaded_state(
+    messages: Sequence[Any],
+    spec: SubagentSpec,
+    persisted_state: dict[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    """合并独立加载态与历史成功记录，并按当前允许集过滤。"""
+    persisted = _normalize_loaded_state(persisted_state)
+    allowed_skills = _allowed_skill_names_from_xml(str(getattr(spec, "available_skills_xml", "") or ""))
+    allowed_tools = (
+        mcp_entity_tool_names(list(getattr(spec, "tools", None) or []))
+        if bool(getattr(spec, "mcp_load_active", False))
+        else frozenset()
+    )
+    loaded_tools: list[str] = []
+    if allowed_tools:
+        middleware = MCPToolLoadMiddleware(load_active=True, allowed_names=allowed_tools)
+        loaded_tools = middleware.loaded_tool_names_from_history(messages)
+    loaded_tools = merge_loaded_tool_names(
+        [name for name in persisted.get("loaded_tool_names", []) if name in allowed_tools],
+        loaded_tools,
+    )
+    loaded_skills = merge_loaded_skill_names(
+        [name for name in persisted.get("loaded_skills", []) if name in allowed_skills],
+        _loaded_skill_names_from_history(messages, allowed_skills),
+    )
+    return {
+        "loaded_tool_names": loaded_tools,
+        "loaded_skills": loaded_skills,
+    }
 
 
 def legacy_session_history(task: SubagentTaskView) -> list[dict[str, Any]]:

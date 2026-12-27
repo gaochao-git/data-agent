@@ -40,6 +40,39 @@ def _iter_exception_tree(error: BaseException) -> Iterator[BaseException]:
             pending.append(current.__context__)
 
 
+def _describe_mcp_error(error: MCPError) -> str:
+    code = getattr(error, "code", None)
+    if code == -32603:
+        return (
+            "MCP server 返回错误（-32603）。请核对插件 plugin.json 的 mcp_servers[].id 是否与 "
+            "server 的 MCP_IDENTITY_AUDIENCE 一致，并确认 server 的 JWT 公钥与当前 ChatData 签发私钥匹配；"
+            "也请确认 server 支持当前 MCP 协议。"
+        )
+    message = str(getattr(error, "message", "") or error)
+    return f"MCP server 返回错误（code={code}）：{message}"
+
+
+def _describe_probe_exception(current: BaseException, host: str) -> str | None:
+    if isinstance(current, ssl.SSLCertVerificationError):
+        return (
+            f"HTTPS 证书校验失败：{host} 的证书不受信任或主机名不匹配。"
+            "请检查服务器证书链（必要时把根 CA 加入信任链）；仅自签调试时可在插件 plugin.json 的 "
+            "mcp_servers[] 条目设置 tls_verify:false。"
+        )
+    if isinstance(current, MCPError):
+        return _describe_mcp_error(current)
+    if isinstance(current, TimeoutError):
+        return f"连接或探测 MCP server 超时（{host}），请检查网络或 server 响应。"
+    response = getattr(current, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and status_code in (401, 403):
+        return (
+            f"MCP server 鉴权失败（HTTP {status_code}）。请核对 plugin.json 的 mcp_servers[].id 与 "
+            "server 的 MCP_IDENTITY_AUDIENCE 是否一致，并确认 JWT 公钥匹配。"
+        )
+    return None
+
+
 def describe_mcp_probe_error(error: BaseException, config: Any = None) -> str:
     """把连接 MCP server 的异常归为可操作的文案（不向用户暴露 traceback 或内部栈）。"""
     chain = list(_iter_exception_tree(error))
@@ -47,31 +80,9 @@ def describe_mcp_probe_error(error: BaseException, config: Any = None) -> str:
     host = urlsplit(url).hostname or "目标主机"
 
     for current in chain:
-        if isinstance(current, ssl.SSLCertVerificationError):
-            return (
-                f"HTTPS 证书校验失败：{host} 的证书不受信任或主机名不匹配。"
-                "请检查服务器证书链（必要时把根 CA 加入信任链）；仅自签调试时可在插件 plugin.json 的 "
-                "mcp_servers[] 条目设置 tls_verify:false。"
-            )
-        if isinstance(current, MCPError):
-            code = getattr(current, "code", None)
-            if code == -32603:
-                return (
-                    "MCP server 返回错误（-32603）。请核对插件 plugin.json 的 mcp_servers[].id 是否与 "
-                    "server 的 MCP_IDENTITY_AUDIENCE 一致，并确认 server 的 JWT 公钥与当前 ChatData 签发私钥匹配；"
-                    "也请确认 server 支持当前 MCP 协议。"
-                )
-            message = str(getattr(current, "message", "") or current)
-            return f"MCP server 返回错误（code={code}）：{message}"
-        if isinstance(current, TimeoutError):
-            return f"连接或探测 MCP server 超时（{host}），请检查网络或 server 响应。"
-        response = getattr(current, "response", None)
-        status_code = getattr(response, "status_code", None)
-        if isinstance(status_code, int) and status_code in (401, 403):
-            return (
-                f"MCP server 鉴权失败（HTTP {status_code}）。请核对 plugin.json 的 mcp_servers[].id 与 "
-                "server 的 MCP_IDENTITY_AUDIENCE 是否一致，并确认 JWT 公钥匹配。"
-            )
+        description = _describe_probe_exception(current, host)
+        if description:
+            return description
 
     if any(isinstance(current, OSError) for current in chain):
         return (

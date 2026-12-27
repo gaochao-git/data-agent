@@ -2,7 +2,7 @@
 
 与主图共用「规范顺序表 + 槽位」机制，但子图有自己的中间件集合与相对顺序：
 
-- 不挂 Todo / 图片注入 / steering / subagent 等主图专属中间件；
+- 不挂 Todo / steering / subagent 等主图专属中间件；图片注入与主图同源；
 - general 在 MCP 按需加载模式下使用网关工具，需挂 MCP 加载中间件；explore 不挂；
 - 控制与审批只对可中断的后台任务启用；
 - 租约围栏必须最外层：若被 ``ToolErrorMiddleware`` 包住，租约丢失会被转成
@@ -32,6 +32,7 @@ SUBAGENT_MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "SubagentControlMiddleware",  # 插话注入先于压缩，避免补充说明被摘要吞掉
     "ProjectPermissionMiddleware",  # 项目成员与工具策略在每次真实调用前重新校验
     "ToolApprovalMiddleware",  # 先通过权限守卫，再向用户发起审批
+    "ImageInjectionMiddleware",  # 图片注入在压缩/预算外层，注入图片要被正确计费与统计
     "ContextCompressionMiddleware",  # 压缩是 before_model 节点，先于模型调用改写 state
     "ContextUsageMiddleware",  # 用量口径与压缩共用同一请求预算
     "SkillPrerequisiteMiddleware",  # 工具声明 required_skills 时先拦未加载技能
@@ -50,6 +51,7 @@ def assemble_subagent_middleware(
     *,
     context_compression_middleware: Any,
     context_usage_middleware: Any,
+    image_injection_middleware: Any,
     control_middleware: Any | None = None,
     approval_middleware: Any | None = None,
     execution_fence_middleware: Any | None = None,
@@ -62,6 +64,7 @@ def assemble_subagent_middleware(
         "SubagentControlMiddleware": control_middleware,
         "ToolApprovalMiddleware": approval_middleware,
         "ProjectPermissionMiddleware": create_project_permission_middleware(),
+        "ImageInjectionMiddleware": image_injection_middleware,
         "ContextCompressionMiddleware": context_compression_middleware,
         "ContextUsageMiddleware": context_usage_middleware,
         "SkillPrerequisiteMiddleware": SkillPrerequisiteMiddleware(

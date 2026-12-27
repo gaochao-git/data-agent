@@ -12,6 +12,7 @@ JSON 字符串甚至双层编码字符串（``"{\\"a\\": 1}"``）。下游三处
 """
 
 import json
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 
@@ -44,3 +45,11 @@ def coerce_tool_call_args(value: Any, max_unwrap_layers: int = 2) -> dict | None
             continue
         return None
     return None
+
+
+def iter_tool_calls(messages: Iterable[Any]) -> Iterator[dict[str, Any]]:
+    """遍历消息中的结构化 tool_call；非法条目直接忽略。"""
+    for message in messages:
+        for tool_call in getattr(message, "tool_calls", None) or []:
+            if isinstance(tool_call, dict):
+                yield tool_call

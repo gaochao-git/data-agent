@@ -82,6 +82,7 @@ from ..contracts.subagent_task import (
 )
 from .context_compression import create_context_compression_middleware
 from .context_usage import create_context_usage_middleware
+from .image_injection import create_image_injection_middleware
 from .mcp_tool_load import MCPToolLoadMiddleware, mcp_entity_tool_names, model_visible_tools
 from .subagent_assembly import assemble_subagent_middleware
 from .subagent_async import (
@@ -102,6 +103,7 @@ from .subagent_control import create_subagent_control_middleware
 from .subagent_history import (
     deserialize_subagent_messages,
     serialize_subagent_messages,
+    snapshot_loaded_state,
 )
 from .subagent_history import (
     legacy_session_history as _legacy_session_history,
@@ -454,6 +456,11 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         # 与主图同源的上下文计量：完整 breakdown 只走 custom 流供子图捕获，
         # 不落 checkpoint，也不会直接透传到主对话。
         context_usage_middleware=context_usage_middleware,
+        # 与主图同源：视觉注入必须在压缩/预算外层，图片 token 才会被正确计入。
+        image_injection_middleware=create_image_injection_middleware(
+            spec.model_id,
+            state_schema=ChatDataSubAgentState,
+        ),
         control_middleware=control_middleware,
         approval_middleware=approval_middleware,
         execution_fence_middleware=execution_fence_middleware,
@@ -689,6 +696,7 @@ async def _resolve_task_graph_input(
         execution.history,
         task_id=execution.background_task_id,
         owner_token=execution.background_owner_token,
+        spec=spec,
     ), None
 
 
@@ -1172,7 +1180,7 @@ def _session_history_payload(
             HumanMessage(content=record.description),
             *list(partial_state.get("messages") or []),
         ]
-    return serialize_subagent_messages(list(final_messages))
+    return serialize_subagent_messages(list(final_messages), loaded_state=snapshot_loaded_state(captured, history))
 
 
 def _capture_partial_background_result(state_sink: dict[str, Any]) -> tuple[str, dict[str, Any]]:

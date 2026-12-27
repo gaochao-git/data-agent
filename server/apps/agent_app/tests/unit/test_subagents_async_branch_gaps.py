@@ -361,12 +361,26 @@ async def test_background_history_and_session_payload(monkeypatch):
     monkeypatch.setattr(sm, "_legacy_session_history", lambda parent: [{"type": "ai", "content": parent.task_id}])
     assert await sm._load_background_history(service, follow) == [{"type": "ai", "content": "task-parent"}]
 
-    monkeypatch.setattr(sm, "serialize_subagent_messages", lambda messages: [{"count": len(messages)}])
+    serialized_kwargs: list[dict] = []
+
+    def _fake_serialize(messages, **kwargs):
+        serialized_kwargs.append(kwargs)
+        return [{"count": len(messages)}]
+
+    monkeypatch.setattr(sm, "serialize_subagent_messages", _fake_serialize)
     assert sm._session_history_payload(_record(), None, {}) is None
     assert sm._session_history_payload(_record(), [AIMessage(content="x")], {}) == [{"count": 2}]
     assert sm._session_history_payload(
-        _record(), None, {"captured": {"final_messages": [AIMessage(content="x", id="m1")]}}
+        _record(),
+        None,
+        {
+            "captured": {
+                "final_messages": [AIMessage(content="x", id="m1")],
+                "loaded_state": {"loaded_skills": ["data-analyzing"]},
+            }
+        },
     ) == [{"count": 1}]
+    assert serialized_kwargs[-1]["loaded_state"] == {"loaded_skills": ["data-analyzing"]}
 
 
 @pytest.mark.asyncio
@@ -1726,6 +1740,39 @@ def test_compile_subagent_attaches_mcp_load_middleware(monkeypatch):
     }
     assert captured["assemble"]["mcp_tool_load_middleware"] == "load"
     assert "loaded_tool_names" in sm.ChatDataSubAgentState.__annotations__
+
+
+def test_compile_subagent_attaches_image_injection_middleware(monkeypatch):
+    captured: dict = {}
+
+    monkeypatch.setattr(sm, "_subagent_system_prompt", lambda spec: "系统提示词")
+    monkeypatch.setattr(sm, "create_context_usage_middleware", lambda **kwargs: "usage")
+    monkeypatch.setattr(sm, "create_context_compression_middleware", lambda **kwargs: "compression")
+
+    def fake_image_injection(model_id, **kwargs):
+        captured["image"] = {"model_id": model_id, **kwargs}
+        return "image"
+
+    monkeypatch.setattr(sm, "create_image_injection_middleware", fake_image_injection)
+    monkeypatch.setattr(
+        sm,
+        "ContextRuntime",
+        SimpleNamespace(create=lambda **kwargs: SimpleNamespace(request_budget="budget")),
+    )
+    monkeypatch.setattr(
+        sm,
+        "assemble_subagent_middleware",
+        lambda *args, **kwargs: captured.setdefault("assemble", kwargs),
+    )
+    monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
+
+    sm._compile_subagent(_spec(model_id="m-1"))
+
+    assert captured["image"] == {
+        "model_id": "m-1",
+        "state_schema": sm.ChatDataSubAgentState,
+    }
+    assert captured["assemble"]["image_injection_middleware"] == "image"
 
 
 def test_compile_subagent_context_budget_uses_visible_tools(monkeypatch):

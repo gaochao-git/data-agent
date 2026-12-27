@@ -24,6 +24,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
 from utils.logger import get_logger
+from utils.tool_call_args import iter_tool_calls
 
 from ..agent_state import merge_loaded_tool_names
 from ..mcp.catalog import MCP_TOOL_CALL_TOOL_NAME, MCP_TOOL_LOAD_TOOL_NAME, parse_mcp_load_query_names
@@ -85,12 +86,60 @@ def _is_offloaded_result_content(content: Any) -> bool:
     return isinstance(content, str) and content.lstrip().startswith(TOOL_RESULT_OFFLOADED_MARKER)
 
 
+def _load_query_from_call(tool_call: dict[str, Any]) -> tuple[str, list[str]] | None:
+    if str(tool_call.get("name") or "") != MCP_TOOL_LOAD_TOOL_NAME:
+        return None
+    args = tool_call.get("args")
+    if not isinstance(args, dict):
+        return None
+    names = parse_mcp_load_query_names(args.get("query"))
+    call_id = str(tool_call.get("id") or "").strip()
+    return (call_id, names) if call_id and names else None
+
+
+def _load_queries_by_call_id(messages: Iterable[Any]) -> dict[str, list[str]]:
+    """从历史 AIMessage.tool_calls 提取 mcp_tool_load 的 query，供外置结果回退。"""
+    queries: dict[str, list[str]] = {}
+    for tool_call in iter_tool_calls(messages):
+        parsed = _load_query_from_call(tool_call)
+        if parsed is not None:
+            call_id, names = parsed
+            queries[call_id] = names
+    return queries
+
+
+def _loaded_names_from_result(
+    result: Any,
+    *,
+    fallback_names: list[str] | None,
+    allowed_names: frozenset[str],
+) -> list[str]:
+    """解析一次加载结果中的权威名单；外置时按 query 回退，最终都受允许集约束。"""
+    names = [name for name in _names_from_tool_result(result) if name in allowed_names]
+    if names:
+        return names
+    message = _load_result_message(result)
+    if (
+        fallback_names
+        and message is not None
+        and message.status != "error"
+        and _is_offloaded_result_content(message.content)
+    ):
+        return merge_loaded_tool_names(None, [name for name in fallback_names if name in allowed_names])
+    return []
+
+
 class MCPToolLoadMiddleware(AgentMiddleware):
     """按需加载模式下隐藏每轮模型请求的 MCP 实体工具，并维护代理调用的加载门禁。"""
 
     def __init__(self, *, load_active: bool, allowed_names: Iterable[str] = ()) -> None:
         self.load_active = bool(load_active)
         self._allowed_names = frozenset(allowed_names)
+        if self.load_active and not self._allowed_names:
+            logger.warning(
+                "[mcp_tool_load] 按需加载已启用但 allowed_names 为空，"
+                "mcp_tool_load 返回的加载名单将被忽略；请检查装配传入的 MCP 工具集"
+            )
 
     # ---- model request 过滤 ----
 
@@ -177,21 +226,9 @@ class MCPToolLoadMiddleware(AgentMiddleware):
             return []
         return parse_mcp_load_query_names(args.get("query"))
 
-    def _filter_allowed_names(self, names: list[str]) -> list[str]:
-        return [name for name in names if name in self._allowed_names]
-
     def _capture_load(self, result: Any, *, fallback_names: list[str] | None = None) -> Any:
         """把加载命中的工具名并入 state；解析失败原样返回不阻断链路。"""
-        names = self._filter_allowed_names(_names_from_tool_result(result))
-        message = _load_result_message(result)
-        if (
-            not names
-            and fallback_names
-            and message is not None
-            and message.status != "error"
-            and _is_offloaded_result_content(message.content)
-        ):
-            names = merge_loaded_tool_names(None, self._filter_allowed_names(fallback_names))
+        names = _loaded_names_from_result(result, fallback_names=fallback_names, allowed_names=self._allowed_names)
         if not names:
             return result
         if isinstance(result, Command):
@@ -207,6 +244,24 @@ class MCPToolLoadMiddleware(AgentMiddleware):
                 }
             )
         return result
+
+    def loaded_tool_names_from_history(self, messages: Iterable[Any]) -> list[str]:
+        """从历史成功加载结果重建名单，仍受当前允许集约束。"""
+        if not self.load_active:
+            return []
+        message_list = list(messages or [])
+        queries = _load_queries_by_call_id(message_list)
+        loaded: list[str] = []
+        for message in message_list:
+            if not isinstance(message, ToolMessage) or str(message.name or "") != MCP_TOOL_LOAD_TOOL_NAME:
+                continue
+            names = _loaded_names_from_result(
+                message,
+                fallback_names=queries.get(str(message.tool_call_id or "")),
+                allowed_names=self._allowed_names,
+            )
+            loaded = merge_loaded_tool_names(loaded, names)
+        return loaded
 
 
 def _load_result_message(result: Any) -> ToolMessage | None:

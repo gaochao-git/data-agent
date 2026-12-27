@@ -335,6 +335,59 @@ class MCPToolManager:
     def _cache_fresh(self) -> bool:
         return self._tools_cache is not None and (time.monotonic() - self._cache_time) < self._effective_cache_ttl
 
+    def _cached_tools_if_fresh(self, signature: str, *, force_refresh: bool) -> list[MCPToolInfo] | None:
+        if not force_refresh and self._cache_fresh() and self._cache_signature == signature:
+            return list(self._tools_cache or [])
+        return None
+
+    def _store_tools_cache(self, tools: list[MCPToolInfo], signature: str, server_ttls: list[int]) -> None:
+        self._tools_cache = tools
+        self._cache_time = time.monotonic()
+        self._cache_signature = signature
+        # 服务端通过 CacheableResult.ttlMs 声明的缓存新鲜度提示（2026-07-28，毫秒）：
+        # 取全部 server 提示的最小值换算为秒，仅用于缩短（不超过环境默认）且不
+        # 永久改写基础配置，避免某 server 的提示拖累其他 server 的工具新鲜度。
+        self._effective_cache_ttl = self._cache_ttl
+        if server_ttls:
+            hinted_seconds = max(1, min(server_ttls) // 1000)
+            self._effective_cache_ttl = min(self._cache_ttl, hinted_seconds)
+
+    async def _list_config_tools(
+        self,
+        configs: list[MCPServerConfig],
+        *,
+        user_id: str,
+        user_name: str,
+        project_id: str,
+        conversation_id: str,
+    ) -> tuple[list[MCPToolInfo], list[int]]:
+        tools: list[MCPToolInfo] = []
+        seen_tool_names: dict[str, str] = {}
+        server_ttls: list[int] = []
+        for config in configs:
+            try:
+                effective_config, _issued = self._config_for_identity(
+                    config,
+                    user_id=user_id,
+                    user_name=user_name,
+                    project_id=project_id,
+                    conversation_id=conversation_id,
+                )
+                server_tools, ttl_ms = await self._list_server_tools(effective_config)
+                _validate_unique_server_tools(config.server_id, server_tools, seen_tool_names)
+                tools.extend(server_tools)
+                if ttl_ms is not None:
+                    server_ttls.append(ttl_ms)
+            except Exception as err:
+                logger.warning(
+                    "MCP server 工具枚举失败（跳过该 server）: id=%s transport=%s required=%s err=%s",
+                    config.server_id,
+                    config.transport,
+                    config.required,
+                    err,
+                )
+        return tools, server_ttls
+
     async def list_tools_async(
         self,
         *,
@@ -364,8 +417,9 @@ class MCPToolManager:
         )
         # 配置指纹先于 TTL 判断：manifest 改了即使 TTL 未到也要重新枚举，
         # 否则跨 worker 场景会继续用旧 label/approval 最多一个 TTL 周期。
-        if not force_refresh and self._cache_fresh() and self._cache_signature == signature:
-            return list(self._tools_cache or [])
+        cached = self._cached_tools_if_fresh(signature, force_refresh=force_refresh)
+        if cached is not None:
+            return cached
         if not configs:
             self._tools_cache = []
             self._cache_time = time.monotonic()
@@ -373,41 +427,14 @@ class MCPToolManager:
             return []
         if not normalized_user_id:
             raise RuntimeError("JWT identity mode requires user_id")
-        tools: list[MCPToolInfo] = []
-        seen_tool_names: dict[str, str] = {}
-        server_ttls: list[int] = []
-        for config in configs:
-            try:
-                effective_config, _issued = self._config_for_identity(
-                    config,
-                    user_id=normalized_user_id,
-                    user_name=normalized_user_name,
-                    project_id=normalized_project_id,
-                    conversation_id=normalized_conversation_id,
-                )
-                server_tools, ttl_ms = await self._list_server_tools(effective_config)
-                _validate_unique_server_tools(config.server_id, server_tools, seen_tool_names)
-                tools.extend(server_tools)
-                if ttl_ms is not None:
-                    server_ttls.append(ttl_ms)
-            except Exception as err:
-                logger.warning(
-                    "MCP server 工具枚举失败（跳过该 server）: id=%s transport=%s required=%s err=%s",
-                    config.server_id,
-                    config.transport,
-                    config.required,
-                    err,
-                )
-        self._tools_cache = tools
-        self._cache_time = time.monotonic()
-        self._cache_signature = signature
-        # 服务端通过 CacheableResult.ttlMs 声明的缓存新鲜度提示（2026-07-28，毫秒）：
-        # 取全部 server 提示的最小值换算为秒，仅用于缩短（不超过环境默认）且不
-        # 永久改写基础配置，避免某 server 的提示拖累其他 server 的工具新鲜度。
-        self._effective_cache_ttl = self._cache_ttl
-        if server_ttls:
-            hinted_seconds = max(1, min(server_ttls) // 1000)
-            self._effective_cache_ttl = min(self._cache_ttl, hinted_seconds)
+        tools, server_ttls = await self._list_config_tools(
+            configs,
+            user_id=normalized_user_id,
+            user_name=normalized_user_name,
+            project_id=normalized_project_id,
+            conversation_id=normalized_conversation_id,
+        )
+        self._store_tools_cache(tools, signature, server_ttls)
         return list(tools)
 
     async def _list_server_tools(self, config: MCPServerConfig) -> tuple[list[MCPToolInfo], int | None]:

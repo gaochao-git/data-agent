@@ -50,6 +50,7 @@ from .tools.catalog import build_tool_catalog
 from .tools.registry import (
     TOOL_BUILD_GROUPS,
     ToolBuildContext,
+    ToolBuildGroup,
     tool_available,
     tool_declaration,
     tool_requires_user_interaction,
@@ -239,25 +240,32 @@ def assemble_tools(
     return tools
 
 
+def _group_unavailable(tool_spec: ToolBuildGroup, context: ToolBuildContext) -> bool:
+    """当前上下文下整组都不可用；provides_from_port 的槽位不预判。"""
+    return bool(tool_spec.provides) and all(not tool_available(name, context) for name in tool_spec.provides)
+
+
+def _should_attach_tool(tool: Any, context: ToolBuildContext, *, skip_user_interaction: bool) -> bool:
+    """单工具装配过滤；注册表缺失的工具留痕后跳过。"""
+    name = str(getattr(tool, "name", "") or "")
+    if skip_user_interaction and tool_requires_user_interaction(name):
+        return False
+    if tool_declaration(name) is None:
+        # 构建了但注册表没有它（典型：项目端口漏写 tool_specs）→ 静默消失，必须留痕。
+        logger.warning("工具已构建但未在注册表声明，跳过装配: %s", name)
+        return False
+    return tool_available(name, context)
+
+
 def _build_enabled_tools(context: ToolBuildContext, *, skip_user_interaction: bool) -> list:
     """按构建组装配并按单工具定义过滤；禁用/当前不可用/交互工具不会进入模型工具面。"""
     tools: list = []
     for tool_spec in TOOL_BUILD_GROUPS:
-        # 当前上下文下整组都不可用才跳过；provides_from_port 的槽位名在运行期才确定，
-        # 组级不预判，交给下方逐工具 tool_available 过滤。
-        if tool_spec.provides and all(not tool_available(name, context) for name in tool_spec.provides):
+        if _group_unavailable(tool_spec, context):
             continue
         for tool in tool_spec.build(context):
-            name = str(getattr(tool, "name", "") or "")
-            if skip_user_interaction and tool_requires_user_interaction(name):
-                continue
-            if tool_declaration(name) is None:
-                # 构建了但注册表没有它（典型：项目端口漏写 tool_specs）→ 静默消失，必须留痕。
-                logger.warning("工具已构建但未在注册表声明，跳过装配: %s", name)
-                continue
-            if not tool_available(name, context):
-                continue
-            tools.append(tool)
+            if _should_attach_tool(tool, context, skip_user_interaction=skip_user_interaction):
+                tools.append(tool)
     return tools
 
 

@@ -1,11 +1,14 @@
 """subagent_stream 残余分支：用量口径、参数预览、压缩事件与状态守卫。"""
 
+import json
 from types import SimpleNamespace
 
-from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
+from apps.agent_app.agent_core.middleware import subagent_history as sh
 from apps.agent_app.agent_core.middleware import subagent_stream as ss
 from apps.agent_app.agent_core.middleware.subagent_stream import _SubagentStreamState
+from apps.agent_app.agent_core.middleware.tool_result import TOOL_RESULT_OFFLOADED_MARKER
 
 
 class _Writer:
@@ -222,6 +225,160 @@ def test_build_subagent_state_marks_task_identity():
     assert state["subagent_task_id"] == "task-1"
     assert state["subagent_owner_token"] == "owner-1"
     assert state["messages"][-1].content == "任务书"
+
+
+def _available_skills_xml(*skill_names):
+    entries = "".join(f"<skill><name>{name}</name></skill>" for name in skill_names)
+    return f"<available_skills>{entries}</available_skills>"
+
+
+def _follow_up_spec(*, available_skills_xml=""):
+    return SimpleNamespace(
+        tools=[
+            SimpleNamespace(name="mcp_crm_lookup"),
+            SimpleNamespace(name="mcp_tool_load"),
+            SimpleNamespace(name="mcp_tool_call"),
+        ],
+        mcp_load_active=True,
+        available_skills_xml=available_skills_xml,
+    )
+
+
+def test_build_subagent_state_restores_loaded_state_for_follow_up():
+    history = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "load-tool", "name": "mcp_tool_load", "args": {"query": "mcp_crm_lookup|mcp_removed"}},
+                {"id": "load-skill", "name": "load_skill", "args": {"name": "data-analyzing"}},
+                {"id": "load-removed-skill", "name": "load_skill", "args": {"name": "removed-skill"}},
+            ],
+        ),
+        ToolMessage(
+            content=json.dumps({"count": 2, "results": [{"name": "mcp_crm_lookup"}, {"name": "mcp_removed"}]}),
+            name="mcp_tool_load",
+            tool_call_id="load-tool",
+        ),
+        ToolMessage(content='<skill_content name="data-analyzing">', name="load_skill", tool_call_id="load-skill"),
+        ToolMessage(
+            content='<skill_content name="removed-skill">',
+            name="load_skill",
+            tool_call_id="load-removed-skill",
+        ),
+    ]
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(
+        runtime,
+        "继续",
+        history,
+        spec=_follow_up_spec(available_skills_xml=_available_skills_xml("data-analyzing")),
+    )
+
+    assert state["loaded_tool_names"] == ["mcp_crm_lookup"]
+    assert state["loaded_skills"] == ["data-analyzing"]
+
+
+def test_build_subagent_state_restores_offloaded_load_from_history_query():
+    history = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "load-tool", "name": "mcp_tool_load", "args": {"query": "mcp_crm_lookup|mcp_removed"}},
+            ],
+        ),
+        ToolMessage(
+            content=f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/mcp-load.txt",
+            name="mcp_tool_load",
+            tool_call_id="load-tool",
+        ),
+    ]
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(runtime, "继续", history, spec=_follow_up_spec())
+
+    assert state["loaded_tool_names"] == ["mcp_crm_lookup"]
+
+
+def test_build_subagent_state_skips_failed_loads_in_history():
+    history = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "load-tool", "name": "mcp_tool_load", "args": {"query": "mcp_crm_lookup"}},
+                {"id": "load-skill", "name": "load_skill", "args": {"name": "data-analyzing"}},
+            ],
+        ),
+        ToolMessage(
+            content=f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/failed-load.txt",
+            name="mcp_tool_load",
+            tool_call_id="load-tool",
+            status="error",
+        ),
+        ToolMessage(content="failed", name="load_skill", tool_call_id="load-skill", status="error"),
+    ]
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(
+        runtime,
+        "继续",
+        history,
+        spec=_follow_up_spec(available_skills_xml=_available_skills_xml("data-analyzing")),
+    )
+
+    assert state["loaded_tool_names"] == []
+    assert state["loaded_skills"] == []
+
+
+def test_capture_loaded_state_from_values_stream():
+    captured: dict = {}
+
+    ss._capture_subagent_loaded_state(("updates", {"x": {"loaded_tool_names": ["mcp_crm_lookup"]}}), captured)
+    ss._capture_subagent_loaded_state(("values", {"messages": []}), captured)
+    assert "loaded_state" not in captured
+
+    ss._capture_subagent_loaded_state(
+        ("values", {"loaded_tool_names": ["mcp_crm_lookup"], "loaded_skills": ["data-analyzing"]}),
+        captured,
+    )
+    assert captured["loaded_state"] == {
+        "loaded_tool_names": ["mcp_crm_lookup"],
+        "loaded_skills": ["data-analyzing"],
+    }
+
+    ss._capture_subagent_loaded_state(("values", {"loaded_tool_names": [], "loaded_skills": []}), captured)
+    assert "loaded_state" not in captured
+
+
+def test_build_subagent_state_restores_persisted_state_after_compaction():
+    history = sh.SubagentHistory(
+        [HumanMessage(content="任务"), AIMessage(content="已完成")],
+        loaded_state={
+            "loaded_tool_names": ["mcp_crm_lookup", "mcp_removed"],
+            "loaded_skills": ["data-analyzing", "removed-skill"],
+        },
+    )
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(
+        runtime,
+        "继续",
+        history,
+        spec=_follow_up_spec(available_skills_xml=_available_skills_xml("data-analyzing")),
+    )
+
+    assert state["loaded_tool_names"] == ["mcp_crm_lookup"]
+    assert state["loaded_skills"] == ["data-analyzing"]
+
+
+def test_snapshot_loaded_state_prefers_captured_then_history():
+    history = sh.SubagentHistory([], loaded_state={"loaded_skills": ["data-analyzing"]})
+
+    assert sh.snapshot_loaded_state({"loaded_state": {"loaded_tool_names": ["mcp_crm_lookup"]}}, history) == {
+        "loaded_tool_names": ["mcp_crm_lookup"]
+    }
+    assert sh.snapshot_loaded_state({}, history) == {"loaded_skills": ["data-analyzing"]}
+    assert sh.snapshot_loaded_state(None, []) is None
 
 
 def test_tool_result_event_without_timing_uses_preview_truncation():
