@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from apps.agent_app.agent_core.contracts.subagent_task import (
     SubagentTaskCapacityError,
 )
+from apps.agent_app.agent_core.mcp.access import MCPAccessView
 from apps.agent_app.agent_core.middleware import subagents as sm
 from apps.agent_app.agent_core.middleware.subagent_stream import SubagentSuspended
 from apps.agent_app.agent_core.middleware.subagents import (
@@ -1727,17 +1728,16 @@ def test_compile_subagent_attaches_mcp_load_middleware(monkeypatch):
     monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
 
     tools = [
-        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
         SimpleNamespace(name="mcp_tool_load"),
         SimpleNamespace(name="mcp_tool_call"),
     ]
     spec = _spec(tools=tools, mcp_load_active=True)
     sm._compile_subagent(spec)
 
-    assert captured["load"] == {
-        "load_active": True,
-        "allowed_names": frozenset({"mcp_crm_lookup"}),
-    }
+    assert captured["load"]["load_active"] is True
+    assert captured["load"]["allowed_names"] == frozenset({"mcp_crm_lookup"})
+    assert captured["load"]["access_view"] == MCPAccessView(frozenset({"mcp_crm_lookup"}))
     assert captured["assemble"]["mcp_tool_load_middleware"] == "load"
     assert "loaded_tool_names" in sm.ChatDataSubAgentState.__annotations__
 
@@ -1779,7 +1779,7 @@ def test_compile_subagent_context_budget_uses_visible_tools(monkeypatch):
     captured: dict = {}
     tools = [
         SimpleNamespace(name="file_read"),
-        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
         SimpleNamespace(name="mcp_tool_load"),
         SimpleNamespace(name="mcp_tool_call"),
     ]
@@ -1840,7 +1840,7 @@ def test_subagent_budget_meta_excludes_hidden_mcp_tools(monkeypatch):
     monkeypatch.setattr(sm, "count_tools_tokens", fake_count_tools_tokens)
     tools = [
         SimpleNamespace(name="file_read"),
-        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
         SimpleNamespace(name="mcp_tool_load"),
         SimpleNamespace(name="mcp_tool_call"),
     ]

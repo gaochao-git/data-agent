@@ -27,7 +27,8 @@ from utils.logger import get_logger
 from utils.tool_call_args import iter_tool_calls
 
 from ..agent_state import merge_loaded_tool_names
-from ..mcp.catalog import MCP_TOOL_CALL_TOOL_NAME, MCP_TOOL_LOAD_TOOL_NAME, parse_mcp_load_query_names
+from ..mcp.access import MCPAccessView
+from ..mcp.catalog import MCP_TOOL_LOAD_TOOL_NAME, parse_mcp_load_query_names
 from .tool_result import TOOL_RESULT_OFFLOADED_MARKER
 
 logger = get_logger(__name__)
@@ -37,30 +38,17 @@ def _tool_name(tool: Any) -> str:
     return str(getattr(tool, "name", "") or "")
 
 
-def _is_mcp_tool_name(name: str) -> bool:
-    return name.startswith("mcp_") and name not in {MCP_TOOL_LOAD_TOOL_NAME, MCP_TOOL_CALL_TOOL_NAME}
-
-
-def _is_mcp_tool(tool: Any) -> bool:
-    return _is_mcp_tool_name(_tool_name(tool))
-
-
 def model_visible_tools(tools: Iterable[Any], *, load_active: bool) -> list[Any]:
     """返回模型实际可见的工具：按需加载模式下隐藏 MCP 实体工具，保留控制网关。"""
     tool_list = list(tools)
     if not load_active:
         return tool_list
-    return [tool for tool in tool_list if not _is_mcp_tool(tool)]
+    return MCPAccessView.from_tools(tool_list).visible_tools(tool_list)
 
 
 def mcp_entity_tool_names(tools: Iterable[Any]) -> frozenset[str]:
     """返回工具集中的 MCP 实体工具名（不含 load/call 控制网关）。"""
-    names: set[str] = set()
-    for tool in tools:
-        name = _tool_name(tool)
-        if _is_mcp_tool_name(name):
-            names.add(name)
-    return frozenset(names)
+    return MCPAccessView.from_tools(tools).entity_names
 
 
 def _parse_load_payload(content: Any) -> dict[str, Any] | None:
@@ -132,14 +120,18 @@ def _loaded_names_from_result(
 class MCPToolLoadMiddleware(AgentMiddleware):
     """按需加载模式下隐藏每轮模型请求的 MCP 实体工具，并维护代理调用的加载门禁。"""
 
-    def __init__(self, *, load_active: bool, allowed_names: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        *,
+        load_active: bool,
+        allowed_names: Iterable[str] = (),
+        access_view: MCPAccessView | None = None,
+    ) -> None:
         self.load_active = bool(load_active)
-        self._allowed_names = frozenset(allowed_names)
+        self._access_view = access_view
+        self._allowed_names = access_view.entity_names if access_view is not None else frozenset(allowed_names)
         if self.load_active and not self._allowed_names:
-            logger.warning(
-                "[mcp_tool_load] 按需加载已启用但 allowed_names 为空，"
-                "mcp_tool_load 返回的加载名单将被忽略；请检查装配传入的 MCP 工具集"
-            )
+            raise RuntimeError("MCP 按需加载已启用但 MCP 实体允许集为空，拒绝装配")
 
     # ---- model request 过滤 ----
 
@@ -157,7 +149,8 @@ class MCPToolLoadMiddleware(AgentMiddleware):
         if not self.load_active:
             return request
         tools = list(getattr(request, "tools", None) or [])
-        visible_tools = model_visible_tools(tools, load_active=True)
+        access_view = self._access_view or MCPAccessView.from_tools(tools)
+        visible_tools = access_view.visible_tools(tools)
         if len(visible_tools) == len(tools):
             return request
         # 代理模式：所有目标 MCP 工具 schema 都不进入 tools。
@@ -177,7 +170,7 @@ class MCPToolLoadMiddleware(AgentMiddleware):
         if not isinstance(tool_call, dict):
             return None
         tool_name = str(tool_call.get("name") or "")
-        if not _is_mcp_tool_name(tool_name):
+        if tool_name not in self._allowed_names:
             return None
         return ToolMessage(
             content=json.dumps(

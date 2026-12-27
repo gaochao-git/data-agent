@@ -23,6 +23,7 @@ from langgraph.types import Command  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from apps.agent_app.agent_core.agent_state import merge_loaded_tool_names  # noqa: E402
+from apps.agent_app.agent_core.mcp.access import MCPAccessView  # noqa: E402
 from apps.agent_app.agent_core.mcp.catalog import (  # noqa: E402
     MCP_TOOL_LOAD_TOOL_NAME,
     MCPCatalog,
@@ -320,7 +321,7 @@ class _Args(BaseModel):
     query: str = ""
 
 
-def _named_tool(name: str):
+def _named_tool(name: str, *, origin: str | None = None):
     from langchain_core.tools import StructuredTool
 
     # 仅用于 catalog 解析路径，协程钩子不会被实际 await
@@ -329,21 +330,26 @@ def _named_tool(name: str):
         description=name,
         args_schema=_Args,
         coroutine=cast("Callable[..., Awaitable[Any]]", lambda **kw: None),
+        metadata={"origin": origin} if origin else None,
     )
 
 
 def _request_tools():
     return [
         _named_tool("file_read"),
-        _named_tool("mcp_ssh_system_overview"),
-        _named_tool("mcp_fault_log_grep"),
-        _named_tool("mcp_db_slow_query"),
+        _named_tool("mcp_ssh_system_overview", origin="mcp"),
+        _named_tool("mcp_fault_log_grep", origin="mcp"),
+        _named_tool("mcp_db_slow_query", origin="mcp"),
     ]
+
+
+def _middleware_with_view(tools):
+    return MCPToolLoadMiddleware(load_active=True, access_view=MCPAccessView.from_tools(tools))
 
 
 @pytest.mark.asyncio
 async def test_middleware_filters_entity_tools_even_when_loaded():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = _middleware_with_view(_request_tools())
     state = {"mcp_run_loaded_tool_names": ["mcp_ssh_system_overview"]}
     request = FakeRequest(_request_tools(), state=state)
     result = await middleware.awrap_model_call(request, lambda req: _async_identity(req))
@@ -355,7 +361,7 @@ async def test_middleware_filters_entity_tools_even_when_loaded():
 
 @pytest.mark.asyncio
 async def test_middleware_does_not_use_previous_run_history():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = _middleware_with_view(_request_tools())
     history_message = ToolMessage(
         content=json.dumps(
             {
@@ -380,14 +386,14 @@ async def test_middleware_inactive_or_without_mcp_passes_through():
     assert request.overrides is None
     # 无 MCP 工具时不过滤
     builtin_only = FakeRequest([_named_tool("file_read")])
-    active = MCPToolLoadMiddleware(load_active=True)
+    active = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_a"})
     assert await active.awrap_model_call(builtin_only, _async_identity) is builtin_only
     assert builtin_only.overrides is None
 
 
 @pytest.mark.asyncio
 async def test_middleware_no_override_when_all_tools_exposed():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = _middleware_with_view(_request_tools())
     request = FakeRequest(_request_tools())
     await middleware.awrap_model_call(request, _async_identity)
     assert request.overrides is not None
@@ -428,7 +434,7 @@ async def test_middleware_captures_loaded_names_from_load_result():
 
 @pytest.mark.asyncio
 async def test_middleware_passes_through_non_load_and_unparsable_results():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_a"})
 
     class ToolRequest:
         tool_call = {"name": "file_read", "args": {}}
@@ -450,7 +456,7 @@ async def test_middleware_passes_through_non_load_and_unparsable_results():
 
 
 def test_middleware_sync_model_call_filters():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = _middleware_with_view(_request_tools())
     state = {"mcp_run_loaded_tool_names": ["mcp_db_slow_query"]}
     request = FakeRequest(_request_tools(), state=state)
     middleware.wrap_model_call(request, lambda req: req)

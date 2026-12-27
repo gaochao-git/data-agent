@@ -454,13 +454,13 @@ def test_reject_direct_target_returns_none_for_inactive_and_non_mcp_requests():
     inactive = MCPToolLoadMiddleware(load_active=False)
     assert inactive._reject_direct_target(SimpleNamespace(tool_call={"name": "mcp_sales", "id": "c1"})) is None
 
-    active = MCPToolLoadMiddleware(load_active=True)
+    active = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     assert active._reject_direct_target(SimpleNamespace(tool_call=None)) is None
     assert active._reject_direct_target(SimpleNamespace(tool_call={"name": "file_read", "id": "c1"})) is None
 
 
 def test_wrap_tool_call_returns_rejection_without_invoking_handler():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     called: list = []
 
     result = middleware.wrap_tool_call(
@@ -476,7 +476,7 @@ def test_wrap_tool_call_returns_rejection_without_invoking_handler():
 
 @pytest.mark.asyncio
 async def test_awrap_tool_call_returns_rejection_without_invoking_handler():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     called: list = []
 
     async def handler(_request):
@@ -495,7 +495,7 @@ async def test_awrap_tool_call_returns_rejection_without_invoking_handler():
 
 def test_capture_load_returns_unknown_result_unchanged(monkeypatch):
     monkeypatch.setattr(load_module, "_names_from_tool_result", lambda _result: ["mcp_sales"])
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     plain = "plain-result"
 
     assert middleware._capture_load(plain) is plain

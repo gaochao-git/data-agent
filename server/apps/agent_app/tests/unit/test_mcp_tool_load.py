@@ -21,6 +21,10 @@ def _tool(name: str):
     return SimpleNamespace(name=name)
 
 
+def _mcp_tool(name: str):
+    return SimpleNamespace(name=name, metadata={"origin": "mcp"})
+
+
 def _load_content(names: list[str]) -> str:
     return json.dumps({"results": [{"name": name} for name in names]})
 
@@ -68,7 +72,23 @@ def test_names_from_load_content_extracts_names_and_skips_invalid_items():
 # ---- _filter_request：load_active / 无 MCP 工具 / 全部已加载 / 过滤 ----
 
 
-def _middleware(load_active=True, allowed_names=()):
+_TEST_ALLOWED_NAMES = frozenset(
+    {
+        "mcp_a",
+        "mcp_allowed",
+        "mcp_always",
+        "mcp_b",
+        "mcp_hidden",
+        "mcp_known",
+        "mcp_missing",
+        "mcp_not_allowed",
+        "mcp_old",
+        "mcp_secret",
+    }
+)
+
+
+def _middleware(load_active=True, allowed_names=_TEST_ALLOWED_NAMES):
     return MCPToolLoadMiddleware(load_active=load_active, allowed_names=allowed_names)
 
 
@@ -86,7 +106,7 @@ def test_filter_request_passthrough_without_mcp_tools():
 
 def test_filter_request_does_not_expose_previously_loaded_tools():
     request = _FakeRequest(
-        tools=[_tool("mcp_known"), _tool("file_read")],
+        tools=[_mcp_tool("mcp_known"), _tool("file_read")],
         state={"mcp_run_loaded_tool_names": ["mcp_known"]},
     )
     result = _middleware()._filter_request(request)
@@ -96,7 +116,7 @@ def test_filter_request_does_not_expose_previously_loaded_tools():
 
 def test_filter_request_hides_all_mcp_tools():
     request = _FakeRequest(
-        tools=[_tool("mcp_known"), _tool("mcp_hidden"), _tool("file_read")],
+        tools=[_mcp_tool("mcp_known"), _mcp_tool("mcp_hidden"), _tool("file_read")],
         state={"mcp_run_loaded_tool_names": ["mcp_known"]},
     )
     result = _middleware()._filter_request(request)
@@ -106,7 +126,7 @@ def test_filter_request_hides_all_mcp_tools():
 
 
 def test_filter_request_keeps_always_mounted_without_state():
-    request = _FakeRequest(tools=[_tool("mcp_always"), _tool("mcp_hidden"), _tool("file_read")])
+    request = _FakeRequest(tools=[_mcp_tool("mcp_always"), _mcp_tool("mcp_hidden"), _tool("file_read")])
     result = _middleware()._filter_request(request)
     names = [tool.name for tool in result.overridden["tools"]]
     assert names == ["file_read"]
@@ -114,7 +134,7 @@ def test_filter_request_keeps_always_mounted_without_state():
 
 def test_model_visible_tools_hides_entity_tools_but_keeps_gateways():
     tools = [
-        _tool("mcp_secret"),
+        _mcp_tool("mcp_secret"),
         _tool("mcp_tool_load"),
         _tool("mcp_tool_call"),
         _tool("file_read"),
@@ -131,19 +151,9 @@ def test_model_visible_tools_hides_entity_tools_but_keeps_gateways():
     ]
 
 
-def test_middleware_warns_when_load_active_without_allowed_names(monkeypatch):
-    from apps.agent_app.agent_core.middleware import mcp_tool_load as load_module
-
-    logged: list[str] = []
-    monkeypatch.setattr(
-        load_module.logger,
-        "warning",
-        lambda message, *args, **kwargs: logged.append(message % args if args else message),
-    )
-
-    _middleware(load_active=True, allowed_names=())
-
-    assert logged and "allowed_names" in logged[0]
+def test_middleware_rejects_load_active_without_allowed_names():
+    with pytest.raises(RuntimeError, match="实体允许集为空"):
+        MCPToolLoadMiddleware(load_active=True, allowed_names=())
 
 
 # ---- wrap_tool_call / awrap_tool_call：加载捕获与非加载直通 ----
@@ -236,20 +246,6 @@ def test_capture_load_does_not_fallback_for_truncated_result():
     assert result is message
 
 
-def test_capture_load_does_not_fallback_without_assembled_allowed_names():
-    request = _FakeRequest(
-        tool_call={
-            "name": MCP_TOOL_LOAD_TOOL_NAME,
-            "args": {"query": "mcp_a"},
-        }
-    )
-    message = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/result.json")
-
-    result = _middleware().wrap_tool_call(request, lambda _req: message)
-
-    assert result is message
-
-
 def test_capture_load_filters_disallowed_names_from_valid_result():
     request = _FakeRequest(
         tool_call={
@@ -316,6 +312,6 @@ def test_load_result_parser_handles_command_without_message_and_plain_result():
     assert _names_from_tool_result(Command(update={"messages": []})) == []
     assert _names_from_tool_result("plain") == []
 
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_a"})
     request = _FakeRequest(tool_call={"name": MCP_TOOL_LOAD_TOOL_NAME})
     assert middleware.wrap_tool_call(request, lambda _req: "plain") == "plain"

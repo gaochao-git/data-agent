@@ -275,6 +275,91 @@ describe('buildHistoryMessages', () => {
       estimated_cleared_tokens: 49000,
     })
   })
+
+  it('marks incomplete historical tool calls as cancelled instead of completed', () => {
+    const messages = buildHistoryMessagesFromEvents([
+      { sequence_no: 1, turn_id: 'turn-old', event_type: 'user_message', payload: { id: 'user-old', content: '旧任务' } },
+      {
+        sequence_no: 2,
+        turn_id: 'turn-old',
+        event_type: 'assistant_message',
+        payload: { id: 'assistant-old', content: '', tool_calls: [{ id: 'tool-old', name: 'file_read', args: {} }] },
+      },
+    ])
+
+    expect(messages[1]!.toolCalls?.[0]?.status).toBe('cancelled')
+  })
+
+  it('keeps incomplete tool calls running only for the active turn', () => {
+    const messages = buildHistoryMessagesFromEvents([
+      { sequence_no: 1, turn_id: 'turn-old', event_type: 'user_message', payload: { id: 'user-old', content: '旧任务' } },
+      {
+        sequence_no: 2,
+        turn_id: 'turn-old',
+        event_type: 'assistant_message',
+        payload: { id: 'assistant-old', content: '', tool_calls: [{ id: 'tool-old', name: 'file_read', args: {} }] },
+      },
+      { sequence_no: 3, turn_id: 'turn-active', event_type: 'user_message', payload: { id: 'user-active', content: '本轮任务' } },
+      {
+        sequence_no: 4,
+        turn_id: 'turn-active',
+        event_type: 'assistant_message',
+        payload: { id: 'assistant-active', content: '', tool_calls: [{ id: 'tool-active', name: 'file_read', args: {} }] },
+      },
+    ], 'turn-active')
+
+    expect(messages.find(message => message.role === 'assistant' && message.turnId === 'turn-old')?.toolCalls?.[0]?.status).toBe('cancelled')
+    expect(messages.find(message => message.role === 'assistant' && message.turnId === 'turn-active')?.toolCalls?.[0]?.status).toBe('running')
+  })
+
+  it('does not mark incomplete legacy history tool calls as completed', () => {
+    const messages = buildHistoryMessages([
+      { id: 'user-old', role: 'user', content: '旧任务' },
+      {
+        id: 'assistant-old',
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'tool-old', name: 'file_read', args: {} }],
+      },
+    ], [])
+
+    expect(messages[1]!.toolCalls?.[0]?.status).toBe('cancelled')
+  })
+
+  it('keeps the active legacy turn running when reasoning_turn_id identifies the turn', () => {
+    const messages = buildHistoryMessages([
+      { id: 'user-old', role: 'user', content: '旧任务', reasoning_turn_id: 'turn-old' },
+      {
+        id: 'assistant-old',
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'tool-old', name: 'file_read', args: {} }],
+      },
+      { id: 'user-active', role: 'user', content: '本轮任务', reasoning_turn_id: 'turn-active' },
+      {
+        id: 'assistant-active',
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'tool-active', name: 'file_read', args: {} }],
+      },
+    ], [], 'turn-active')
+
+    expect(messages.find(message => message.role === 'assistant' && message.turnId === 'turn-old')?.toolCalls?.[0]?.status).toBe('cancelled')
+    expect(messages.find(message => message.role === 'assistant' && message.turnId === 'turn-active')?.toolCalls?.[0]?.status).toBe('running')
+  })
+
+  it('keeps legacy tool calls running when an active turn exists but its identity is unavailable', () => {
+    const messages = buildHistoryMessages([
+      {
+        id: 'assistant-legacy',
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'tool-legacy', name: 'file_read', args: {} }],
+      },
+    ], [], 'turn-active')
+
+    expect(messages[0]!.toolCalls?.[0]?.status).toBe('running')
+  })
 })
 
 describe('subagent trail replay', () => {

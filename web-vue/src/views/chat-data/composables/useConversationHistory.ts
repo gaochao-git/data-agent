@@ -201,10 +201,46 @@ const getHistoryToolCall = (value: unknown): ToolCallInfo | null => {
     tool_name: toolName,
     display_name: String(toolCall.display_name || '').trim() || undefined,
     args: toolCall.args && typeof toolCall.args === 'object' ? toolCall.args as Record<string, unknown> : {},
-    status: 'completed',
+    // 历史里只有 tool_call 记录、没有 tool_result 时，工具并未确认完成；
+    // 先保持运行态，构建结束后再按所属轮次决定 running/cancelled。
+    status: 'running',
     // 后端历史读取时按 args 现算补齐（老事件没有这两个字段）
     contentLines: typeof toolCall.content_lines === 'number' ? toolCall.content_lines : undefined,
     removedLines: typeof toolCall.removed_lines === 'number' ? toolCall.removed_lines : undefined,
+  }
+}
+
+const finalizeHistoryToolCallStatuses = (messages: Message[], activeTurnId?: string | null): void => {
+  const activeTurn = String(activeTurnId || '').trim()
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !message.toolCalls?.length) continue
+    const messageTurn = String(message.turnId || '').trim()
+    // legacy 消息可能没有 turn 标识：只要存在活动轮，就保守保留 running，
+    // 避免把正在执行的历史投影误判为已停止。
+    if (activeTurn && (!messageTurn || messageTurn === activeTurn)) continue
+    message.toolCalls = message.toolCalls.map(toolCall => (
+      toolCall.status === 'running' ? { ...toolCall, status: 'cancelled' } : toolCall
+    ))
+  }
+}
+
+// 首屏历史快照可能早于实时 tool_result。翻页重建时，同一助手消息上已经收口的
+// 实时工具调用优先于旧快照，避免已完成结果被 rebuilt 的 running/cancelled 覆盖。
+const mergeLiveTerminalToolCalls = (historyMessages: Message[], liveMessages: Message[]): void => {
+  const liveAssistantById = new Map<string, Message>()
+  for (const message of liveMessages) {
+    if (message.role === 'assistant' && message.toolCalls?.length) liveAssistantById.set(message.id, message)
+  }
+  for (const message of historyMessages) {
+    if (message.role !== 'assistant' || !message.toolCalls?.length) continue
+    const liveAssistant = liveAssistantById.get(message.id)
+    if (!liveAssistant?.toolCalls?.length) continue
+    const liveToolById = new Map(liveAssistant.toolCalls.map(toolCall => [toolCall.tool_call_id, toolCall]))
+    message.toolCalls = message.toolCalls.map(toolCall => {
+      const liveTool = liveToolById.get(toolCall.tool_call_id)
+      if (!liveTool || liveTool.status === 'running' || liveTool.status === 'generating') return toolCall
+      return { ...liveTool }
+    })
   }
 }
 
@@ -413,7 +449,7 @@ const withHistoryToolResult = (
   }
 }
 
-export const buildHistoryMessagesFromEvents = (historyEvents: unknown): Message[] => {
+export const buildHistoryMessagesFromEvents = (historyEvents: unknown, activeTurnId?: string | null): Message[] => {
   if (!Array.isArray(historyEvents)) return []
 
   const events = historyEvents
@@ -564,12 +600,14 @@ export const buildHistoryMessagesFromEvents = (historyEvents: unknown): Message[
         : toolCall
     ))
   }
+  finalizeHistoryToolCallStatuses(displayMessages, activeTurnId)
   return displayMessages
 }
 
 export const buildHistoryMessages = (
   historyMessages: unknown,
   reasoningSegments: ThinkingSegment[],
+  activeTurnId?: string | null,
 ): Message[] => {
   if (!Array.isArray(historyMessages)) return []
 
@@ -590,6 +628,7 @@ export const buildHistoryMessages = (
   let currentReasoningSegments: ThinkingSegment[] = []
   let nextReasoningSegmentIndex = 0
   let visibleToolCallCount = 0
+  let currentLegacyTurnId: string | undefined
 
   const startReasoningTurn = (reasoningTurnId?: string) => {
     if (reasoningTurnId) {
@@ -608,6 +647,7 @@ export const buildHistoryMessages = (
       id: String(rawMessage.id || `assistant-history-${displayMessages.length}`),
       role: 'assistant',
       content: '',
+      turnId: currentLegacyTurnId,
       timestamp: parseHistoryTimestamp(rawMessage.timestamp) || undefined,
       segments: [],
     }
@@ -635,6 +675,7 @@ export const buildHistoryMessages = (
         ? rawMessage.reasoning_turn_id.trim()
         : ''
       startReasoningTurn(reasoningTurnId || undefined)
+      currentLegacyTurnId = reasoningTurnId || String(rawMessage.id || '').trim() || undefined
       activeAssistant = null
       const fileSelections = normalizeFileSelections(rawMessage.file_selections)
       const quotedSnippets = normalizeQuotedSnippets(rawMessage.quoted_snippets)
@@ -646,6 +687,7 @@ export const buildHistoryMessages = (
       displayMessages.push({
         id: String(rawMessage.id || `user-history-${displayMessages.length}`),
         role: 'user',
+        turnId: currentLegacyTurnId,
         content: stripHistoryUserContent(rawContent),
         timestamp: parseHistoryTimestamp(rawMessage.timestamp) || undefined,
         fileSelections: fileSelections.length > 0 ? fileSelections : undefined,
@@ -707,6 +749,7 @@ export const buildHistoryMessages = (
   if (activeAssistant) {
     appendPendingThinkingSegments(activeAssistant)
   }
+  finalizeHistoryToolCallStatuses(displayMessages, activeTurnId)
   return displayMessages
 }
 
@@ -762,6 +805,9 @@ interface UseConversationHistoryOptions {
   conversationId: Ref<string | null | undefined>
   messages: Ref<Message[]>
   tokenUsage?: Ref<ChatDataTokenUsage | null>
+  // 当前活动 Run 所属轮次：由宿主传入时与宿主共享同一个 ref，运行收口后的清空
+  // 会立即作用到后续翻页重建，不会沿用已结束轮次。
+  activeRunTurnId?: Ref<string | null>
   onActiveRunLoaded?: (activeRun: {
     run_id: string
     status: string
@@ -792,6 +838,7 @@ export function useConversationHistory({
   conversationId,
   messages,
   tokenUsage,
+  activeRunTurnId: hostActiveRunTurnId,
   onActiveRunLoaded,
 }: UseConversationHistoryOptions) {
   const isLoadingHistory = ref(false)
@@ -801,6 +848,9 @@ export function useConversationHistory({
   const historyEvents = ref<unknown[]>([])
   const hasMoreHistory = ref(false)
   const isLoadingEarlierHistory = ref(false)
+  // 当前活动 Run 所属轮次：只有它的未完成工具调用保留 running，其余历史残缺调用标 cancelled。
+  const localActiveRunTurnId = ref<string | null>(null)
+  const activeRunTurnId = hostActiveRunTurnId ?? localActiveRunTurnId
   // 当前窗口之前已有多少轮：轮次导航显示真实序号，不按已加载窗口从 1 重新编号
   const turnOffset = ref(0)
   // 按轮次接口返回的最早轮次游标；不能直接用事件最小 sequence（会被并发长轮次骗过）
@@ -808,7 +858,7 @@ export function useConversationHistory({
 
   const applyHistoryEvents = (events: unknown[]) => {
     historyEvents.value = events
-    messages.value = buildHistoryMessagesFromEvents(events)
+    messages.value = buildHistoryMessagesFromEvents(events, activeRunTurnId.value)
     isFirstMessage.value = messages.value.length === 0
   }
 
@@ -837,13 +887,15 @@ export function useConversationHistory({
         const historyReasoningSegments = normalizeReasoningSegments(data.data?.reasoning_segments)
         const historyTokenUsage = data.data?.token_usage
         tokenUsage && (tokenUsage.value = historyTokenUsage && typeof historyTokenUsage === 'object' ? historyTokenUsage as ChatDataTokenUsage : null)
-        onActiveRunLoaded?.(normalizeActiveRun(data.data?.active_run))
+        const activeRun = normalizeActiveRun(data.data?.active_run)
+        activeRunTurnId.value = activeRun?.turn_id || null
+        onActiveRunLoaded?.(activeRun)
 
         if (Array.isArray(historyEventsRaw) && historyEventsRaw.length > 0) {
           applyHistoryEvents(historyEventsRaw)
         } else {
           historyEvents.value = []
-          messages.value = buildHistoryMessages(historyMessages, historyReasoningSegments)
+          messages.value = buildHistoryMessages(historyMessages, historyReasoningSegments, activeRunTurnId.value)
           isFirstMessage.value = messages.value.length === 0
         }
         hasMoreHistory.value = Boolean(data.data?.has_more_turns ?? data.data?.has_more)
@@ -925,7 +977,8 @@ export function useConversationHistory({
           }
           // 本会话实时消息（已发送未落库、流式进行中）不在历史事件里，重建后追加保留。
           const liveMessages = messages.value.filter(item => item.isStreaming || !persistedIds.has(item.id))
-          const rebuiltHistory = buildHistoryMessagesFromEvents(allEvents)
+          const rebuiltHistory = buildHistoryMessagesFromEvents(allEvents, activeRunTurnId.value)
+          mergeLiveTerminalToolCalls(rebuiltHistory, messages.value)
           messages.value = [...rebuiltHistory, ...liveMessages]
           isFirstMessage.value = messages.value.length === 0
           return 'loaded'
@@ -968,6 +1021,7 @@ export function useConversationHistory({
     hasMoreHistory.value = false
     earliestTurnSequence.value = null
     turnOffset.value = 0
+    activeRunTurnId.value = null
   }
 
   return {

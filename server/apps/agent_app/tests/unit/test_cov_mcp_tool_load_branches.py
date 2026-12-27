@@ -21,19 +21,19 @@ def test_reject_direct_target_passthrough_when_load_inactive():
 
 
 def test_reject_direct_target_requires_mapping_tool_call():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
 
     assert middleware._reject_direct_target(_request(None)) is None
 
 
 def test_reject_direct_target_ignores_builtin_tool_name():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
 
     assert middleware._reject_direct_target(_request({"name": "file_read", "id": "c1"})) is None
 
 
 def test_wrap_tool_call_rejects_direct_mcp_target_without_invoking_handler():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     called = []
     request = _request({"name": "mcp_sales", "id": "call-1"})
 
@@ -50,7 +50,7 @@ def test_wrap_tool_call_rejects_direct_mcp_target_without_invoking_handler():
 
 @pytest.mark.asyncio
 async def test_awrap_tool_call_rejects_direct_mcp_target_without_invoking_handler():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     called = []
 
     async def handler(_req):
@@ -69,7 +69,7 @@ async def test_awrap_tool_call_rejects_direct_mcp_target_without_invoking_handle
 
 def test_capture_load_returns_original_result_when_not_command_or_tool_message(monkeypatch):
     monkeypatch.setattr(load_module, "_names_from_tool_result", lambda _result: ["mcp_sales"])
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     plain = "plain-result"
 
     assert middleware._capture_load(plain) is plain

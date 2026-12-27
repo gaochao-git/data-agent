@@ -59,6 +59,18 @@ def test_tool_catalog_accepts_mcp_and_runtime_tools():
     assert by_name["runtime_custom"].source == "runtime"
 
 
+def test_tool_catalog_prefers_metadata_origin_over_name_prefix():
+    catalog = build_tool_catalog(
+        [
+            SimpleNamespace(name="mcp_builtin", description="builtin", metadata={"origin": "builtin"}),
+            SimpleNamespace(name="search", description="search", metadata={"origin": "mcp"}),
+        ]
+    )
+
+    assert catalog.by_name["mcp_builtin"].source == "runtime"
+    assert catalog.by_name["search"].source == "mcp"
+
+
 def test_tool_catalog_reads_current_system_approval_map(monkeypatch):
     monkeypatch.setitem(SYSTEM_TOOL_APPROVALS, "file_delete", "ask")
     catalog = build_tool_catalog()

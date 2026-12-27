@@ -15,6 +15,7 @@
 | `config.py` | server 配置解析与校验：当前来源为**当前用户可见的已启用插件 `mcp_servers` 声明**（独立挂载后续提供）；任一 server 非法、未通过准入或重复时告警跳过，`required=true` 只在插件安装/管理阶段严格校验，运行期不阻断基础问答 |
 | `manager.py` | 按可信用户与项目上下文枚举和调用、会话管理（仅 streamable_http，2.x 门面按需建连用完即关）、工具枚举 TTL 缓存（采纳服务端 ``ttlMs`` 提示，并按配置指纹与调用者身份提前失效）、调用（内建 MRTR ``input_required`` 处理）、健康检查（``tools/list`` 探针——``ping`` 已随 2026-07-28 移除）、LangChain `StructuredTool` 包装 |
 | `catalog.py` | 按完整工具名索引的工具目录 + `mcp_tool_load` 按需加载工具；两级加载的第二级，见下文 |
+| `access.py` | 装配期冻结的 MCP 实体工具名视图；只认显式 metadata `origin="mcp"`，不按名称猜测，供中间件、预算、子图与追问恢复共用 |
 
 ## 按需加载（固定）
 

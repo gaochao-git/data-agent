@@ -26,6 +26,8 @@ from urllib.parse import urlsplit
 
 from apps.agent_app.agent_core.runtime_config import read_bool_env, read_positive_int_env
 
+from ..contracts.mcp_tools import MCP_RESERVED_TOOL_NAMES
+
 MCP_REQUIRE_HTTPS_ENV = "CHAT_DATA_MCP_REQUIRE_HTTPS"
 MCP_ALLOWED_HOSTS_ENV = "CHAT_DATA_MCP_ALLOWED_HOSTS"
 MCP_MAX_TOOLS_ENV = "CHAT_DATA_MCP_MAX_TOOLS_PER_SERVER"
@@ -167,6 +169,8 @@ def _validate_tool_name(report: AdmissionReport, name: str, seen: set[str], serv
             "tool_name_not_complete",
             f"工具名必须是完整名 mcp_<server>_<tool>: {name!r}",
         )
+    if name in MCP_RESERVED_TOOL_NAMES:
+        report.add("error", "tool_name_reserved", f"工具名与系统 MCP 网关保留名冲突: {name}")
     if name in seen:
         report.add("error", "duplicate_tool_name", f"工具名重复: {name}")
     seen.add(name)

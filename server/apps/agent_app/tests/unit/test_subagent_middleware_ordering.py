@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from apps.agent_app.agent_core.agent_runtime import MIDDLEWARE_CANONICAL_ORDER
 from apps.agent_app.agent_core.middleware.assembly import assemble_middleware
 from apps.agent_app.agent_core.middleware.subagent_assembly import (
     SUBAGENT_MIDDLEWARE_CANONICAL_ORDER,
@@ -34,6 +35,20 @@ _OPTIONAL_NAMES = {
     "fence": "ToolExecutionFenceMiddleware",
     "mcp_load": "MCPToolLoadMiddleware",
 }
+
+# 工具执行链上主图/子图必须一致的相对顺序。压缩/用量/图片/归一化等
+# before_model/wrap_model_call 中间件不参与这条断言：它们与 ToolTiming 等
+# wrap_tool_call 中间件没有共同阶段，不能因为整表顺序不同就判为漂移。
+_SHARED_TOOL_POLICY_ORDER = (
+    "ToolExecutionFenceMiddleware",
+    "MCPToolLoadMiddleware",
+    "ProjectPermissionMiddleware",
+    "SkillPrerequisiteMiddleware",
+    "ToolApprovalMiddleware",
+    "ToolTimingMiddleware",
+    "ToolResultMiddleware",
+    "ToolErrorMiddleware",
+)
 
 
 def _assemble(
@@ -109,6 +124,22 @@ def test_mcp_load_precedes_tool_approval():
     middleware = _assemble(approval=True, mcp_load=True)
     names = [getattr(item, "name", "") for item in middleware]
     assert names.index("MCPToolLoadMiddleware") < names.index("ToolApprovalMiddleware")
+
+
+def test_skill_prerequisite_precedes_tool_approval():
+    middleware = _assemble(approval=True)
+    names = [getattr(item, "name", "") for item in middleware]
+    assert names.index("SkillPrerequisiteMiddleware") < names.index("ToolApprovalMiddleware")
+
+
+def test_shared_tool_policy_order_matches_main():
+    """共享工具策略链在主图/子图必须保持同一相对顺序。"""
+    assert all(name in MIDDLEWARE_CANONICAL_ORDER for name in _SHARED_TOOL_POLICY_ORDER)
+    assert all(name in SUBAGENT_MIDDLEWARE_CANONICAL_ORDER for name in _SHARED_TOOL_POLICY_ORDER)
+    main_positions = [MIDDLEWARE_CANONICAL_ORDER.index(name) for name in _SHARED_TOOL_POLICY_ORDER]
+    subagent_positions = [SUBAGENT_MIDDLEWARE_CANONICAL_ORDER.index(name) for name in _SHARED_TOOL_POLICY_ORDER]
+    assert main_positions == sorted(main_positions)
+    assert subagent_positions == sorted(subagent_positions)
 
 
 def test_image_injection_is_outside_context_budget_middlewares():

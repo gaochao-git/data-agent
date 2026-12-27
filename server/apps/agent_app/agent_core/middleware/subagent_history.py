@@ -262,15 +262,28 @@ def restored_subagent_loaded_state(
 ) -> dict[str, list[str]]:
     """合并独立加载态与历史成功记录，并按当前允许集过滤。"""
     persisted = _normalize_loaded_state(persisted_state)
-    allowed_skills = _allowed_skill_names_from_xml(str(getattr(spec, "available_skills_xml", "") or ""))
+    structured_skill_names = getattr(spec, "available_skill_names", None)
+    if structured_skill_names is None:
+        allowed_skills = _allowed_skill_names_from_xml(str(getattr(spec, "available_skills_xml", "") or ""))
+    else:
+        allowed_skills = {str(name).strip() for name in structured_skill_names if str(name).strip()}
+    access_view = getattr(spec, "mcp_access", None)
     allowed_tools = (
-        mcp_entity_tool_names(list(getattr(spec, "tools", None) or []))
+        (
+            access_view.entity_names
+            if access_view is not None
+            else mcp_entity_tool_names(list(getattr(spec, "tools", None) or []))
+        )
         if bool(getattr(spec, "mcp_load_active", False))
         else frozenset()
     )
     loaded_tools: list[str] = []
     if allowed_tools:
-        middleware = MCPToolLoadMiddleware(load_active=True, allowed_names=allowed_tools)
+        middleware = MCPToolLoadMiddleware(
+            load_active=True,
+            allowed_names=allowed_tools,
+            access_view=access_view,
+        )
         loaded_tools = middleware.loaded_tool_names_from_history(messages)
     loaded_tools = merge_loaded_tool_names(
         [name for name in persisted.get("loaded_tool_names", []) if name in allowed_tools],

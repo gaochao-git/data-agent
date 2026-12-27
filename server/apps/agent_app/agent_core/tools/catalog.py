@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from utils.logger import get_logger
 
+from ..contracts.mcp_tools import is_mcp_entity_tool
 from ..contracts.project_capability import project_tool_specs
 from .registry import (
     MIDDLEWARE_INJECTED_APPROVAL_TOOLS,
@@ -99,10 +100,6 @@ class ToolCatalog:
 def _metadata(tool: Any) -> Mapping[str, Any]:
     metadata = getattr(tool, "metadata", None)
     return metadata if isinstance(metadata, Mapping) else {}
-
-
-def _is_mcp_tool(name: str, metadata: Mapping[str, Any]) -> bool:
-    return str(metadata.get("origin") or "") == "mcp" or name.startswith("mcp_")
 
 
 def _dynamic_availability(name: str, active_tool_names: frozenset[str] | None) -> bool | None:
@@ -215,7 +212,7 @@ def _dynamic_descriptor(tool: Any) -> ToolDescriptor | None:
     if not name:
         return None
     metadata = _metadata(tool)
-    if not _is_mcp_tool(name, metadata):
+    if not is_mcp_entity_tool(tool):
         return _runtime_descriptor(name, tool, metadata)
     return _mcp_descriptor(name, tool, metadata)
 

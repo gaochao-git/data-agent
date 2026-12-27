@@ -254,9 +254,9 @@ def test_unattended_filter_excludes_ask_tools_and_builtin_approval():
 
     builtin = [SimpleNamespace(name="file_read"), SimpleNamespace(name="file_delete")]
     mcp = [
-        SimpleNamespace(name="mcp_ask_tool", metadata={"approval": "ask"}),
-        SimpleNamespace(name="mcp_allow_tool", metadata={"approval": "allow"}),
-        SimpleNamespace(name="mcp_default_tool", metadata={}),
+        SimpleNamespace(name="mcp_ask_tool", metadata={"origin": "mcp", "approval": "ask"}),
+        SimpleNamespace(name="mcp_allow_tool", metadata={"origin": "mcp", "approval": "allow"}),
+        SimpleNamespace(name="mcp_default_tool", metadata={"origin": "mcp"}),
     ]
     kept_builtin, kept_mcp, excluded = _filter_tools_for_unattended(builtin, mcp)
     assert [tool.name for tool in kept_builtin] == ["file_read", "file_delete"]

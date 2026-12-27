@@ -333,14 +333,14 @@ const restorePendingSteerQueue = async (options?: {
     hasActiveRun.value = isActive
     activeRunId.value = latestRun?.id || null
     activeRunStatus.value = (latestRun?.status ?? null) as RunActiveStatus | null
-    activeRunTurnId.value = latestRun?.turn_id || null
+    activeRunTurnId.value = isActive ? (latestRun?.turn_id || null) : null
     activeRunIsContinuation.value = Boolean(latestRun?.is_continuation)
     emit(
       'runStatusChanged',
       conversationId,
       hasActiveRun.value ? activeRunStatus.value : null,
     )
-    if (activeRunId.value) {
+    if (isActive && activeRunId.value) {
       if (activeRunResumeRunId.value !== activeRunId.value || !options?.preserveResumeCursor) {
         activeRunEventId.value = latestRun?.history_checkpoint?.stream_id || '0-0'
         activeRunResumeRunId.value = activeRunId.value
@@ -1448,6 +1448,7 @@ const {
   conversationId: conversationIdRef,
   messages,
   tokenUsage,
+  activeRunTurnId,
   onActiveRunLoaded: (activeRun) => {
     activeRunId.value = activeRun?.run_id || null
     activeRunStatus.value = (activeRun?.status || null) as RunActiveStatus | null

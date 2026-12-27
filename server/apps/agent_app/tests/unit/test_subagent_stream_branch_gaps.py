@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
+from apps.agent_app.agent_core.mcp.access import MCPAccessView
 from apps.agent_app.agent_core.middleware import subagent_history as sh
 from apps.agent_app.agent_core.middleware import subagent_stream as ss
 from apps.agent_app.agent_core.middleware.subagent_stream import _SubagentStreamState
@@ -232,15 +233,17 @@ def _available_skills_xml(*skill_names):
     return f"<available_skills>{entries}</available_skills>"
 
 
-def _follow_up_spec(*, available_skills_xml=""):
+def _follow_up_spec(*, available_skills_xml="", available_skill_names=None, mcp_access=None):
     return SimpleNamespace(
         tools=[
-            SimpleNamespace(name="mcp_crm_lookup"),
+            SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
             SimpleNamespace(name="mcp_tool_load"),
             SimpleNamespace(name="mcp_tool_call"),
         ],
         mcp_load_active=True,
+        mcp_access=mcp_access,
         available_skills_xml=available_skills_xml,
+        available_skill_names=available_skill_names,
     )
 
 
@@ -279,6 +282,33 @@ def test_build_subagent_state_restores_loaded_state_for_follow_up():
     assert state["loaded_skills"] == ["data-analyzing"]
 
 
+def test_build_subagent_state_restores_loaded_tools_from_mcp_access_view():
+    history = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "load-tool", "name": "mcp_tool_load", "args": {"query": "search"}},
+            ],
+        ),
+        ToolMessage(
+            content=json.dumps({"count": 1, "results": [{"name": "search"}]}),
+            name="mcp_tool_load",
+            tool_call_id="load-tool",
+        ),
+    ]
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(
+        runtime,
+        "继续",
+        history,
+        # 视图中的实体名不在 spec.tools 里，确认确实消费了冻结视图而不是现场回退。
+        spec=_follow_up_spec(mcp_access=MCPAccessView(frozenset({"search"}))),
+    )
+
+    assert state["loaded_tool_names"] == ["search"]
+
+
 def test_build_subagent_state_restores_offloaded_load_from_history_query():
     history = [
         AIMessage(
@@ -298,6 +328,52 @@ def test_build_subagent_state_restores_offloaded_load_from_history_query():
     state = ss._build_subagent_state(runtime, "继续", history, spec=_follow_up_spec())
 
     assert state["loaded_tool_names"] == ["mcp_crm_lookup"]
+
+
+def test_build_subagent_state_uses_structured_skill_names_over_xml():
+    history = [
+        AIMessage(
+            content="",
+            tool_calls=[{"id": "load-skill", "name": "load_skill", "args": {"name": "data-analyzing"}}],
+        ),
+        ToolMessage(content='<skill_content name="data-analyzing">', name="load_skill", tool_call_id="load-skill"),
+    ]
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(
+        runtime,
+        "继续",
+        history,
+        spec=_follow_up_spec(
+            available_skills_xml=_available_skills_xml("removed-skill"),
+            available_skill_names=frozenset({"data-analyzing"}),
+        ),
+    )
+
+    assert state["loaded_skills"] == ["data-analyzing"]
+
+
+def test_build_subagent_state_does_not_fall_back_to_xml_for_empty_structured_skill_names():
+    history = [
+        AIMessage(
+            content="",
+            tool_calls=[{"id": "load-skill", "name": "load_skill", "args": {"name": "data-analyzing"}}],
+        ),
+        ToolMessage(content='<skill_content name="data-analyzing">', name="load_skill", tool_call_id="load-skill"),
+    ]
+    runtime = SimpleNamespace(state={"conversation_id": "c1"}, context={})
+
+    state = ss._build_subagent_state(
+        runtime,
+        "继续",
+        history,
+        spec=_follow_up_spec(
+            available_skills_xml=_available_skills_xml("data-analyzing"),
+            available_skill_names=frozenset(),
+        ),
+    )
+
+    assert state["loaded_skills"] == []
 
 
 def test_build_subagent_state_skips_failed_loads_in_history():

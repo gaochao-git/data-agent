@@ -31,11 +31,11 @@ SUBAGENT_MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "MCPToolLoadMiddleware",  # 先拦 MCP 实体工具的直调，再进入子图权限/审批
     "SubagentControlMiddleware",  # 插话注入先于压缩，避免补充说明被摘要吞掉
     "ProjectPermissionMiddleware",  # 项目成员与工具策略在每次真实调用前重新校验
+    "SkillPrerequisiteMiddleware",  # 先拦未加载技能，避免用户为必被拒的调用做无效审批
     "ToolApprovalMiddleware",  # 先通过权限守卫，再向用户发起审批
     "ImageInjectionMiddleware",  # 图片注入在压缩/预算外层，注入图片要被正确计费与统计
     "ContextCompressionMiddleware",  # 压缩是 before_model 节点，先于模型调用改写 state
     "ContextUsageMiddleware",  # 用量口径与压缩共用同一请求预算
-    "SkillPrerequisiteMiddleware",  # 工具声明 required_skills 时先拦未加载技能
     "ToolTimingMiddleware",  # 计时覆盖卸载与错误转换在内的完整工具链路
     "ToolCallNameNormalizerMiddleware",  # 内层模型同样可能返回重复工具名/字符串 args
     "ToolResultMiddleware",  # 查询工具返回内部协议 JSON，需在出口统一处理

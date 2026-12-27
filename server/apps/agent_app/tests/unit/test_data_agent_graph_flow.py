@@ -212,7 +212,7 @@ def test_create_default_agent_registers_subagent_middleware_when_enabled(monkeyp
 def test_create_default_agent_context_budget_uses_model_visible_tools(monkeypatch, tmp_path):
     runtime, options = _runtime(tmp_path)
     builtin = SimpleNamespace(name="file_read")
-    entity = SimpleNamespace(name="mcp_crm_lookup")
+    entity = SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"})
     load_tool = SimpleNamespace(name="mcp_tool_load")
     call_tool = SimpleNamespace(name="mcp_tool_call")
     assembled = data_agent._AssembledTools(
@@ -354,7 +354,7 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
     options = AgentRuntimeOptions(workspace_backend="local", general_subagent_enabled=True)
     tools = [
         SimpleNamespace(name="file_read"),
-        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
         SimpleNamespace(name="mcp_tool_load"),
         SimpleNamespace(name="mcp_tool_call"),
         SimpleNamespace(name="write_todos"),
@@ -365,7 +365,7 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
         tools,
         model=object(),
         mcp_load_service=object(),
-        mcp_tools=[SimpleNamespace(name="mcp_crm_lookup")],
+        mcp_tools=[SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"})],
     )
 
     assert middleware is not None
@@ -379,6 +379,8 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
         "mcp_tool_call",
     ]
     assert general_spec.mcp_load_active is True
+    assert general_spec.mcp_access is not None
+    assert general_spec.mcp_access.entity_names == frozenset({"mcp_crm_lookup"})
     assert "mcp_tool_load" in general_spec.system_prompt
 
 
@@ -393,8 +395,8 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
     options = AgentRuntimeOptions(workspace_backend="local", general_subagent_enabled=True)
     tools = [
         SimpleNamespace(name="file_read"),
-        SimpleNamespace(name="mcp_secret_write"),
-        SimpleNamespace(name="mcp_public_read"),
+        SimpleNamespace(name="mcp_secret_write", metadata={"origin": "mcp"}),
+        SimpleNamespace(name="mcp_public_read", metadata={"origin": "mcp"}),
     ]
     load_service = SimpleNamespace()
 
@@ -634,7 +636,7 @@ def test_create_default_agent_forwards_runtime_options_and_checkpointer(monkeypa
 def test_create_default_agent_registers_mcp_load_and_proxy(monkeypatch, tmp_path):
     captured = {}
     runtime, options = _runtime(tmp_path)
-    fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo")
+    fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo", metadata={"origin": "mcp"})
 
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
@@ -666,6 +668,26 @@ def test_create_default_agent_registers_mcp_load_and_proxy(monkeypatch, tmp_path
     assert "mcp_demo_tool" in tool_names
     assert "mcp_demo_tool" in captured["system_prompt"]
     assert agent.name == "agent"
+
+
+def test_create_default_agent_rejects_mcp_tool_without_origin(monkeypatch, tmp_path):
+    runtime, options = _runtime(tmp_path)
+    monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        data_agent,
+        "_load_spec_mcp_tools",
+        lambda _spec, **_kwargs: [SimpleNamespace(name="mcp_missing_marker")],
+    )
+
+    with pytest.raises(RuntimeError, match="origin=mcp"):
+        data_agent.create_default_agent(
+            options,
+            agent_id="chat_data",
+            workspace_runtime=runtime,
+            identity_context=IdentityContext(user_id="u1"),
+            business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+            model_invocation=ModelInvocationConfig(system_prompt="system"),
+        )
 
 
 def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_path):

@@ -106,12 +106,15 @@ def test_build_subagent_middleware_passes_skills_catalog_to_specs():
         model=object(),
         model_id="m1",
         available_skills_xml=xml,
+        available_skill_names={"x"},
     )
     assert mw is not None
     assert {spec.name for spec in mw.specs} == {"explore", "general"}
     assert all(spec.available_skills_xml == xml for spec in mw.specs)
+    assert all(spec.available_skill_names == frozenset({"x"}) for spec in mw.specs)
     mw_default = build_subagent_middleware(options, tools=[], model=object(), model_id="m1")
     assert all(spec.available_skills_xml == "" for spec in mw_default.specs)
+    assert all(spec.available_skill_names is None for spec in mw_default.specs)
 
 
 def test_build_subagent_state_only_passes_whitelisted_keys():

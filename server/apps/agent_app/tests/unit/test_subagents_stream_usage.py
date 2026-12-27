@@ -3,9 +3,10 @@
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, RemoveMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, RemoveMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
+from apps.agent_app.agent_core.context.context_budget import count_messages_tokens
 from apps.agent_app.agent_core.middleware import subagent_report as subagent_report_module
 from apps.agent_app.agent_core.middleware import subagent_stream as subagent_stream_module
 from apps.agent_app.agent_core.middleware import subagents as subagents_module
@@ -716,6 +717,71 @@ def test_collect_update_messages_rebuilds_after_compression():
     new_messages = state.collect_update_messages({"model": {"messages": [ai3]}})
     assert new_messages == [ai3]
     assert state.collected == [ai1, tool_msg, ai3]
+
+
+def test_collect_update_messages_does_not_reemit_primed_follow_up_history():
+    """追问 seed 历史在压缩全量替换后不能重新进入本轮 collected/new_messages。"""
+    state = subagents_module._SubagentStreamState("task-1")
+    old_human = HumanMessage(content="上一轮任务")
+    old_ai = AIMessage(content="上一轮结论")
+    state.prime_state_messages([old_human, old_ai])
+
+    current = AIMessage(content="本轮新增", id="a-current")
+    assert state.collect_update_messages({"model": {"messages": [current]}}) == [current]
+
+    fresh = AIMessage(content="压缩后新增", id="a-fresh")
+    new_messages = state.collect_update_messages(
+        {
+            "ContextCompressionMiddleware.before_model": {
+                "messages": [
+                    RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                    old_human,
+                    old_ai,
+                    current,
+                    fresh,
+                ],
+            },
+        }
+    )
+
+    assert new_messages == [fresh]
+    assert state.collected == [current, fresh]
+
+
+@pytest.mark.asyncio
+async def test_follow_up_context_usage_counts_seed_history_after_compression():
+    """追问历史只从 collected 排除；模型仍看见的历史必须计入上下文占用。"""
+    old_history = AIMessage(content="历史上下文" * 200, id="old-history")
+    current = AIMessage(content="本轮新增" * 50, id="current")
+
+    class FakeRunnable:
+        async def astream(self, _state, _config, *, stream_mode, context=None):
+            yield (
+                "updates",
+                {
+                    "ContextCompressionMiddleware.before_model": {
+                        "messages": [
+                            RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                            old_history,
+                            current,
+                        ],
+                    },
+                },
+            )
+
+    captured: dict = {}
+    await subagents_module._run_subagent_with_events(
+        FakeRunnable(),
+        {"messages": [old_history]},
+        {},
+        lambda _payload: None,
+        collected=[],
+        captured=captured,
+        usage_meta={"static_tokens": 0, "threshold_tokens": 32_000, "context_window": 64_000},
+    )
+
+    assert captured["final_messages"] == [old_history, current]
+    assert captured["context_usage"]["used_tokens"] == count_messages_tokens([old_history, current])
 
 
 def test_collect_update_messages_handles_targeted_removal():
