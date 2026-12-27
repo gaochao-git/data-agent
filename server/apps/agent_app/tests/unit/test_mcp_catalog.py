@@ -124,6 +124,16 @@ def test_catalog_search_ranks_relevant_tool_first():
     assert hits and hits[0] == "mcp_fault_log_grep"
 
 
+def test_catalog_search_matches_snake_case_name_segments():
+    catalog = MCPCatalog()
+    catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
+    # 下划线切词：只传工具名片段也能命中
+    assert [entry.name for entry in catalog.search("overview")] == ["mcp_ssh_system_overview"]
+    assert [entry.name for entry in catalog.search("grep")] == ["mcp_fault_log_grep"]
+    # 完整工具名仍可命中
+    assert [entry.name for entry in catalog.search("mcp_fault_log_grep")][0] == "mcp_fault_log_grep"
+
+
 def test_catalog_search_param_docs_participate_in_retrieval():
     catalog = MCPCatalog()
     catalog.sync([SSH_OVERVIEW(), LOG_GREP()])
@@ -281,6 +291,9 @@ async def test_mcp_tool_search_tool_invocation():
     assert payload["count"] == 2
     fuzzy = json.loads(await tool.coroutine(search="CPU|状态", intent="检索系统状态工具"))
     assert fuzzy["count"] == 1
+    fuzzy_name = json.loads(await tool.coroutine(search="overview", intent="按工具名片段检索"))
+    assert fuzzy_name["count"] == 1
+    assert fuzzy_name["results"][0]["name"] == "mcp_ssh_system_overview"
 
 
 @pytest.mark.asyncio

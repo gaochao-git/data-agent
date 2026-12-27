@@ -46,9 +46,10 @@ _SEARCH_RESULT_LIMIT_DEFAULT = 5
 _SEARCH_RESULT_LIMIT_MAX = 10
 _RESULT_DESCRIPTION_MAX_CHARS = 200
 
-# ASCII 词（含下划线/数字）整词收录；CJK 按单字收录——中文短查询下
-# 字级 BM25 的区分度对工具名/描述这类短文本已经足够，避免引入分词依赖。
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]")
+# ASCII 按字母数字切词（下划线视作分隔符，snake_case 工具名可按任一片段命中，
+# 如 echo/caller）；CJK 按单字收录——中文短查询下字级 BM25 的区分度对
+# 工具名/描述这类短文本已经足够，避免引入分词依赖。
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9]+|[\u4e00-\u9fff]")
 
 
 def _tokenize(text: str) -> list[str]:
