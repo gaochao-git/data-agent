@@ -111,6 +111,19 @@ async def test_file_image_read_tool_rejects_invalid_image_content(monkeypatch, t
 
 
 @pytest.mark.asyncio
+async def test_file_image_read_tool_accepts_renamed_image_content(monkeypatch, tmp_path):
+    paths = _init_workspace(monkeypatch, tmp_path)
+    jpeg_bytes = b"\xff\xd8\xff\xe0" + b"0" * 16
+    (Path(paths["uploads"]) / "renamed.png").write_bytes(jpeg_bytes)
+
+    tool = file_image_read_module.create_file_image_read_tool(_runtime(paths))[0]
+    result = _payload(await tool.ainvoke({"file_path": "/mnt/user-data/uploads/renamed.png"}))
+
+    assert result["success"] is True
+    assert result["file_path"].endswith("/renamed.png")
+
+
+@pytest.mark.asyncio
 async def test_file_image_read_tool_rejects_missing_file_and_escape(monkeypatch, tmp_path):
     paths = _init_workspace(monkeypatch, tmp_path)
     runtime = _runtime(paths)

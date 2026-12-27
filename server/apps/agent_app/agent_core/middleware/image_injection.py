@@ -31,12 +31,12 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware, ModelCallResult, ModelRequest, wrap_model_call
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from apps.agent_app.agent_core.contracts.attachment_limits import detect_image_mime
+from apps.agent_app.agent_core.contracts.attachment_limits import IMAGE_EXTENSIONS, detect_image_mime
 from apps.agent_app.agent_core.workspace.runtime import (
     resolve_workspace_path,
     workspace_runtime_from_state,
 )
-from apps.agent_app.agent_core.workspace.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
+from apps.agent_app.agent_core.workspace.uploaded_file_parser import get_image_size_limit
 from utils.logger import get_logger
 from utils.model_runtime import get_model_config
 

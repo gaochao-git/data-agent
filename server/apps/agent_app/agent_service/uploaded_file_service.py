@@ -16,6 +16,7 @@ from apps.agent_app.agent_core.contracts.attachment_limits import (  # noqa: F40
     IMAGE_EXTENSIONS,
     IMAGE_HEADER_PROBE_BYTES,
     MAX_IMAGES_PER_MESSAGE,
+    detect_image_mime,
     image_mime_type,
 )
 from apps.agent_app.agent_service.workspace.conversation_workspace import (
@@ -97,13 +98,16 @@ def _file_summary(row: Any) -> dict[str, Any]:
 
 
 async def _validate_image_upload_content(file: UploadFile, file_type: str) -> None:
-    """图片扩展名的上传先校验内容魔数，通过后再流式加密落盘。"""
+    """上传图片先校验内容魔数；扩展名必须与内容一致，再流式加密落盘。"""
     if file_type not in IMAGE_EXTENSIONS:
         return
     header = await file.read(IMAGE_HEADER_PROBE_BYTES)
     await file.seek(0)
-    if image_mime_type(header, file_type) is None:
-        raise ValueError("不是有效的图片文件")
+    if image_mime_type(header, file_type) is not None:
+        return
+    if detect_image_mime(header) is not None:
+        raise ValueError("图片内容与扩展名不一致")
+    raise ValueError("不是有效的图片文件")
 
 
 class UploadedFileService:

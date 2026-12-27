@@ -19,7 +19,7 @@ from langchain_core.tools import tool
 from apps.agent_app.agent_core.contracts.attachment_limits import (
     IMAGE_EXTENSIONS,
     IMAGE_HEADER_PROBE_BYTES,
-    image_mime_type,
+    detect_image_mime,
 )
 from apps.agent_app.agent_core.workspace.runtime import (
     ConversationWorkspaceRuntime,
@@ -34,15 +34,15 @@ from .common import tool_result_payload
 logger = get_logger(__name__)
 
 
-def _probe_image_error(physical: Path, suffix: str) -> str | None:
-    """按内容魔数校验图片头；返回 None 表示文件内容可用。"""
+def _probe_image_error(physical: Path) -> str | None:
+    """读侧按内容魔数校验；返回 None 表示文件内容可用。"""
     try:
         with physical.open("rb") as handle:
             header = handle.read(IMAGE_HEADER_PROBE_BYTES)
     except OSError as exc:
         logger.error("file_image_read 读取图片头失败: %s", exc, exc_info=True)
         return "读取图片文件失败"
-    if image_mime_type(header, suffix) is None:
+    if detect_image_mime(header) is None:
         return "不是有效的图片文件"
     return None
 
@@ -90,7 +90,7 @@ def create_file_image_read_tool(workspace_runtime: ConversationWorkspaceRuntime)
                     "error": f"图片超过大小上限（{size_bytes} > {max_image_size} 字节）",
                 },
             )
-        image_error = _probe_image_error(physical, suffix)
+        image_error = _probe_image_error(physical)
         if image_error:
             return tool_result_payload("file_image_read", {"success": False, "error": image_error})
 

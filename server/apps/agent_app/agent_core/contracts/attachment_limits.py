@@ -1,8 +1,9 @@
 """附件准入契约：图片扩展名、消息图片数量上限与图片内容头识别。
 
-扩展名只做类型准入，真正进入模型/工具的是字节内容：统一用
-``image_mime_type`` 校验 PNG/JPEG/WEBP/GIF 魔数，避免改名的非图片文件
-一路传到模型才由上游报不可解码。
+扩展名只做类型准入，真正进入模型/工具的是字节内容：读侧统一用
+``detect_image_mime`` 按内容识别真实 MIME；上传入口另用
+``image_mime_type`` 要求内容与扩展名一致，避免 ``file_type`` 元数据与
+内容错配。
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def detect_image_mime(data: bytes) -> str | None:
 
 
 def image_mime_type(data: bytes, suffix: str) -> str | None:
-    """内容魔数与扩展名一致时返回对应 MIME；否则返回 None。"""
+    """内容魔数与扩展名一致时返回对应 MIME；上传入口的严格校验用。"""
     fmt = _detect_image_format(data)
     expected = _FORMAT_BY_SUFFIX.get(str(suffix or "").lower().lstrip("."))
     if fmt is None or fmt != expected:

@@ -241,7 +241,7 @@ def test_upload_file_rejects_image_content_mismatched_with_extension(uploads_roo
     service = ufs.UploadedFileService(dao=dao)
     jpeg_bytes = b"\xff\xd8\xff\xe0" + b"0" * 16
 
-    with pytest.raises(ValueError, match="不是有效的图片文件"):
+    with pytest.raises(ValueError, match="图片内容与扩展名不一致"):
         asyncio.run(service.upload_file(SeekableFakeUpload("wrong.png", [jpeg_bytes]), "t1", user_id="u1"))
 
 
