@@ -293,7 +293,7 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="mcp_crm_lookup"),
-        SimpleNamespace(name="mcp_tool_search"),
+        SimpleNamespace(name="mcp_tool_load"),
         SimpleNamespace(name="mcp_tool_call"),
         SimpleNamespace(name="write_todos"),
     ]
@@ -302,22 +302,22 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
         options,
         tools,
         model=object(),
-        mcp_search_service=object(),
+        mcp_load_service=object(),
         mcp_tools=[SimpleNamespace(name="mcp_crm_lookup")],
     )
 
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["general"]
     general_spec = middleware.specs[0]
-    # 检索模式下 dynamic MCP 实体工具与网关一起继承；子图另挂发现中间件。
+    # 按需加载模式下 dynamic MCP 实体工具与网关一起继承；子图另挂 MCP 加载中间件。
     assert [tool.name for tool in general_spec.tools] == [
         "file_read",
         "mcp_crm_lookup",
-        "mcp_tool_search",
+        "mcp_tool_load",
         "mcp_tool_call",
     ]
-    assert general_spec.mcp_search_active is True
-    assert "mcp_tool_search" in general_spec.system_prompt
+    assert general_spec.mcp_load_active is True
+    assert "mcp_tool_load" in general_spec.system_prompt
 
 
 def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_path):
@@ -334,20 +334,20 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
         SimpleNamespace(name="mcp_secret_write"),
         SimpleNamespace(name="mcp_public_read"),
     ]
-    search_service = SimpleNamespace()
+    load_service = SimpleNamespace()
 
     async def lookup_text(names, *, excluded_names=frozenset()):
-        search_service.excluded = excluded_names
+        load_service.excluded = excluded_names
         return '{"count": 0, "results": []}'
 
-    search_service.lookup_text = lookup_text
+    load_service.lookup_text = lookup_text
 
     middleware = build_subagent_middleware(
         options,
         tools,
         model=object(),
         approval_policies={"file_read": "allow", "mcp_secret_write": "ask", "mcp_public_read": "allow"},
-        mcp_search_service=search_service,
+        mcp_load_service=load_service,
         mcp_tools=tools[1:],
     )
 
@@ -357,14 +357,14 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
     assert [tool.name for tool in general.tools] == [
         "file_read",
         "mcp_public_read",
-        "mcp_tool_search",
+        "mcp_tool_load",
         "mcp_tool_call",
     ]
     assert "mcp_secret_write" not in general.system_prompt
 
-    search_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_search")
-    asyncio.run(search_tool.coroutine(query="mcp_secret_write"))
-    assert search_service.excluded == {"mcp_secret_write"}
+    load_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_load")
+    asyncio.run(load_tool.coroutine(query="mcp_secret_write"))
+    assert load_service.excluded == {"mcp_secret_write"}
 
     call_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_call")
     with pytest.raises(ToolException, match="未找到 MCP 工具"):
@@ -372,7 +372,7 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
             call_tool.coroutine(
                 name="mcp_secret_write",
                 input={},
-                state={"discovered_tool_names": ["mcp_secret_write"]},
+                state={"loaded_tool_names": ["mcp_secret_write"]},
             )
         )
 
@@ -396,7 +396,7 @@ def test_subagent_type_descriptions_explain_mcp_boundary():
     assert "依赖 MCP 数据或需要落盘产出的派 general" in prompt
     assert "只做只读事实核对派 explore" in prompt
     assert "需要 general 子智能体" in EXPLORE_SUBAGENT_PROMPT
-    assert "mcp_tool_search" in GENERAL_SUBAGENT_PROMPT
+    assert "mcp_tool_load" in GENERAL_SUBAGENT_PROMPT
     assert "mcp_tool_call" in GENERAL_SUBAGENT_PROMPT
 
 
@@ -567,7 +567,7 @@ def test_create_default_agent_forwards_runtime_options_and_checkpointer(monkeypa
     assert captured["kwargs"]["checkpointer"] == "checkpoint"
 
 
-def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path):
+def test_create_default_agent_registers_mcp_load_and_proxy(monkeypatch, tmp_path):
     captured = {}
     runtime, options = _runtime(tmp_path)
     fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo")
@@ -579,7 +579,7 @@ def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_pa
         lambda _spec, **_kwargs: [fake_tool],
     )
     monkeypatch.setattr(data_agent, "count_tools_tokens", lambda _tools: 100)
-    monkeypatch.setattr(data_agent, "_resolve_mcp_tool_search_service", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(data_agent, "_resolve_mcp_tool_load_service", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
 
     def fake_create_agent(**kwargs):
@@ -597,7 +597,7 @@ def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_pa
     )
 
     tool_names = [tool.name for tool in captured["tools"]]
-    assert "mcp_tool_search" in tool_names
+    assert "mcp_tool_load" in tool_names
     assert "mcp_tool_call" in tool_names
     assert "mcp_demo_tool" in tool_names
     assert "mcp_demo_tool" in captured["system_prompt"]

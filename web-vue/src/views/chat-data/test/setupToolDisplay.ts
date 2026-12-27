@@ -34,6 +34,6 @@ setToolDisplayNames({
   write_todos: '更新任务计划',
   subagent: '子智能体',
   load_skill: '加载技能',
-  mcp_tool_search: '搜索 MCP 工具',
+  mcp_tool_load: '加载 MCP 工具',
   mcp_tool_call: '调用 MCP 工具',
 })

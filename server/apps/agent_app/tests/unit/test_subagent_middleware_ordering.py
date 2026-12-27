@@ -31,7 +31,7 @@ _OPTIONAL_NAMES = {
     "control": "SubagentControlMiddleware",
     "approval": "ToolApprovalMiddleware",
     "fence": "ToolExecutionFenceMiddleware",
-    "mcp_discovery": "MCPToolDiscoveryMiddleware",
+    "mcp_load": "MCPToolLoadMiddleware",
 }
 
 
@@ -40,13 +40,13 @@ def _assemble(
     control: bool = False,
     approval: bool = False,
     fence: bool = False,
-    mcp_discovery: bool = False,
+    mcp_load: bool = False,
 ) -> list:
     dynamic = {
         "control": control,
         "approval": approval,
         "fence": fence,
-        "mcp_discovery": mcp_discovery,
+        "mcp_load": mcp_load,
     }
     slots = {name: (SimpleNamespace(name=name) if dynamic[key] else None) for key, name in _OPTIONAL_NAMES.items()}
     return assemble_subagent_middleware(
@@ -56,7 +56,7 @@ def _assemble(
         control_middleware=slots["SubagentControlMiddleware"],
         approval_middleware=slots["ToolApprovalMiddleware"],
         execution_fence_middleware=slots["ToolExecutionFenceMiddleware"],
-        mcp_tool_discovery_middleware=slots["MCPToolDiscoveryMiddleware"],
+        mcp_tool_load_middleware=slots["MCPToolLoadMiddleware"],
     )
 
 
@@ -75,7 +75,7 @@ def test_canonical_order_covers_every_subagent_slot():
 
 
 def test_assembled_order_matches_canonical_order_for_all_combinations():
-    for control, approval, fence, mcp_discovery in product([False, True], repeat=4):
+    for control, approval, fence, mcp_load in product([False, True], repeat=4):
         if approval and not control:
             # 审批只在控制中间件启用（可中断后台任务）时才有意义。
             continue
@@ -83,14 +83,14 @@ def test_assembled_order_matches_canonical_order_for_all_combinations():
             "control": control,
             "approval": approval,
             "fence": fence,
-            "mcp_discovery": mcp_discovery,
+            "mcp_load": mcp_load,
         }
         enabled = {name for key, name in _OPTIONAL_NAMES.items() if flags[key]}
         middleware = _assemble(
             control=control,
             approval=approval,
             fence=fence,
-            mcp_discovery=mcp_discovery,
+            mcp_load=mcp_load,
         )
         actual = [getattr(item, "name", "") for item in middleware]
         assert actual == _expected_names(enabled), (
@@ -103,10 +103,10 @@ def test_execution_fence_is_outermost_when_enabled():
     assert getattr(middleware[0], "name", "") == "ToolExecutionFenceMiddleware"
 
 
-def test_mcp_discovery_precedes_tool_approval():
-    middleware = _assemble(approval=True, mcp_discovery=True)
+def test_mcp_load_precedes_tool_approval():
+    middleware = _assemble(approval=True, mcp_load=True)
     names = [getattr(item, "name", "") for item in middleware]
-    assert names.index("MCPToolDiscoveryMiddleware") < names.index("ToolApprovalMiddleware")
+    assert names.index("MCPToolLoadMiddleware") < names.index("ToolApprovalMiddleware")
 
 
 def test_shared_assembler_rejects_unregistered_or_missing_slots():

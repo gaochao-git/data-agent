@@ -97,7 +97,7 @@ def test_resolve_approval_policies_covers_system_mcp_and_control_tools():
     assert policies["file_read"] == "allow"
     assert policies["mcp_fault_db_db_mysql_info"] == "ask"
     assert policies["mcp_fault_db_db_readonly"] == "allow"
-    assert policies["mcp_tool_search"] == "allow"
+    assert policies["mcp_tool_load"] == "allow"
     assert policies["mcp_tool_call"] == "allow"
 
 

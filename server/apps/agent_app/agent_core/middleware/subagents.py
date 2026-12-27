@@ -47,8 +47,8 @@ from utils.runtime_settings import get_runtime_setting
 from ..agent_state import (
     ChatDataRunContext,
     merge_context_compression_events,
-    merge_discovered_tool_names,
     merge_loaded_skill_names,
+    merge_loaded_tool_names,
     replace_approval_decisions,
 )
 from ..approval_policy import ask_tool_names, resolve_approval_policies
@@ -82,7 +82,7 @@ from ..contracts.subagent_task import (
 )
 from .context_compression import create_context_compression_middleware
 from .context_usage import create_context_usage_middleware
-from .mcp_tool_discovery import MCPToolDiscoveryMiddleware
+from .mcp_tool_load import MCPToolLoadMiddleware
 from .subagent_assembly import assemble_subagent_middleware
 from .subagent_async import (
     _append_partial_report,
@@ -245,8 +245,8 @@ class ChatDataSubAgentState(AgentState, total=False):
     context_compression: dict[str, Any] | None
     context_compression_events: Annotated[list[dict[str, Any]], merge_context_compression_events]
     loaded_skills: Annotated[list[str], merge_loaded_skill_names]
-    # MCP 检索模式下，mcp_tool_search 命中的实体工具名；mcp_tool_call 的搜索门禁依赖它。
-    discovered_tool_names: Annotated[list[str], merge_discovered_tool_names]
+    # MCP 按需加载模式下，mcp_tool_load 加载的实体工具名；mcp_tool_call 的加载门禁依赖它。
+    loaded_tool_names: Annotated[list[str], merge_loaded_tool_names]
     # 子图自有记账：state 只写紧凑统计，完整 breakdown 走 custom token_usage
     # 事件由调用方捕获。必须在此声明 channel，否则 Command(update=...) 会被
     # LangGraph 丢弃；明细不能写进这里，否则每个 checkpoint 都会重复保存正文。
@@ -275,8 +275,8 @@ class SubagentSpec:
     # 产物，已逐条转义）。子智能体看不到主对话历史，注入记忆帮助它沿用已确认的
     # 口径与偏好；子任务只引用不写入，注入为只读段，空串时不注入。
     memory_block: str = ""
-    # 本子图是否处于 MCP 检索模式（只见 mcp_tool_search / mcp_tool_call，目标实体工具通过代理调用）。
-    mcp_search_active: bool = False
+    # 本子图是否处于 MCP 按需加载模式（只见 mcp_tool_load / mcp_tool_call，目标实体工具通过代理调用）。
+    mcp_load_active: bool = False
     # 上下文预算口径来源：与主图同一 model_id，取同一 ContextBudget 的压缩触发
     # 阈值与上下文窗口，用于子图压缩和前端用量展示。
     model_id: str | None = None
@@ -457,9 +457,7 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         control_middleware=control_middleware,
         approval_middleware=approval_middleware,
         execution_fence_middleware=execution_fence_middleware,
-        mcp_tool_discovery_middleware=(
-            MCPToolDiscoveryMiddleware(search_active=True) if spec.mcp_search_active else None
-        ),
+        mcp_tool_load_middleware=(MCPToolLoadMiddleware(load_active=True) if spec.mcp_load_active else None),
     )
     return create_agent(
         spec.model,

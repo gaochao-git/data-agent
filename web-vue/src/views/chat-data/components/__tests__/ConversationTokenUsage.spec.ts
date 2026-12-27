@@ -187,7 +187,7 @@ describe('ConversationTokenUsage', () => {
       'write_todos',
       'present_artifacts',
       'file_read',
-      'mcp_tool_search',
+      'mcp_tool_load',
       'file_parse',
       'file_image_read',
       'mcp_tool_call',
@@ -227,7 +227,7 @@ describe('ConversationTokenUsage', () => {
       'load_skill',
       'subagent',
       'write_todos',
-      'mcp_tool_search',
+      'mcp_tool_load',
       'mcp_tool_call',
     ].map(name => text.indexOf(name))
     expect(positions.every(index => index >= 0)).toBe(true)

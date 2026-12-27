@@ -115,7 +115,7 @@ ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯�
 
 - **文件工具（`file_read` / `file_edit` / `file_write` / `file_transfer` / `file_delete` / `file_glob` / `file_grep` / `file_diff` / `file_mkdir` / `file_list` / `present_artifacts`）始终可用且始终严格路径管控**。工具只调用 `ConversationWorkspaceRuntime`；运行时将读写、目录遍历和产物解析委托给 `WorkspaceBackend`。会话开始前构建可见技能快照，模型通过 `file_read` 只读访问 `/mnt/skills/<name>/SKILL.md` 及其在技能入口中声明的资源。`local` 直接访问受控会话目录；`sandbox` 复用同一份 `LocalWorkspaceBackend` 文件操作（文件真源仍是共享存储），只在 `bash_run_in_sandbox` 时创建一次性 OpenSandbox 执行器；`officecli_run` 与 Office 预览两个后端都走宿主机 `officecli` 本地实现，不允许工具层按 backend 分支或直接读宿主路径。`bash_run_in_sandbox` 默认被 `CHAT_DATA_BASH_ENABLE=false` 全局禁用，且只有 sandbox 后端才会装配并可能执行。
 - **隔离模式属于部署能力**：只由 `CHAT_DATA_DEFAULT_WORKSPACE_BACKEND` 决定，**不再接受前端动态传参**；工具启停由 `ToolDefinition.enabled` / `availability` 控制（`bash_run_in_sandbox` 仅 sandbox 后端且开启 `CHAT_DATA_BASH_ENABLE` 时装配，否则模型看不到该工具）。
-- **工具审批（B 端固定策略）**：系统工具通过 `SYSTEM_TOOL_APPROVALS` 映射配置，当前统一 allow，MCP 动态工具默认需审批（插件 `mcp_servers[].tools.<name>.approval=allow` 豁免，`mcp_tool_search` 只读检索除外）；每个工具档位固定为 `ask/allow`，用户不可切换。审批卡只提供「允许 / 拒绝」，并行工具调用合并为一张卡逐条选择，不产生本轮/本会话持久授权。无人值守运行（定时任务/评测）不装配审批中间件，ask 工具在装配层 fail-closed 剔除；explore 子智能体不继承 MCP 动态工具，general 继承 MCP 实体工具但 ask 档仍剔除、检索网关仍只属于主图。中间件实现见 `agent_app/middleware/tool_approval.py`。
+- **工具审批（B 端固定策略）**：系统工具通过 `SYSTEM_TOOL_APPROVALS` 映射配置，当前统一 allow，MCP 动态工具默认需审批（插件 `mcp_servers[].tools.<name>.approval=allow` 豁免，`mcp_tool_load` 只读加载除外）；每个工具档位固定为 `ask/allow`，用户不可切换。审批卡只提供「允许 / 拒绝」，并行工具调用合并为一张卡逐条选择，不产生本轮/本会话持久授权。无人值守运行（定时任务/评测）不装配审批中间件，ask 工具在装配层 fail-closed 剔除；explore 子智能体不继承 MCP 动态工具，general 继承 MCP 实体工具但 ask 档仍剔除，其 MCP 加载网关与提示词按同一审批边界重建。中间件实现见 `agent_app/middleware/tool_approval.py`。
 
 ```text
 index.vue

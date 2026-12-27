@@ -1,4 +1,4 @@
-"""mcp_tool_discovery 残余分支补测：直调拒绝与兜底返回。"""
+"""mcp_tool_load 残余分支补测：直调拒绝与兜底返回。"""
 
 import json
 from types import SimpleNamespace
@@ -6,34 +6,34 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import ToolMessage
 
-from apps.agent_app.agent_core.middleware import mcp_tool_discovery as discovery
-from apps.agent_app.agent_core.middleware.mcp_tool_discovery import MCPToolDiscoveryMiddleware
+from apps.agent_app.agent_core.middleware import mcp_tool_load as load_module
+from apps.agent_app.agent_core.middleware.mcp_tool_load import MCPToolLoadMiddleware
 
 
 def _request(tool_call=None):
     return SimpleNamespace(tool_call=tool_call)
 
 
-def test_reject_direct_target_passthrough_when_search_inactive():
-    middleware = MCPToolDiscoveryMiddleware(search_active=False)
+def test_reject_direct_target_passthrough_when_load_inactive():
+    middleware = MCPToolLoadMiddleware(load_active=False)
 
     assert middleware._reject_direct_target(_request({"name": "mcp_sales", "id": "c1"})) is None
 
 
 def test_reject_direct_target_requires_mapping_tool_call():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True)
 
     assert middleware._reject_direct_target(_request(None)) is None
 
 
 def test_reject_direct_target_ignores_builtin_tool_name():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True)
 
     assert middleware._reject_direct_target(_request({"name": "file_read", "id": "c1"})) is None
 
 
 def test_wrap_tool_call_rejects_direct_mcp_target_without_invoking_handler():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True)
     called = []
     request = _request({"name": "mcp_sales", "id": "call-1"})
 
@@ -50,7 +50,7 @@ def test_wrap_tool_call_rejects_direct_mcp_target_without_invoking_handler():
 
 @pytest.mark.asyncio
 async def test_awrap_tool_call_rejects_direct_mcp_target_without_invoking_handler():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True)
     called = []
 
     async def handler(_req):
@@ -67,9 +67,9 @@ async def test_awrap_tool_call_rejects_direct_mcp_target_without_invoking_handle
     assert result.status == "error"
 
 
-def test_capture_discovery_returns_original_result_when_not_command_or_tool_message(monkeypatch):
-    monkeypatch.setattr(discovery, "_names_from_tool_result", lambda _result: ["mcp_sales"])
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+def test_capture_load_returns_original_result_when_not_command_or_tool_message(monkeypatch):
+    monkeypatch.setattr(load_module, "_names_from_tool_result", lambda _result: ["mcp_sales"])
+    middleware = MCPToolLoadMiddleware(load_active=True)
     plain = "plain-result"
 
-    assert middleware._capture_discovery(plain) is plain
+    assert middleware._capture_load(plain) is plain

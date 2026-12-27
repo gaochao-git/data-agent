@@ -1,4 +1,4 @@
-"""MCP server 准入检查：不满足要求的 server 不枚举、不挂载、不可被检索。
+"""MCP server 准入检查：不满足要求的 server 不枚举、不挂载、不可被加载。
 
 分两级（与 ``mcp/config.py``、``mcp/manager.py`` 的两段生命周期对应）：
 

@@ -42,7 +42,7 @@ def test_pending_call_generates_id_when_missing():
 def test_has_proxy_target_rejects_non_dict():
     assert _has_proxy_target(None) is False
     assert _has_proxy_target({"args": {"name": "mcp_demo_tool"}}) is True
-    assert _has_proxy_target({"args": {"name": "mcp_tool_search"}}) is False
+    assert _has_proxy_target({"args": {"name": "mcp_tool_load"}}) is False
 
 
 def test_approval_target_keeps_original_call_for_invalid_proxy_shapes():

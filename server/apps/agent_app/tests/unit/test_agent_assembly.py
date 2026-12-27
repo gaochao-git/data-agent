@@ -120,7 +120,7 @@ def test_spec_validation_include_exclude_conflict_raises():
         validate_agent_assembly_spec(spec)
 
 
-# ============ MCP 按需检索装配 ============
+# ============ MCP 按需加载装配 ============
 
 
 def test_spec_validation_rejects_invalid_mcp_server_ids():
@@ -202,24 +202,24 @@ def test_query_mcp_load_failure_is_fail_soft(monkeypatch):
     assert _load_spec_mcp_tools(spec, username="张三", user_id="10001") == []
 
 
-def test_resolve_search_service_requires_mcp_tools():
-    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
+def test_resolve_load_service_requires_mcp_tools():
+    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_load_service
 
-    assert _resolve_mcp_tool_search_service(tool_tokens=0) is None
+    assert _resolve_mcp_tool_load_service(tool_tokens=0) is None
 
 
-def test_resolve_search_service_always_enabled():
-    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
-    from apps.agent_app.agent_core.mcp.catalog import MCPToolSearchService
+def test_resolve_load_service_always_enabled():
+    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_load_service
+    from apps.agent_app.agent_core.mcp.catalog import MCPToolLoadService
 
-    service = _resolve_mcp_tool_search_service(
+    service = _resolve_mcp_tool_load_service(
         tool_tokens=1,
         username="张三",
         user_id="10001",
         project_id="project_a",
         conversation_id="conv_a",
     )
-    assert isinstance(service, MCPToolSearchService)
+    assert isinstance(service, MCPToolLoadService)
     assert service._username == "张三"
     assert service._user_id == "10001"
     assert service._project_id == "project_a"

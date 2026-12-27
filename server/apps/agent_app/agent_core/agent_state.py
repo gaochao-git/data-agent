@@ -40,11 +40,11 @@ def replace_approval_decisions(
     return {str(key): str(value) for key, value in (new or {}).items() if str(key or "").strip()}
 
 
-def merge_discovered_tool_names(
+def merge_loaded_tool_names(
     existing: list[str] | None,
     new: list[str] | None,
 ) -> list[str]:
-    """追加按需发现的 MCP 工具名，保持首次发现顺序并去重。"""
+    """追加按需加载的 MCP 工具名，保持首次加载顺序并去重。"""
     return merge_string_names(existing, new)
 
 
@@ -147,7 +147,8 @@ class ChatDataAgentState(AgentState, total=False):
     context_compression: dict[str, Any] | None
     context_summary: str | None
     context_compression_events: Annotated[list[dict[str, Any]], merge_context_compression_events]
-    discovered_tool_names: Annotated[list[str], merge_discovered_tool_names]
+    # 已加载 MCP 工具：mcp_tool_load 成功结果写入；mcp_tool_call 门禁只认该字段。
+    loaded_tool_names: Annotated[list[str], merge_loaded_tool_names]
     # 已加载技能：load_skill 成功路径写入；压缩/跨机器不丢，门禁只认该字段。
     loaded_skills: Annotated[list[str], merge_loaded_skill_names]
     # 本轮审批决策：after_model 批量中断后写入，wrap_tool_call 执行前消费。

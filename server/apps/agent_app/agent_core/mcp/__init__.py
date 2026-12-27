@@ -2,19 +2,19 @@
 
 - ``config.py``：server 配置解析（当前仅插件 ``plugin.json`` 声明；独立挂载后续提供）。
 - ``manager.py``：连接管理、工具枚举缓存、调用与健康检查，及 LangChain 工具包装。
-- ``catalog.py``：工具检索目录（BM25）与 ``mcp_tool_search`` 按需检索工具，
-  两级加载（目录 + 按需检索）的第二级，见 ``agent_app/middleware/mcp_tool_discovery.py``。
+- ``catalog.py``：按完整工具名索引的工具目录与 ``mcp_tool_load`` 按需加载工具，
+  两级加载（目录 + 按需加载）的第二级，见 ``agent_app/agent_core/middleware/mcp_tool_load.py``。
 
 与 ``agent_app/plugins/`` 的关系：插件通过 ``plugin.json`` 声明 MCP server，
 装配时作为 MCP server 的唯一配置来源。
 """
 
 from .catalog import (
-    MCP_TOOL_SEARCH_TOOL_NAME,
+    MCP_TOOL_LOAD_TOOL_NAME,
     MCPCatalog,
-    MCPToolSearchService,
+    MCPToolLoadService,
     ToolCatalogEntry,
-    create_mcp_tool_search_tool,
+    create_mcp_tool_load_tool,
     warn_long_mcp_descriptions,
 )
 from .config import (
@@ -35,16 +35,16 @@ from .manager import (
 )
 
 __all__ = [
-    "MCP_TOOL_SEARCH_TOOL_NAME",
+    "MCP_TOOL_LOAD_TOOL_NAME",
     "MCPCatalog",
     "MCPServerConfig",
     "MCPServerConfigError",
     "MCPToolInfo",
     "MCPToolManager",
-    "MCPToolSearchService",
+    "MCPToolLoadService",
     "ToolCatalogEntry",
     "build_langchain_tools",
-    "create_mcp_tool_search_tool",
+    "create_mcp_tool_load_tool",
     "get_mcp_tool_display_name",
     "get_mcp_tool_manager",
     "load_mcp_server_configs",

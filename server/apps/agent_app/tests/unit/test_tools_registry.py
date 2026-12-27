@@ -129,8 +129,8 @@ def test_subagent_tool_selection_is_explicit_and_registered():
     } <= denied
     # general 继承主图当前可用的工具；bash 是否在工具集里由主图装配决定。
     assert "bash_run_in_sandbox" not in denied
-    # MCP 检索网关同样由主图装配决定；检索模式下 general 与主图统一走 search → call。
-    assert "mcp_tool_search" not in denied
+    # MCP 加载网关同样由主图装配决定；按需加载模式下 general 与主图统一走 load → call。
+    assert "mcp_tool_load" not in denied
     assert "mcp_tool_call" not in denied
 
 
@@ -171,7 +171,7 @@ def test_system_tools_use_same_ask_allow_map_as_mcp():
     assert set(SYSTEM_TOOL_APPROVALS) == static_names
     assert set(SYSTEM_TOOL_APPROVALS.values()) == {"allow"}
     # write_todos / subagent 由中间件装配，不经过 TOOL_BUILD_GROUPS，但必须显式 allow 且进入铺底表
-    assert {"write_todos", "subagent", "mcp_tool_search", "mcp_tool_call"} == MIDDLEWARE_INJECTED_APPROVAL_TOOLS
+    assert {"write_todos", "subagent", "mcp_tool_load", "mcp_tool_call"} == MIDDLEWARE_INJECTED_APPROVAL_TOOLS
     assert not {name for name, approval in SYSTEM_TOOL_APPROVALS.items() if approval == "ask"}
     assert system_tool_approval("write_todos") == "allow"
     assert system_tool_approval("subagent") == "allow"

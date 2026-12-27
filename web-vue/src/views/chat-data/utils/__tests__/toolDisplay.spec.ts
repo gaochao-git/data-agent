@@ -49,12 +49,16 @@ describe('toolDisplay', () => {
     expect(getToolDisplayName('parse_document')).toBe('解析文档')
   })
 
+  it('keeps the legacy MCP search tool name readable in historical conversations', () => {
+    expect(getToolDisplayName('mcp_tool_search')).toBe('搜索 MCP 工具')
+  })
+
   it('passes MCP complete tool names through without local mapping', () => {
-    // 展示名由后端 tools.<name>.label 下发（display_name），前端不维护 MCP 映射表
+    // 当前 MCP 展示名由后端 tools.<name>.label 下发（display_name），前端只保留改名前的历史兜底
     expect(getToolDisplayName('mcp_fault_ssh_system_overview')).toBe('mcp_fault_ssh_system_overview')
     expect(getToolDisplayName('mcp_tool_call')).toBe('调用 MCP 工具')
     expect(getToolDisplayName('mcp_tool_call', { name: 'mcp_fault_ssh_system_disk_usage' })).toContain('fault_ssh_system_disk_usage')
-    expect(getToolDisplayName('mcp_tool_search')).toBe('搜索 MCP 工具')
+    expect(getToolDisplayName('mcp_tool_load')).toBe('加载 MCP 工具')
   })
 
   it('labels the three lifecycle operations of the single subagent tool', () => {

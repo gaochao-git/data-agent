@@ -7,7 +7,7 @@
 - 需要审批的工具：系统工具声明（内置 ``TOOL_DEFINITIONS`` + 业务端口 ``tool_specs``，
   经 ``system_tool_approval`` 解析，未声明缺省 ask）
   + MCP 动态工具（不在注册表、第三方默认严格，按 ``mcp_`` 前缀统一 ask；
-  ``mcp_tool_search`` 只读检索除外）；
+  ``mcp_tool_load`` 只读加载除外）；
 - 每工具审批档位（``plugin.json`` 的 ``mcp_servers[].tools.<name>.approval``，按工具
   metadata ``approval`` 透传到本中间件）：``allow`` 免审批；缺省 ``ask``。
   不使用 ``deny/force_ask/auto``；不需要的工具在装配层不挂载；
@@ -39,10 +39,10 @@ from ..approval_policy import resolve_approval_policies
 
 logger = get_logger(__name__)
 
-# MCP 工具命名与检索工具的单一事实源在 agent/mcp（manager / catalog）；此处用常量
+# MCP 工具命名与加载工具的单一事实源在 agent/mcp（manager / catalog）；此处用常量
 # 保持轻量依赖，不把 mcp SDK 拉进审批中间件模块。
 _MCP_TOOL_PREFIX = "mcp_"
-_MCP_TOOL_SEARCH_TOOL_NAME = "mcp_tool_search"
+_MCP_TOOL_LOAD_TOOL_NAME = "mcp_tool_load"
 _MCP_TOOL_CALL_TOOL_NAME = "mcp_tool_call"
 
 # 审批选项文案：与前端询问卡片渲染一致；答案解析按 label 匹配（严格白名单）
@@ -228,7 +228,7 @@ def _has_proxy_target(tool_call: Any) -> bool:
     args = tool_call.get("args")
     target = str((args or {}).get("name") or "").strip() if isinstance(args, dict) else ""
     return target.startswith(_MCP_TOOL_PREFIX) and target not in {
-        _MCP_TOOL_SEARCH_TOOL_NAME,
+        _MCP_TOOL_LOAD_TOOL_NAME,
         _MCP_TOOL_CALL_TOOL_NAME,
     }
 
@@ -242,7 +242,7 @@ def _approval_target(tool_name: str, tool_call: Any) -> tuple[str, Any]:
         return tool_name, tool_call
     target = str(args.get("name") or "").strip()
     if not target.startswith(_MCP_TOOL_PREFIX) or target in {
-        _MCP_TOOL_SEARCH_TOOL_NAME,
+        _MCP_TOOL_LOAD_TOOL_NAME,
         _MCP_TOOL_CALL_TOOL_NAME,
     }:
         return tool_name, tool_call

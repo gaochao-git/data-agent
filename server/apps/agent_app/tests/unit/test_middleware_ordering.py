@@ -19,7 +19,7 @@ _OPTIONAL_SLOTS = {
     "tool_execution_fence_middleware": "ToolExecutionFenceMiddleware",
     "tool_approval_middleware": "ToolApprovalMiddleware",
     "image_injection_middleware": "ImageInjectionMiddleware",
-    "mcp_tool_discovery_middleware": "MCPToolDiscoveryMiddleware",
+    "mcp_tool_load_middleware": "MCPToolLoadMiddleware",
     "tool_call_history_repair_middleware": "ToolCallHistoryRepairMiddleware",
     "steering_middleware": "SteeringMiddleware",
     "subagent_middleware": "SubagentMiddleware",

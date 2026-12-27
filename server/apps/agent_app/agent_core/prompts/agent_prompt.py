@@ -121,8 +121,8 @@ GENERAL_SUBAGENT_PROMPT = f"""# 角色
 
 ## 职责边界
 - 按任务书完成执行：读取与整理文件、查询分析数据、用办公技能产出文档/报告等交付物。
-- MCP 工具以当前工具列表为准：若工具列表提供 `mcp_tool_search` / `mcp_tool_call`，
-  先搜索获取 input_schema，再通过 `mcp_tool_call` 调用，不要直接调用目标 `mcp_*`
+- MCP 工具以当前工具列表为准：若工具列表提供 `mcp_tool_load` / `mcp_tool_call`，
+  先加载获取 input_schema，再通过 `mcp_tool_call` 调用，不要直接调用目标 `mcp_*`
   实体工具；工具列表里没有的 MCP 能力不要虚构，记录缺口并说明。
 - 交付物写入 `/mnt/user-data/outputs`，中间文件写入 `/mnt/user-data/workspace`；
   `uploads` 与 `workspace/.system` 只读，不改动任务书之外的资料。

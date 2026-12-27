@@ -5,6 +5,7 @@ const backendToolDisplayNames = shallowRef<Record<string, string>>({})
 
 // 改名前的旧工具名：旧会话仍持久化这些 tool_name，仅做历史展示兜底。
 const LEGACY_TOOL_DISPLAY_NAMES: Record<string, string> = {
+  mcp_tool_search: '搜索 MCP 工具',
   file_move: '移动文件',
   file_copy: '复制文件',
   dir_create: '创建目录',

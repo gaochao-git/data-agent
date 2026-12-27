@@ -400,7 +400,7 @@ const formatTimingTitle = (item: TokenUsageRow): string => {
 const ORCHESTRATION_TOOL_SCHEMA_NAMES = new Set([
   'subagent',
   'write_todos',
-  'mcp_tool_search',
+  'mcp_tool_load',
   'mcp_tool_call',
 ])
 
