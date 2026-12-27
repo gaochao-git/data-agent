@@ -28,6 +28,7 @@ from apps.agent_app.agent_core.mcp.catalog import (  # noqa: E402
     MCPCatalog,
     MCPToolLoadService,
     ToolCatalogEntry,
+    create_mcp_control_tools,
     create_mcp_tool_call_tool,
     create_mcp_tool_load_tool,
     warn_long_mcp_descriptions,  # noqa: F401  # 测试按模块属性引用 warn_long_mcp_descriptions，属有意重导出
@@ -237,6 +238,52 @@ async def test_mcp_tool_load_tool_excludes_blocked_names():
     assert exact["missing"] == ["mcp_ssh_system_overview"]
 
 
+@pytest.mark.asyncio
+async def test_mcp_tool_load_tool_uses_assembly_allowed_names_snapshot():
+    manager = FakeManager([SSH_OVERVIEW()])
+    service = MCPToolLoadService(manager)
+    tools_by_name = {SSH_OVERVIEW().name: SimpleNamespace(name=SSH_OVERVIEW().name)}
+    load_tool = create_mcp_control_tools(tools_by_name=tools_by_name, load_service=service)[0]
+
+    # 运行中目录刷新新增一个工具；装配时冻结的允许集不包含它。
+    manager._tools = [SSH_OVERVIEW(), LOG_GREP()]
+    payload = json.loads(await load_tool.coroutine(query="mcp_ssh_system_overview|mcp_fault_log_grep"))
+
+    assert [item["name"] for item in payload["results"]] == ["mcp_ssh_system_overview"]
+    assert payload["missing"] == ["mcp_fault_log_grep"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_load_tools_keep_distinct_allowed_sets_when_sharing_service():
+    ssh = SSH_OVERVIEW()
+    log = LOG_GREP()
+    service = MCPToolLoadService(FakeManager([ssh, log]))
+    main_load = create_mcp_control_tools(tools_by_name={ssh.name: ssh, log.name: log}, load_service=service)[0]
+    general_load = create_mcp_control_tools(tools_by_name={ssh.name: ssh}, load_service=service)[0]
+    query = f"{ssh.name}|{log.name}"
+
+    general_payload = json.loads(await general_load.coroutine(query=query))
+    assert [item["name"] for item in general_payload["results"]] == [ssh.name]
+    assert general_payload["missing"] == [log.name]
+
+    main_payload = json.loads(await main_load.coroutine(query=query))
+    assert [item["name"] for item in main_payload["results"]] == [ssh.name, log.name]
+
+
+@pytest.mark.asyncio
+async def test_service_lookup_allowed_names_rejects_tools_outside_gateway():
+    service = MCPToolLoadService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
+    payload = json.loads(
+        await service.lookup_text(
+            ["mcp_ssh_system_overview", "mcp_fault_log_grep"],
+            allowed_names={"mcp_ssh_system_overview"},
+        )
+    )
+
+    assert [item["name"] for item in payload["results"]] == ["mcp_ssh_system_overview"]
+    assert payload["missing"] == ["mcp_fault_log_grep"]
+
+
 def test_warn_long_mcp_descriptions_logs_warning(monkeypatch):
     from apps.agent_app.agent_core.mcp import catalog as catalog_module
 
@@ -349,7 +396,10 @@ async def test_middleware_no_override_when_all_tools_exposed():
 
 @pytest.mark.asyncio
 async def test_middleware_captures_loaded_names_from_load_result():
-    middleware = MCPToolLoadMiddleware(load_active=True)
+    middleware = MCPToolLoadMiddleware(
+        load_active=True,
+        allowed_names={"mcp_ssh_system_overview", "mcp_fault_log_grep"},
+    )
     tool_message = ToolMessage(
         content=json.dumps(
             {

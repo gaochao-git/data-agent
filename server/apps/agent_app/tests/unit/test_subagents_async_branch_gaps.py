@@ -1712,9 +1712,92 @@ def test_compile_subagent_attaches_mcp_load_middleware(monkeypatch):
     )
     monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
 
-    spec = _spec(tools=[], mcp_load_active=True)
+    tools = [
+        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_tool_load"),
+        SimpleNamespace(name="mcp_tool_call"),
+    ]
+    spec = _spec(tools=tools, mcp_load_active=True)
     sm._compile_subagent(spec)
 
-    assert captured["load"] == {"load_active": True}
+    assert captured["load"] == {
+        "load_active": True,
+        "allowed_names": frozenset({"mcp_crm_lookup"}),
+    }
     assert captured["assemble"]["mcp_tool_load_middleware"] == "load"
     assert "loaded_tool_names" in sm.ChatDataSubAgentState.__annotations__
+
+
+def test_compile_subagent_context_budget_uses_visible_tools(monkeypatch):
+    captured: dict = {}
+    tools = [
+        SimpleNamespace(name="file_read"),
+        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_tool_load"),
+        SimpleNamespace(name="mcp_tool_call"),
+    ]
+
+    def fake_count_tools_tokens(tool_list):
+        captured["counted"] = [tool.name for tool in tool_list]
+        return 11
+
+    monkeypatch.setattr(sm, "_subagent_system_prompt", lambda spec: "系统提示词")
+    monkeypatch.setattr(sm, "count_tools_tokens", fake_count_tools_tokens)
+    monkeypatch.setattr(
+        sm,
+        "create_context_usage_middleware",
+        lambda **kwargs: captured.setdefault("usage", kwargs),
+    )
+    monkeypatch.setattr(
+        sm,
+        "create_context_compression_middleware",
+        lambda **kwargs: captured.setdefault("compression", kwargs),
+    )
+    monkeypatch.setattr(
+        sm,
+        "assemble_subagent_middleware",
+        lambda *args, **kwargs: captured.setdefault("assemble", kwargs),
+    )
+    monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
+
+    spec = _spec(tools=tools, mcp_load_active=True)
+    sm._compile_subagent(spec)
+
+    visible_names = ["file_read", "mcp_tool_load", "mcp_tool_call"]
+    assert captured["counted"] == visible_names
+    assert [tool.name for tool in captured["usage"]["tools"]] == visible_names
+    assert [tool.name for tool in captured["compression"]["tools"]] == visible_names
+    assert [tool.name for tool in captured["agent"]["tools"]] == [
+        "file_read",
+        "mcp_crm_lookup",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+
+
+def test_subagent_budget_meta_excludes_hidden_mcp_tools(monkeypatch):
+    monkeypatch.setattr(
+        sm,
+        "get_model_context_budget",
+        lambda model_id: SimpleNamespace(
+            compression_trigger_tokens=51_200,
+            context_window=128_000,
+        ),
+    )
+    counted: list[list[str]] = []
+
+    def fake_count_tools_tokens(tools):
+        counted.append([tool.name for tool in tools])
+        return 3
+
+    monkeypatch.setattr(sm, "count_tools_tokens", fake_count_tools_tokens)
+    tools = [
+        SimpleNamespace(name="file_read"),
+        SimpleNamespace(name="mcp_crm_lookup"),
+        SimpleNamespace(name="mcp_tool_load"),
+        SimpleNamespace(name="mcp_tool_call"),
+    ]
+
+    sm._subagent_budget_meta(_spec(tools=tools, mcp_load_active=True), tools)
+
+    assert counted == [["file_read", "mcp_tool_load", "mcp_tool_call"]]

@@ -16,6 +16,8 @@ from apps.agent_app.agent_core.contracts.subagent_task import TASK_STATUS_PENDIN
 MAX_TASK_RECOVERY_ATTEMPTS = 2
 TASK_RECOVERY_RUNNER_WAIT_SECONDS = 120
 
+_RECOVERY_CONTEXT_KEYS = ("user_id", "operator_name", "project_id", "project_name")
+
 
 def recovery_count(meta: dict[str, Any]) -> int:
     try:
@@ -31,6 +33,18 @@ def execution_attempt(meta: dict[str, Any]) -> int:
         return 1
 
 
+def recovery_context_snapshot(context: Any) -> dict[str, str]:
+    """筛选随任务持久化的可信运行上下文，只保留当前运行态契约字段。"""
+    if not isinstance(context, dict):
+        return {}
+    snapshot: dict[str, str] = {}
+    for key in _RECOVERY_CONTEXT_KEYS:
+        value = str(context.get(key) or "").strip()
+        if value:
+            snapshot[key] = value
+    return snapshot
+
+
 def recovery_runtime(record: Any) -> SimpleNamespace | None:
     payload = record.meta.get("recovery_runtime")
     payload = payload if isinstance(payload, dict) else {}
@@ -39,10 +53,13 @@ def recovery_runtime(record: Any) -> SimpleNamespace | None:
         if record.meta.get("recovery_kind") == "pending_start":
             return None
         state = {}
-    context = {"user_id": str(getattr(record, "user_id", "") or "")}
+    context = recovery_context_snapshot(payload.get("context"))
+    context["user_id"] = str(getattr(record, "user_id", "") or "")
     operator_name = str((record.meta or {}).get("operator_name") or "").strip()
     if operator_name:
         context["operator_name"] = operator_name
+    else:
+        context.pop("operator_name", None)
     return SimpleNamespace(
         state=dict(state),
         tool_call_id=payload.get("tool_call_id") or None,

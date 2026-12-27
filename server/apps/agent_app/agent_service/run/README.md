@@ -57,7 +57,8 @@ cancelled/interrupted/lost`；`cancelling` 是跨 worker 的取消请求，执�
 同一 `task_id` 最多恢复两次，并在 meta 记录 `execution_attempt/recovery_count`。恢复执行器
 按任务绑定在创建它的进程内；进程重启后没有该 runner，最多等待 120 秒，超时仍无执行器
 则收口为 `lost`，不会让任务无限期停在 running。pending 使用启动前持久化的白名单上下文
-重新启动，running 从独立检查点续跑；缺失检查点、超过恢复上限或无法确认工具副作用时仍收口为 `lost`。
+重新启动（含项目 ID/名称，恢复后继续经过项目权限校验），running 从独立检查点续跑；缺失检查点、
+超过恢复上限或无法确认工具副作用时仍收口为 `lost`。
 同步任务、cancelling、waiting_approval 和普通终态不进入自动崩溃恢复。
 
 - 所有需要主智能体感知的生命周期变化统一写入 `chat_data_subagent_event` outbox：

@@ -33,7 +33,7 @@ from .middleware.after_model_history import create_after_model_history_middlewar
 from .middleware.context_compression import create_context_compression_middleware
 from .middleware.context_usage import create_request_context_usage_middleware
 from .middleware.image_injection import create_image_injection_middleware
-from .middleware.mcp_tool_load import MCPToolLoadMiddleware
+from .middleware.mcp_tool_load import MCPToolLoadMiddleware, mcp_entity_tool_names, model_visible_tools
 from .middleware.steering import create_steering_middleware
 from .middleware.subagents import SubagentMiddleware, SubagentSpec
 from .middleware.tool_approval import create_tool_approval_middleware
@@ -869,13 +869,13 @@ def _assemble_middleware(
     )
     context_usage_middleware = create_request_context_usage_middleware(
         inputs.model_id,
-        tools=assembled.tools,
+        tools=list(context_runtime.tools),
         context_runtime=context_runtime,
         state_schema=ChatDataAgentState,
     )
     context_compression_middleware = create_context_compression_middleware(
         system_prompt=system_prompt,
-        tools=assembled.tools,
+        tools=list(context_runtime.tools),
         model_id=inputs.model_id,
         context_runtime=context_runtime,
         state_schema=ChatDataAgentState,
@@ -930,7 +930,10 @@ def _assemble_middleware(
         tool_approval_middleware=tool_approval_middleware,
         image_injection_middleware=image_injection_middleware,
         mcp_tool_load_middleware=(
-            MCPToolLoadMiddleware(load_active=assembled.load_service is not None)
+            MCPToolLoadMiddleware(
+                load_active=True,
+                allowed_names=mcp_entity_tool_names(assembled.mcp_tools),
+            )
             if assembled.load_service is not None
             else None
         ),
@@ -983,7 +986,8 @@ def create_agent_from_spec(
     )
     assembled = _assemble_tools(inputs)
     system_prompt = _assemble_system_prompt(inputs, assembled)
-    context_runtime = _assemble_context_runtime(inputs, system_prompt, assembled.tools)
+    context_tools = model_visible_tools(assembled.tools, load_active=assembled.load_service is not None)
+    context_runtime = _assemble_context_runtime(inputs, system_prompt, context_tools)
     model = _assemble_model(inputs)
     middleware = _assemble_middleware(inputs, assembled, system_prompt, context_runtime, model)
     # 不传 name：LangChain 1.x 会把 name 写到每条 AIMessage 上，langchain-openai
@@ -1032,7 +1036,8 @@ def describe_agent_assembly(
     )
     assembled = _assemble_tools(inputs)
     system_prompt = _assemble_system_prompt(inputs, assembled)
-    context_runtime = _assemble_context_runtime(inputs, system_prompt, assembled.tools)
+    context_tools = model_visible_tools(assembled.tools, load_active=assembled.load_service is not None)
+    context_runtime = _assemble_context_runtime(inputs, system_prompt, context_tools)
     model = _assemble_model(inputs)
     middleware = _assemble_middleware(inputs, assembled, system_prompt, context_runtime, model)
     budget = context_runtime.budget

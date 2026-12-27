@@ -36,6 +36,16 @@ MCP_TOOL_DESCRIPTION_WARN_CHARS = 500
 _RESULT_DESCRIPTION_MAX_CHARS = 200
 
 
+def parse_mcp_load_query_names(query: Any) -> list[str]:
+    """解析 mcp_tool_load 的 query：可带 ``select:`` 前缀，多个完整工具名用 ``|`` 分隔。"""
+    raw = str(query or "").strip()
+    if raw.lower().startswith("select:"):
+        raw = raw.split(":", 1)[1]
+    if not raw:
+        return []
+    return [name.strip() for name in raw.split("|") if name.strip()]
+
+
 @dataclass(frozen=True)
 class ToolCatalogEntry:
     """目录里的一个可加载工具条目。"""
@@ -163,10 +173,16 @@ class MCPToolLoadService:
         names: list[str],
         *,
         excluded_names: frozenset[str] | set[str] = frozenset(),
+        allowed_names: frozenset[str] | set[str] | None = None,
     ) -> str:
-        """按完整工具名直接取工具定义与 schema。"""
+        """按完整工具名直接取工具定义与 schema。
+
+        ``allowed_names`` 是该网关装配时冻结的允许工具集；运行中目录刷新出的新工具
+        不能绕过装配期审批边界，未在集合内的条目按缺失处理。
+        """
         catalog = await self.ensure_catalog()
         blocked = self._excluded_names | frozenset(excluded_names)
+        allowed = None if allowed_names is None else frozenset(allowed_names)
         found: list[ToolCatalogEntry] = []
         missing: list[str] = []
         for raw_name in names:
@@ -174,7 +190,7 @@ class MCPToolLoadService:
             if not name:
                 continue
             entry = catalog.entry(name)
-            if entry is None or entry.name in blocked:
+            if entry is None or entry.name in blocked or (allowed is not None and entry.name not in allowed):
                 missing.append(name)
             elif entry not in found:
                 found.append(entry)
@@ -203,19 +219,18 @@ def create_mcp_tool_load_tool(
     service: MCPToolLoadService,
     *,
     excluded_names: frozenset[str] | set[str] = frozenset(),
+    allowed_names: frozenset[str] | set[str] | None = None,
 ) -> StructuredTool:
     """构建 ``mcp_tool_load``：query 按完整工具名加载工具定义与 input_schema。"""
     excluded = frozenset(excluded_names)
+    allowed = None if allowed_names is None else frozenset(allowed_names)
 
     async def _load(
         query: str = "",
         intent: str = "",
     ) -> str:
-        raw = query.strip()
-        if raw.lower().startswith("select:"):
-            raw = raw.split(":", 1)[1]
-        names = [name.strip() for name in raw.split("|") if name.strip()] if raw else []
-        return await service.lookup_text(names, excluded_names=excluded)
+        names = parse_mcp_load_query_names(query)
+        return await service.lookup_text(names, excluded_names=excluded, allowed_names=allowed)
 
     args_model = create_model(
         f"{MCP_TOOL_LOAD_TOOL_NAME}_args",
@@ -288,8 +303,13 @@ def create_mcp_control_tools(
     excluded_names: frozenset[str] | set[str] = frozenset(),
 ) -> list[Any]:
     """构造 MCP 按需加载网关（mcp_tool_load + mcp_tool_call）；调用目标只能是 ``tools_by_name`` 里的实体工具。"""
+    allowed_names = frozenset(tools_by_name)
     return [
-        create_mcp_tool_load_tool(load_service, excluded_names=excluded_names),
+        create_mcp_tool_load_tool(
+            load_service,
+            excluded_names=excluded_names,
+            allowed_names=allowed_names,
+        ),
         create_mcp_tool_call_tool(dict(tools_by_name)),
     ]
 
@@ -315,5 +335,6 @@ __all__ = [
     "ToolCatalogEntry",
     "create_mcp_control_tools",
     "create_mcp_tool_load_tool",
+    "parse_mcp_load_query_names",
     "warn_long_mcp_descriptions",
 ]

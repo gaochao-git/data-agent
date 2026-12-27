@@ -217,6 +217,7 @@ class SubagentTaskPort(Protocol):
         *,
         state: dict[str, Any],
         tool_call_id: str | None,
+        context: dict[str, Any] | None = None,
     ) -> SubagentTaskView | None: ...
 
     async def get_task(

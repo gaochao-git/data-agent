@@ -209,6 +209,68 @@ def test_create_default_agent_registers_subagent_middleware_when_enabled(monkeyp
     assert names.index("SubagentMiddleware") == names.index("TodoListMiddleware") - 1
 
 
+def test_create_default_agent_context_budget_uses_model_visible_tools(monkeypatch, tmp_path):
+    runtime, options = _runtime(tmp_path)
+    builtin = SimpleNamespace(name="file_read")
+    entity = SimpleNamespace(name="mcp_crm_lookup")
+    load_tool = SimpleNamespace(name="mcp_tool_load")
+    call_tool = SimpleNamespace(name="mcp_tool_call")
+    assembled = data_agent._AssembledTools(
+        builtin_tools=[builtin],
+        mcp_tools=[entity],
+        tools=[builtin, entity, load_tool, call_tool],
+        approval_policies={},
+        load_service=object(),
+    )
+    captured: dict = {}
+
+    class FakeContextRuntime:
+        @classmethod
+        def create(cls, **kwargs):
+            captured["context"] = kwargs
+            return SimpleNamespace(
+                tools=tuple(kwargs["tools"]),
+                system_prompt=kwargs["system_prompt"],
+                model_id=kwargs["model_id"],
+                request_budget=SimpleNamespace(validate_static_input=lambda: captured.setdefault("validated", True)),
+            )
+
+    monkeypatch.setattr(data_agent, "_assemble_tools", lambda _inputs: assembled)
+    monkeypatch.setattr(data_agent, "ContextRuntime", FakeContextRuntime)
+    monkeypatch.setattr(data_agent, "_assemble_model", lambda _inputs: object())
+    monkeypatch.setattr(
+        data_agent,
+        "create_agent",
+        lambda **kwargs: captured.setdefault("agent_kwargs", kwargs) or SimpleNamespace(name="agent"),
+    )
+
+    data_agent.create_default_agent(
+        options,
+        agent_id="chat_data",
+        workspace_runtime=runtime,
+        identity_context=IdentityContext(user_id="u1"),
+        business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+        model_invocation=ModelInvocationConfig(system_prompt="system"),
+    )
+
+    assert [tool.name for tool in captured["context"]["tools"]] == [
+        "file_read",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+    assert captured["validated"] is True
+    assert [tool.name for tool in captured["agent_kwargs"]["tools"]] == [
+        "file_read",
+        "mcp_crm_lookup",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+    mcp_middleware = next(
+        item for item in captured["agent_kwargs"]["middleware"] if getattr(item, "name", "") == "MCPToolLoadMiddleware"
+    )
+    assert mcp_middleware._allowed_names == {"mcp_crm_lookup"}
+
+
 def test_build_subagent_middleware_disabled_by_default(tmp_path):
     from apps.agent_app.agent_core.data_agent import build_subagent_middleware
 
@@ -336,8 +398,9 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
     ]
     load_service = SimpleNamespace()
 
-    async def lookup_text(names, *, excluded_names=frozenset()):
+    async def lookup_text(names, *, excluded_names=frozenset(), allowed_names=None):
         load_service.excluded = excluded_names
+        load_service.allowed_names = allowed_names
         return '{"count": 0, "results": []}'
 
     load_service.lookup_text = lookup_text
@@ -365,6 +428,7 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
     load_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_load")
     asyncio.run(load_tool.coroutine(query="mcp_secret_write"))
     assert load_service.excluded == {"mcp_secret_write"}
+    assert load_service.allowed_names == {"mcp_public_read"}
 
     call_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_call")
     with pytest.raises(ToolException, match="未找到 MCP 工具"):

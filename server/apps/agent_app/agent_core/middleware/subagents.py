@@ -82,7 +82,7 @@ from ..contracts.subagent_task import (
 )
 from .context_compression import create_context_compression_middleware
 from .context_usage import create_context_usage_middleware
-from .mcp_tool_load import MCPToolLoadMiddleware
+from .mcp_tool_load import MCPToolLoadMiddleware, mcp_entity_tool_names, model_visible_tools
 from .subagent_assembly import assemble_subagent_middleware
 from .subagent_async import (
     _append_partial_report,
@@ -355,9 +355,8 @@ def _subagent_budget_meta(
         static_tokens = context_request_budget.static_input_tokens
     else:
         budget = get_model_context_budget(spec.model_id)
-        static_tokens = estimate_text_tokens(system_prompt or spec.system_prompt) + count_tools_tokens(
-            list(tools or [])
-        )
+        visible_tools = model_visible_tools(list(tools or []), load_active=spec.mcp_load_active)
+        static_tokens = estimate_text_tokens(system_prompt or spec.system_prompt) + count_tools_tokens(visible_tools)
     threshold_tokens = max(int(budget.compression_trigger_tokens), 1)
     return {
         "static_tokens": static_tokens,
@@ -395,16 +394,17 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
     而不是只靠心跳的协作式取消。
     """
     tools = list(spec.tools or [])
+    visible_tools = model_visible_tools(tools, load_active=spec.mcp_load_active)
     # 技能目录与主智能体一致继承：增强后的 system prompt（含 <available_skills> 段）
     # 是压缩中间件、用量展示与 create_agent 三处的同一份口径。
     effective_system_prompt = _subagent_system_prompt(spec)
     # 同一份请求预算供压缩与用量展示共用；静态 token 只按子图
-    # 增强后的 system prompt + 实际工具集算一次。
-    subagent_static_tokens = estimate_text_tokens(effective_system_prompt) + count_tools_tokens(tools)
+    # 增强后的 system prompt + 模型实际可见工具集算一次（隐藏的 MCP 实体不计入）。
+    subagent_static_tokens = estimate_text_tokens(effective_system_prompt) + count_tools_tokens(visible_tools)
     subagent_runtime = ContextRuntime.create(
         model_id=spec.model_id,
         system_prompt=effective_system_prompt,
-        tools=tools,
+        tools=visible_tools,
         static_input_tokens=subagent_static_tokens,
     )
     object.__setattr__(spec, "_context_request_budget", subagent_runtime.request_budget)
@@ -412,7 +412,7 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
     # 通过 custom token_usage 事件由调用方按 run 捕获，避免 checkpoint 膨胀。
     context_usage_middleware = create_context_usage_middleware(
         context_runtime=subagent_runtime,
-        tools=tools,
+        tools=visible_tools,
         state_schema=ChatDataSubAgentState,
         name="SubagentContextUsageMiddleware",
     )
@@ -446,7 +446,7 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         # 压到 30%，模型该调工具照常调（不改工具面），压缩后可继续执行。
         context_compression_middleware=create_context_compression_middleware(
             system_prompt=effective_system_prompt,
-            tools=tools,
+            tools=visible_tools,
             model_id=spec.model_id,
             context_runtime=subagent_runtime,
             state_schema=ChatDataSubAgentState,
@@ -457,7 +457,14 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         control_middleware=control_middleware,
         approval_middleware=approval_middleware,
         execution_fence_middleware=execution_fence_middleware,
-        mcp_tool_load_middleware=(MCPToolLoadMiddleware(load_active=True) if spec.mcp_load_active else None),
+        mcp_tool_load_middleware=(
+            MCPToolLoadMiddleware(
+                load_active=True,
+                allowed_names=mcp_entity_tool_names(tools),
+            )
+            if spec.mcp_load_active
+            else None
+        ),
     )
     return create_agent(
         spec.model,

@@ -11,7 +11,10 @@ from apps.agent_app.agent_core.mcp.catalog import MCP_TOOL_LOAD_TOOL_NAME
 from apps.agent_app.agent_core.middleware.mcp_tool_load import (
     MCPToolLoadMiddleware,
     _names_from_load_content,
+    mcp_entity_tool_names,
+    model_visible_tools,
 )
+from apps.agent_app.agent_core.middleware.tool_result import TOOL_RESULT_OFFLOADED_MARKER
 
 
 def _tool(name: str):
@@ -65,8 +68,8 @@ def test_names_from_load_content_extracts_names_and_skips_invalid_items():
 # ---- _filter_request：load_active / 无 MCP 工具 / 全部已加载 / 过滤 ----
 
 
-def _middleware(load_active=True):
-    return MCPToolLoadMiddleware(load_active=load_active)
+def _middleware(load_active=True, allowed_names=()):
+    return MCPToolLoadMiddleware(load_active=load_active, allowed_names=allowed_names)
 
 
 def test_filter_request_passthrough_when_load_inactive():
@@ -109,6 +112,25 @@ def test_filter_request_keeps_always_mounted_without_state():
     assert names == ["file_read"]
 
 
+def test_model_visible_tools_hides_entity_tools_but_keeps_gateways():
+    tools = [
+        _tool("mcp_secret"),
+        _tool("mcp_tool_load"),
+        _tool("mcp_tool_call"),
+        _tool("file_read"),
+    ]
+
+    hidden = model_visible_tools(tools, load_active=True)
+    assert [tool.name for tool in hidden] == ["mcp_tool_load", "mcp_tool_call", "file_read"]
+    assert mcp_entity_tool_names(tools) == {"mcp_secret"}
+    assert [tool.name for tool in model_visible_tools(tools, load_active=False)] == [
+        "mcp_secret",
+        "mcp_tool_load",
+        "mcp_tool_call",
+        "file_read",
+    ]
+
+
 # ---- wrap_tool_call / awrap_tool_call：加载捕获与非加载直通 ----
 
 
@@ -123,7 +145,7 @@ async def test_wrap_tool_call_passthrough_for_non_load_request():
 def test_wrap_tool_call_captures_load_hit_into_command():
     request = _FakeRequest(tool_call={"name": MCP_TOOL_LOAD_TOOL_NAME})
     message = _load_tool_message(_load_content(["mcp_a"]))
-    result = _middleware().wrap_tool_call(request, lambda _req: message)
+    result = _middleware(allowed_names={"mcp_a"}).wrap_tool_call(request, lambda _req: message)
     assert isinstance(result, Command)
     assert result.update["loaded_tool_names"] == ["mcp_a"]
 
@@ -142,7 +164,7 @@ async def test_awrap_tool_call_merges_names_into_command_result():
     async def handler(_req):
         return existing
 
-    result = await _middleware().awrap_tool_call(request, handler)
+    result = await _middleware(allowed_names={"mcp_a", "mcp_b"}).awrap_tool_call(request, handler)
     assert isinstance(result, Command)
     assert result.update["loaded_tool_names"] == ["mcp_a", "mcp_b"]
 
@@ -152,6 +174,124 @@ def test_capture_load_ignores_empty_names():
     message = _load_tool_message(_load_content([]))
     result = _middleware()._capture_load(message)
     assert result is message
+
+
+def test_capture_load_recovers_query_names_when_result_is_offloaded():
+    request = _FakeRequest(
+        tool_call={
+            "name": MCP_TOOL_LOAD_TOOL_NAME,
+            "args": {"query": "select: mcp_a | mcp_b"},
+        }
+    )
+    message = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/result.json")
+
+    result = _middleware(allowed_names={"mcp_a", "mcp_b"}).wrap_tool_call(request, lambda _req: message)
+
+    assert isinstance(result, Command)
+    assert result.update["loaded_tool_names"] == ["mcp_a", "mcp_b"]
+    assert result.update["messages"] == [message]
+
+
+def test_capture_load_query_fallback_is_limited_to_assembled_allowed_names():
+    request = _FakeRequest(
+        tool_call={
+            "name": MCP_TOOL_LOAD_TOOL_NAME,
+            "args": {"query": "mcp_allowed|mcp_not_allowed|mcp_missing"},
+        }
+    )
+    message = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/result.json")
+
+    result = _middleware(allowed_names={"mcp_allowed"}).wrap_tool_call(request, lambda _req: message)
+
+    assert isinstance(result, Command)
+    assert result.update["loaded_tool_names"] == ["mcp_allowed"]
+
+
+def test_capture_load_does_not_fallback_for_truncated_result():
+    request = _FakeRequest(
+        tool_call={
+            "name": MCP_TOOL_LOAD_TOOL_NAME,
+            "args": {"query": "mcp_allowed"},
+        }
+    )
+    message = _load_tool_message("[tool_result_truncated]\ncontent_complete=false")
+
+    result = _middleware(allowed_names={"mcp_allowed"}).wrap_tool_call(request, lambda _req: message)
+
+    assert result is message
+
+
+def test_capture_load_does_not_fallback_without_assembled_allowed_names():
+    request = _FakeRequest(
+        tool_call={
+            "name": MCP_TOOL_LOAD_TOOL_NAME,
+            "args": {"query": "mcp_a"},
+        }
+    )
+    message = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/result.json")
+
+    result = _middleware().wrap_tool_call(request, lambda _req: message)
+
+    assert result is message
+
+
+def test_capture_load_filters_disallowed_names_from_valid_result():
+    request = _FakeRequest(
+        tool_call={
+            "name": MCP_TOOL_LOAD_TOOL_NAME,
+            "args": {"query": "mcp_allowed|mcp_not_allowed"},
+        }
+    )
+    message = _load_tool_message(_load_content(["mcp_allowed", "mcp_not_allowed"]))
+
+    result = _middleware(allowed_names={"mcp_allowed"}).wrap_tool_call(request, lambda _req: message)
+
+    assert isinstance(result, Command)
+    assert result.update["loaded_tool_names"] == ["mcp_allowed"]
+
+
+@pytest.mark.asyncio
+async def test_awrap_tool_call_recovers_filtered_query_names_when_result_is_offloaded():
+    request = _FakeRequest(
+        tool_call={
+            "name": MCP_TOOL_LOAD_TOOL_NAME,
+            "args": {"query": "mcp_a|mcp_not_allowed"},
+        }
+    )
+    message = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/result.json")
+
+    async def handler(_req):
+        return message
+
+    result = await _middleware(allowed_names={"mcp_a"}).awrap_tool_call(request, handler)
+
+    assert isinstance(result, Command)
+    assert result.update["loaded_tool_names"] == ["mcp_a"]
+
+
+def test_capture_load_merges_query_fallback_into_wrapped_command():
+    request = _FakeRequest(tool_call={"name": MCP_TOOL_LOAD_TOOL_NAME, "args": {"query": "mcp_a|mcp_b|mcp_a"}})
+    message = _load_tool_message(f"{TOOL_RESULT_OFFLOADED_MARKER}\nresult_path=/tmp/result.json")
+    existing = Command(
+        update={
+            "messages": [message],
+            "loaded_tool_names": ["mcp_old"],
+        }
+    )
+
+    result = _middleware(allowed_names={"mcp_a", "mcp_b"}).wrap_tool_call(request, lambda _req: existing)
+
+    assert isinstance(result, Command)
+    assert result.update["loaded_tool_names"] == ["mcp_old", "mcp_a", "mcp_b"]
+
+
+def test_capture_load_does_not_fallback_for_valid_zero_result_or_error():
+    query = {"name": MCP_TOOL_LOAD_TOOL_NAME, "args": {"query": "mcp_missing"}}
+    valid_zero = _load_tool_message(json.dumps({"count": 0, "missing": ["mcp_missing"], "guidance": "none"}))
+    assert _middleware().wrap_tool_call(_FakeRequest(tool_call=query), lambda _req: valid_zero) is valid_zero
+
+    failed = _load_tool_message("tool failed", status="error")
+    assert _middleware().wrap_tool_call(_FakeRequest(tool_call=query), lambda _req: failed) is failed
 
 
 def test_load_result_parser_handles_command_without_message_and_plain_result():
