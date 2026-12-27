@@ -174,6 +174,33 @@ def test_execute_query_requires_semantic_config_id():
         )
 
 
+def test_execute_query_sql_mode_does_not_require_semantic_config(monkeypatch):
+    async def fail_load(*_args, **_kwargs):
+        raise AssertionError("SQL 模式不应加载语义模型")
+
+    async def fake_execute(**kwargs):
+        assert kwargs["sql"] == "select 1"
+        assert kwargs["semantic_config_id"] is None
+        return {"rows": []}
+
+    monkeypatch.setattr(qa, "load_runtime_semantic_config", fail_load)
+    monkeypatch.setattr(qa, "execute_semantic_query_sql", fake_execute)
+
+    result = asyncio.run(
+        qa.execute_query(
+            dsl=None,
+            sql="select 1",
+            semantic_config_id=None,
+            member_datasource_ids=["m1"],
+            context=_context(),
+        )
+    )
+
+    assert result.action == "execute_query"
+    assert result.query_mode == "sql"
+    assert result.payload == {"rows": [], "sql": "select 1", "query_mode": "sql"}
+
+
 def test_compile_query_returns_raw_sql_without_loading_dsl(monkeypatch):
     async def fake_load(*_args, **_kwargs):
         return {"id": "cfg"}

@@ -201,6 +201,23 @@ def test_validate_query_action_payload_rejects_unknown_action():
         validate_query_action_payload("no_such_action", {})
 
 
+def test_validate_query_action_payload_requires_config_for_dsl_but_not_sql():
+    from apps.chat_data_app.schema import validate_query_action_payload
+
+    sql_payload = validate_query_action_payload(
+        "execute_query",
+        {"sql": "select 1", "member_datasource_ids": ["m1"]},
+    )
+    assert sql_payload.sql == "select 1"
+    assert sql_payload.semantic_config_id is None
+
+    with pytest.raises(ValueError, match="DSL 模式必须提供 semantic_config_id"):
+        validate_query_action_payload(
+            "execute_query",
+            {"dsl": {"metrics": ["订单数"]}, "member_datasource_ids": ["m1"]},
+        )
+
+
 def test_normalize_json_object_rejects_invalid_json():
     """_normalize_json_object 收到非法 JSON 字符串 → ValueError（SemanticQueryInput.dsl 链路）。"""
     with pytest.raises(ValidationError, match="有效的 JSON 对象字符串"):
