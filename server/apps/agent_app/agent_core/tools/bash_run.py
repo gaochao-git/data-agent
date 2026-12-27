@@ -94,12 +94,12 @@ async def run_bash_command(
 ) -> dict:
     """在当前工作区执行受限 Bash 命令。"""
     # 总闸（默认关闭禁用）：未显式启用时优先于一切运行选项，命中时不做任何校验、不触达命令
-    if not BASH_RUN_ENABLED:
-        return _disabled_payload(command)
-    # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，命令字符串校验可被脚本、相对路径、
-    # 解释执行等方式绕过，无法真正限制读写范围。因此仅 sandbox 后端允许执行：项目、技能、
-    # uploads、.system 均为只读 bind mount，写入由内核拒绝。
-    if not _is_sandbox_backend(workspace_runtime):
+    if not bash_run_available(workspace_runtime):
+        if not BASH_RUN_ENABLED:
+            return _disabled_payload(command)
+        # 后端绑定硬闸：local 后端下 bash 就是应用宿主进程，命令字符串校验可被脚本、相对路径、
+        # 解释执行等方式绕过，无法真正限制读写范围。因此仅 sandbox 后端允许执行：项目、技能、
+        # uploads、.system 均为只读 bind mount，写入由内核拒绝。
         return _disabled_payload(
             command,
             message=BASH_RUN_SANDBOX_ONLY_MESSAGE,

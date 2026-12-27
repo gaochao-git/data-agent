@@ -3,7 +3,7 @@
 工作区始终存在，差别只在其后端与子智能体开关：
 
 - ``workspace_backend``: ``local`` 使用受限的本地会话目录；``sandbox`` 使用 OpenSandbox。
-- 工具启停由 ``tools/registry.py`` 的 ``ToolDefinition.enabled`` 决定。
+- 工具启停由 ``tools/registry.py`` 的 ``ToolDefinition.enabled`` / ``availability`` 决定。
 - ``explore_subagent_enabled``: 注册 ``explore`` 子智能体（只读事实收集）。
 - ``general_subagent_enabled``: 注册 ``general`` 子智能体（可读写执行，产出交付物）。
 - 任一子智能体启用即注册 ``task`` 工具，允许主智能体把长任务派发给隔离上下文的
@@ -56,7 +56,7 @@ def resolve_agent_runtime_options(
 
     **部署能力只由服务端配置决定**：``workspace_backend`` / 子智能体开关都来自
     env 或配置表热值，不接受前端请求动态传参（前端仅保留「权限选择」，审批模式
-    单独走权限链路）。工具启停由 ``ToolDefinition.enabled`` 控制。
+    单独走权限链路）。工具启停由 ``ToolDefinition.enabled`` / ``availability`` 控制。
 
     三个子智能体开关的默认值（``CHAT_DATA_DEFAULT_*_SUBAGENT_ENABLED``）支持
     运行时热值：async 调用方经 ``get_runtime_setting`` 解析后经参数传入，未传

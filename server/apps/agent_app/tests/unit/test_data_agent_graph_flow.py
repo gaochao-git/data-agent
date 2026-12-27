@@ -255,7 +255,7 @@ def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, t
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
-    options = AgentRuntimeOptions(workspace_backend="local", general_subagent_enabled=True)
+    options = AgentRuntimeOptions(workspace_backend="sandbox", general_subagent_enabled=True)
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="file_write"),
@@ -272,8 +272,13 @@ def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, t
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["general"]
     spec = middleware.specs[0]
-    # general 保留读写与办公执行工具；bash、嵌套派发、人工应答与产物呈现全部扣除
-    assert [tool.name for tool in spec.tools] == ["file_read", "file_write", "officecli_run"]
+    # general 继承主图可用工具（包括 bash）；嵌套派发、人工应答与产物呈现仍扣除
+    assert [tool.name for tool in spec.tools] == [
+        "file_read",
+        "file_write",
+        "bash_run_in_sandbox",
+        "officecli_run",
+    ]
     assert spec.model is model
 
 
@@ -353,7 +358,7 @@ def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
     options = AgentRuntimeOptions(
-        workspace_backend="local",
+        workspace_backend="sandbox",
         explore_subagent_enabled=True,
         general_subagent_enabled=True,
     )
@@ -368,17 +373,46 @@ def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
 
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["explore", "general"]
-    # 同一工具列表按各自白名单独立过滤：explore 不含写工具，general 可读写工作区，
+    # 同一工具列表按各自白名单独立过滤：explore 不含写工具，general 可读写并继承 bash；
     explore_tools = [tool.name for tool in middleware.specs[0].tools]
     general_tools = [tool.name for tool in middleware.specs[1].tools]
     assert explore_tools == ["file_read"]
-    assert general_tools == ["file_read", "file_write"]
+    assert general_tools == ["file_read", "file_write", "bash_run_in_sandbox"]
     # 即使主图工具列表里带了 subagent，也不能透传给子图——否则会形成无限嵌套派发。
     assert "subagent" not in explore_tools
     assert "subagent" not in general_tools
     # subagent 工具描述中列出全部类型
     assert "explore" in middleware.tools[0].description
     assert "general" in middleware.tools[0].description
+
+
+def test_general_subagent_inherits_bash_when_main_tools_include_it(monkeypatch, tmp_path):
+    from apps.agent_app.agent_core.data_agent import build_subagent_middleware
+    from apps.agent_app.agent_core.middleware import subagents as subagents_module
+    from apps.agent_app.agent_core.tools import bash_run as bash_run_module
+
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
+    monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
+    runtime = ConversationWorkspaceRuntime(
+        workspace_root=str(tmp_path),
+        user_id="u1",
+        backend="sandbox",
+    )
+    options = AgentRuntimeOptions(workspace_backend="sandbox", general_subagent_enabled=True)
+    tools = assemble_tools(
+        options,
+        runtime,
+        identity_context=IdentityContext(user_id="u1", operator_name="测试用户"),
+        business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+    )
+    assert "bash_run_in_sandbox" in [tool.name for tool in tools]
+
+    middleware = build_subagent_middleware(options, tools, model=object())
+
+    assert middleware is not None
+    general_tools = [tool.name for tool in middleware.specs[0].tools]
+    assert "bash_run_in_sandbox" in general_tools
 
 
 @pytest.mark.asyncio
@@ -572,3 +606,5 @@ def test_describe_agent_assembly_exposes_resolved_tools_and_middleware(monkeypat
     assert description["system_prompt_chars"] > 0
     assert "ContextUsageMiddleware" not in description["middleware"]
     assert description["context"]["context_window"] > 0
+    catalog = {item["name"]: item for item in description["tool_catalog"]}
+    assert catalog["bash_run_in_sandbox"]["available"] is False

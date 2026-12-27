@@ -299,9 +299,8 @@ SUBAGENT_TOOL_DENYLISTS: dict[str, frozenset[str]] = {
             # 产物展示与任务计划由主智能体负责，子智能体只回传结论与路径。
             "present_artifacts",
             "write_todos",
-            # 禁止嵌套派发子智能体，也禁止子智能体绕过登记使用通用脚本执行器。
+            # 禁止嵌套派发子智能体。
             "subagent",
-            "bash_run_in_sandbox",
             # MCP 检索网关依赖主图发现中间件与可见性过滤，子图直接继承实体工具。
             "mcp_tool_search",
             "mcp_tool_call",

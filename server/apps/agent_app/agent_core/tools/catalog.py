@@ -52,6 +52,8 @@ class ToolDescriptor:
     display_name: str = ""
     description: str = ""
     enabled: bool = True
+    # 当前实际装配中是否可用；None 表示只取静态元数据，未传入实际工具集
+    available: bool | None = None
     required_skills: tuple[str, ...] = ()
     requires_user_interaction: bool = False
     searchable: bool = False
@@ -67,6 +69,7 @@ class ToolDescriptor:
             "display_name": self.display_name,
             "description": self.description,
             "enabled": self.enabled,
+            "available": self.available,
             "required_skills": list(self.required_skills),
             "requires_user_interaction": self.requires_user_interaction,
             "searchable": self.searchable,
@@ -102,7 +105,14 @@ def _is_mcp_tool(name: str, metadata: Mapping[str, Any]) -> bool:
     return str(metadata.get("origin") or "") == "mcp" or name.startswith("mcp_")
 
 
-def _builtin_descriptors() -> list[ToolDescriptor]:
+def _dynamic_availability(name: str, active_tool_names: frozenset[str] | None) -> bool | None:
+    declaration = TOOL_DEFINITIONS.get(name)
+    if active_tool_names is None or declaration is None or declaration.availability is None:
+        return None
+    return name in active_tool_names
+
+
+def _builtin_descriptors(active_tool_names: frozenset[str] | None = None) -> list[ToolDescriptor]:
     descriptors: list[ToolDescriptor] = []
     for spec in TOOL_BUILD_GROUPS:
         for name in spec.provides:
@@ -117,6 +127,7 @@ def _builtin_descriptors() -> list[ToolDescriptor]:
                     display_name=TOOL_DEFINITIONS[name].display_name,
                     description=spec.note,
                     enabled=TOOL_DEFINITIONS[name].enabled,
+                    available=_dynamic_availability(name, active_tool_names),
                     required_skills=TOOL_DEFINITIONS[name].required_skills,
                     requires_user_interaction=TOOL_DEFINITIONS[name].requires_user_interaction,
                 )
@@ -133,6 +144,7 @@ def _builtin_descriptors() -> list[ToolDescriptor]:
                 display_name=TOOL_DEFINITIONS[name].display_name,
                 description="middleware injected",
                 enabled=TOOL_DEFINITIONS[name].enabled,
+                available=_dynamic_availability(name, active_tool_names),
                 required_skills=TOOL_DEFINITIONS[name].required_skills,
                 requires_user_interaction=TOOL_DEFINITIONS[name].requires_user_interaction,
             )
@@ -208,15 +220,21 @@ def _dynamic_descriptor(tool: Any) -> ToolDescriptor | None:
     return _mcp_descriptor(name, tool, metadata)
 
 
-def build_tool_catalog(tools: Iterable[Any] = ()) -> ToolCatalog:
+def build_tool_catalog(tools: Iterable[Any] | None = None) -> ToolCatalog:
     """合并内置/中间件/动态工具，返回统一目录。
 
     ``tools`` 传本次实际挂载的工具（含 MCP）；不在注册表里的普通工具按 runtime
     处理，保持与旧审批策略一致的 fail-closed 行为。
     """
-    descriptors = _builtin_descriptors()
+    tool_list = list(tools) if tools is not None else []
+    active_tool_names = (
+        frozenset(name for tool in tool_list if (name := str(getattr(tool, "name", "") or "")))
+        if tools is not None
+        else None
+    )
+    descriptors = _builtin_descriptors(active_tool_names)
     known = {descriptor.name for descriptor in descriptors}
-    for tool in tools:
+    for tool in tool_list:
         descriptor = _dynamic_descriptor(tool)
         if descriptor is None or descriptor.name in known:
             continue

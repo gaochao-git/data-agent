@@ -20,7 +20,17 @@ def test_tool_catalog_covers_builtin_and_middleware_tools():
     assert by_name["officecli_run"].required_skills
     assert by_name["ask_user_question"].requires_user_interaction is True
     assert by_name["bash_run_in_sandbox"].enabled is True
+    assert by_name["bash_run_in_sandbox"].available is None
     assert catalog.to_dicts()[0]["display_name"]
+
+
+def test_tool_catalog_reports_dynamic_availability_from_assembled_tools():
+    hidden = build_tool_catalog([])
+    visible = build_tool_catalog([SimpleNamespace(name="bash_run_in_sandbox", description="", metadata={})])
+
+    assert hidden.by_name["bash_run_in_sandbox"].available is False
+    assert visible.by_name["bash_run_in_sandbox"].available is True
+    assert hidden.by_name["file_read"].available is None
 
 
 def test_tool_catalog_accepts_mcp_and_runtime_tools():
