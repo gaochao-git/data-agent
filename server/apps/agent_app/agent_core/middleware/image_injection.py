@@ -31,6 +31,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware, ModelCallResult, ModelRequest, wrap_model_call
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from apps.agent_app.agent_core.contracts.attachment_limits import detect_image_mime
 from apps.agent_app.agent_core.workspace.runtime import (
     resolve_workspace_path,
     workspace_runtime_from_state,
@@ -264,7 +265,10 @@ def _file_image_read_block(
     suffix = physical.suffix.lower().lstrip(".")
     if suffix not in IMAGE_EXTENSIONS:
         return None, f"{file_path}: 不支持的图片格式"
-    mime = _IMAGE_MIME_TYPES.get(suffix, "application/octet-stream")
+    # 后缀只做准入；实际发给模型的 MIME 以内容为准，后缀改名也能正确解码。
+    mime = detect_image_mime(data)
+    if mime is None:
+        return None, f"{file_path}: 不是有效的图片文件"
     return {
         "type": "image_url",
         "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"},
@@ -293,12 +297,3 @@ def _override_request(request: Any, **kwargs: Any) -> ModelRequest:
     data = dict(getattr(request, "__dict__", {}) or {})
     data.update(kwargs)
     return type(request)(**data)
-
-
-_IMAGE_MIME_TYPES = {
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "webp": "image/webp",
-    "gif": "image/gif",
-}

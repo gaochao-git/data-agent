@@ -14,7 +14,9 @@ from fastapi import UploadFile
 # 多模态图片附件限制：作为 content blocks 直接进入模型消息的准入条件
 from apps.agent_app.agent_core.contracts.attachment_limits import (  # noqa: F401
     IMAGE_EXTENSIONS,
+    IMAGE_HEADER_PROBE_BYTES,
     MAX_IMAGES_PER_MESSAGE,
+    image_mime_type,
 )
 from apps.agent_app.agent_service.workspace.conversation_workspace import (
     get_conversation_created_date,
@@ -94,6 +96,16 @@ def _file_summary(row: Any) -> dict[str, Any]:
     }
 
 
+async def _validate_image_upload_content(file: UploadFile, file_type: str) -> None:
+    """图片扩展名的上传先校验内容魔数，通过后再流式加密落盘。"""
+    if file_type not in IMAGE_EXTENSIONS:
+        return
+    header = await file.read(IMAGE_HEADER_PROBE_BYTES)
+    await file.seek(0)
+    if image_mime_type(header, file_type) is None:
+        raise ValueError("不是有效的图片文件")
+
+
 class UploadedFileService:
     """上传文件保存、解析和查询编排。"""
 
@@ -106,6 +118,7 @@ class UploadedFileService:
         file_id = str(uuid.uuid4())
         original_filename = file.filename or "unknown"
         file_type = _get_file_extension(original_filename)
+        await _validate_image_upload_content(file, file_type)
         created_date = await get_conversation_created_date(thread_id, user_id=user_id)
         uploads_root = resolve_uploads_root(user_id, thread_id, created_date=created_date)
         storage_name, full_path = _reserve_storage_path(uploads_root, original_filename)

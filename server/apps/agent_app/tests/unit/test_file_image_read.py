@@ -18,6 +18,8 @@ from apps.agent_app.agent_core.middleware import image_injection
 from apps.agent_app.agent_core.tools import file_image_read as file_image_read_module
 from apps.agent_app.agent_core.workspace import runtime as workspace_runtime_module
 from apps.agent_app.agent_service.workspace import conversation_workspace
+from utils import upload_storage_crypto as crypto
+from utils.crypto import encrypt_password
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 
@@ -94,6 +96,18 @@ async def test_file_image_read_tool_rejects_non_image(monkeypatch, tmp_path):
 
     assert result["success"] is False
     assert "不支持的图片格式" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_file_image_read_tool_rejects_invalid_image_content(monkeypatch, tmp_path):
+    paths = _init_workspace(monkeypatch, tmp_path)
+    (Path(paths["uploads"]) / "fake.png").write_bytes(b"not an image")
+
+    tool = file_image_read_module.create_file_image_read_tool(_runtime(paths))[0]
+    result = _payload(await tool.ainvoke({"file_path": "/mnt/user-data/uploads/fake.png"}))
+
+    assert result["success"] is False
+    assert "不是有效的图片文件" in result["error"]
 
 
 @pytest.mark.asyncio
@@ -259,6 +273,70 @@ async def test_injection_notes_missing_file_instead_of_crashing(monkeypatch, tmp
     image_blocks = [block for block in injected.content if block.get("type") == "image_url"]
     assert not image_blocks
     assert "读取失败" in text_blocks[0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_injection_rejects_invalid_image_content(monkeypatch, tmp_path):
+    paths = _init_workspace(monkeypatch, tmp_path)
+    (Path(paths["uploads"]) / "fake.png").write_bytes(b"not an image")
+    request = _request(paths)
+    request.messages = [
+        HumanMessage(content="看图"),
+        *_file_image_read_exchange("/mnt/user-data/uploads/fake.png"),
+    ]
+
+    captured = {}
+    await _middleware(monkeypatch=monkeypatch).awrap_model_call(request, _handler_capturing(captured))
+
+    injected = captured["request"].messages[-1]
+    assert isinstance(injected, HumanMessage)
+    image_blocks = [block for block in injected.content if block.get("type") == "image_url"]
+    text_blocks = [block for block in injected.content if block.get("type") == "text"]
+    assert not image_blocks
+    assert "不是有效的图片文件" in text_blocks[0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_injection_uses_detected_mime_for_renamed_image(monkeypatch, tmp_path):
+    paths = _init_workspace(monkeypatch, tmp_path)
+    jpeg_bytes = b"\xff\xd8\xff\xe0" + b"0" * 16
+    (Path(paths["uploads"]) / "renamed.png").write_bytes(jpeg_bytes)
+    request = _request(paths)
+    request.messages = [_marked_user_message(["/mnt/user-data/uploads/renamed.png"])]
+
+    captured = {}
+    await _middleware(monkeypatch=monkeypatch).awrap_model_call(request, _handler_capturing(captured))
+
+    injected = captured["request"].messages[-1]
+    assert isinstance(injected, HumanMessage)
+    image_blocks = [block for block in injected.content if block.get("type") == "image_url"]
+    expected_url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes).decode("ascii")
+    assert [block["image_url"]["url"] for block in image_blocks] == [expected_url]
+
+
+@pytest.mark.asyncio
+async def test_injection_decrypts_encrypted_upload_before_data_uri(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENCRYPT_KEY", "00" * 16)
+    monkeypatch.setenv(
+        "CHAT_DATA_UPLOAD_ENCRYPTION_KEY",
+        encrypt_password(base64.b64encode(b"k" * 32).decode()),
+    )
+    crypto.clear_materialized_cache()
+    paths = _init_workspace(monkeypatch, tmp_path)
+    target = Path(paths["uploads"]) / "encrypted.png"
+    crypto.encrypt_stream([PNG_BYTES], target)
+    assert crypto.is_encrypted_file(target)
+
+    request = _request(paths)
+    request.messages = [_marked_user_message(["/mnt/user-data/uploads/encrypted.png"])]
+    captured = {}
+    await _middleware(monkeypatch=monkeypatch).awrap_model_call(request, _handler_capturing(captured))
+
+    injected = captured["request"].messages[-1]
+    assert isinstance(injected, HumanMessage)
+    image_blocks = [block for block in injected.content if block.get("type") == "image_url"]
+    expected_url = "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")
+    assert [block["image_url"]["url"] for block in image_blocks] == [expected_url]
 
 
 @pytest.mark.asyncio

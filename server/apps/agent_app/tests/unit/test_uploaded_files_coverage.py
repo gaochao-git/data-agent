@@ -117,6 +117,17 @@ class FakeUpload:
         return self._chunks.pop(0)
 
 
+class SeekableFakeUpload(FakeUpload):
+    def __init__(self, filename: str, chunks: list[bytes]):
+        self._all_chunks = list(chunks)
+        super().__init__(filename, chunks)
+
+    async def seek(self, offset: int) -> None:
+        if offset != 0:
+            raise ValueError(f"unexpected seek offset: {offset}")
+        self._chunks = list(self._all_chunks)
+
+
 @pytest.fixture()
 def uploads_root(tmp_path, monkeypatch):
     root = tmp_path / "uploads"
@@ -200,6 +211,38 @@ def test_upload_file_success_writes_chunked_file(uploads_root):
     assert stored.read_bytes() == b"abcdef"
     assert len(dao.created) == 1
     assert list(uploads_root.glob(".*upload")) == []
+
+
+def test_upload_file_rejects_invalid_image_content(uploads_root):
+    dao = FakeDao(belongs=True)
+    service = ufs.UploadedFileService(dao=dao)
+
+    with pytest.raises(ValueError, match="不是有效的图片文件"):
+        asyncio.run(service.upload_file(SeekableFakeUpload("fake.png", [b"not an image"]), "t1", user_id="u1"))
+
+    assert dao.created == []
+    assert list(uploads_root.iterdir()) == []
+
+
+def test_upload_file_accepts_valid_png_content(uploads_root):
+    dao = FakeDao(belongs=True)
+    service = ufs.UploadedFileService(dao=dao)
+    data = b"\x89PNG\r\n\x1a\n" + b"0" * 16
+
+    result = asyncio.run(service.upload_file(SeekableFakeUpload("ok.png", [data]), "t1", user_id="u1"))
+
+    assert result["file_type"] == "png"
+    assert (uploads_root / result["storage_dir"]).read_bytes() == data
+    assert len(dao.created) == 1
+
+
+def test_upload_file_rejects_image_content_mismatched_with_extension(uploads_root):
+    dao = FakeDao(belongs=True)
+    service = ufs.UploadedFileService(dao=dao)
+    jpeg_bytes = b"\xff\xd8\xff\xe0" + b"0" * 16
+
+    with pytest.raises(ValueError, match="不是有效的图片文件"):
+        asyncio.run(service.upload_file(SeekableFakeUpload("wrong.png", [jpeg_bytes]), "t1", user_id="u1"))
 
 
 def test_upload_file_rejects_oversize_or_denied(uploads_root):

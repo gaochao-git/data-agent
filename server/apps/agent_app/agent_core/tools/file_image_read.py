@@ -12,19 +12,39 @@ base64 不进入工具结果，避免 checkpoint 膨胀。
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from langchain_core.tools import tool
 
+from apps.agent_app.agent_core.contracts.attachment_limits import (
+    IMAGE_EXTENSIONS,
+    IMAGE_HEADER_PROBE_BYTES,
+    image_mime_type,
+)
 from apps.agent_app.agent_core.workspace.runtime import (
     ConversationWorkspaceRuntime,
     resolve_workspace_path,
     to_visible_path,
 )
-from apps.agent_app.agent_core.workspace.uploaded_file_parser import IMAGE_EXTENSIONS, get_image_size_limit
+from apps.agent_app.agent_core.workspace.uploaded_file_parser import get_image_size_limit
 from utils.logger import get_logger
 
 from .common import tool_result_payload
 
 logger = get_logger(__name__)
+
+
+def _probe_image_error(physical: Path, suffix: str) -> str | None:
+    """按内容魔数校验图片头；返回 None 表示文件内容可用。"""
+    try:
+        with physical.open("rb") as handle:
+            header = handle.read(IMAGE_HEADER_PROBE_BYTES)
+    except OSError as exc:
+        logger.error("file_image_read 读取图片头失败: %s", exc, exc_info=True)
+        return "读取图片文件失败"
+    if image_mime_type(header, suffix) is None:
+        return "不是有效的图片文件"
+    return None
 
 
 def create_file_image_read_tool(workspace_runtime: ConversationWorkspaceRuntime) -> list:
@@ -70,6 +90,9 @@ def create_file_image_read_tool(workspace_runtime: ConversationWorkspaceRuntime)
                     "error": f"图片超过大小上限（{size_bytes} > {max_image_size} 字节）",
                 },
             )
+        image_error = _probe_image_error(physical, suffix)
+        if image_error:
+            return tool_result_payload("file_image_read", {"success": False, "error": image_error})
 
         return tool_result_payload(
             "file_image_read",
