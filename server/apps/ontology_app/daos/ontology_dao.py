@@ -117,6 +117,14 @@ def _relation_row_to_dict(row: ChatDataOntologyRelationType) -> dict[str, Any]:
         "relation_type_name": _text(row.relation_type_name),
         "from_object_type_id": int(row.from_object_type_id),
         "to_object_type_id": int(row.to_object_type_id),
+        "relation_kind": _text(row.relation_kind) or "foreign_key",
+        "backing_object_type_id": int(row.backing_object_type_id) if row.backing_object_type_id is not None else None,
+        "left_to_backing_link_type_id": (
+            int(row.left_to_backing_link_type_id) if row.left_to_backing_link_type_id is not None else None
+        ),
+        "backing_to_right_link_type_id": (
+            int(row.backing_to_right_link_type_id) if row.backing_to_right_link_type_id is not None else None
+        ),
         "from_columns": _parse_json(row.from_columns_json, list),
         "to_columns": _parse_json(row.to_columns_json, list),
         "multiplicity": _text(row.multiplicity_type),
@@ -850,6 +858,48 @@ class OntologyDao:
             rows = (await session.execute(stmt.order_by(ChatDataOntologyRelationType.id.asc()))).scalars().all()
         return [_relation_row_to_dict(row) for row in rows]
 
+    async def list_relation_rows_by_ids_async(self, relation_ids: list[int]) -> list[dict[str, Any]]:
+        """按关系类型主键批量读取活跃行（关系名称回填与引用校验用）。"""
+        ids = {int(relation_id) for relation_id in relation_ids if relation_id}
+        if not ids:
+            return []
+        async with session_scope() as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ChatDataOntologyRelationType).where(
+                            ChatDataOntologyRelationType.id.in_(ids),
+                            ChatDataOntologyRelationType.delete_flag == 0,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_relation_row_to_dict(row) for row in rows]
+
+    async def list_backing_relations_referencing_link_async(self, link_type_id: int) -> list[dict[str, Any]]:
+        """读取把指定关系类型作为前置关联的活跃 Backing object 关系。"""
+        lid = int(link_type_id)
+        async with session_scope() as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ChatDataOntologyRelationType).where(
+                            ChatDataOntologyRelationType.delete_flag == 0,
+                            ChatDataOntologyRelationType.relation_kind == "backing_object",
+                            or_(
+                                ChatDataOntologyRelationType.left_to_backing_link_type_id == lid,
+                                ChatDataOntologyRelationType.backing_to_right_link_type_id == lid,
+                            ),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_relation_row_to_dict(row) for row in rows]
+
     async def upsert_relation_async(
         self,
         relation_type_name: str,
@@ -907,7 +957,7 @@ class OntologyDao:
             )
 
     async def list_relations_for_object_type_async(self, object_type_id: int) -> list[dict[str, Any]]:
-        """对象类型作为 from 或 to 参与的全部活跃关系类型（级联与悬空检查用）。"""
+        """对象类型作为 from、to 或对象支撑参与的全部活跃关系类型（级联与悬空检查用）。"""
         oid = int(object_type_id)
         async with session_scope() as session:
             rows = (
@@ -917,6 +967,7 @@ class OntologyDao:
                             or_(
                                 ChatDataOntologyRelationType.from_object_type_id == oid,
                                 ChatDataOntologyRelationType.to_object_type_id == oid,
+                                ChatDataOntologyRelationType.backing_object_type_id == oid,
                             ),
                             ChatDataOntologyRelationType.delete_flag == 0,
                         )

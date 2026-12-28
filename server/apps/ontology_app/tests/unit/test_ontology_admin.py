@@ -1685,3 +1685,193 @@ def test_derived_property_rejections(harness, deps_ok, monkeypatch):
                 },
             )
         )
+
+
+def _create_backing_relation_scenario():
+    """医生 / 患者 / 门诊三个对象 + 两条前置关系，构造一条 Backing object 关系。"""
+    identifier = {
+        "property_name": "id",
+        "display_name": "ID",
+        "value_type": "Integer",
+        "is_identifier": True,
+        "is_title": True,
+    }
+    for name, display_name, extra in (
+        ("Doctor", "医生", []),
+        ("Patient", "患者", []),
+        (
+            "Visit",
+            "就诊",
+            [
+                {"property_name": "doctor_id", "display_name": "医生ID", "value_type": "Integer"},
+                {"property_name": "patient_id", "display_name": "患者ID", "value_type": "Integer"},
+            ],
+        ),
+    ):
+        asyncio.run(
+            ontology_service.upsert_object_type_async(
+                name,
+                _object_payload(display_name=display_name, properties=[dict(identifier), *extra]),
+            )
+        )
+    asyncio.run(
+        ontology_service.upsert_relation_async(
+            "visit_doctor",
+            {
+                "from_object_type_name": "Visit",
+                "to_object_type_name": "Doctor",
+                "from_columns": ["doctor_id"],
+                "to_columns": ["id"],
+            },
+        )
+    )
+    asyncio.run(
+        ontology_service.upsert_relation_async(
+            "visit_patient",
+            {
+                "from_object_type_name": "Visit",
+                "to_object_type_name": "Patient",
+                "from_columns": ["patient_id"],
+                "to_columns": ["id"],
+            },
+        )
+    )
+    return asyncio.run(
+        ontology_service.upsert_relation_async(
+            "doctor_patients",
+            {
+                "relation_kind": "backing_object",
+                "from_object_type_name": "Doctor",
+                "to_object_type_name": "Patient",
+                "backing_object_type_name": "Visit",
+                "left_to_backing_link_type_name": "visit_doctor",
+                "backing_to_right_link_type_name": "visit_patient",
+                "multiplicity": "many_to_many",
+                "from_display_name": "接诊患者",
+                "to_display_name": "接诊医生",
+                "description": "医生通过就诊记录接诊患者",
+            },
+        )
+    )
+
+
+def test_backing_relation_crud_and_support_link_guards(harness, deps_ok):
+    saved = _create_backing_relation_scenario()
+    assert saved["relation_type_name"] == "doctor_patients"
+    assert saved["relation_kind"] == "backing_object"
+    assert saved["from_object_type_name"] == "Doctor"
+    assert saved["to_object_type_name"] == "Patient"
+    assert saved["backing_object_type_name"] == "Visit"
+    assert saved["left_to_backing_link_type_name"] == "visit_doctor"
+    assert saved["backing_to_right_link_type_name"] == "visit_patient"
+    assert saved["from_columns"] == []
+    assert saved["to_columns"] == []
+    assert saved["multiplicity"] == "many_to_many"
+
+    listed = asyncio.run(ontology_service.list_relations_async(keyword="doctor_patients"))
+    assert len(listed) == 1
+    assert listed[0]["backing_object_type_name"] == "Visit"
+    assert listed[0]["left_to_backing_link_type_name"] == "visit_doctor"
+
+    edited = asyncio.run(
+        ontology_service.upsert_relation_async(
+            "doctor_patients",
+            {
+                "relation_kind": "backing_object",
+                "from_object_type_name": "Doctor",
+                "to_object_type_name": "Patient",
+                "backing_object_type_name": "Visit",
+                "left_to_backing_link_type_name": "visit_doctor",
+                "backing_to_right_link_type_name": "visit_patient",
+                "multiplicity": "many_to_many",
+                "from_display_name": "接诊患者",
+                "to_display_name": "接诊医生",
+                "description": "编辑后的描述",
+            },
+            allow_overwrite=True,
+        )
+    )
+    assert edited["description"] == "编辑后的描述"
+    assert edited["backing_object_type_name"] == "Visit"
+
+    with pytest.raises(OntologyStateInvalidError, match="前置关系"):
+        asyncio.run(ontology_service.delete_relation_async("visit_doctor"))
+
+    with pytest.raises(OntologyInvalidError, match="三个不同对象类型"):
+        asyncio.run(
+            ontology_service.upsert_relation_async(
+                "doctor_patients",
+                {
+                    "relation_kind": "backing_object",
+                    "from_object_type_name": "Doctor",
+                    "to_object_type_name": "Patient",
+                    "backing_object_type_name": "Doctor",
+                    "left_to_backing_link_type_name": "visit_doctor",
+                    "backing_to_right_link_type_name": "visit_patient",
+                    "multiplicity": "many_to_many",
+                    "confirm_destructive": True,
+                },
+                allow_overwrite=True,
+            )
+        )
+
+    asyncio.run(ontology_service.delete_relation_async("doctor_patients"))
+    assert asyncio.run(ontology_service.list_relations_async(keyword="doctor_patients")) == []
+    # 主关系删除后，之前被引用的前置关系可以正常删除。
+    asyncio.run(ontology_service.delete_relation_async("visit_doctor"))
+
+
+def test_delete_backing_object_cascades_backing_relation(harness, deps_ok):
+    _create_backing_relation_scenario()
+    asyncio.run(ontology_service.delete_object_type_async("Visit"))
+    names = {row["relation_type_name"] for row in asyncio.run(ontology_service.list_relations_async())}
+    assert "doctor_patients" not in names
+
+
+def test_backing_relation_structural_edit_requires_confirm(harness, deps_ok):
+    _create_backing_relation_scenario()
+    asyncio.run(
+        ontology_service.upsert_relation_async(
+            "visit_doctor_alt",
+            {
+                "from_object_type_name": "Visit",
+                "to_object_type_name": "Doctor",
+                "from_columns": ["patient_id"],
+                "to_columns": ["id"],
+            },
+        )
+    )
+    payload = {
+        "relation_kind": "backing_object",
+        "from_object_type_name": "Doctor",
+        "to_object_type_name": "Patient",
+        "backing_object_type_name": "Visit",
+        "left_to_backing_link_type_name": "visit_doctor_alt",
+        "backing_to_right_link_type_name": "visit_patient",
+        "multiplicity": "many_to_many",
+    }
+    with pytest.raises(OntologyStateInvalidError, match="破坏性变更"):
+        asyncio.run(ontology_service.upsert_relation_async("doctor_patients", payload, allow_overwrite=True))
+    edited = asyncio.run(
+        ontology_service.upsert_relation_async(
+            "doctor_patients",
+            {**payload, "confirm_destructive": True},
+            allow_overwrite=True,
+        )
+    )
+    assert edited["left_to_backing_link_type_name"] == "visit_doctor_alt"
+
+    with pytest.raises(OntologyStateInvalidError, match="前置关系"):
+        asyncio.run(
+            ontology_service.upsert_relation_async(
+                "visit_doctor_alt",
+                {
+                    "from_object_type_name": "Visit",
+                    "to_object_type_name": "Doctor",
+                    "from_columns": ["doctor_id"],
+                    "to_columns": ["id"],
+                    "confirm_destructive": True,
+                },
+                allow_overwrite=True,
+            )
+        )

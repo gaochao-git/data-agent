@@ -386,12 +386,68 @@ def test_validate_relation_payload_normalizes_valid_payload():
         }
     )
     assert result == {
+        "relation_kind": "foreign_key",
         "multiplicity": "one_to_one",
         "from_columns": ["a"],
         "to_columns": ["b"],
+        "backing_object_type_name": "",
+        "left_to_backing_link_type_name": "",
+        "backing_to_right_link_type_name": "",
         "from_display_name": "正向",
         "to_display_name": "",
         "from_verbalize": "",
         "to_verbalize": "",
         "description": "描述",
     }
+
+
+def test_validate_backing_relation_payload():
+    result = validator.validate_relation_payload(
+        {
+            "relation_kind": "backing_object",
+            "multiplicity": "many_to_many",
+            "from_columns": [],
+            "to_columns": [],
+            "backing_object_type_name": " outpatient ",
+            "left_to_backing_link_type_name": " outpatient_to_docter ",
+            "backing_to_right_link_type_name": " outpatient_to_people ",
+            "from_display_name": " 接诊患者 ",
+        }
+    )
+    assert result["relation_kind"] == "backing_object"
+    assert result["multiplicity"] == "many_to_many"
+    assert result["from_columns"] == []
+    assert result["to_columns"] == []
+    assert result["backing_object_type_name"] == "outpatient"
+    assert result["left_to_backing_link_type_name"] == "outpatient_to_docter"
+    assert result["backing_to_right_link_type_name"] == "outpatient_to_people"
+    assert result["from_display_name"] == "接诊患者"
+    with pytest.raises(OntologyInvalidError, match="基数固定为"):
+        validator.validate_relation_payload(
+            {
+                "relation_kind": "backing_object",
+                "multiplicity": "many_to_one",
+                "backing_object_type_name": "outpatient",
+                "left_to_backing_link_type_name": "a",
+                "backing_to_right_link_type_name": "b",
+            }
+        )
+    with pytest.raises(OntologyInvalidError, match="不能提交 from_columns"):
+        validator.validate_relation_payload(
+            {
+                "relation_kind": "backing_object",
+                "from_columns": ["a"],
+                "backing_object_type_name": "outpatient",
+                "left_to_backing_link_type_name": "a",
+                "backing_to_right_link_type_name": "b",
+            }
+        )
+    with pytest.raises(OntologyInvalidError, match="不能为空"):
+        validator.validate_relation_payload(
+            {
+                "relation_kind": "backing_object",
+                "backing_object_type_name": "",
+                "left_to_backing_link_type_name": "a",
+                "backing_to_right_link_type_name": "b",
+            }
+        )

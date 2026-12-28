@@ -88,11 +88,16 @@ const relationTypes = [
   relationType('other_ontology_link', 'order_item', 'product', 99),
 ]
 
-const mountForm = () =>
+const mountForm = (
+  overrides: {
+    object_types?: OntologyObjectTypeItem[]
+    relation_types?: OntologyRelationTypeItem[]
+  } = {}
+) =>
   mount(OntologyRelationForm, {
     props: {
-      object_types: objectTypes,
-      relation_types: relationTypes,
+      object_types: overrides.object_types ?? objectTypes,
+      relation_types: overrides.relation_types ?? relationTypes,
       inline: true,
     },
     global: {
@@ -226,13 +231,79 @@ describe('OntologyRelationForm Backing object UI', () => {
     expect(nextButton().attributes('disabled')).toBeUndefined()
     await nextButton().trigger('click')
 
-    expect(wrapper.text()).toContain('暂不支持保存')
+    expect(wrapper.text()).not.toContain('暂不支持保存')
     expect(wrapper.text()).toContain('Backing object')
     expect(wrapper.text()).toContain('成交单价')
-    expect(apiMocks.upsertAdminOntologyRelationType).not.toHaveBeenCalled()
 
-    const saveButton = wrapper.findAll('button').find(button => button.text().includes('保存（暂未开放）'))
-    expect(saveButton?.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="backing-save"]').trigger('click')
+    await flushPromises()
+    expect(apiMocks.upsertAdminOntologyRelationType).toHaveBeenCalledWith(
+      'order_products',
+      expect.objectContaining({
+        ontology_id: 1,
+        relation_kind: 'backing_object',
+        from_object_type_name: 'sales_order',
+        to_object_type_name: 'product',
+        backing_object_type_name: 'order_item',
+        left_to_backing_link_type_name: 'order_item_belongs_to_order',
+        backing_to_right_link_type_name: 'order_item_references_product',
+        multiplicity: 'many_to_many',
+        from_columns: [],
+        to_columns: [],
+        allow_overwrite: false,
+      }),
+    )
+  })
+
+  it('Backing object 可回显并编辑已有配置', async () => {
+    const backingRelation: OntologyRelationTypeItem = {
+      ...relationType('order_products', 'sales_order', 'product'),
+      relation_kind: 'backing_object',
+      multiplicity: 'many_to_many',
+      from_columns: [],
+      to_columns: [],
+      backing_object_type_name: 'order_item',
+      left_to_backing_link_type_name: 'order_item_belongs_to_order',
+      backing_to_right_link_type_name: 'order_item_references_product',
+      description: '旧描述',
+    }
+    const wrapper = mountForm({ relation_types: [...relationTypes, backingRelation] })
+    await (wrapper.vm as unknown as { openEdit: (row: OntologyRelationTypeItem) => void }).openEdit(
+      backingRelation
+    )
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="backing-object-flow"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('编辑 Backing object 关系')
+    expect((wrapper.get('[data-testid="backing-left-link-select"]').element as HTMLSelectElement).value).toBe(
+      'order_item_belongs_to_order'
+    )
+
+    const vm = wrapper.vm as unknown as {
+      backingForm: { description: string }
+      saveBackingRelation: () => Promise<void>
+    }
+    vm.backingForm.description = '新描述'
+    await wrapper.get('[data-testid="backing-next"]').trigger('click')
+    expect((wrapper.get('[data-testid="backing-api-name"]').element as HTMLInputElement).disabled).toBe(true)
+    expect(wrapper.find('[data-testid="backing-name-error"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="backing-next"]').trigger('click')
+    await wrapper.get('[data-testid="backing-save"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.upsertAdminOntologyRelationType).toHaveBeenCalledWith(
+      'order_products',
+      expect.objectContaining({
+        relation_kind: 'backing_object',
+        from_object_type_name: 'sales_order',
+        to_object_type_name: 'product',
+        backing_object_type_name: 'order_item',
+        description: '新描述',
+        allow_overwrite: true,
+        confirm_destructive: false,
+      }),
+    )
   })
 
   it('Backing object 返回选择方式后，Foreign key 仍可调用原有保存接口', async () => {

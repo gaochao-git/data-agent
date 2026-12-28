@@ -1460,6 +1460,14 @@ const onRelationSaved = (objectTypeNames: string[]) => {
                   <i class="fa-solid fa-arrow-right-long mx-0.5 text-[9px] text-slate-300"></i>
                   {{ objectTypeDisplayOf(data.relation.to_object_type_name) }}
                 </span>
+                <el-tag
+                  v-if="data.relation.relation_kind === 'backing_object'"
+                  size="small"
+                  type="warning"
+                  effect="plain"
+                >
+                  对象支撑
+                </el-tag>
                 <el-tag v-if="data.is_cross_ontology" size="small" type="warning" effect="plain">跨域</el-tag>
               </span>
               <!-- 占位节点 -->
@@ -1831,9 +1839,17 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             <div>发起方：<span class="text-slate-700">{{ objectTypeDisplayOf(selectedNode.relation.from_object_type_name) }}</span></div>
             <div>目标方：<span class="text-slate-700">{{ objectTypeDisplayOf(selectedNode.relation.to_object_type_name) }}</span></div>
             <div>基数：<span class="text-slate-700">{{ ONTOLOGY_MULTIPLICITY_META[selectedNode.relation.multiplicity] || selectedNode.relation.multiplicity }}</span></div>
+            <div>方式：<span class="text-slate-700">{{ selectedNode.relation.relation_kind === 'backing_object' ? 'Backing object（对象支撑）' : 'Foreign key' }}</span></div>
             <div>状态：<span class="text-slate-700">{{ selectedNode.relation.status }}</span></div>
-            <div class="col-span-2">发起列：<span class="font-mono text-slate-700">{{ selectedNode.relation.from_columns.join('、') || '-' }}</span></div>
-            <div class="col-span-2">目标列：<span class="font-mono text-slate-700">{{ selectedNode.relation.to_columns.join('、') || '-' }}</span></div>
+            <template v-if="selectedNode.relation.relation_kind === 'backing_object'">
+              <div class="col-span-2">对象支撑：<span class="text-slate-700">{{ objectTypeDisplayOf(selectedNode.relation.backing_object_type_name) }}</span></div>
+              <div class="col-span-2">前置关系 1：<span class="font-mono text-slate-700">{{ selectedNode.relation.left_to_backing_link_type_name || selectedNode.relation.left_to_backing_link_type_id || '-' }}</span></div>
+              <div class="col-span-2">前置关系 2：<span class="font-mono text-slate-700">{{ selectedNode.relation.backing_to_right_link_type_name || selectedNode.relation.backing_to_right_link_type_id || '-' }}</span></div>
+            </template>
+            <template v-else>
+              <div class="col-span-2">发起列：<span class="font-mono text-slate-700">{{ selectedNode.relation.from_columns.join('、') || '-' }}</span></div>
+              <div class="col-span-2">目标列：<span class="font-mono text-slate-700">{{ selectedNode.relation.to_columns.join('、') || '-' }}</span></div>
+            </template>
             <div class="col-span-2">
               导航名：<span class="text-slate-700">正向「{{ selectedNode.relation.from_display_name || '-' }}」；反向「{{ selectedNode.relation.to_display_name || '-' }}」</span>
               <span class="text-[11px] text-slate-300">（镜像 Palantir 的 link type 两侧 display name）</span>

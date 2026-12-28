@@ -1400,9 +1400,10 @@ class ChatDataOntologyProperty(Base):
 class ChatDataOntologyRelationType(Base):
     """本体关系类型表：对齐 Palantir Link Type。
 
-    基数仅 many_to_one/one_to_one（多对多走 junction 对象类型 + 两条 many_to_one
-    表达）。from_columns/to_columns 为等长数组 JSON 文本，顺序一一对应，目标侧
-    列必须引用对方标识属性。lifecycle_status 随对象类型级联：对象类型降级自动同步，升级手动确认。
+    relation_kind=foreign_key 时基数为 many_to_one/one_to_one，from_columns/to_columns
+    为等长数组 JSON 文本，顺序一一对应，目标侧列必须引用对方标识属性；
+    relation_kind=backing_object 时以中间对象承载关系属性，并引用两条从对象支撑指向
+    端点的前置关系，使用 many_to_many 表达。lifecycle_status 随对象类型级联。
     """
 
     __tablename__ = "chat_data_onto_relation_type"
@@ -1412,6 +1413,12 @@ class ChatDataOntologyRelationType(Base):
     relation_type_name: Mapped[str] = mapped_column(String(128), nullable=False)
     from_object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     to_object_type_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    relation_kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="foreign_key", server_default="foreign_key"
+    )
+    backing_object_type_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
+    left_to_backing_link_type_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
+    backing_to_right_link_type_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
     from_columns_json: Mapped[str | None] = mapped_column(Text)
     to_columns_json: Mapped[str | None] = mapped_column(Text)
     multiplicity_type: Mapped[str] = mapped_column(

@@ -32,6 +32,8 @@ NON_IDENTIFIER_VALUE_TYPES = ("Decimal",)
 OBJECT_STATUSES = ("draft", "experimental", "certified", "deprecated")
 ONTOLOGY_NAME_MAX_LENGTH = 64  # 落库列 chat_data_onto.ontology_name = varchar(64)
 RELATION_MULTIPLICITIES = ("many_to_one", "one_to_one")
+RELATION_KINDS = ("foreign_key", "backing_object")
+BACKING_RELATION_MULTIPLICITY = "many_to_many"
 RENDER_HINT_KEYS = ("searchable", "sortable", "low_cardinality")
 # 派生属性只做当前对象行内标量计算；aggregate/select 仅保留历史数据读取兼容。
 DERIVATION_KINDS = ("expression", "aggregate", "select")
@@ -384,15 +386,8 @@ def _validate_column_mappings(
     return normalized
 
 
-def validate_relation_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """校验并规范化关系类型字段（结构红线：基数封闭词表、方向列等长非空）。"""
-    multiplicity = _normalized_text(payload.get("multiplicity")) or "many_to_one"
-    if multiplicity not in RELATION_MULTIPLICITIES:
-        raise _invalid(f"关系类型基数必须是 {'/'.join(RELATION_MULTIPLICITIES)} 之一（多对多用 junction 对象类型表达）")
-    from_columns = _validate_column_list(payload.get("from_columns"), "起始侧")
-    to_columns = _validate_column_list(payload.get("to_columns"), "目标侧")
-    if len(from_columns) != len(to_columns):
-        raise _invalid("起始侧与目标侧关联列必须等长且顺序一一对应")
+def _validate_relation_text_fields(payload: dict[str, Any]) -> dict[str, str]:
+    """关系类型共用的展示名、自然语言模式与描述校验。"""
     fields: dict[str, str] = {}
     for key, label, limit in (
         ("from_display_name", "正向展示名", 128),
@@ -405,10 +400,61 @@ def validate_relation_payload(payload: dict[str, Any]) -> dict[str, Any]:
         if len(value) > limit:
             raise _invalid(f"{label}不超过 {limit} 字符")
         fields[key] = value
+    return fields
+
+
+def _required_relation_api_name(raw: Any, label: str) -> str:
+    value = _normalized_text(raw)
+    if not value:
+        raise _invalid(f"{label}不能为空")
+    return validate_api_name(value, label)
+
+
+def validate_relation_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """校验并规范化关系类型字段（foreign_key 与 backing_object 分支）。"""
+    relation_kind = _normalized_text(payload.get("relation_kind")) or "foreign_key"
+    if relation_kind not in RELATION_KINDS:
+        raise _invalid(f"关系实现方式必须是 {'/'.join(RELATION_KINDS)} 之一")
+    fields = _validate_relation_text_fields(payload)
+    if relation_kind == "backing_object":
+        multiplicity = _normalized_text(payload.get("multiplicity"))
+        if multiplicity and multiplicity != BACKING_RELATION_MULTIPLICITY:
+            raise _invalid(f"Backing object 关系的基数固定为 {BACKING_RELATION_MULTIPLICITY}")
+        if payload.get("from_columns") or payload.get("to_columns"):
+            raise _invalid("Backing object 关系不能提交 from_columns/to_columns，关联由对象支撑和两条前置关系决定")
+        return {
+            "relation_kind": relation_kind,
+            "multiplicity": BACKING_RELATION_MULTIPLICITY,
+            "from_columns": [],
+            "to_columns": [],
+            "backing_object_type_name": _required_relation_api_name(
+                payload.get("backing_object_type_name"), "对象支撑对象类型API名"
+            ),
+            "left_to_backing_link_type_name": _required_relation_api_name(
+                payload.get("left_to_backing_link_type_name"), "左对象类型与对象支撑间前置关系类型API名"
+            ),
+            "backing_to_right_link_type_name": _required_relation_api_name(
+                payload.get("backing_to_right_link_type_name"), "对象支撑与右对象类型间前置关系类型API名"
+            ),
+            **fields,
+        }
+    multiplicity = _normalized_text(payload.get("multiplicity")) or "many_to_one"
+    if multiplicity not in RELATION_MULTIPLICITIES:
+        raise _invalid(
+            f"关系类型基数必须是 {'/'.join(RELATION_MULTIPLICITIES)} 之一（多对多请使用 Backing object 关系类型）"
+        )
+    from_columns = _validate_column_list(payload.get("from_columns"), "起始侧")
+    to_columns = _validate_column_list(payload.get("to_columns"), "目标侧")
+    if len(from_columns) != len(to_columns):
+        raise _invalid("起始侧与目标侧关联列必须等长且顺序一一对应")
     return {
+        "relation_kind": relation_kind,
         "multiplicity": multiplicity,
         "from_columns": from_columns,
         "to_columns": to_columns,
+        "backing_object_type_name": "",
+        "left_to_backing_link_type_name": "",
+        "backing_to_right_link_type_name": "",
         **fields,
     }
 

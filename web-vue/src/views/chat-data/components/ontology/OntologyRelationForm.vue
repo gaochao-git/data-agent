@@ -151,7 +151,7 @@ const relationSideNameHint = computed(() => {
   return '建议补齐两侧导航名：一条关系类型双向可遍历，无需另建反向关系。'
 })
 
-// ---------- 新建方式选择 + Backing object 配置预览（暂不支持保存） ----------
+// ---------- 新建方式选择 + Backing object 配置保存 ----------
 
 type RelationCreationKind = 'foreign_key' | 'backing_object'
 
@@ -203,14 +203,16 @@ const backingObjectOptionSets = computed(() => {
   }
 })
 
-const backingLinkCandidates = (firstObject: string, secondObject: string) => {
-  if (!firstObject || !secondObject || firstObject === secondObject) return []
+const backingLinkCandidates = (endpointObject: string, backingObject: string) => {
+  if (!endpointObject || !backingObject || endpointObject === backingObject) return []
   const ontologyId = formOntologyId.value ?? null
   return props.relation_types.filter(row => {
     if ((row.ontology_id ?? null) !== ontologyId) return false
-    const from = row.from_object_type_name || ''
-    const to = row.to_object_type_name || ''
-    return (from === firstObject && to === secondObject) || (from === secondObject && to === firstObject)
+    if ((row.relation_kind ?? 'foreign_key') !== 'foreign_key') return false
+    return (
+      (row.from_object_type_name || '') === backingObject &&
+      (row.to_object_type_name || '') === endpointObject
+    )
   })
 }
 
@@ -218,7 +220,7 @@ const backingLeftLinkCandidates = computed(() =>
   backingLinkCandidates(backingForm.leftObject, backingForm.middleObject)
 )
 const backingRightLinkCandidates = computed(() =>
-  backingLinkCandidates(backingForm.middleObject, backingForm.rightObject)
+  backingLinkCandidates(backingForm.rightObject, backingForm.middleObject)
 )
 
 const backingLinkLabel = (row: OntologyRelationTypeItem) =>
@@ -260,19 +262,19 @@ const syncBackingLinks = () => {
 
 const backingResourceHint = computed(() => {
   if (!backingForm.leftObject || !backingForm.middleObject || !backingForm.rightObject) {
-    return '请选择左对象、对象支撑与右对象'
+    return '请选择左对象类型、对象支撑与右对象类型'
   }
   if (new Set([backingForm.leftObject, backingForm.middleObject, backingForm.rightObject]).size !== 3) {
-    return '左对象、对象支撑与右对象不能相同'
+    return '左对象类型、对象支撑与右对象类型不能相同'
   }
   if (backingLeftLinkCandidates.value.length === 0) {
-    return `「${backingObjectName(backingForm.leftObject)}」与「${backingObjectName(backingForm.middleObject)}」之间还没有已建关系类型`
+    return `还没有「${backingObjectName(backingForm.middleObject)} → ${backingObjectName(backingForm.leftObject)}」的多对一前置关系`
   }
-  if (!backingForm.leftLink) return '请选择左对象与对象支撑之间的前置关系'
+  if (!backingForm.leftLink) return '请选择左对象类型与对象支撑之间的前置关系'
   if (backingRightLinkCandidates.value.length === 0) {
-    return `「${backingObjectName(backingForm.middleObject)}」与「${backingObjectName(backingForm.rightObject)}」之间还没有已建关系类型`
+    return `还没有「${backingObjectName(backingForm.middleObject)} → ${backingObjectName(backingForm.rightObject)}」的多对一前置关系`
   }
-  if (!backingForm.rightLink) return '请选择对象支撑与右对象之间的前置关系'
+  if (!backingForm.rightLink) return '请选择对象支撑与右对象类型之间的前置关系'
   return ''
 })
 
@@ -282,6 +284,7 @@ const backingNameError = computed(() => {
   const name = backingForm.name.trim()
   if (!name) return '请填写关系类型 API 名'
   if (!ONTOLOGY_NAME_PATTERN.test(name)) return '关系类型 API 名仅允许字母、数字、下划线，长度 1-128'
+  if (!creating.value && name === editingName.value) return ''
   if (props.relation_types.some(row => row.relation_type_name === name)) return `已存在关系类型：${name}`
   return ''
 })
@@ -368,7 +371,8 @@ const nextBackingStep = () => {
 
 const previousBackingStep = () => {
   if (backingStep.value <= 2) {
-    backToRelationKindChoice()
+    if (creating.value) backToRelationKindChoice()
+    else visible.value = false
     return
   }
   backingStep.value -= 1
@@ -407,15 +411,45 @@ const openEdit = (row: OntologyRelationTypeItem) => {
   creating.value = false
   editingName.value = row.relation_type_name
   editingRow = row
-  relationCreationKind.value = null
   resetForm()
   resetBackingForm()
   // 关系归属取自起始对象类型所在本体；按该本体限定端点候选与详情读取
   formOntologyId.value = row.ontology_id ?? null
   formName.value = row.relation_type_name
+  if ((row.relation_kind ?? 'foreign_key') === 'backing_object') {
+    relationCreationKind.value = 'backing_object'
+    const backingObject =
+      row.backing_object_type_name ||
+      props.object_types.find(item => item.id === row.backing_object_type_id)?.object_type_name ||
+      ''
+    const leftLink =
+      row.left_to_backing_link_type_name ||
+      props.relation_types.find(item => item.id === row.left_to_backing_link_type_id)?.relation_type_name ||
+      ''
+    const rightLink =
+      row.backing_to_right_link_type_name ||
+      props.relation_types.find(item => item.id === row.backing_to_right_link_type_id)?.relation_type_name ||
+      ''
+    Object.assign(backingForm, {
+      leftObject: row.from_object_type_name || '',
+      middleObject: backingObject,
+      rightObject: row.to_object_type_name || '',
+      leftLink,
+      rightLink,
+      name: row.relation_type_name,
+      fromDisplayName: row.from_display_name,
+      toDisplayName: row.to_display_name,
+      fromVerbalize: row.from_verbalize,
+      toVerbalize: row.to_verbalize,
+      description: row.description
+    })
+    visible.value = true
+    return
+  }
+  relationCreationKind.value = 'foreign_key'
   formFromObject.value = row.from_object_type_name || ''
   formToObject.value = row.to_object_type_name || ''
-  formMultiplicity.value = row.multiplicity
+  formMultiplicity.value = row.multiplicity === 'one_to_one' ? 'one_to_one' : 'many_to_one'
   formFromColumns.value = [...(row.from_columns || [])]
   formToColumns.value = [...(row.to_columns || [])]
   formFromDisplayName.value = row.from_display_name
@@ -449,10 +483,6 @@ const isStructuralChanged = (row: OntologyRelationTypeItem) =>
   row.multiplicity !== formMultiplicity.value
 
 const saveRelation = async () => {
-  if (creating.value && relationCreationKind.value === 'backing_object') {
-    ElMessage.info('Backing object 关系类型保存暂未开放')
-    return
-  }
   const name = formName.value.trim()
   if (!name) {
     ElMessage.warning('请填写关系类型 API 名')
@@ -538,6 +568,83 @@ const saveRelation = async () => {
   }
 }
 
+const backingStructuralChanged = (row: OntologyRelationTypeItem) =>
+  row.from_object_type_name !== backingForm.leftObject ||
+  row.to_object_type_name !== backingForm.rightObject ||
+  row.backing_object_type_name !== backingForm.middleObject ||
+  row.left_to_backing_link_type_name !== backingForm.leftLink ||
+  row.backing_to_right_link_type_name !== backingForm.rightLink
+
+const saveBackingRelation = async () => {
+  if (backingStep.value !== 4) return
+  if (!backingResourcesReady.value) {
+    ElMessage.warning(backingResourceHint.value || '请先选择完整的对象支撑关系资源')
+    return
+  }
+  if (backingNameError.value) {
+    ElMessage.warning(backingNameError.value)
+    return
+  }
+  const name = backingForm.name.trim()
+  let confirmDestructive = false
+  if (!creating.value && editingRow && backingStructuralChanged(editingRow)) {
+    try {
+      await ElMessageBox.confirm(
+        'Backing object 关系的对象支撑、左右对象类型或前置关系变更属于破坏性变更，可能影响已有导航和关系属性，确定继续？',
+        '破坏性变更确认',
+        { type: 'warning', confirmButtonText: '继续提交', cancelButtonText: '取消' }
+      )
+      confirmDestructive = true
+    } catch {
+      return
+    }
+  }
+  saving.value = true
+  try {
+    const res = await upsertAdminOntologyRelationType(name, {
+      ontology_id: formOntologyId.value,
+      relation_kind: 'backing_object',
+      from_object_type_name: backingForm.leftObject,
+      to_object_type_name: backingForm.rightObject,
+      multiplicity: 'many_to_many',
+      from_columns: [],
+      to_columns: [],
+      backing_object_type_name: backingForm.middleObject,
+      left_to_backing_link_type_name: backingForm.leftLink,
+      backing_to_right_link_type_name: backingForm.rightLink,
+      from_display_name: backingForm.fromDisplayName.trim(),
+      to_display_name: backingForm.toDisplayName.trim(),
+      from_verbalize: backingForm.fromVerbalize.trim(),
+      to_verbalize: backingForm.toVerbalize.trim(),
+      description: backingForm.description.trim(),
+      allow_overwrite: !creating.value,
+      confirm_destructive: confirmDestructive
+    })
+    if (res.status === 'success') {
+      ElMessage.success('保存成功')
+      visible.value = false
+      for (const objectTypeName of [
+        backingForm.leftObject,
+        backingForm.middleObject,
+        backingForm.rightObject
+      ]) {
+        void refreshObjectProperties(objectTypeName)
+      }
+      emit('saved', [
+        ...new Set(
+          [backingForm.leftObject, backingForm.middleObject, backingForm.rightObject].filter(Boolean)
+        )
+      ])
+    } else {
+      ElMessage.error(res.msg || '保存失败')
+    }
+  } catch (err) {
+    console.error('保存 Backing object 关系失败:', err)
+  } finally {
+    saving.value = false
+  }
+}
+
 // ---------- 删除（右键发起，确认框兜底） ----------
 
 const remove = async (row: OntologyRelationTypeItem) => {
@@ -580,7 +687,10 @@ const objectStatusOf = (objectTypeName: string | undefined): OntologyObjectTypeS
 const statusUpperBound = computed(() =>
   relationStatusUpperBound(
     objectStatusOf(statusRow.value?.from_object_type_name),
-    objectStatusOf(statusRow.value?.to_object_type_name)
+    objectStatusOf(statusRow.value?.to_object_type_name),
+    statusRow.value?.relation_kind === 'backing_object'
+      ? objectStatusOf(statusRow.value?.backing_object_type_name)
+      : undefined
   )
 )
 
@@ -589,9 +699,15 @@ const statusOptions = computed(() => relationStatusTargets(statusRow.value?.stat
 const boundHint = computed(() => {
   const bound = statusUpperBound.value
   if (!statusRow.value) return ''
-  if (bound === 'deprecated') return '连接对象类型已废弃：关系类型状态随对象类型级联为废弃，不可手动迁移。'
-  if (!bound) return '无法确定两侧对象类型状态，请刷新后重试。'
-  return `关系类型状态不得高于两侧对象类型的较低者（当前上限：${ONTOLOGY_STATUS_META[bound].label}）；对象类型升级后可再升级关系类型。`
+  if (bound === 'deprecated') {
+    return statusRow.value.relation_kind === 'backing_object'
+      ? '连接对象类型或对象支撑已废弃：关系类型状态随对象类型级联为废弃，不可手动迁移。'
+      : '连接对象类型已废弃：关系类型状态随对象类型级联为废弃，不可手动迁移。'
+  }
+  if (!bound) return '无法确定关联对象状态，请刷新后重试。'
+  const boundScope =
+    statusRow.value.relation_kind === 'backing_object' ? '两端及对象支撑状态' : '两侧对象类型'
+  return `关系类型状态不得高于${boundScope}的较低者（当前上限：${ONTOLOGY_STATUS_META[bound].label}）；对象类型升级后可再升级关系类型。`
 })
 
 const openStatus = (row: OntologyRelationTypeItem) => {
@@ -609,7 +725,7 @@ const confirmStatus = async () => {
     return
   }
   if (!statusOptions.value.includes(statusTarget.value)) {
-    ElMessage.warning('目标状态超出两侧对象类型状态上限或不可迁移，请刷新后重试')
+    ElMessage.warning('目标状态超出关联对象状态上限或不可迁移，请刷新后重试')
     return
   }
   statusSaving.value = true
@@ -705,7 +821,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                 <span class="rounded-full border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-[10px] text-amber-700">本次新增</span>
               </span>
               <span class="mt-1 block text-xs leading-5 text-slate-500">
-                通过一个中间对象连接左对象与右对象，由对象支撑提供关系的附加属性。
+                通过一个中间对象连接左对象类型与右对象类型，由对象支撑提供关系的附加属性。
               </span>
             </span>
             <i class="fa-solid fa-chevron-right mt-1 text-[10px] text-slate-300"></i>
@@ -733,10 +849,11 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
         </div>
       </template>
 
-      <template v-else-if="creating && relationCreationKind === 'backing_object'">
+      <template v-else-if="relationCreationKind === 'backing_object'">
         <div class="flex flex-col gap-3" data-testid="backing-object-flow">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <button
+              v-if="creating"
               type="button"
               class="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600"
               data-testid="backing-back-to-kind"
@@ -745,7 +862,9 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
               <i class="fa-solid fa-arrow-left text-[10px]"></i>
               切换关系类型方式
             </button>
-            <span class="text-[10px] text-amber-600">仅配置预览，暂不支持保存</span>
+            <span class="text-[10px] text-amber-600">
+              {{ creating ? '创建 Backing object 关系' : '编辑 Backing object 关系' }}
+            </span>
           </div>
 
           <div class="flex flex-col gap-4 sm:flex-row sm:gap-5">
@@ -761,13 +880,13 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
               {{ relationFlowSteps[backingStep - 1] }}
             </div>
             <div v-if="backingStep === 2" class="mt-1 text-xs leading-5 text-slate-500">
-              选择左对象、对象支撑和右对象，再选择两条已建关系类型作为前置关联。对象支撑会提供关系的真实属性。
+              选择左对象类型、对象支撑和右对象类型，再选择两条已建关系类型作为前置关联。对象支撑会提供关系的真实属性。
             </div>
             <div v-else-if="backingStep === 3" class="mt-1 text-xs leading-5 text-slate-500">
               设置关系类型名称与两端导航语义。
             </div>
             <div v-else class="mt-1 text-xs leading-5 text-slate-500">
-              确认配置。当前仅支持预览 Backing object 关系类型，暂不支持保存。
+              确认对象链路、关系名称与保存位置后提交。
             </div>
           </div>
 
@@ -803,14 +922,14 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                   @click="swapBackingObjects"
                 >
                   <i class="fa-solid fa-arrow-right-arrow-left text-[10px]"></i>
-                  交换左右
+                  交换左右对象类型
                 </button>
               </div>
 
               <div class="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-[minmax(0,1fr)_54px_minmax(0,1.15fr)_54px_minmax(0,1fr)]">
                 <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2.5" data-testid="backing-left-field">
                   <div class="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                    <span>左对象</span><span>LEFT</span>
+                    <span>左对象类型</span><span>LEFT</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
@@ -821,7 +940,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                       size="small"
                       filterable
                       :empty-values="[null, undefined]"
-                      placeholder="选择左对象"
+                      placeholder="选择左对象类型"
                       class="!w-full"
                       data-testid="backing-left-select"
                       @change="onBackingObjectChange"
@@ -892,7 +1011,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
 
                 <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2.5" data-testid="backing-right-field">
                   <div class="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                    <span>右对象</span><span>RIGHT</span>
+                    <span>右对象类型</span><span>RIGHT</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
@@ -903,7 +1022,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                       size="small"
                       filterable
                       :empty-values="[null, undefined]"
-                      placeholder="选择右对象"
+                      placeholder="选择右对象类型"
                       class="!w-full"
                       data-testid="backing-right-select"
                       @change="onBackingObjectChange"
@@ -927,7 +1046,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
 
               <div class="mt-3 flex items-start gap-1.5 text-[10.5px] leading-5 text-slate-500">
                 <i class="fa-solid fa-circle-info mt-0.5 text-[10px] text-slate-400"></i>
-                <span>左右两端只决定最终关系的导航方向；前置关联的方向不限，关系类型可双向遍历。修改对象后，下拉会自动筛选当前可用的已有关系。</span>
+                <span>左右对象类型只决定最终关系的导航方向；前置关联按外键所在侧筛选（对象支撑 → 端点对象类型），关系本身仍可双向遍历。</span>
               </div>
             </section>
 
@@ -937,7 +1056,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                   <div class="min-w-0">
                     <div class="text-[9.5px] font-semibold uppercase tracking-[0.07em] text-slate-400">前置关联 1 / 2</div>
                     <div class="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-700">
-                      {{ backingObjectName(backingForm.leftObject) || '左对象' }}
+                      {{ backingObjectName(backingForm.leftObject) || '左对象类型' }}
                       <span class="text-slate-300">↔</span>
                       {{ backingObjectName(backingForm.middleObject) || '对象支撑' }}
                     </div>
@@ -998,7 +1117,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                     <div class="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-700">
                       {{ backingObjectName(backingForm.middleObject) || '对象支撑' }}
                       <span class="text-slate-300">↔</span>
-                      {{ backingObjectName(backingForm.rightObject) || '右对象' }}
+                      {{ backingObjectName(backingForm.rightObject) || '右对象类型' }}
                     </div>
                   </div>
                   <span
@@ -1097,6 +1216,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                 <el-input
                   v-model="backingForm.name"
                   size="small"
+                  :disabled="!creating"
                   maxlength="128"
                   placeholder="关系类型 API 名"
                   class="font-mono"
@@ -1162,7 +1282,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
             </div>
             <div class="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-[11px] leading-5 text-blue-700">
               <i class="fa-solid fa-circle-info mr-1"></i>
-              当前仅做配置预览，暂不支持保存 Backing object 关系类型；这里填写的名称不会提交到后端。
+              关系类型 API 名创建后不可修改；保存后会进入当前本体的关系类型目录。
             </div>
           </template>
 
@@ -1176,7 +1296,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
               <div class="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">对象链路</div>
               <div class="mt-2 grid grid-cols-3 gap-2 text-center">
                 <div class="rounded-md border border-slate-200 bg-white px-2 py-2">
-                  <div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">左对象</div>
+                  <div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">左对象类型</div>
                   <div class="mt-0.5 text-xs font-semibold text-slate-700">{{ backingObjectName(backingForm.leftObject) }}</div>
                   <div class="mt-0.5 font-mono text-[9px] text-slate-400">{{ backingForm.leftObject }}</div>
                 </div>
@@ -1186,7 +1306,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
                   <div class="mt-0.5 font-mono text-[9px] text-slate-400">{{ backingForm.middleObject }}</div>
                 </div>
                 <div class="rounded-md border border-slate-200 bg-white px-2 py-2">
-                  <div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">右对象</div>
+                  <div class="text-[9px] font-semibold uppercase tracking-wide text-slate-400">右对象类型</div>
                   <div class="mt-0.5 text-xs font-semibold text-slate-700">{{ backingObjectName(backingForm.rightObject) }}</div>
                   <div class="mt-0.5 font-mono text-[9px] text-slate-400">{{ backingForm.rightObject }}</div>
                 </div>
@@ -1243,7 +1363,7 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
             </div>
             <div class="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-5 text-amber-700">
               <i class="fa-solid fa-circle-info mr-1"></i>
-              当前暂不支持保存 Backing object 关系类型。以上配置仅用于 UI 预览，不会提交到后端。
+              保存后可在关系类型详情中查看对象支撑与两条前置关系。
             </div>
           </template>
             </div>
@@ -1419,9 +1539,9 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
       <template v-if="creating && relationCreationKind === null">
         <el-button size="small" @click="visible = false">取消</el-button>
       </template>
-      <template v-else-if="creating && relationCreationKind === 'backing_object'">
+      <template v-else-if="relationCreationKind === 'backing_object'">
         <el-button size="small" @click="previousBackingStep">
-          {{ backingStep === 2 ? '返回选择方式' : '上一步' }}
+          {{ backingStep === 2 ? (creating ? '返回选择方式' : '取消') : '上一步' }}
         </el-button>
         <el-button
           v-if="backingStep < 4"
@@ -1433,7 +1553,16 @@ defineExpose({ openCreate, openEdit, openStatus, remove })
         >
           下一步
         </el-button>
-        <el-button v-else type="primary" size="small" disabled>保存（暂未开放）</el-button>
+        <el-button
+          v-else
+          type="primary"
+          size="small"
+          :loading="saving"
+          data-testid="backing-save"
+          @click="saveBackingRelation"
+        >
+          保存
+        </el-button>
       </template>
       <template v-else>
         <el-button size="small" @click="visible = false">取消</el-button>

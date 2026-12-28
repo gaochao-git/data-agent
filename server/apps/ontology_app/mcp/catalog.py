@@ -52,6 +52,7 @@ class _BundleIndexes(NamedTuple):
     names_by_id: dict[int, str]
     properties_by_type: dict[int, list[dict[str, Any]]]
     relations_by_object: dict[int, list[dict[str, Any]]]
+    relations_by_id: dict[int, dict[str, Any]]
     bindings_by_id: dict[int, dict[str, Any]]
 
 
@@ -68,12 +69,14 @@ def _index_bundle(bundle: dict[str, Any]) -> _BundleIndexes:
         if object_type_id:
             names_by_id[object_type_id] = object_type
             bindings_by_id[object_type_id] = obj.get("source_binding") or {}
+    relations = [item for item in bundle.get("relation_types") or [] if isinstance(item, dict)]
     return _BundleIndexes(
         objects=objects,
         objects_by_name=objects_by_name,
         names_by_id=names_by_id,
         properties_by_type=_group_by_object_type_id(bundle.get("properties")),
-        relations_by_object=_relations_by_object(bundle.get("relation_types")),
+        relations_by_object=_relations_by_object(relations),
+        relations_by_id={_int(item.get("id")): item for item in relations if _int(item.get("id"))},
         bindings_by_id=bindings_by_id,
     )
 
@@ -186,29 +189,45 @@ def _relation_entries(
         else:
             direction = "incoming"
             related_object_type = from_name
-        entries.append(
-            {
-                "relation_type_name": _text(relation.get("relation_type_name")),
-                "direction": direction,
-                "related_object_type": related_object_type,
-                "from_object_type": from_name,
-                "to_object_type": to_name,
-                "multiplicity": _text(relation.get("multiplicity")),
-                "from_properties": list(relation.get("from_columns") or []),
-                "to_properties": list(relation.get("to_columns") or []),
-                "physical_join": {
-                    "from_columns": from_physical,
-                    "to_columns": to_physical,
-                    "unresolved": from_unresolved or to_unresolved,
-                },
-                "from_display_name": _text(relation.get("from_display_name")),
-                "to_display_name": _text(relation.get("to_display_name")),
-                "from_verbalize": _text(relation.get("from_verbalize")),
-                "to_verbalize": _text(relation.get("to_verbalize")),
-                "description": _text(relation.get("description")),
-                "status": _text(relation.get("status")),
-            }
-        )
+        entry: dict[str, Any] = {
+            "relation_type_name": _text(relation.get("relation_type_name")),
+            "direction": direction,
+            "related_object_type": related_object_type,
+            "from_object_type": from_name,
+            "to_object_type": to_name,
+            "relation_kind": _text(relation.get("relation_kind")) or "foreign_key",
+            "multiplicity": _text(relation.get("multiplicity")),
+            "from_properties": list(relation.get("from_columns") or []),
+            "to_properties": list(relation.get("to_columns") or []),
+            "physical_join": {
+                "from_columns": from_physical,
+                "to_columns": to_physical,
+                "unresolved": from_unresolved or to_unresolved,
+            },
+            "from_display_name": _text(relation.get("from_display_name")),
+            "to_display_name": _text(relation.get("to_display_name")),
+            "from_verbalize": _text(relation.get("from_verbalize")),
+            "to_verbalize": _text(relation.get("to_verbalize")),
+            "description": _text(relation.get("description")),
+            "status": _text(relation.get("status")),
+        }
+        if entry["relation_kind"] == "backing_object":
+            backing_id = _int(relation.get("backing_object_type_id"))
+            left_link_id = _int(relation.get("left_to_backing_link_type_id"))
+            right_link_id = _int(relation.get("backing_to_right_link_type_id"))
+            entry.update(
+                {
+                    "backing_object_type_id": backing_id,
+                    "backing_object_type": indexes.names_by_id.get(backing_id, ""),
+                    "left_to_backing_link_type": _text(
+                        (indexes.relations_by_id.get(left_link_id) or {}).get("relation_type_name")
+                    ),
+                    "backing_to_right_link_type": _text(
+                        (indexes.relations_by_id.get(right_link_id) or {}).get("relation_type_name")
+                    ),
+                }
+            )
+        entries.append(entry)
     return sorted(entries, key=lambda item: (item["relation_type_name"], item["direction"]))
 
 

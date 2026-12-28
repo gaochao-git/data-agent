@@ -232,13 +232,27 @@ class OntologyRelationTypeUpsertRequest(BaseModel):
     ontology_id: int | None = Field(
         default=None, description="关系类型归属本体主键；缺省=按起始对象类型推断（名字跨本体多义时必填）"
     )
+    relation_kind: Literal["foreign_key", "backing_object"] = Field(
+        default="foreign_key", description="关系实现方式: foreign_key/backing_object"
+    )
     from_object_type_name: str = Field(..., min_length=1, max_length=128, description="起始对象类型API名")
     to_object_type_name: str = Field(..., min_length=1, max_length=128, description="目标对象类型API名")
-    multiplicity: Literal["many_to_one", "one_to_one"] = Field(
-        default="many_to_one", description="基数（多对多走 junction 对象类型表达）"
+    multiplicity: Literal["many_to_one", "one_to_one", "many_to_many"] = Field(
+        default="many_to_one", description="基数；backing_object 固定为 many_to_many"
     )
-    from_columns: list[str] = Field(..., min_length=1, description="起始侧关联列（属性API名）")
-    to_columns: list[str] = Field(..., min_length=1, description="目标侧关联列（必须引用对方标识属性）")
+    from_columns: list[str] = Field(default_factory=list, description="起始侧关联列（foreign_key 必填）")
+    to_columns: list[str] = Field(
+        default_factory=list, description="目标侧关联列（foreign_key 必填，必须引用对方标识属性）"
+    )
+    backing_object_type_name: str = Field(
+        default="", max_length=128, description="对象支撑对象类型API名（仅 backing_object）"
+    )
+    left_to_backing_link_type_name: str = Field(
+        default="", max_length=128, description="左对象类型与对象支撑间前置关系类型API名（仅 backing_object）"
+    )
+    backing_to_right_link_type_name: str = Field(
+        default="", max_length=128, description="对象支撑与右对象类型间前置关系类型API名（仅 backing_object）"
+    )
     from_display_name: str = Field(default="", max_length=128, description="正向方向展示名")
     to_display_name: str = Field(default="", max_length=128, description="反向方向展示名")
     from_verbalize: str = Field(default="", max_length=255, description='正向自然语言模式串，如 "{from} 归属于 {to}"')

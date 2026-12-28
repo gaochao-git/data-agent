@@ -23,7 +23,8 @@ export const ONTOLOGY_VALUE_TYPES = ['String', 'Integer', 'Decimal', 'Boolean', 
 
 export const ONTOLOGY_MULTIPLICITY_META: Record<string, string> = {
   many_to_one: '多对一 (N:1)',
-  one_to_one: '一对一 (1:1)'
+  one_to_one: '一对一 (1:1)',
+  many_to_many: '多对多 (N:N) · 对象支撑'
 }
 
 // API 名规则与后端 API_NAME_PATTERN 一致
@@ -43,13 +44,17 @@ export function ontologyStatusRank(status: OntologyObjectTypeStatus | undefined)
 /** 关系状态上限：任一端已废弃则关系只可级联；否则取两端状态较低者 */
 export function relationStatusUpperBound(
   fromStatus: OntologyObjectTypeStatus | undefined,
-  toStatus: OntologyObjectTypeStatus | undefined
+  toStatus: OntologyObjectTypeStatus | undefined,
+  backingStatus?: OntologyObjectTypeStatus
 ): ManualOntologyStatus | 'deprecated' | null {
-  if (fromStatus === 'deprecated' || toStatus === 'deprecated') return 'deprecated'
-  const fromRank = ontologyStatusRank(fromStatus)
-  const toRank = ontologyStatusRank(toStatus)
-  if (fromRank < 0 || toRank < 0) return null
-  return MANUAL_ONTOLOGY_STATUSES[Math.min(fromRank, toRank)] ?? null
+  if (fromStatus === 'deprecated' || toStatus === 'deprecated' || backingStatus === 'deprecated') {
+    return 'deprecated'
+  }
+  const ranks = [fromStatus, toStatus, ...(backingStatus === undefined ? [] : [backingStatus])].map(
+    ontologyStatusRank
+  )
+  if (ranks.some(rank => rank < 0)) return null
+  return MANUAL_ONTOLOGY_STATUSES[Math.min(...ranks)] ?? null
 }
 
 /** 合法目标状态：排除当前状态（避免无操作提交后仍提示“已更新”），且不得高于上限 */

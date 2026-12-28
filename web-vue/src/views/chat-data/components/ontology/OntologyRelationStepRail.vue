@@ -11,7 +11,7 @@ const steps = [
   { label: '关系类型', caption: '选择实现方式' },
   { label: '关联资源', caption: '对象与前置关联' },
   { label: '关系类型名称', caption: 'API 名与导航名' },
-  { label: '保存位置', caption: '确认并创建' },
+  { label: '保存位置', caption: '确认并保存' },
 ] as const
 </script>
 

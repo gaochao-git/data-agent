@@ -286,9 +286,13 @@ CREATE TABLE `chat_data_onto_relation_type` (
   `relation_type_name` varchar(128) NOT NULL COMMENT '关系类型API名，仅字母数字下划线，本体内唯一',
   `from_object_type_id` bigint(20) NOT NULL COMMENT '起始对象类型ID（chat_data_onto_object_type.id）',
   `to_object_type_id` bigint(20) NOT NULL COMMENT '目标对象类型ID（chat_data_onto_object_type.id）',
+  `relation_kind` varchar(16) NOT NULL DEFAULT 'foreign_key' COMMENT '关系实现方式: foreign_key/backing_object',
+  `backing_object_type_id` bigint(20) DEFAULT NULL COMMENT '对象支撑对象类型ID（chat_data_onto_object_type.id），仅 backing_object',
+  `left_to_backing_link_type_id` bigint(20) DEFAULT NULL COMMENT '左对象类型与对象支撑间前置关系ID（chat_data_onto_relation_type.id），仅 backing_object',
+  `backing_to_right_link_type_id` bigint(20) DEFAULT NULL COMMENT '对象支撑与右对象类型间前置关系ID（chat_data_onto_relation_type.id），仅 backing_object',
   `from_columns_json` text COMMENT '起始侧关联列JSON文本',
   `to_columns_json` text COMMENT '目标侧关联列JSON文本，必须引用对方标识属性',
-  `multiplicity_type` varchar(16) NOT NULL DEFAULT 'many_to_one' COMMENT '基数: many_to_one/one_to_one',
+  `multiplicity_type` varchar(16) NOT NULL DEFAULT 'many_to_one' COMMENT '基数: foreign_key 为 many_to_one/one_to_one；backing_object 为 many_to_many',
   `from_display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '正向方向展示名',
   `to_display_name` varchar(128) NOT NULL DEFAULT '' COMMENT '反向方向展示名',
   `from_verbalize` varchar(255) NOT NULL DEFAULT '' COMMENT '正向自然语言模式串',
@@ -306,7 +310,10 @@ CREATE TABLE `chat_data_onto_relation_type` (
   UNIQUE KEY `uniq_ontology_relation_type` (`ontology_id`, `relation_type_name`),
   KEY `idx_relation_from` (`from_object_type_id`, `delete_flag`),
   KEY `idx_relation_to` (`to_object_type_id`, `delete_flag`),
-  KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`)
+  KEY `idx_relation_ontology_id` (`ontology_id`, `delete_flag`),
+  KEY `idx_relation_backing_object` (`backing_object_type_id`, `delete_flag`),
+  KEY `idx_relation_left_to_backing_link` (`left_to_backing_link_type_id`, `delete_flag`),
+  KEY `idx_relation_backing_to_right_link` (`backing_to_right_link_type_id`, `delete_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本体关系类型表';
 
 CREATE TABLE `chat_data_onto_source_binding` (

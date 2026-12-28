@@ -10,7 +10,7 @@
 - **本体**（`chat_data_onto`）：本体实体（对位 Palantir 一个 ontology），纯语义容器**不绑数据源组**，对齐 Palantir「本体不绑存储」；删除为软删，挂有活跃对象类型时拒绝。2026-10-20 由「领域」更名而来（原 `chat_data_ontology_domain`），同日解耦组绑定（`group_id` 列废弃）。
 - **对象类型**（`chat_data_onto_object_type`）：业务实体类型，API 名在本体内唯一、创建后不可改（跨本体允许同名，2026-12-12 起）；状态机 `draft → experimental → certified`，`deprecated` 为终态（附原因/期限/替代对象类型，不可逆）。软删同名重建视为新建：复活时状态重置为 `draft` 并清空废弃三元数据。
 - **属性**（`chat_data_onto_property`）：一等实体。主键 = `is_identifier` 属性组合（业务主键，禁自增行号），标题键 = `is_title` 属性；值类型为内建 6 种或 `enum`。枚举值、单位、存储格式不在本体维护第二份，物化时从映射物理列的数据字典继承；历史 `enum_ref` 仅兼容读取。
-- **关系类型**（`chat_data_onto_relation_type`）：基数仅 `many_to_one`/`one_to_one`（多对多走 junction 对象类型）；目标侧关联列必须引用对方标识属性（FK→PK 红线）；状态随对象类型级联（降级自动、升级手动）。
+- **关系类型**（`chat_data_onto_relation_type`）：`relation_kind` 区分 `foreign_key` 与 `backing_object`。Foreign key 关系基数仅 `many_to_one`/`one_to_one`，目标侧关联列必须引用对方标识属性（FK→PK 红线）；Backing object 关系由对象支撑和两条从对象支撑指向端点的 `many_to_one` 前置关系定义，使用 `many_to_many`，不能提交直接关联列。状态随参与对象类型级联（降级自动、升级手动）。
 
 ## 数据源绑定（物理表/View，2026-11-30）
 
@@ -182,10 +182,10 @@ Agent -> plugins/ontology-query 技能
 - certified 冻结：主键、标题键、既有属性禁删；certified 对象类型禁止删除（只能 deprecated）。
 - 升级 certified 前置：至少一个标识属性；**source binding 必须非空且覆盖全部标识属性**。
 - 对象类型编辑守护：删除/改名属性、变更主键时，若会让既有关系类型的 `from_columns`/`to_columns` 悬空则直接拒绝。
-- 关系类型状态：新建与软删复活一律按两侧对象类型状态取较低者；活跃编辑只降不升（`min(旧状态, 派生状态)`）。手动迁移端点 `POST .../relation-types/{name}/status` 的上限 = 两侧对象类型较低者，deprecated 仅随对象类型级联不可手动迁移。
+- 关系类型状态：新建与软删复活一律按参与对象类型状态取较低者（Foreign key 为两端，Backing object 还包括对象支撑）；活跃编辑只降不升（`min(旧状态, 派生状态)`）。手动迁移端点 `POST .../relation-types/{name}/status` 的上限 = 参与对象类型较低者，deprecated 仅随对象类型级联不可手动迁移。
 - 同名活跃对象类型/关系类型/本体再次创建且未带 `allow_overwrite` → 40073；状态违规 → 40074。
 - 废弃对象类型只接受状态与可选 `successor_object_type_name`（必须存在且非自身），不再要求废弃原因或删除期限；本体 API 名限 64 字符（落库列宽）。
-- 关系类型 `from_columns` 必须引用 from 对象类型已定义属性；`to_columns` 必须引用 to 对象类型标识属性；`one_to_one` 两侧都要求引用标识属性（from 侧以标识属性保证唯一性），多对多走 junction 对象类型。
+- Foreign key 关系 `from_columns` 必须引用 from 对象类型已定义属性；`to_columns` 必须引用 to 对象类型标识属性；`one_to_one` 两侧都要求引用标识属性（from 侧以标识属性保证唯一性）。Backing object 关系不直接存关联列，必须引用对象支撑及两条合法的既有 Foreign key 前置关系；被活跃 Backing object 关系引用的前置关系不能删除或变更结构。
 - 一致性巡检覆盖物理来源存在性、table/view 类型、属性列映射、属性与物理列类型、关系列和跨数据源关系，详见 `ontology_consistency.py`。
 
 ## 关系查询（2026-11-27 收口：无图引擎）
@@ -212,7 +212,7 @@ Agent -> plugins/ontology-query 技能
 - 数据来源：对象类型 source binding 的物理表/View 与属性列映射（`member_datasource_ids` 定位 member）；
 - 约束：单对象类型、单 source binding、单标识属性，属性必须同表；对象一跳 links（外键型，单关系最多 20 条）；
 - 返回复合 `object_key = member_datasource_id:object_type:local_key`；
-- Link 对齐 Palantir：关系类型双向，当前对象既可作 from 也可作 to；只支持 foreign key → primary key 型，many-to-many/join table/backing object 暂不支持；
+- Link 对齐 Palantir：关系类型双向，当前对象既可作 from 也可作 to；关系类型的建模 CRUD 已包含 Backing object，但对象投影的一跳 links 与关系聚合仍只支持 foreign key → primary key 型，many-to-many/join table/backing object 的查询展开暂不支持；
 - 安全：表/列只来自 source binding，值参数化转义，必须复用数据源组成员授权；对象 DSL 路径不执行任意 SQL（只读原生 SQL 走 `object_sql` 的统一守卫通道）；
 - 不落对象存储、不做写入；后续多列关联、对象存储/图数据库只替换 `object_projection.py` 的实现。对象类型主键唯一，只允许一个标识属性，不支持联合主键。
 

@@ -39,6 +39,8 @@ class FakeDao:
         self.relations = kwargs.get("relations") or []
         self.relations_for_type = kwargs.get("relations_for_type") or []
         self.derivation_refs = kwargs.get("derivation_refs") or []
+        self.backing_refs = kwargs.get("backing_refs") or []
+        self.relation_rows_by_id = kwargs.get("relation_rows_by_id") or []
         self.object_names = kwargs.get("object_names") or []
         self.objects_by_ids = kwargs.get("objects_by_ids") or {}
         self.relation_row = kwargs.get("relation_row")
@@ -119,6 +121,12 @@ class FakeDao:
 
     async def list_relation_rows_by_name_async(self, name, include_deleted=False):
         return [self.relation_row] if self.relation_row else []
+
+    async def list_relation_rows_by_ids_async(self, relation_ids):
+        return list(self.relation_rows_by_id)
+
+    async def list_backing_relations_referencing_link_async(self, link_type_id):
+        return list(self.backing_refs)
 
     async def upsert_relation_async(self, name, payload, **kwargs):
         return payload

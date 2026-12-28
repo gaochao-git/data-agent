@@ -336,11 +336,15 @@ export function upsertAdminOntologyRelationType(
   relationTypeName: string,
   data: {
     ontology_id?: number | null
+    relation_kind?: 'foreign_key' | 'backing_object'
     from_object_type_name: string
     to_object_type_name: string
-    multiplicity?: 'many_to_one' | 'one_to_one'
+    multiplicity?: 'many_to_one' | 'one_to_one' | 'many_to_many'
     from_columns: string[]
     to_columns: string[]
+    backing_object_type_name?: string
+    left_to_backing_link_type_name?: string
+    backing_to_right_link_type_name?: string
     from_display_name?: string
     to_display_name?: string
     from_verbalize?: string

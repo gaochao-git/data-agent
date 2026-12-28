@@ -2331,6 +2331,20 @@
             "title": "Allow Overwrite",
             "type": "boolean"
           },
+          "backing_object_type_name": {
+            "default": "",
+            "description": "对象支撑对象类型API名（仅 backing_object）",
+            "maxLength": 128,
+            "title": "Backing Object Type Name",
+            "type": "string"
+          },
+          "backing_to_right_link_type_name": {
+            "default": "",
+            "description": "对象支撑与右对象类型间前置关系类型API名（仅 backing_object）",
+            "maxLength": 128,
+            "title": "Backing To Right Link Type Name",
+            "type": "string"
+          },
           "confirm_destructive": {
             "default": false,
             "description": "破坏性变更（连接对象类型/关联列/基数变更）显式确认",
@@ -2345,11 +2359,10 @@
             "type": "string"
           },
           "from_columns": {
-            "description": "起始侧关联列（属性API名）",
+            "description": "起始侧关联列（foreign_key 必填）",
             "items": {
               "type": "string"
             },
-            "minItems": 1,
             "title": "From Columns",
             "type": "array"
           },
@@ -2374,12 +2387,20 @@
             "title": "From Verbalize",
             "type": "string"
           },
+          "left_to_backing_link_type_name": {
+            "default": "",
+            "description": "左对象类型与对象支撑间前置关系类型API名（仅 backing_object）",
+            "maxLength": 128,
+            "title": "Left To Backing Link Type Name",
+            "type": "string"
+          },
           "multiplicity": {
             "default": "many_to_one",
-            "description": "基数（多对多走 junction 对象类型表达）",
+            "description": "基数；backing_object 固定为 many_to_many",
             "enum": [
               "many_to_one",
-              "one_to_one"
+              "one_to_one",
+              "many_to_many"
             ],
             "title": "Multiplicity",
             "type": "string"
@@ -2396,12 +2417,21 @@
             "description": "关系类型归属本体主键；缺省=按起始对象类型推断（名字跨本体多义时必填）",
             "title": "Ontology Id"
           },
+          "relation_kind": {
+            "default": "foreign_key",
+            "description": "关系实现方式: foreign_key/backing_object",
+            "enum": [
+              "foreign_key",
+              "backing_object"
+            ],
+            "title": "Relation Kind",
+            "type": "string"
+          },
           "to_columns": {
-            "description": "目标侧关联列（必须引用对方标识属性）",
+            "description": "目标侧关联列（foreign_key 必填，必须引用对方标识属性）",
             "items": {
               "type": "string"
             },
-            "minItems": 1,
             "title": "To Columns",
             "type": "array"
           },
@@ -2429,9 +2459,7 @@
         },
         "required": [
           "from_object_type_name",
-          "to_object_type_name",
-          "from_columns",
-          "to_columns"
+          "to_object_type_name"
         ],
         "title": "OntologyRelationTypeUpsertRequest",
         "type": "object"

@@ -86,11 +86,12 @@ def _status_rank(status: str) -> int:
     return STATUS_ORDER.get(status, 0)
 
 
-def _derived_relation_status(from_status: str, to_status: str) -> str:
-    """关系类型状态 = 两侧对象类型状态的较低者；任一侧废弃则关系类型废弃。"""
-    if from_status == "deprecated" or to_status == "deprecated":
+def _derived_relation_status(from_status: str, to_status: str, *extra_statuses: str) -> str:
+    """关系类型状态取参与对象类型的较低者；Backing object 把对象支撑状态一并纳入。"""
+    statuses = [from_status, to_status, *(status for status in extra_statuses if status)]
+    if "deprecated" in statuses:
         return "deprecated"
-    order = min(_status_rank(from_status), _status_rank(to_status))
+    order = min(_status_rank(status) for status in statuses)
     return {0: "draft", 1: "experimental", 2: "certified"}[order]
 
 
@@ -1039,14 +1040,17 @@ class OntologyService:
         object_type_status_map = await self._dao.get_objects_by_ids_async(
             [int(r["from_object_type_id"]) for r in relation_types]
             + [int(r["to_object_type_id"]) for r in relation_types]
+            + [int(r["backing_object_type_id"]) for r in relation_types if r.get("backing_object_type_id")]
         )
         downgrades: dict[str, list[int]] = {}
         for relation in relation_types:
             from_status = _text(object_type_status_map.get(int(relation["from_object_type_id"]), {}).get("status"))
             to_status = _text(object_type_status_map.get(int(relation["to_object_type_id"]), {}).get("status"))
-            if not from_status or not to_status:
+            backing_id = int(relation.get("backing_object_type_id") or 0)
+            backing_status = _text(object_type_status_map.get(backing_id, {}).get("status")) if backing_id else ""
+            if not from_status or not to_status or (backing_id and not backing_status):
                 continue
-            derived = _derived_relation_status(from_status, to_status)
+            derived = _derived_relation_status(from_status, to_status, backing_status)
             current = _text(relation.get("status"))
             if _status_rank(derived) < _status_rank(current) or derived == "deprecated":
                 downgrades.setdefault(derived, []).append(int(relation["id"]))
@@ -1089,6 +1093,8 @@ class OntologyService:
         """
         name = validator.validate_api_name(relation_type_name, "关系类型API名")
         fields = validator.validate_relation_payload(payload)
+        relation_kind = _text(fields.get("relation_kind")) or "foreign_key"
+        fields["relation_kind"] = relation_kind
         requested_ontology_id = payload.get("ontology_id")
         from_object_type = await self._resolve_active_object_type(
             payload.get("from_object_type_name"), ontology_id=requested_ontology_id
@@ -1102,8 +1108,10 @@ class OntologyService:
         )
         self._ensure_relation_same_ontology(from_object_type, to_object_type)
         self._reject_relations_on_deprecated(from_object_type, to_object_type)
-        await self._validate_relation_from_columns(from_object_type, fields["from_columns"], fields["multiplicity"])
-        await self._validate_relation_columns(to_object_type, fields["to_columns"])
+        backing_object_type, backing_ref_fields = await self._resolve_relation_resources_async(
+            name, fields, relation_kind, from_object_type, to_object_type
+        )
+        relation_fields = {**fields, **backing_ref_fields}
         existing = await self._dao.get_relation_row_scoped_async(
             name, from_object_type.get("ontology_id"), include_deleted=True
         )
@@ -1111,17 +1119,38 @@ class OntologyService:
         if existing is not None and existing_active:
             if not allow_overwrite:
                 raise OntologyAlreadyExistsError(f"关系类型已存在: {name}，请更换关系类型名或编辑现有关系类型")
-            if self._relation_structural_changed(existing, from_object_type, to_object_type, fields):
+            if self._relation_structural_changed(existing, from_object_type, to_object_type, relation_fields):
+                await self._ensure_relation_not_used_as_backing_support(int(existing["id"]), name, "变更结构")
                 await self._ensure_relation_not_referenced_by_derivation(name, "变更结构（关联列/连接对象/基数）")
                 self._require_destructive_confirm(payload, "关系类型的连接对象类型、关联列或基数变更")
         row_payload: dict[str, Any] = {
             "ontology_id": from_object_type.get("ontology_id"),
+            "relation_kind": relation_kind,
             "from_object_type_id": int(from_object_type["id"]),
             "to_object_type_id": int(to_object_type["id"]),
-            "from_columns_json": json.dumps(fields["from_columns"], ensure_ascii=False),
-            "to_columns_json": json.dumps(fields["to_columns"], ensure_ascii=False),
-            "status": self._resolve_relation_status(existing, existing_active, from_object_type, to_object_type),
-            **{key: value for key, value in fields.items() if key not in ("from_columns", "to_columns")},
+            **backing_ref_fields,
+            "from_columns_json": (
+                json.dumps(fields["from_columns"], ensure_ascii=False) if relation_kind == "foreign_key" else None
+            ),
+            "to_columns_json": (
+                json.dumps(fields["to_columns"], ensure_ascii=False) if relation_kind == "foreign_key" else None
+            ),
+            "status": self._resolve_relation_status(
+                existing, existing_active, from_object_type, to_object_type, backing_object_type
+            ),
+            **{
+                key: value
+                for key, value in fields.items()
+                if key
+                not in (
+                    "relation_kind",
+                    "from_columns",
+                    "to_columns",
+                    "backing_object_type_name",
+                    "left_to_backing_link_type_name",
+                    "backing_to_right_link_type_name",
+                )
+            },
         }
         saved = await self._dao.upsert_relation_async(
             name,
@@ -1145,9 +1174,14 @@ class OntologyService:
         existing_active: bool,
         from_object_type: dict[str, Any],
         to_object_type: dict[str, Any],
+        backing_object_type: dict[str, Any] | None = None,
     ) -> str:
-        """关系类型状态：新建/复活取两侧较低者；活跃编辑只降不升。"""
-        derived = _derived_relation_status(_text(from_object_type.get("status")), _text(to_object_type.get("status")))
+        """关系类型状态：新建/复活取参与对象较低者；活跃编辑只降不升。"""
+        derived = _derived_relation_status(
+            _text(from_object_type.get("status")),
+            _text(to_object_type.get("status")),
+            _text(backing_object_type.get("status")) if backing_object_type else "",
+        )
         if existing is None or not existing_active:
             return derived
         old_status = _text(existing.get("status")) or "draft"
@@ -1160,13 +1194,20 @@ class OntologyService:
         to_object_type: dict[str, Any],
         fields: dict[str, Any],
     ) -> bool:
-        """关系类型结构性字段（连接对象类型/关联列/基数）是否发生变化（破坏性确认触发条件）。"""
+        """关系类型结构性字段（方式/对象/关联列/前置关系/基数）是否发生变化。"""
         return (
             int(existing.get("from_object_type_id") or 0) != int(from_object_type["id"])
             or int(existing.get("to_object_type_id") or 0) != int(to_object_type["id"])
-            or list(existing.get("from_columns") or []) != fields["from_columns"]
-            or list(existing.get("to_columns") or []) != fields["to_columns"]
-            or _text(existing.get("multiplicity")) != fields["multiplicity"]
+            or (_text(existing.get("relation_kind")) or "foreign_key")
+            != (_text(fields.get("relation_kind")) or "foreign_key")
+            or int(existing.get("backing_object_type_id") or 0) != int(fields.get("backing_object_type_id") or 0)
+            or int(existing.get("left_to_backing_link_type_id") or 0)
+            != int(fields.get("left_to_backing_link_type_id") or 0)
+            or int(existing.get("backing_to_right_link_type_id") or 0)
+            != int(fields.get("backing_to_right_link_type_id") or 0)
+            or list(existing.get("from_columns") or []) != list(fields.get("from_columns") or [])
+            or list(existing.get("to_columns") or []) != list(fields.get("to_columns") or [])
+            or _text(existing.get("multiplicity")) != _text(fields.get("multiplicity"))
         )
 
     @_transactional
@@ -1181,6 +1222,7 @@ class OntologyService:
         existing = await self._resolve_relation_row_async(relation_type_name, ontology_id)
         if existing is None:
             raise OntologyNotFoundError(f"关系类型不存在: {relation_type_name}")
+        await self._ensure_relation_not_used_as_backing_support(int(existing["id"]), relation_type_name, "删除")
         await self._ensure_relation_not_referenced_by_derivation(relation_type_name, "删除")
         await self._dao.soft_delete_relation_by_id_async(int(existing["id"]), operator, operator_name)
 
@@ -1214,26 +1256,37 @@ class OntologyService:
             raise OntologyStateInvalidError("deprecated 为终态且不可逆")
         if target == current:
             return existing
-        object_type_map = await self._dao.get_objects_by_ids_async(
-            [int(existing["from_object_type_id"]), int(existing["to_object_type_id"])]
-        )
-        from_status = _text(object_type_map.get(int(existing["from_object_type_id"]), {}).get("status"))
-        to_status = _text(object_type_map.get(int(existing["to_object_type_id"]), {}).get("status"))
-        if from_status == "deprecated" or to_status == "deprecated":
-            raise OntologyStateInvalidError("连接对象类型已废弃，关系类型状态随对象类型级联，不可手动迁移")
-        if not from_status or not to_status:
-            raise OntologyStateInvalidError("关系类型连接的对象类型不存在或已被删除，无法迁移关系类型状态")
+        from_status, to_status, backing_status = await self._relation_object_type_statuses_async(existing)
         if target == "draft":
             await self._ensure_relation_not_referenced_by_derivation(relation_type_name, "降级为 draft")
-        bound = _derived_relation_status(from_status, to_status)
+        bound = _derived_relation_status(from_status, to_status, backing_status)
         if _status_rank(target) > _status_rank(bound):
+            bound_label = (
+                "两端及对象支撑状态" if _text(existing.get("relation_kind")) == "backing_object" else "两侧对象类型"
+            )
             raise OntologyStateInvalidError(
-                f"关系类型状态不得高于两侧对象类型的较低者（当前上限: {bound}），请先升级对象类型状态"
+                f"关系类型状态不得高于{bound_label}的较低者（当前上限: {bound}），请先升级对象类型状态"
             )
         await self._dao.set_relations_status_async([int(existing["id"])], target, operator, operator_name)
         return (
             await self._dao.get_relation_row_scoped_async(relation_type_name, existing.get("ontology_id")) or existing
         )
+
+    async def _relation_object_type_statuses_async(self, relation: dict[str, Any]) -> tuple[str, str, str]:
+        """读取关系手动状态迁移涉及的对象类型状态；对象支撑也参与上下限计算。"""
+        backing_id = int(relation.get("backing_object_type_id") or 0)
+        object_type_map = await self._dao.get_objects_by_ids_async(
+            [int(relation["from_object_type_id"]), int(relation["to_object_type_id"])]
+            + ([backing_id] if backing_id else [])
+        )
+        from_status = _text(object_type_map.get(int(relation["from_object_type_id"]), {}).get("status"))
+        to_status = _text(object_type_map.get(int(relation["to_object_type_id"]), {}).get("status"))
+        backing_status = _text(object_type_map.get(backing_id, {}).get("status")) if backing_id else ""
+        if "deprecated" in (from_status, to_status, backing_status):
+            raise OntologyStateInvalidError("连接对象类型已废弃，关系类型状态随对象类型级联，不可手动迁移")
+        if not from_status or not to_status or (backing_id and not backing_status):
+            raise OntologyStateInvalidError("关系类型连接的对象类型或对象支撑不存在或已被删除，无法迁移关系类型状态")
+        return from_status, to_status, backing_status
 
     # ---------- 内部校验 ----------
 
@@ -1288,6 +1341,111 @@ class OntologyService:
         for obj in (from_object_type, to_object_type):
             if _text(obj.get("status")) == "deprecated":
                 raise OntologyStateInvalidError(f"废弃对象类型禁止新建或变更关系类型: {obj.get('object_type_name')}")
+
+    async def _resolve_relation_resources_async(
+        self,
+        relation_type_name: str,
+        fields: dict[str, Any],
+        relation_kind: str,
+        from_object_type: dict[str, Any],
+        to_object_type: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, dict[str, int | None]]:
+        """按关系实现方式解析并校验关联资源，返回 Backing 对象与三条新增引用。"""
+        if relation_kind == "backing_object":
+            return await self._resolve_backing_relation_resources_async(
+                relation_type_name, fields, from_object_type, to_object_type
+            )
+        await self._validate_relation_from_columns(from_object_type, fields["from_columns"], fields["multiplicity"])
+        await self._validate_relation_columns(to_object_type, fields["to_columns"])
+        return None, {
+            "backing_object_type_id": None,
+            "left_to_backing_link_type_id": None,
+            "backing_to_right_link_type_id": None,
+        }
+
+    async def _resolve_backing_relation_resources_async(
+        self,
+        relation_type_name: str,
+        fields: dict[str, Any],
+        from_object_type: dict[str, Any],
+        to_object_type: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, int | None]]:
+        """解析 Backing object 对象及两条前置关系，并校验方向、类型与引用完整性。"""
+        ontology_id = from_object_type.get("ontology_id")
+        backing_object_type = await self._resolve_active_object_type(
+            fields.get("backing_object_type_name"), ontology_id=ontology_id
+        )
+        self._ensure_relation_same_ontology(from_object_type, backing_object_type)
+        self._reject_relations_on_deprecated(from_object_type, backing_object_type)
+        if (
+            len(
+                {
+                    int(from_object_type["id"]),
+                    int(to_object_type["id"]),
+                    int(backing_object_type["id"]),
+                }
+            )
+            != 3
+        ):
+            raise OntologyInvalidError("Backing object 关系的左对象类型、右对象类型与对象支撑必须是三个不同对象类型")
+        left_name = _text(fields.get("left_to_backing_link_type_name"))
+        right_name = _text(fields.get("backing_to_right_link_type_name"))
+        if not left_name or not right_name:
+            raise OntologyInvalidError("Backing object 关系必须指定两条前置关系")
+        if left_name == right_name or relation_type_name in (left_name, right_name):
+            raise OntologyInvalidError("Backing object 关系与两条前置关系必须使用不同的关系类型")
+        left_link = await self._resolve_relation_row_async(left_name, ontology_id)
+        right_link = await self._resolve_relation_row_async(right_name, ontology_id)
+        if left_link is None:
+            raise OntologyNotFoundError(f"左对象类型与对象支撑间的前置关系不存在: {left_name}")
+        if right_link is None:
+            raise OntologyNotFoundError(f"对象支撑与右对象类型间的前置关系不存在: {right_name}")
+        self._validate_backing_support_link(left_link, backing_object_type, from_object_type, "左对象类型")
+        self._validate_backing_support_link(right_link, backing_object_type, to_object_type, "右对象类型")
+        return backing_object_type, {
+            "backing_object_type_id": int(backing_object_type["id"]),
+            "left_to_backing_link_type_id": int(left_link["id"]),
+            "backing_to_right_link_type_id": int(right_link["id"]),
+        }
+
+    @staticmethod
+    def _validate_backing_support_link(
+        link: dict[str, Any],
+        backing_object_type: dict[str, Any],
+        endpoint_object_type: dict[str, Any],
+        side_label: str,
+    ) -> None:
+        name = _text(link.get("relation_type_name"))
+        if _text(link.get("status")) == "deprecated":
+            raise OntologyStateInvalidError(f"{side_label}前置关系已废弃: {name}")
+        if (_text(link.get("relation_kind")) or "foreign_key") != "foreign_key":
+            raise OntologyInvalidError(f"{side_label}前置关系必须是 Foreign key 关系: {name}")
+        if _text(link.get("multiplicity")) != "many_to_one":
+            raise OntologyInvalidError(f"{side_label}前置关系必须是多对一关系: {name}")
+        if int(link.get("from_object_type_id") or 0) != int(backing_object_type["id"]) or int(
+            link.get("to_object_type_id") or 0
+        ) != int(endpoint_object_type["id"]):
+            raise OntologyInvalidError(
+                f"{side_label}前置关系 {name} 必须是「{backing_object_type.get('object_type_name')} → "
+                f"{endpoint_object_type.get('object_type_name')}」的多对一关系"
+            )
+        if not link.get("from_columns") or not link.get("to_columns"):
+            raise OntologyInvalidError(f"{side_label}前置关系缺少关联列: {name}")
+
+    async def _ensure_relation_not_used_as_backing_support(
+        self, relation_type_id: int, relation_type_name: str, action: str
+    ) -> None:
+        """被活跃 Backing object 关系引用的前置关系禁止删除或改结构，避免引用悬空。"""
+        references = await self._dao.list_backing_relations_referencing_link_async(int(relation_type_id))
+        if not references:
+            return
+        names = "、".join(
+            sorted({_text(item.get("relation_type_name")) for item in references if item.get("relation_type_name")})
+        )
+        raise OntologyStateInvalidError(
+            f"关系类型 {relation_type_name} 是 Backing object 关系（{names}）的前置关系，"
+            f"不能{action}；请先调整或删除这些关系"
+        )
 
     async def _ensure_relation_not_referenced_by_derivation(self, relation_type_name: str, action: str) -> None:
         """关系被派生属性引用时拒绝删除/降级/改结构，避免派生定义悬空。"""
@@ -1608,9 +1766,26 @@ class OntologyService:
             item["value_type"] = target["value_type"]
 
     async def _attach_object_type_names(self, relation_types: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not relation_types:
+            return relation_types
         object_type_map = await self._dao.get_objects_by_ids_async(
             [int(r["from_object_type_id"]) for r in relation_types]
             + [int(r["to_object_type_id"]) for r in relation_types]
+            + [int(r["backing_object_type_id"]) for r in relation_types if r.get("backing_object_type_id")]
+        )
+        support_link_ids = [
+            int(link_id)
+            for relation in relation_types
+            for link_id in (
+                relation.get("left_to_backing_link_type_id"),
+                relation.get("backing_to_right_link_type_id"),
+            )
+            if link_id
+        ]
+        support_link_map = (
+            {int(item["id"]): item for item in await self._dao.list_relation_rows_by_ids_async(support_link_ids)}
+            if support_link_ids
+            else {}
         )
         for relation in relation_types:
             from_obj = object_type_map.get(int(relation["from_object_type_id"])) or {}
@@ -1621,4 +1796,15 @@ class OntologyService:
             # 不能用名字反查（跨本体同名会误判）
             relation["from_object_type_ontology_id"] = from_obj.get("ontology_id")
             relation["to_object_type_ontology_id"] = to_obj.get("ontology_id")
+            backing_id = int(relation.get("backing_object_type_id") or 0)
+            backing_obj = object_type_map.get(backing_id) or {}
+            relation["backing_object_type_name"] = _text(backing_obj.get("object_type_name"))
+            left_link_id = int(relation.get("left_to_backing_link_type_id") or 0)
+            right_link_id = int(relation.get("backing_to_right_link_type_id") or 0)
+            relation["left_to_backing_link_type_name"] = _text(
+                (support_link_map.get(left_link_id) or {}).get("relation_type_name")
+            )
+            relation["backing_to_right_link_type_name"] = _text(
+                (support_link_map.get(right_link_id) or {}).get("relation_type_name")
+            )
         return relation_types
