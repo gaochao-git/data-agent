@@ -241,6 +241,14 @@ def test_render_assets_for_groups_requires_group(monkeypatch):
         asyncio.run(asset_renderer.render_semantic_assets_for_groups([]))
 
 
+def test_render_assets_for_groups_rejects_missing_group(monkeypatch):
+    """多组渲染反例：绑定里的组已被删除时必须报错，不能静默少渲染一个组。"""
+    _patch_multi_group(monkeypatch, [{"id": "sc_1_abcd1234", "name": "模型A"}], {"g1": "监管数据组"})
+
+    with pytest.raises(ProjectAssetError, match="数据源组不存在或缺少名称"):
+        asyncio.run(asset_renderer.render_semantic_assets_for_groups(["g1", "g2"]))
+
+
 def test_render_assets_for_groups_rejects_unusable_group_name(monkeypatch):
     """组名清洗后为空（全是特殊字符）时无法建子目录，直接报错而不是写到语义根目录。"""
     _patch_multi_group(

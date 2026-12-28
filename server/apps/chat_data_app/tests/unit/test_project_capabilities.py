@@ -242,6 +242,26 @@ def test_tool_rejects_group_outside_binding(tmp_path, monkeypatch):
     assert captured == {}
 
 
+def test_tool_rejects_unknown_group_for_single_group_project(tmp_path, monkeypatch):
+    """单组项目反例：显式传了绑定外的组也必须拒绝，不能因为只有一个组就放行。"""
+    captured = _patch_tool_dispatch(monkeypatch)
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id='["ds_1"]')
+    )[0]
+
+    with pytest.raises(ValueError, match="不在项目绑定范围内"):
+        asyncio.run(
+            tool.ainvoke(
+                {
+                    "action": "execute_query",
+                    "action_payload": {"sql": "select 1", "member_datasource_ids": ["m1"]},
+                    "datasource_group_id": "ds_2",
+                }
+            )
+        )
+    assert captured == {}
+
+
 def test_tool_reports_bound_groups_with_execution_targets(tmp_path, monkeypatch):
     """执行对象清单带回当前组与全部绑定组，模型据此决定是否需要切换组。"""
 
