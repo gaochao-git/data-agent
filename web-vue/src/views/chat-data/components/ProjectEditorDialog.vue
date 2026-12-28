@@ -3,7 +3,9 @@
  * 项目创建 / 配置编辑弹窗。
  *
  * 创建时先选项目来源：导入目录（内容由用户维护）或绑定业务端口声明的来源
- * （创建即物化该来源的资产）。来源创建后不可更换；项目文件统一在项目详情右侧维护。
+ * （创建即物化该来源的资产）。来源键创建后不可更换，同一键内的来源值可增删；
+ * 项目文件统一在项目详情右侧维护。
+ * 一个来源可以绑定多个值（如多个数据源组）：一组资产落一个子目录，智能体按组路由查询。
  */
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -21,7 +23,19 @@ interface EditorForm {
   plugin_names: string[]
   /** DIRECTORY_SOURCE 或某个来源的 binding_key。 */
   source: string
-  binding_value: string
+  binding_value: string[]
+}
+
+/** 绑定值统一存 JSON 数组字符串（单值也是数组），这里按数组解析。 */
+const parseBindingValues = (value: string | undefined): string[] => {
+  const text = String(value || '').trim()
+  if (!text) return []
+  try {
+    const data = JSON.parse(text)
+    return Array.isArray(data) ? data.map(item => String(item || '').trim()).filter(Boolean) : []
+  } catch {
+    return []
+  }
 }
 
 const emit = defineEmits<{
@@ -41,7 +55,7 @@ const form = reactive<EditorForm>({
   description: '',
   plugin_names: [],
   source: DIRECTORY_SOURCE,
-  binding_value: ''
+  binding_value: []
 })
 
 const isCreateProject = computed(() => mode.value === 'create-project')
@@ -78,7 +92,7 @@ const resetForm = () => {
   form.description = ''
   form.plugin_names = []
   form.source = DIRECTORY_SOURCE
-  form.binding_value = ''
+  form.binding_value = []
 }
 
 const loadOptions = async () => {
@@ -123,7 +137,7 @@ const openEdit = (project: ChatDataProject) => {
   form.plugin_names = [...(project.plugin_names || [])]
   const bindingKey = Object.keys(project.bindings || {})[0] || ''
   form.source = bindingKey || DIRECTORY_SOURCE
-  form.binding_value = (bindingKey && project.bindings[bindingKey]) || ''
+  form.binding_value = bindingKey ? parseBindingValues(project.bindings[bindingKey]) : []
   visible.value = true
   void loadOptions()
 }
@@ -137,9 +151,9 @@ const submit = async () => {
     ElMessage.warning('项目标识缺失')
     return
   }
-  const bindSource = isCreateProject.value && form.source !== DIRECTORY_SOURCE
-  if (bindSource && !form.binding_value) {
-    ElMessage.warning('请选择要导入的来源')
+  const bindSource = form.source !== DIRECTORY_SOURCE
+  if (bindSource && !form.binding_value.length) {
+    ElMessage.warning('请至少选择一个来源')
     return
   }
   saving.value = true
@@ -150,16 +164,35 @@ const submit = async () => {
       plugin_names: form.plugin_names,
       ...(bindSource ? { bindings: { [form.source]: form.binding_value } } : {})
     }
-    const res = isCreateProject.value
-      ? await createProject(payload)
-      : await updateProject(projectId.value, payload)
+    if (isCreateProject.value) {
+      const res = await createProject(payload)
+      if (res.status !== 'success') {
+        ElMessage.error(res.msg || '创建项目失败')
+        return
+      }
+      visible.value = false
+      ElMessage.success('项目已创建')
+      emit('saved', res.data.project_id, true)
+      return
+    }
+    const res = await updateProject(projectId.value, payload)
     if (res.status !== 'success') {
-      ElMessage.error(res.msg || (isCreateProject.value ? '创建项目失败' : '保存项目配置失败'))
+      ElMessage.error(res.msg || '保存项目配置失败')
       return
     }
     visible.value = false
-    ElMessage.success(isCreateProject.value ? '项目已创建' : '项目配置已保存')
-    emit('saved', res.data.project_id, isCreateProject.value)
+    // 绑定值有增删时后端在同一次更新里同步资产并回传计数，这里只提示一次
+    const sync = res.data.asset_sync
+    if (sync?.error) {
+      ElMessage.warning(`项目已保存，但来源资产同步失败：${sync.error}`)
+    } else if (sync) {
+      ElMessage.success(
+        `项目已保存，来源资产已同步（新增 ${sync.added}、更新 ${sync.changed}、删除 ${sync.deleted}）`
+      )
+    } else {
+      ElMessage.success('项目配置已保存')
+    }
+    emit('saved', res.data.project_id, false)
   } catch (err) {
     console.error('保存项目失败:', err)
   } finally {
@@ -221,9 +254,12 @@ defineExpose({ openCreate, openEdit })
           <el-select
             v-model="form.binding_value"
             size="small"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            :max-collapse-tags="4"
             filterable
             :loading="loadingOptions"
-            :disabled="!isCreateProject"
             :placeholder="`选择${currentSpec.label}`"
             class="!w-full"
           >
@@ -238,7 +274,7 @@ defineExpose({ openCreate, openEdit })
         <div class="mt-1 text-[11px] text-slate-400">
           {{
             currentSpec
-              ? '创建时以来源名作为项目目录并物化资产，后续可手动刷新；一个来源只能创建一个项目，来源创建后不可更换。'
+              ? '可多选（如多个数据源组）：每组资产独立物化，智能体按组分别查询、不做跨组关联；编辑时增删来源值并保存后会自动同步资产文件；同一来源值可被多个项目共用。'
               : '项目内容由用户在详情右侧导入目录或上传文件；目录型项目不能再绑定来源。'
           }}
         </div>

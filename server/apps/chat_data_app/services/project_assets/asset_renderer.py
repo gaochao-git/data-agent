@@ -20,6 +20,7 @@ from utils.project_asset import (
     ProjectAssetPort,
     ProjectSourceCandidate,
     ProjectSourceSpec,
+    parse_binding_values,
 )
 
 from ..datasource.manager import get_datasource_manager
@@ -31,6 +32,7 @@ logger = get_logger(__name__)
 
 SEMANTIC_DIR = "semantic"
 SEMANTIC_CATALOG_FILE = "_semantic_catalog.yaml"
+SEMANTIC_GROUP_DIR_MAX_CHARS = 40
 
 _FILE_COMPONENT_RE = re.compile(r"[^\w.-]+")
 _MODEL_NAME_MAX_CHARS = 40
@@ -110,17 +112,77 @@ async def render_semantic_assets(datasource_group_id: str, *, user_id: str = "")
     return files
 
 
+def _unique_group_directory(label: str, group_id: str, used: set[str]) -> str:
+    """一组一个子目录；同名或清洗后撞名时用组 ID 后缀区分，避免资产互相覆盖。"""
+    base = _safe_component(label, SEMANTIC_GROUP_DIR_MAX_CHARS) or _safe_component(
+        group_id, SEMANTIC_GROUP_DIR_MAX_CHARS
+    )
+    if not base:
+        raise ProjectAssetError(f"数据源组缺少可用名称: {group_id}")
+    directory = base
+    if directory in used:
+        suffix = _safe_component(group_id.rsplit("_", 1)[-1], _ID_SUFFIX_CHARS)
+        directory = f"{base}__{suffix}" if suffix else f"{base}__{len(used) + 1}"
+    if directory in used:
+        raise ProjectAssetError(f"数据源组目录名重复: {directory}")
+    used.add(directory)
+    return directory
+
+
+async def _group_name(datasource_group_id: str) -> str:
+    """数据源组展示名；组不存在或没有名称时直接报错，不生成不可展示的资产。"""
+    datasource = await get_datasource_manager().get_datasource_meta_async(datasource_group_id)
+    group_name = _text((datasource or {}).get("group_name"))
+    if not group_name:
+        raise ProjectAssetError(f"数据源组不存在或缺少名称: {datasource_group_id}")
+    return group_name
+
+
+async def _render_group_assets(group_id: str, used: set[str], *, user_id: str) -> tuple[dict[str, str], dict[str, str]]:
+    """渲染单个组并按 ``semantic/<组目录>/`` 前缀落盘；返回 (文件, 组目录信息)。"""
+    group_name = await _group_name(group_id)
+    directory = _unique_group_directory(group_name, group_id, used)
+    group_files = await render_semantic_assets(group_id, user_id=user_id)
+    prefix = f"{SEMANTIC_DIR}/{directory}/"
+    files = {prefix + path[len(SEMANTIC_DIR) + 1 :]: content for path, content in group_files.items()}
+    return files, {"datasource_group_id": group_id, "group_name": group_name, "directory": directory}
+
+
+async def render_semantic_assets_for_groups(datasource_group_ids: list[str], *, user_id: str = "") -> dict[str, str]:
+    """渲染项目绑定的全部数据源组：单组保持平铺，多组按组目录隔离。
+
+    单组必须保持原有 ``semantic/`` 平铺结构：已物化项目的磁盘内容不变，刷新才不会被
+    误判成「全部文件被人工修改」。
+    """
+    group_ids = list(dict.fromkeys(_text(group_id) for group_id in datasource_group_ids if _text(group_id)))
+    if not group_ids:
+        raise ProjectAssetError("项目未绑定数据源组")
+    if len(group_ids) == 1:
+        # 单组也要先确认组存在，否则「组被删除」会报成「没有启用的语义模型」
+        await _group_name(group_ids[0])
+        return await render_semantic_assets(group_ids[0], user_id=user_id)
+    files: dict[str, str] = {}
+    used: set[str] = set()
+    groups: list[dict[str, str]] = []
+    for group_id in group_ids:
+        group_files, group_info = await _render_group_assets(group_id, used, user_id=user_id)
+        files.update(group_files)
+        groups.append(group_info)
+    files[f"{SEMANTIC_DIR}/{SEMANTIC_CATALOG_FILE}"] = _dump({"datasource_groups": groups})
+    return files
+
+
 class ChatDataProjectAssets(ProjectAssetPort):
     """ChatData 实现：项目来源是数据源组，资产是语义模型文件。"""
 
     def source_specs(self) -> tuple[ProjectSourceSpec, ...]:
-        """唯一来源：数据源组。一个组只建一个项目，资产落 semantic/。"""
+        """唯一来源：数据源组。同一个组可以被多个项目绑定（非独占），资产落 semantic/。"""
         return (
             ProjectSourceSpec(
                 binding_key=DATASOURCE_GROUP_BINDING,
                 asset_scope_dir=SEMANTIC_DIR,
                 label="数据源组（语义查询）",
-                exclusive=True,
+                exclusive=False,
             ),
         )
 
@@ -145,22 +207,19 @@ class ChatDataProjectAssets(ProjectAssetPort):
     ) -> ProjectAssetBundle:
         if binding_key != DATASOURCE_GROUP_BINDING:
             raise ProjectAssetError(f"不支持的项目来源: {binding_key}")
-        group_id = _text(binding_value)
-        if not group_id:
+        group_ids = parse_binding_values(binding_value)
+        if not group_ids:
             raise ProjectAssetError("项目未绑定数据源组")
-        datasource = await get_datasource_manager().get_datasource_meta_async(group_id)
-        group_name = _text((datasource or {}).get("group_name"))
-        if not group_name:
-            raise ProjectAssetError(f"数据源组不存在或缺少名称: {group_id}")
-        files = await render_semantic_assets(group_id, user_id=user_id)
+        files = await render_semantic_assets_for_groups(group_ids, user_id=user_id)
+        # 组非独占、可被多个项目共用，目录名已不能由组名派生（第二个项目必然撞名），
+        # 统一返回空目录名由内核回落成项目名。
         logger.info(
-            "项目语义资产渲染完成: datasource_group_id=%s group_name=%s files=%s operator=%s",
-            group_id,
-            group_name,
+            "项目语义资产渲染完成: datasource_group_ids=%s files=%s operator=%s",
+            group_ids,
             len(files),
             operator_name,
         )
-        return ProjectAssetBundle(directory_name=group_name, files=files)
+        return ProjectAssetBundle(directory_name="", files=files)
 
 
-__all__ = ["ChatDataProjectAssets", "render_semantic_assets"]
+__all__ = ["ChatDataProjectAssets", "render_semantic_assets", "render_semantic_assets_for_groups"]

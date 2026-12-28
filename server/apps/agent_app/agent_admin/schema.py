@@ -131,10 +131,11 @@ class ProjectCreateRequest(ProjectConfigPayload):
 
     project_name: str = Field(..., min_length=1, max_length=128)
     description: str = Field(default="", max_length=255)
-    bindings: dict[str, str] = Field(
+    bindings: dict[str, str | list[str]] = Field(
         default_factory=dict,
         description=(
-            "绑定的业务来源键值，键名由业务端口声明、至多一个；非空时创建即物化该来源资产，且不能同时提交 project_files"
+            "绑定的业务来源键值，键名由业务端口声明、至多一个；值可传单值或字符串数组"
+            "（如多个数据源组）；非空时创建即物化该来源资产，且不能同时提交 project_files"
         ),
     )
 

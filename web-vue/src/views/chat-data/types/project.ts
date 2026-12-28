@@ -70,8 +70,12 @@ export interface ChatDataProjectConfigPayload {
 export interface ChatDataProjectCreatePayload extends ChatDataProjectConfigPayload {
   project_name: string
   description: string
-  /** 绑定的业务来源键值（键名来自 source-specs，至多一个）；非空表示来源型项目，创建时自动物化资产，且不能再提交 project_files。 */
-  bindings?: Record<string, string>
+  /**
+   * 绑定的业务来源键值（键名来自 source-specs，至多一个）；非空表示来源型项目，
+   * 创建时自动物化资产，且不能再提交 project_files。值可传单值或字符串数组
+   * （一个来源绑定多个值，如多个数据源组）。
+   */
+  bindings?: Record<string, string | string[]>
 }
 
 /** 资产刷新预览：平台渲染结果与项目现有文件的差异。 */
@@ -102,6 +106,20 @@ export interface ChatDataProjectFileChangePayload {
 export interface ChatDataProjectUpdatePayload extends ChatDataProjectCreatePayload {
   file_changes?: ChatDataProjectFileChangePayload[]
   delete_paths?: string[]
+}
+
+/** 来源绑定变更时，后端在同一次更新里完成的资产同步结果。 */
+export interface ChatDataProjectAssetSync {
+  added: number
+  changed: number
+  deleted: number
+  /** 同步失败时的可读原因；存在即表示绑定已保存但文件未同步。 */
+  error?: string
+}
+
+/** 更新项目响应：仅绑定值有增删时携带 asset_sync。 */
+export interface ChatDataProjectUpdateResult extends ChatDataProject {
+  asset_sync?: ChatDataProjectAssetSync
 }
 
 export interface ChatDataProjectPermissionPayload {

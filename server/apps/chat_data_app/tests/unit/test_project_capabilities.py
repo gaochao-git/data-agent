@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 from typing import Any
+
+import pytest
 
 from apps.agent_app.agent_core.contracts.business_context import BusinessContext
 from apps.agent_app.agent_core.contracts.project_capability import build_project_tools, project_skill_sources_async
@@ -46,7 +49,7 @@ def test_tools_only_appear_for_bound_project(tmp_path):
     provider = capabilities_module.ChatDataProjectTools()
 
     assert provider.build_tools(_tool_context(tmp_path, datasource_group_id="")) == []
-    tools = provider.build_tools(_tool_context(tmp_path, datasource_group_id="ds_1"))
+    tools = provider.build_tools(_tool_context(tmp_path, datasource_group_id='["ds_1"]'))
     assert [tool.name for tool in tools] == [SEMANTIC_QUERY_TOOL_NAME]
 
 
@@ -68,9 +71,9 @@ def test_tool_dispatches_with_bound_datasource_and_identity(tmp_path, monkeypatc
     monkeypatch.setattr(tool_module, "apply_member_scope", _fake_scope)
     monkeypatch.setattr(tool_module, "dispatch_query_action", _fake_dispatch)
 
-    tool = capabilities_module.ChatDataProjectTools().build_tools(_tool_context(tmp_path, datasource_group_id="ds_1"))[
-        0
-    ]
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id='["ds_1"]')
+    )[0]
     result = asyncio.run(
         tool.ainvoke(
             {
@@ -93,9 +96,9 @@ def test_dashboard_action_requires_spec(tmp_path, monkeypatch):
         return QueryActionContext(datasource_id=kwargs["datasource_id"], user_id=kwargs["user_id"])
 
     monkeypatch.setattr(tool_module, "build_query_action_context", _fake_context)
-    tool = capabilities_module.ChatDataProjectTools().build_tools(_tool_context(tmp_path, datasource_group_id="ds_1"))[
-        0
-    ]
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id='["ds_1"]')
+    )[0]
     try:
         asyncio.run(tool.ainvoke({"action": "validate_dashboard", "action_payload": {}}))
     except ValueError as err:
@@ -111,7 +114,7 @@ def test_project_skill_sources_follow_binding():
     assert asyncio.run(provider.project_skill_sources_async(project_id="")) == []
 
     sources = asyncio.run(
-        provider.project_skill_sources_async(project_id="p1", bindings={"datasource_group_id": "ds_1"})
+        provider.project_skill_sources_async(project_id="p1", bindings={"datasource_group_id": '["ds_1"]'})
     )
     assert [name for name, _path in sources] == [SEMANTIC_QUERY_SKILL]
     assert (sources[0][1] / "SKILL.md").is_file()
@@ -121,7 +124,7 @@ def test_port_returns_empty_without_registered_provider(tmp_path, monkeypatch):
     contract_module = importlib.import_module("apps.agent_app.agent_core.contracts.project_capability")
     monkeypatch.setattr(contract_module, "_tool_provider", None)
     monkeypatch.setattr(contract_module, "_skill_provider", None)
-    context = _tool_context(tmp_path, datasource_group_id="ds_1")
+    context = _tool_context(tmp_path, datasource_group_id='["ds_1"]')
     # 未注册实现时内核保持通用智能体形态，不装配任何项目工具。
     assert build_project_tools(context) == []
     assert asyncio.run(project_skill_sources_async(project_id="p1")) == []
@@ -135,7 +138,9 @@ def test_tool_declares_skill_prerequisite(tmp_path):
     """
     from apps.agent_app.agent_core.middleware.skill_prerequisite import merged_tool_required_skills
 
-    tools = capabilities_module.ChatDataProjectTools().build_tools(_tool_context(tmp_path, datasource_group_id="ds_1"))
+    tools = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id='["ds_1"]')
+    )
 
     assert tools[0].metadata["required_skills"] == (SEMANTIC_QUERY_SKILL,)
     assert merged_tool_required_skills(tools) == {SEMANTIC_QUERY_TOOL_NAME: (SEMANTIC_QUERY_SKILL,)}
@@ -153,3 +158,111 @@ def test_registry_declares_project_tool_slot(monkeypatch):
     assert SEMANTIC_QUERY_TOOL_NAME in registry.provided_tool_names()
     assert registry.tool_display_names()[SEMANTIC_QUERY_TOOL_NAME] == "语义查询"
     assert registry.tool_enabled(SEMANTIC_QUERY_TOOL_NAME) is True
+
+
+MULTI_GROUP_BINDING = '["ds_1", "ds_2"]'
+
+
+def _patch_tool_dispatch(monkeypatch) -> dict[str, Any]:
+    """打桩查询链路，记录工具实际落到的数据源组。"""
+    captured: dict[str, Any] = {}
+
+    async def _fake_context(**kwargs: Any) -> QueryActionContext:
+        captured["datasource_id"] = kwargs["datasource_id"]
+        return QueryActionContext(datasource_id=kwargs["datasource_id"], user_id=kwargs["user_id"])
+
+    async def _fake_scope(_context: QueryActionContext, _payload: dict[str, Any]) -> None:
+        return None
+
+    async def _fake_dispatch(*, action: str, action_payload: dict[str, Any], context: QueryActionContext):
+        return QueryActionResult(action=action, payload={"success": True}, query_mode="dsl")
+
+    monkeypatch.setattr(tool_module, "build_query_action_context", _fake_context)
+    monkeypatch.setattr(tool_module, "apply_member_scope", _fake_scope)
+    monkeypatch.setattr(tool_module, "dispatch_query_action", _fake_dispatch)
+    return captured
+
+
+def test_tool_requires_explicit_group_for_multi_group_project(tmp_path, monkeypatch):
+    """绑多个组时不能猜：不传 datasource_group_id 直接拒绝并给出可选值。"""
+    captured = _patch_tool_dispatch(monkeypatch)
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id=MULTI_GROUP_BINDING)
+    )[0]
+
+    with pytest.raises(ValueError, match="请显式传 datasource_group_id"):
+        asyncio.run(
+            tool.ainvoke(
+                {
+                    "action": "execute_query",
+                    "action_payload": {"sql": "select 1", "member_datasource_ids": ["m1"]},
+                }
+            )
+        )
+    assert captured == {}
+
+
+def test_tool_routes_query_to_requested_group(tmp_path, monkeypatch):
+    """模型只能在项目绑定范围内选组，一条查询只落一个组。"""
+    captured = _patch_tool_dispatch(monkeypatch)
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id=MULTI_GROUP_BINDING)
+    )[0]
+
+    asyncio.run(
+        tool.ainvoke(
+            {
+                "action": "execute_query",
+                "action_payload": {"sql": "select 1", "member_datasource_ids": ["m1"]},
+                "datasource_group_id": "ds_2",
+            }
+        )
+    )
+
+    assert captured["datasource_id"] == "ds_2"
+
+
+def test_tool_rejects_group_outside_binding(tmp_path, monkeypatch):
+    """越界组（模型自由发挥）必须拒绝，否则等于放开任意数据源访问。"""
+    captured = _patch_tool_dispatch(monkeypatch)
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id=MULTI_GROUP_BINDING)
+    )[0]
+
+    with pytest.raises(ValueError, match="不在项目绑定范围内"):
+        asyncio.run(
+            tool.ainvoke(
+                {
+                    "action": "execute_query",
+                    "action_payload": {"sql": "select 1", "member_datasource_ids": ["m1"]},
+                    "datasource_group_id": "ds_9",
+                }
+            )
+        )
+    assert captured == {}
+
+
+def test_tool_reports_bound_groups_with_execution_targets(tmp_path, monkeypatch):
+    """执行对象清单带回当前组与全部绑定组，模型据此决定是否需要切换组。"""
+
+    async def _fake_context(**kwargs: Any) -> QueryActionContext:
+        return QueryActionContext(datasource_id=kwargs["datasource_id"], user_id=kwargs["user_id"])
+
+    async def _fake_scope(_context: QueryActionContext, _payload: dict[str, Any]) -> None:
+        return None
+
+    async def _fake_dispatch(*, action: str, action_payload: dict[str, Any], context: QueryActionContext):
+        return QueryActionResult(action=action, payload={"success": True, "execution_targets": []})
+
+    monkeypatch.setattr(tool_module, "build_query_action_context", _fake_context)
+    monkeypatch.setattr(tool_module, "apply_member_scope", _fake_scope)
+    monkeypatch.setattr(tool_module, "dispatch_query_action", _fake_dispatch)
+
+    tool = capabilities_module.ChatDataProjectTools().build_tools(
+        _tool_context(tmp_path, datasource_group_id=MULTI_GROUP_BINDING)
+    )[0]
+    result = asyncio.run(tool.ainvoke({"action": "list_execution_targets", "datasource_group_id": "ds_2"}))
+
+    payload = json.loads(result)
+    assert payload["datasource_group_id"] == "ds_2"
+    assert payload["datasource_groups"] == ["ds_1", "ds_2"]

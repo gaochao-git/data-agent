@@ -8,6 +8,8 @@
   工具与技能都不出现，通用智能体形态不变。
 - `semantic_query_tool.py`：`semantic_query_tool` 单工具，按 `action` 分派
   `list_execution_targets` / `validate_dsl` / `execute_query` / `validate_dashboard`。
+  项目可绑定多个数据源组：工具只接受绑定范围内的 `datasource_group_id`（单组可省略），
+  一条查询只落一个组，不做跨组关联。
   权限与成员范围收敛复用 `services/query/access.py` 与 `services/query/member_scope.py`，
   结果信封复用 `services/query/envelope.py`，与 MCP 工具同一口径。
 - 技能资产在 `apps/chat_data_app/skills/semantic-query/`，由 `capabilities.py` 按绑定纳入

@@ -8,8 +8,42 @@
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+
+
+def parse_binding_values(value: str) -> list[str]:
+    """解析项目绑定值：绑定值统一存 JSON 数组字符串，单值也是数组。
+
+    绑定值存在 ``bindings_json`` 里、内核契约是 ``Mapping[str, str]``，因此多值
+    只能编码在字符串里。解析规则属于存储契约，两侧 app 都不能各写一份。
+    """
+    text = str(value or "").strip()
+    if not text:
+        return []
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return _dedupe(str(item).strip() for item in data)
+
+
+def dump_binding_values(values: Iterable[str]) -> str:
+    """序列化绑定值：统一存 JSON 数组字符串（单值也是数组），空列表存空串。"""
+    items = _dedupe(str(item).strip() for item in values)
+    return json.dumps(items, ensure_ascii=False) if items else ""
+
+
+def _dedupe(values: Iterable[str]) -> list[str]:
+    result: list[str] = []
+    for value in values:
+        if value and value not in result:
+            result.append(value)
+    return result
 
 
 class ProjectAssetError(ValueError):
@@ -29,7 +63,7 @@ class ProjectSourceSpec:
     # 不要指向用户可写目录。
     asset_scope_dir: str
     label: str = ""
-    # 该键的值在未删除项目内唯一（一个来源只允许一个项目）。
+    # 该键的每个值在未删除项目内唯一（一个来源值只允许一个项目）。
     exclusive: bool = True
 
 
@@ -60,8 +94,8 @@ class ProjectAssetPort(ABC):
     def source_specs(self) -> tuple[ProjectSourceSpec, ...]:
         """声明本业务域支持的项目来源；空元组表示只支持目录型项目。
 
-        内核当前限制一个项目最多绑定一个来源键，资产渲染与来源展示名解析都按
-        「取第一个键」实现；放开多键前必须同步改这两处。
+        内核当前限制一个项目最多绑定一个来源键，但同一个键可以绑定多个值（值存
+        JSON 数组字符串）；``exclusive`` 按值的集合不相交判断。
         """
 
     @abstractmethod
@@ -127,7 +161,9 @@ __all__ = [
     "ProjectAssetPort",
     "ProjectSourceCandidate",
     "ProjectSourceSpec",
+    "dump_binding_values",
     "list_project_source_candidates",
+    "parse_binding_values",
     "project_source_specs",
     "register_project_assets",
     "render_project_assets",
