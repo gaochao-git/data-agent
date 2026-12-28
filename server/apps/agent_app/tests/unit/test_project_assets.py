@@ -11,7 +11,13 @@ from apps.agent_app.agent_admin.daos.project_dao import ProjectDao
 from apps.agent_app.agent_admin.schema import ProjectCreateRequest, ProjectUpdateRequest
 from apps.agent_app.agent_admin.services import project_service
 from utils.models import Base
-from utils.project_asset import ProjectAssetBundle, ProjectAssetError, ProjectSourceSpec
+from utils.project_asset import (
+    ProjectAssetBundle,
+    ProjectAssetError,
+    ProjectSourceSpec,
+    dump_binding_values,
+    parse_binding_values,
+)
 from utils.storage_paths import project_dir
 
 # 来源键与业务无关：内核只按端口声明执行通用约束，不认具体业务词汇。
@@ -97,6 +103,24 @@ async def _create_asset_project(snapshot):
 
 def _first_snapshot():
     return {SEMANTIC_FILE: "model: v1\n", CATALOG_FILE: "models:\n- file: 模型A\n"}
+
+
+def test_binding_value_codec_roundtrip():
+    """编解码契约：单值也存数组、顺序保留、重复值去重、空列表存空串。"""
+    assert dump_binding_values(["src_1"]) == '["src_1"]'
+    assert dump_binding_values(["src_1", "src_2", "src_1"]) == '["src_1", "src_2"]'
+    assert dump_binding_values([]) == ""
+    assert parse_binding_values('["src_1"]') == ["src_1"]
+    assert parse_binding_values(dump_binding_values(["src_2", "src_1"])) == ["src_2", "src_1"]
+
+
+def test_parse_binding_values_rejects_non_array_storage():
+    """只认数组格式：空串、裸字符串、对象、坏 JSON 一律按未绑定处理，不做单值兼容。"""
+    assert parse_binding_values("") == []
+    assert parse_binding_values("src_1") == []
+    assert parse_binding_values('{"src_1": true}') == []
+    assert parse_binding_values("[") == []
+    assert parse_binding_values('["src_1", "", "src_1"]') == ["src_1"]
 
 
 def test_create_project_materializes_semantic_assets(project_db, monkeypatch):
@@ -304,7 +328,7 @@ def test_update_project_rejects_source_key_change(project_db, monkeypatch):
 
 
 def test_create_project_accepts_multiple_binding_values(project_db, monkeypatch):
-    """绑定值可以是一组（如多个数据源组）：多值存 JSON 数组字符串，单值仍是裸字符串。"""
+    """绑定值可以是一组（如多个数据源组）：统一存 JSON 数组字符串，单值也是数组。"""
     _fake_source(monkeypatch)
     _fake_renderer(monkeypatch, [_first_snapshot()])
 
@@ -317,6 +341,72 @@ def test_create_project_accepts_multiple_binding_values(project_db, monkeypatch)
     )
 
     assert json.loads(created["bindings"][SOURCE_KEY]) == ["src_1", "src_2"]
+
+
+def test_create_project_rejects_binding_value_owned_by_other_project(project_db, monkeypatch):
+    """创建时反例：多值里任意一个来源值已属于别的项目，整体拒绝。"""
+    _fake_source(monkeypatch)
+    directory_names = [SOURCE_DIR_NAME, "第二个目录"]
+    calls = {"count": 0}
+
+    async def fake_render(binding_key, binding_value, *, user_id="", operator_name=""):
+        index = min(calls["count"], len(directory_names) - 1)
+        calls["count"] += 1
+        return ProjectAssetBundle(directory_name=directory_names[index], files=dict(_first_snapshot()))
+
+    monkeypatch.setattr(project_service, "render_project_assets", fake_render)
+    asyncio.run(_create_asset_project(_first_snapshot()))
+
+    with pytest.raises(project_service.ProjectValidationError, match="只允许一个项目"):
+        asyncio.run(
+            project_service.create_project(
+                _create_payload(project_name="第二个项目", bindings={SOURCE_KEY: ["src_2", SOURCE_VALUE]}),
+                user_id="u1",
+                user_name="用户一",
+            )
+        )
+
+
+def test_create_project_treats_empty_binding_values_as_directory_project(project_db, monkeypatch):
+    """创建时反例：空数组不构成绑定，按目录型项目处理且不物化资产。"""
+    _fake_source(monkeypatch)
+    calls = _fake_renderer(monkeypatch, [_first_snapshot()])
+
+    created = asyncio.run(
+        project_service.create_project(
+            _create_payload(bindings={SOURCE_KEY: []}),
+            user_id="u1",
+            user_name="用户一",
+        )
+    )
+
+    assert created["bindings"] == {}
+    assert created["source_label"] == ""
+    assert calls["count"] == 0
+
+
+def test_update_project_treats_empty_binding_values_as_no_change(project_db, monkeypatch):
+    """更新时反例：空数组等同省略绑定，保留原绑定且不触发资产同步。"""
+    _fake_source(monkeypatch)
+    _fake_renderer(monkeypatch, [_first_snapshot()])
+    created = asyncio.run(_create_asset_project(_first_snapshot()))
+
+    updated = asyncio.run(
+        project_service.update_project(
+            created["project_id"],
+            ProjectUpdateRequest(
+                project_name=created["project_name"],
+                description="",
+                plugin_names=[],
+                bindings={SOURCE_KEY: []},
+            ),
+            user_id="u1",
+            user_name="用户一",
+        )
+    )
+
+    assert updated["bindings"] == {SOURCE_KEY: json.dumps([SOURCE_VALUE])}
+    assert "asset_sync" not in updated
 
 
 def test_create_project_falls_back_to_project_name_when_source_has_no_directory(project_db, monkeypatch):
