@@ -15,7 +15,9 @@
   活跃对象、属性、关系与绑定；不提供 Action 工具；
 - `query_sql` 只在对象视图无法覆盖时使用，执行单条只读 SQL，复用成员授权；
 - 端点：`plugin.json` 的 `mcp_servers[].url`，默认
-  `http://127.0.0.1:5001/ontology/{ontology_name}/mcp`；`{ontology_name}` 需由当前本体上下文提供；
+  `http://127.0.0.1:5001/ontology/{ontology_name}/mcp`。`{ontology_name}` 是占位：没有本体上下文时
+  该 server 会被跳过、也无法在插件管理里探测；当前阶段请把本体详情页显示的 MCP Server 地址
+  （形如 `http://127.0.0.1:5001/ontology/<本体API名>/mcp`）直接填入，探测与装配即可生效；
 - `mcp_ontology_datasource` 只返回该本体对象类型绑定涉及、且当前用户有机构权限的数据源组，
   每组带 `execution_targets` 与 `query_context`；查询时 `datasource_id` 必须是返回清单之一。
 

@@ -497,6 +497,11 @@ def _object_search_order_by(
     order_parts: list[str] = []
     for item in sorts[:_MAX_SORTS]:
         property_name = _text(item.get("property"))
+        if not property_name:
+            # 明细排序键名是 property；模型常按聚合口径写成 field，这里直接点名格式。
+            raise ObjectProjectionError(
+                'sort 项缺少 property，格式为 {"property": "<属性API名>", "direction": "asc|desc"}'
+            )
         column = _search_property_sql(property_name, column_by_property, derived_expressions, main_table)
         direction = "DESC" if _text(item.get("direction")).lower() == "desc" else "ASC"
         order_parts.append(f"{column} {direction}")

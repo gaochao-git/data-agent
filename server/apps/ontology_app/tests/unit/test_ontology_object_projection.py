@@ -188,6 +188,12 @@ def test_build_object_search_query_rejects_unmapped_filter_and_sort():
         build_object_search_query(_detail(), _config(), sorts=[{"property": "missing", "direction": "asc"}])
 
 
+def test_build_object_search_query_requires_property_key_in_sort():
+    """明细 sort 只认 property；写成聚合口径的 field 时给出可读错误而不是「属性未映射: ?」。"""
+    with pytest.raises(ObjectProjectionError, match="sort 项缺少 property"):
+        build_object_search_query(_detail(), _config(), sorts=[{"field": "amount", "direction": "desc"}])
+
+
 def test_build_object_search_query_rejects_long_keyword_and_bad_operator():
     with pytest.raises(ObjectProjectionError, match="200"):
         build_object_search_query(_detail(), _config(), keyword="x" * 201)

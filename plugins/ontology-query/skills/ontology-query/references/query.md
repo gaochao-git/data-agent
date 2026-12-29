@@ -74,12 +74,14 @@ mcp_ontology_help                 datasource_id: string
     {"operator": "eq", "property": "<属性API名>", "value": "..."},
     {"operator": "gte", "property": "<数值属性>", "value": "100"}
   ]},
-  "sort": [{"field": "<属性API名>", "direction": "desc"}],
+  "sort": [{"property": "<属性API名>", "direction": "desc"}],
   "limit": 20,
   "offset": 0,
   "include_derived_properties": ["<历史关系派生属性>"]
 }
 ```
+
+明细 `sort` 的键名是 `property`（与 `where` 一致）；聚合的 `order_by`/`having` 用的是 `field`，两者不要混用。
 
 聚合：传 `aggregate`，明细的 `sort`/`offset`/`include_derived_properties` 不可再用。
 
