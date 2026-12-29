@@ -94,7 +94,7 @@
 
 ```text
 Agent -> plugins/ontology-query 技能
-      -> mcp_ontology_datasource（不传参列数据源组，传 datasource_id 只返回该组成员与 query_context）
+      -> mcp_ontology_datasource（不传参只列数据源组、不加载成员；传 datasource_id 才返回该组成员与 query_context）
       -> mcp_ontology_catalog(operation=list_object_types | describe_object_type | list_relations)
          （主进程内置 MCP /ontology/{ontology_name}/mcp）
          （项目提供 _catalog.yaml/object_types/tables/relation_types.yaml 时也可辅助读取）

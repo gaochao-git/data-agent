@@ -7,8 +7,8 @@
 ## MCP server
 
 - server `id`：`ontology`（同时是 JWT `audience`；工具完整名以 `mcp_ontology_` 开头）；
-- 工具在 server 定义时即使用完整名：`mcp_ontology_datasource`（不传参列数据源组，传
-  `datasource_id` 只返回该组）/ `mcp_ontology_catalog`（`operation` 选 `list_object_types` /
+- 工具在 server 定义时即使用完整名：`mcp_ontology_datasource`（不传参只列数据源组、不加载成员；
+  传 `datasource_id` 才返回该组成员与业务规则）/ `mcp_ontology_catalog`（`operation` 选 `list_object_types` /
   `describe_object_type` / `list_relations`）/ `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
   `mcp_ontology_object_detail` / `mcp_ontology_help`；
 - `catalog` 的 `list_object_types` / `describe_object_type` / `list_relations` 读取当前数据源组的
@@ -18,8 +18,9 @@
   `http://127.0.0.1:5001/ontology/{ontology_name}/mcp`。`{ontology_name}` 是占位，按部署手工替换为
   本体详情页显示的 MCP Server 地址（形如 `http://127.0.0.1:5001/ontology/<本体API名>/mcp`），
   替换后再探测与装配；
-- `mcp_ontology_datasource` 只返回该本体对象类型绑定涉及、且当前用户有机构权限的数据源组，
-  每组带 `execution_targets` 与 `query_context`；查询时 `datasource_id` 必须是返回清单之一。
+- `mcp_ontology_datasource` 不传参时只返回该本体对象类型绑定涉及、且当前用户有机构权限的数据源组；
+  确定组后再传 `datasource_id` 获取该组 `execution_targets` 与 `query_context`。查询时 `datasource_id`
+  必须是组清单之一。
 
 该端点由主进程内置 MCP 提供（`server/apps/ontology_app/mcp`），JWT audience 为 `ontology`；
 工具直接调用 ChatData service，不经过独立 MCP 进程。

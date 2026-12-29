@@ -16,7 +16,7 @@
 数据库目录（默认）：
 
 ```text
-1. mcp_ontology_datasource                            列当前本体涉及、当前用户可查的数据源组与成员，选 datasource_id
+1. mcp_ontology_datasource                            只列当前本体涉及、当前用户可查的数据源组，选 datasource_id
 2. mcp_ontology_catalog(operation="list_object_types", datasource_id=...) 定位对象类型
 3. mcp_ontology_catalog(operation="describe_object_type", datasource_id=..., object_type=...)
    读 properties / relations / source_binding
@@ -33,7 +33,7 @@
 
 ```text
 mcp_ontology_datasource(datasource_id?)
-    datasource_id    不传：列全部可查数据源组（含成员与 query_context）；传：只返回该组
+    datasource_id    不传：只列全部可查数据源组，不加载成员；传：只返回该组成员与 query_context
 mcp_ontology_catalog(operation, datasource_id?, object_type?)
     operation        list_object_types | describe_object_type | list_relations
     datasource_id    都需要
@@ -59,7 +59,7 @@ mcp_ontology_help                 datasource_id: string
 
 `datasource_id` 取项目 `_catalog.yaml` 的 `datasource_group_id` 或
 `mcp_ontology_datasource` 返回的数据源组 ID；
-`member_datasource_ids` 只能来自 `mcp_ontology_datasource` 返回的 `execution_targets`，
+`member_datasource_ids` 只能来自 `mcp_ontology_datasource(datasource_id=...)` 返回的 `execution_targets`，
 不传表示由服务端在授权成员内选择。
 返回的 `query_context` 是数据源组维护的业务规则，本轮查询必须遵守。
 
@@ -130,7 +130,7 @@ property 必须来自对象 properties[].property（或项目对象文件的 pro
 结果截断时不能表述为全量结果
 ```
 
-`member_datasource_ids` 同样只能来自 `mcp_ontology_datasource` 返回的 `execution_targets`；授权范围与对象查询一致。
+`member_datasource_ids` 同样只能来自 `mcp_ontology_datasource(datasource_id=...)` 返回的 `execution_targets`；授权范围与对象查询一致。
 
 ## 边界
 

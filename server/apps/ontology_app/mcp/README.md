@@ -25,8 +25,8 @@
 且当前用户有机构权限时才可访问；本体的数据源组由对象类型 `source_binding` 反推（不维护本体级
 关联表）：
 
-- `mcp_ontology_datasource`：不传参时列出当前本体对象绑定涉及、且当前用户有机构权限的数据源组，
-  每组带 `execution_targets` 与 `query_context`；传 `datasource_id` 时只返回该组的成员与业务规则；
+- `mcp_ontology_datasource`：不传参时只列出当前本体对象绑定涉及、且当前用户有机构权限的数据源组，
+  不加载成员；传 `datasource_id` 时才返回该组的 `execution_targets` 与 `query_context`；
 - `mcp_ontology_catalog(operation="list_object_types", datasource_id)`：列出该组内当前本体的活跃对象类型（轻量清单）；
 - `mcp_ontology_catalog(operation="describe_object_type", datasource_id, object_type)`：返回对象属性、关系、
   物理列与源表绑定；

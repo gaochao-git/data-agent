@@ -145,7 +145,7 @@ def _patch_datasource_tool(
     )
 
 
-def test_datasource_tool_returns_groups_with_members(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_datasource_tool_returns_groups_without_members(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_datasource_tool(
         monkeypatch,
         groups=[
@@ -162,11 +162,29 @@ def test_datasource_tool_returns_groups_with_members(monkeypatch: pytest.MonkeyP
     entry = payload["datasources"][0]
     assert entry["datasource_id"] == "ds_1"
     assert entry["dialect"] == "MySQL"
-    assert [item["member_datasource_id"] for item in entry["execution_targets"]] == ["m1", "m2"]
-    assert entry["query_context"] == "只看本季度"
+    assert "execution_targets" not in entry
+    assert "query_context" not in entry
+    assert "count" not in entry
+    assert "mcp_ontology_datasource(datasource_id=...)" in payload["usage"]
 
 
-def test_datasource_tool_limits_to_requested_group(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_datasource_group_list_does_not_query_members(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _unexpected_member_lookup():
+        raise AssertionError("列出数据源组时不应查询成员或业务规则")
+
+    _patch_datasource_tool(
+        monkeypatch,
+        groups=[{"group_id": "ds_1", "group_name": "组一", "source_type": "mysql"}],
+    )
+    _patch_ontology_scope(monkeypatch)
+    monkeypatch.setattr(query_access_module, "get_datasource_manager", _unexpected_member_lookup)
+
+    payload = json.loads(asyncio.run(tools_module.ontology_datasource(_scoped_ctx())))
+
+    assert payload["count"] == 1
+
+
+def test_datasource_tool_returns_members_for_requested_group(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_datasource_tool(
         monkeypatch,
         groups=[
@@ -179,6 +197,9 @@ def test_datasource_tool_limits_to_requested_group(monkeypatch: pytest.MonkeyPat
     payload = json.loads(asyncio.run(tools_module.ontology_datasource(_scoped_ctx(), "ds_2")))
 
     assert [item["datasource_id"] for item in payload["datasources"]] == ["ds_2"]
+    entry = payload["datasources"][0]
+    assert [item["member_datasource_id"] for item in entry["execution_targets"]] == ["m1", "m2"]
+    assert entry["query_context"] == "只看本季度"
 
 
 def test_datasource_tool_rejects_group_outside_scope(monkeypatch: pytest.MonkeyPatch) -> None:

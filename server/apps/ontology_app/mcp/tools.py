@@ -161,10 +161,13 @@ async def _ontology_query(
 async def ontology_datasource(ctx: Context, datasource_id: str | None = None) -> str:
     """列当前本体可用的数据源组，或指定组下的可查成员。
 
-    不传 ``datasource_id`` 时返回本体涉及、当前用户有机构权限的数据源组，每组带
-    ``execution_targets`` 与 ``query_context``；传 ``datasource_id`` 时只返回该组。
-    组与成员是同一条链路上的两次读，合并成一个工具避免模型多走一步、或选到没有
-    可查成员的组。
+    两级读取：
+    - 不传 ``datasource_id``：只返回本体涉及、当前用户有机构权限的数据源组清单，
+      不加载成员与 ``query_context``；
+    - 传 ``datasource_id``：只返回该组的 ``execution_targets``、``dialect`` 与
+      ``query_context``。
+
+    一次列出全部组和成员会放大上下文，因此把成员展开留给确定数据源组后的第二次调用。
     """
     ontology = await _ontology_scope(ctx)
     entries = await _authorized_scope_datasources(ctx, ontology)
@@ -173,18 +176,25 @@ async def ontology_datasource(ctx: Context, datasource_id: str | None = None) ->
         entries = [entry for entry in entries if entry["datasource_id"] == requested]
         if not entries:
             raise ToolError(f"数据源组不属于当前本体或当前用户不可访问: {requested}")
-    datasources: list[dict[str, Any]] = []
-    for entry in entries:
-        target_payload = (
-            await _ontology_query_payload(ctx, datasource_id=entry["datasource_id"], operation="targets")
-        )["payload"]
-        datasources.append(
+        target_payload = (await _ontology_query_payload(ctx, datasource_id=requested, operation="targets"))["payload"]
+        datasources = [
             {
-                **entry,
+                **entries[0],
                 "count": int(target_payload.get("count") or 0),
                 "execution_targets": list(target_payload.get("execution_targets") or []),
                 "query_context": str(target_payload.get("query_context") or "").strip(),
             }
+        ]
+        usage = (
+            "member_datasource_ids 只能从 datasources[].execution_targets 选择；"
+            "query_context 是数据源组的业务规则，本轮查询必须遵守。"
+        )
+    else:
+        datasources = entries
+        usage = (
+            "当前只返回数据源组清单，不加载成员；确定数据源组后再调用 "
+            "mcp_ontology_datasource(datasource_id=...) 获取 execution_targets 与 query_context。"
+            "查询时 datasource_id 必须取 datasources[].datasource_id。"
         )
     return json_text(
         {
@@ -196,10 +206,7 @@ async def ontology_datasource(ctx: Context, datasource_id: str | None = None) ->
             },
             "count": len(datasources),
             "datasources": datasources,
-            "usage": (
-                "datasource_id 取 datasources[].datasource_id；member_datasource_ids 只能从"
-                " datasources[].execution_targets 选择；query_context 是数据源组的业务规则，本轮查询必须遵守。"
-            ),
+            "usage": usage,
         }
     )
 
@@ -329,7 +336,7 @@ async def ontology_describe_object_type(ctx: Context, datasource_id: str, object
     report["datasource_id"] = context.normalized_datasource_id
     report["usage"] = (
         "查询对象时 property 必须使用 properties[].property 的 API 名；"
-        "member_datasource_ids 只能来自 mcp_ontology_datasource 的返回清单，"
+        "member_datasource_ids 只能来自 mcp_ontology_datasource(datasource_id=...) 的返回清单，"
         "physical_columns 与 column_mappings 用于 mcp_ontology_query_sql 的字段确认。"
     )
     return json_text(report)

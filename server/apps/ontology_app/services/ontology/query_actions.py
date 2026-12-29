@@ -63,13 +63,14 @@ def _help_payload() -> dict[str, Any]:
         "brief": (
             '本体只读查询：用 mcp_ontology_catalog(operation="list_object_types" / '
             '"describe_object_type" / "list_relations")（或项目根下本体文件）确认对象结构与关系，'
-            "再用 mcp_ontology_datasource 取数据源组与成员、object_dsl/object_detail 取数。"
+            "再用 mcp_ontology_datasource 先列数据源组、传 datasource_id 取成员，再通过 object_dsl/object_detail 取数。"
         ),
         "operations": operations,
         "rules": [
             "operation 与 params 一起传；params 结构见对应 operation 的 params。",
             "未知字段会被拒绝；参数不确定时先调用 operation=help。",
-            "对象查询不走语义 DSL/SQL；成员范围先用 mcp_ontology_datasource 获取，再传 member_datasource_ids。",
+            "对象查询不走语义 DSL/SQL；先 mcp_ontology_datasource 列数据源组，再传 datasource_id 获取成员，"
+            "然后传 member_datasource_ids。",
             "本工具是查询执行器；对象类型目录和关系定义用 mcp_ontology_catalog 的 "
             "list_object_types / describe_object_type / list_relations 获取，项目有本体文件时也可读取。"
             "Action 定义不在只读查询范围内。",
