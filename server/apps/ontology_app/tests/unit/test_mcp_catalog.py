@@ -8,16 +8,23 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from apps.ontology_app.mcp import tools as tools_module
 from apps.ontology_app.mcp.catalog import (
     build_object_type_detail_report,
     build_object_type_list_report,
+    build_relation_list_report,
 )
 
 _ONTOLOGY_LABELS = {
     20: {"ontology_name": "fxch_demo1217", "display_name": "非现场demo1217"},
 }
+
+
+def _scoped_ctx() -> Any:
+    request = SimpleNamespace(path_params={"ontology_name": "fxch_demo1217"})
+    return SimpleNamespace(request_context=SimpleNamespace(meta={}, request=request))
 
 
 def _binding(table: str, *, column_mappings: dict[str, str]) -> dict[str, Any]:
@@ -160,6 +167,20 @@ def test_detail_report_includes_properties_relations_and_physical_binding() -> N
     assert binding["member_datasource_ids"] == ["ORG_CODE7"]
 
 
+def test_relation_list_report_lists_current_ontology_relations() -> None:
+    report = build_relation_list_report(_bundle())
+
+    assert report["success"] is True
+    assert report["count"] == 1
+    relation = report["relations"][0]
+    assert relation["relation_type_name"] == "cities_districts"
+    assert relation["from_object_type"] == "cities"
+    assert relation["to_object_type"] == "districts"
+    assert relation["multiplicity"] == "one_to_many"
+    assert relation["from_properties"] == ["city_name"]
+    assert relation["to_properties"] == ["city_name"]
+
+
 def test_detail_report_reports_missing_and_ambiguous_object_types() -> None:
     with pytest.raises(ValueError, match="对象类型不存在"):
         build_object_type_detail_report(_bundle(), "missing")
@@ -173,16 +194,28 @@ def test_detail_report_reports_missing_and_ambiguous_object_types() -> None:
 def test_ontology_server_registers_catalog_tools() -> None:
     tools = asyncio.run(tools_module.build_server("ontology").list_tools())
     names = {tool.name for tool in tools}
-    assert "mcp_ontology_list_object_types" in names
-    assert "mcp_ontology_describe_object_type" in names
+    assert names == {
+        "mcp_ontology_catalog",
+        "mcp_ontology_datasource",
+        "mcp_ontology_query_dsl",
+        "mcp_ontology_query_sql",
+        "mcp_ontology_object_detail",
+        "mcp_ontology_help",
+    }
 
 
 def test_catalog_tools_require_access_and_return_datasource_id(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
-    async def fake_require(ctx: Any, datasource_id: str) -> Any:
+    async def fake_require(ctx: Any, datasource_id: str, **kwargs: Any) -> Any:
         calls.append(datasource_id)
         return SimpleNamespace(normalized_datasource_id=datasource_id, datasource_id=datasource_id)
+
+    async def fake_ontology(name: str) -> dict[str, Any]:
+        return {"id": 20, "ontology_name": name, "display_name": "非现场demo1217"}
+
+    async def fake_group_ids(name: str) -> list[str]:
+        return ["ds_1"]
 
     async def fake_bundle(datasource_id: str) -> dict[str, Any]:
         assert datasource_id == "ds_1"
@@ -194,8 +227,10 @@ def test_catalog_tools_require_access_and_return_datasource_id(monkeypatch: pyte
     monkeypatch.setattr(tools_module, "_require_datasource_access", fake_require)
     monkeypatch.setattr(tools_module, "load_domain_ontology_bundle_async", fake_bundle)
     monkeypatch.setattr(tools_module, "_load_ontology_labels", fake_labels)
+    monkeypatch.setattr(tools_module.ontology_service, "get_ontology_async", fake_ontology)
+    monkeypatch.setattr(tools_module.ontology_service, "list_ontology_datasource_group_ids_async", fake_group_ids)
 
-    ctx: Any = SimpleNamespace()
+    ctx: Any = _scoped_ctx()
     listed = json.loads(asyncio.run(tools_module.ontology_list_object_types(ctx, "ds_1")))
     assert calls == ["ds_1"]
     assert listed["datasource_id"] == "ds_1"
@@ -205,3 +240,74 @@ def test_catalog_tools_require_access_and_return_datasource_id(monkeypatch: pyte
     assert described["datasource_id"] == "ds_1"
     assert described["properties"][0]["source_column"] == "cityname"
     assert "mcp_ontology_query_sql" in described["usage"]
+
+
+def test_ontology_catalog_lists_relations(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_require(ctx: Any, datasource_id: str, **kwargs: Any) -> Any:
+        return SimpleNamespace(normalized_datasource_id=datasource_id, datasource_id=datasource_id)
+
+    async def fake_ontology(name: str) -> dict[str, Any]:
+        return {"id": 20, "ontology_name": name, "display_name": "非现场demo1217"}
+
+    async def fake_group_ids(name: str) -> list[str]:
+        return ["ds_1"]
+
+    async def fake_bundle(datasource_id: str) -> dict[str, Any]:
+        assert datasource_id == "ds_1"
+        return _bundle()
+
+    async def fake_labels() -> dict[int, dict[str, str]]:
+        return _ONTOLOGY_LABELS
+
+    monkeypatch.setattr(tools_module, "_require_datasource_access", fake_require)
+    monkeypatch.setattr(tools_module, "load_domain_ontology_bundle_async", fake_bundle)
+    monkeypatch.setattr(tools_module, "_load_ontology_labels", fake_labels)
+    monkeypatch.setattr(tools_module.ontology_service, "get_ontology_async", fake_ontology)
+    monkeypatch.setattr(tools_module.ontology_service, "list_ontology_datasource_group_ids_async", fake_group_ids)
+
+    report = json.loads(asyncio.run(tools_module.ontology_catalog(_scoped_ctx(), "list_relations", "ds_1")))
+    assert report["count"] == 1
+    assert report["relations"][0]["relation_type_name"] == "cities_districts"
+    assert report["relations"][0]["from_object_type"] == "cities"
+
+
+def test_catalog_tools_filter_to_current_ontology(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_require(ctx: Any, datasource_id: str, **kwargs: Any) -> Any:
+        return SimpleNamespace(normalized_datasource_id=datasource_id, datasource_id=datasource_id)
+
+    async def fake_ontology(name: str) -> dict[str, Any]:
+        return {"id": 20, "ontology_name": name, "display_name": "非现场demo1217"}
+
+    async def fake_group_ids(name: str) -> list[str]:
+        return ["ds_1"]
+
+    bundle = _bundle()
+    bundle["object_types"].append(
+        {
+            "id": 128,
+            "object_type_name": "foreign_object",
+            "display_name": "其他本体对象",
+            "description": "",
+            "status": "certified",
+            "ontology_id": 21,
+            "source_binding": _binding("foreign_objects", column_mappings={"city_name": "cityname"}),
+        }
+    )
+
+    async def fake_bundle(datasource_id: str) -> dict[str, Any]:
+        return bundle
+
+    async def fake_labels() -> dict[int, dict[str, str]]:
+        return _ONTOLOGY_LABELS
+
+    monkeypatch.setattr(tools_module, "_require_datasource_access", fake_require)
+    monkeypatch.setattr(tools_module, "load_domain_ontology_bundle_async", fake_bundle)
+    monkeypatch.setattr(tools_module, "_load_ontology_labels", fake_labels)
+    monkeypatch.setattr(tools_module.ontology_service, "get_ontology_async", fake_ontology)
+    monkeypatch.setattr(tools_module.ontology_service, "list_ontology_datasource_group_ids_async", fake_group_ids)
+
+    ctx: Any = _scoped_ctx()
+    listed = json.loads(asyncio.run(tools_module.ontology_list_object_types(ctx, "ds_1")))
+    assert {item["object_type"] for item in listed["object_types"]} == {"cities", "districts"}
+    with pytest.raises(ToolError, match="对象类型不存在"):
+        asyncio.run(tools_module.ontology_describe_object_type(ctx, "ds_1", "foreign_object"))

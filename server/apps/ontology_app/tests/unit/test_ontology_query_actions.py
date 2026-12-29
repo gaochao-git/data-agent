@@ -198,6 +198,43 @@ def test_object_detail_reads_one_object(monkeypatch):
     assert outcome.payload["user_id"] == "u_1"
 
 
+def test_object_detail_propagates_ontology_scope(monkeypatch):
+    captured: dict[str, Any] = {}
+
+    async def fake_object_type(object_type_name: str, **kwargs: Any) -> dict[str, Any]:
+        captured["lookup_kwargs"] = kwargs
+        return {
+            "id": 101,
+            "object_type_name": object_type_name,
+            "ontology_id": 7,
+            "source_binding": {"datasource_group_id": "ds_a"},
+        }
+
+    async def fake_read(object_type, object_key, *, member_datasource_ids, access):
+        captured["access"] = access
+        return {"object_key": object_key, "properties": []}
+
+    monkeypatch.setattr(query_actions.ontology_service, "get_object_type_async", fake_object_type)
+    monkeypatch.setattr(query_actions, "read_object_projection", fake_read)
+    context = QueryActionContext(
+        datasource_id="ds_a",
+        user_id="u_1",
+        operator_name="测试用户",
+        ontology_id=7,
+    )
+
+    asyncio.run(
+        query_actions.dispatch_ontology_query(
+            operation="object_detail",
+            params={"object_type": "customer", "object_key": "k1"},
+            context=context,
+        )
+    )
+
+    assert captured["lookup_kwargs"]["ontology_id"] == 7
+    assert captured["access"].ontology_id == 7
+
+
 def test_object_detail_rejects_missing_object_type(monkeypatch):
     async def fake_object_type(_object_type_name: str, **_kwargs) -> None:
         return None

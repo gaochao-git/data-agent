@@ -11,8 +11,9 @@
 
 ## 关系来源
 
-关系定义由 `mcp_ontology_describe_object_type(datasource_id=..., object_type=...)` 返回的
-`relations[]` 提供；项目提供本体文件时也可读取项目根下的 `relation_types.yaml`。
+关系定义由 `mcp_ontology_catalog(operation="list_relations", datasource_id=...)` 返回的
+`relations[]` 提供，`operation="describe_object_type"` 的返回里也带当前对象的 `relations[]`；
+项目提供本体文件时也可读取项目根下的 `relation_types.yaml`。
 
 ```text
 relation_type_name           关系名，关系聚合 metrics[].relation_type_name 引用它
@@ -29,8 +30,8 @@ multiplicity                 many_to_one / one_to_many / one_to_one
 ```
 
 运行期一跳 links 通过 `mcp_ontology_object_detail` 的 `links` 获取；关系定义以
-`mcp_ontology_describe_object_type` 的返回（或项目 `relation_types.yaml`）为准，
-不存在独立的 `relations` 工具。
+`mcp_ontology_catalog(operation="list_relations")` / `(operation="describe_object_type")` 的返回
+（或项目 `relation_types.yaml`）为准。
 
 ## 一跳关系
 

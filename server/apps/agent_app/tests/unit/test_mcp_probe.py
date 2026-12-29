@@ -155,6 +155,20 @@ def test_installer_probe_rejects_unknown_plugin_and_server(monkeypatch):
         asyncio.run(installer.probe_mcp_server_tools("p", "missing", user_id="10001"))
 
 
+def test_installer_probe_rejects_ontology_placeholder_url(monkeypatch):
+    """本体 MCP 地址含 {ontology_name} 占位：脱离本体上下文无法探测，直接给可读提示。"""
+    entry = {
+        "id": "ontology",
+        "transport": "streamable_http",
+        "url": "http://127.0.0.1:5001/ontology/{ontology_name}/mcp",
+    }
+    metadata = SimpleNamespace(manifest=SimpleNamespace(mcp_servers=(entry,)))
+    monkeypatch.setattr(installer, "load_plugins_metadata", lambda: {"p": metadata})
+
+    with pytest.raises(ValueError, match="本体上下文"):
+        asyncio.run(installer.probe_mcp_server_tools("p", "ontology", user_id="10001"))
+
+
 def test_describe_mcp_probe_error_identifies_certificate_failure():
     error = ExceptionGroup(
         "unhandled errors",

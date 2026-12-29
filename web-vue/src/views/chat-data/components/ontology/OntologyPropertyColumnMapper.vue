@@ -16,7 +16,11 @@ const props = defineProps({
   mappings: { type: Object as PropType<Record<string, string>>, required: true },
 })
 
-const emit = defineEmits<{ apply: [mappings: Record<string, string>] }>()
+interface ApplyOptions {
+  silent?: boolean
+}
+
+const emit = defineEmits<{ apply: [mappings: Record<string, string>, options?: ApplyOptions] }>()
 
 const draft = ref<Record<string, string>>({})
 
@@ -57,32 +61,60 @@ const isCompatible = (valueType: string, columnName: string) => {
   return valueType === expected || (valueType === 'enum' && expected === 'String')
 }
 
-const applyMappings = () => {
+const collectMappings = (notify: boolean): Record<string, string> | null => {
   const next: Record<string, string> = {}
   const owners = new Map<string, string>()
   for (const row of rows.value) {
     const columnName = (draft.value[row.name] || '').trim()
     if (!columnName) continue
     if (!columnNames.value.includes(columnName)) {
-      ElMessage.warning(`属性 ${row.name} 选择的物理列不存在: ${columnName}`)
-      return
+      if (notify) ElMessage.warning(`属性 ${row.name} 选择的物理列不存在: ${columnName}`)
+      return null
     }
     const owner = owners.get(columnName)
     if (owner) {
-      ElMessage.warning(`物理列 ${columnName} 已被属性 ${owner} 映射，同一列不能重复映射`)
-      return
+      if (notify) ElMessage.warning(`物理列 ${columnName} 已被属性 ${owner} 映射，同一列不能重复映射`)
+      return null
     }
     if (!isCompatible(row.valueType, columnName)) {
-      ElMessage.warning(
-        `属性 ${row.name} 类型 ${row.valueType} 与物理列 ${columnName} 类型 ${columnType(columnName)} 不兼容`,
-      )
-      return
+      if (notify) {
+        ElMessage.warning(
+          `属性 ${row.name} 类型 ${row.valueType} 与物理列 ${columnName} 类型 ${columnType(columnName)} 不兼容`,
+        )
+      }
+      return null
     }
     owners.set(columnName, row.name)
     next[row.name] = columnName
   }
+  return next
+}
+
+const mappingsEqual = (left: Record<string, string>, right: Record<string, string>): boolean => {
+  const leftEntries = Object.entries(left)
+    .filter(([, value]) => value)
+    .sort(([a], [b]) => a.localeCompare(b))
+  const rightEntries = Object.entries(right)
+    .filter(([, value]) => value)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify(leftEntries) === JSON.stringify(rightEntries)
+}
+
+const applyMappings = () => {
+  const next = collectMappings(true)
+  if (!next) return
   emit('apply', next)
 }
+
+/** 保存前把尚未点击“应用映射”的草稿合并到父表单；校验不通过时由组件负责提示。 */
+const syncMappings = (): boolean => {
+  const next = collectMappings(true)
+  if (!next) return false
+  if (!mappingsEqual(next, props.mappings)) emit('apply', next, { silent: true })
+  return true
+}
+
+defineExpose({ syncMappings })
 </script>
 
 <template>
@@ -143,7 +175,7 @@ const applyMappings = () => {
       </div>
     </div>
     <div class="border-t border-slate-100 bg-white px-3 py-1.5 text-[11px] text-slate-400">
-      应用映射时，空白的属性描述会回填源表列备注；已有描述不覆盖。留空表示暂不映射，保存对象后生效
+      选择后可直接保存，保存时会自动应用映射并回填空白属性描述；也可先点击“应用映射”检查映射。留空表示暂不映射。
     </div>
   </div>
 </template>

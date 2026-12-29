@@ -4,8 +4,7 @@
 （见 ``agent/plugins/``）。环境变量独立挂载 MCP server 暂不启用（
 独立挂载/管理页面后续提供），届时在此恢复多来源合并即可。
 
-插件可在安装时声明 ``required=true``，用于表达该 MCP 属于插件的核心能力；
-管理端安装校验会严格失败。运行期任一 MCP 的配置、准入或连接失败都只跳过该 server，
+运行期任一 MCP 的配置、准入或连接失败都只跳过该 server，
 不能中断智能体基础问答和其它工具装配。
 """
 
@@ -13,7 +12,8 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from urllib.parse import quote
 
 from apps.agent_app.agent_core.runtime_config import read_positive_int_env
 from utils.logger import get_logger
@@ -31,6 +31,7 @@ if str(os.getenv("CHAT_DATA_MCP_SERVERS") or "").strip():
     )
 
 VALID_MCP_TRANSPORTS = frozenset({"streamable_http"})
+ONTOLOGY_NAME_URL_PLACEHOLDER = "{ontology_name}"
 
 # server id 只用于日志、缓存键与 JWT audience，约束成安全的标识符片段。
 _SERVER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$")
@@ -79,7 +80,6 @@ class MCPServerConfig:
     # MCP 完整工具名（mcp_...）→ 工具策略（label/approval/timeout_ms）；未配置的工具走默认值。
     tools: dict[str, MCPToolPolicy] = field(default_factory=dict)
     enabled: bool = True
-    required: bool = False
 
     @property
     def audience(self) -> str:
@@ -212,9 +212,6 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise MCPServerConfigError(f"{source}: enabled 必须是布尔值")
-    required = raw.get("required", False)
-    if not isinstance(required, bool):
-        raise MCPServerConfigError(f"{source}: required 必须是布尔值")
     tls_verify = raw.get("tls_verify", True)
     if not isinstance(tls_verify, bool):
         raise MCPServerConfigError(f"{source}: tls_verify 必须是布尔值")
@@ -226,7 +223,6 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
         tls_verify=tls_verify,
         tools=_parse_tools(raw.get("tools"), source),
         enabled=bool(enabled),
-        required=required,
     )
 
 
@@ -248,9 +244,45 @@ def _admit_config(config: MCPServerConfig, source: str) -> bool:
     return True
 
 
+def _resolve_ontology_mcp_url(url: str, ontology_name: str | None) -> str:
+    """展开插件 URL 中的本体占位；当前没有项目本体上下文时返回空串（跳过该 server）。"""
+    if ONTOLOGY_NAME_URL_PLACEHOLDER not in url:
+        return url
+    normalized = str(ontology_name or "").strip()
+    if not normalized:
+        return ""
+    return url.replace(ONTOLOGY_NAME_URL_PLACEHOLDER, quote(normalized, safe=""))
+
+
+def _load_plugin_mcp_config(
+    entry: object,
+    index: int,
+    ontology_name: str | None,
+) -> MCPServerConfig | None:
+    """解析单条插件 MCP 声明并完成本体地址展开与准入检查。"""
+    entry_source = f"plugin mcp_servers[{index}]"
+    try:
+        config = parse_mcp_server_config(entry, source=entry_source)
+    except MCPServerConfigError as err:
+        logger.warning("忽略非法 MCP 配置: %s", err)
+        return None
+    if not config.enabled:
+        return None
+    resolved_url = _resolve_ontology_mcp_url(config.url, ontology_name)
+    if not resolved_url:
+        logger.debug("MCP server %s 地址按本体生成，但当前没有本体上下文，跳过", config.server_id)
+        return None
+    if resolved_url != config.url:
+        config = replace(config, url=resolved_url)
+    if not _admit_config(config, entry_source):
+        return None
+    return config
+
+
 def load_mcp_server_configs(
     username: str | None = None,
     plugin_names: tuple[str, ...] | None = None,
+    ontology_name: str | None = None,
 ) -> list[MCPServerConfig]:
     """读取已启用插件声明的 MCP server 配置，并逐条做准入检查。
 
@@ -274,15 +306,8 @@ def load_mcp_server_configs(
         logger.warning("读取插件 MCP 配置失败，忽略插件侧配置: %s", err)
         plugin_entries = []
     for index, entry in enumerate(plugin_entries):
-        entry_source = f"plugin mcp_servers[{index}]"
-        try:
-            config = parse_mcp_server_config(entry, source=entry_source)
-        except MCPServerConfigError as err:
-            logger.warning("忽略非法 MCP 配置: %s", err)
-            continue
-        if not config.enabled:
-            continue
-        if not _admit_config(config, entry_source):
+        config = _load_plugin_mcp_config(entry, index, ontology_name)
+        if config is None:
             continue
         if config.server_id in seen_ids:
             logger.warning("MCP server id 重复，忽略: %s", config.server_id)
@@ -300,6 +325,7 @@ __all__ = [
     "MCPToolPolicy",
     "MCPServerConfig",
     "MCPServerConfigError",
+    "ONTOLOGY_NAME_URL_PLACEHOLDER",
     "VALID_MCP_TRANSPORTS",
     "VALID_TOOL_APPROVALS",
     "default_mcp_tool_timeout_ms",

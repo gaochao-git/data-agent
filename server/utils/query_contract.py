@@ -112,6 +112,8 @@ class QueryActionContext:
     operator_name: str | None = None
     conversation_id: str | None = None
     query_text: str = ""
+    # 按本体 MCP 入口注入的可信范围；为空表示未限定本体（兼容旧调用）。
+    ontology_id: int | None = None
 
     @property
     def normalized_datasource_id(self) -> str:

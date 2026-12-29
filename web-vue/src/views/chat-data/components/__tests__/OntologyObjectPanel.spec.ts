@@ -13,10 +13,16 @@ const relationFormMocks = vi.hoisted(() => ({
   openEdit: vi.fn(),
 }))
 
+const clipboardMocks = vi.hoisted(() => ({
+  copyTextToClipboard: vi.fn().mockResolvedValue(true),
+}))
+
 vi.mock('../../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api')>()),
   ...apiMocks,
 }))
+
+vi.mock('../../utils/clipboard', () => clipboardMocks)
 
 vi.mock('element-plus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('element-plus')>()),
@@ -371,6 +377,32 @@ describe('OntologyObjectPanel 左树宽度', () => {
       { label: '描述', value: '支付业务领域', mono: false, muted: false },
       expect.objectContaining({ label: '归属说明', value: expect.any(String), mono: false, muted: true })
     ])
+    wrapper.unmount()
+  })
+
+  it('MCP Server 地址支持一键复制', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const tree = wrapper.getComponent({ name: 'ElTree' })
+    await tree.vm.$emit('node-click', {
+      row_key: 'ontology:payment',
+      kind: 'ontology',
+      ontology_id: 1,
+      ontology_name: 'payment',
+      ontology_label: '支付领域本体',
+      mcp_server_url: 'http://127.0.0.1:5001/ontology/payment/mcp',
+      is_ungrouped: false,
+      object_type_count: 2,
+      children: [],
+    })
+    await nextTick()
+    await (
+      wrapper.vm as unknown as { copyOntologyMcpServerUrl: (value: string) => Promise<void> }
+    ).copyOntologyMcpServerUrl('http://127.0.0.1:5001/ontology/payment/mcp')
+    expect(clipboardMocks.copyTextToClipboard).toHaveBeenCalledWith(
+      'http://127.0.0.1:5001/ontology/payment/mcp',
+      '已复制 MCP Server 地址'
+    )
     wrapper.unmount()
   })
 

@@ -451,7 +451,7 @@ def test_relation_metric_compiles_to_preaggregate_join_and_outer_sum(monkeypatch
     }
     config = {"dimensions": [{"name": "customer_id", "table": "customers", "column": "customer_id"}]}
 
-    async def fake_relation(_derivation, _cache=None):
+    async def fake_relation(_derivation, _cache=None, **_kwargs):
         return {"relation_type_name": "order_belongs_to_customer"}
 
     def fake_side(_derivation, _relation, _current_id):
@@ -1197,7 +1197,7 @@ def test_projection_mapping_and_guard_branches():
 def test_resolve_derived_filter_sort_builds_join(monkeypatch):
     from apps.ontology_app.services.ontology import object_projection
 
-    async def relation(_derivation):
+    async def relation(_derivation, **_kwargs):
         return {"relation_type_name": "order_belongs_to_customer"}
 
     def side(_derivation, _relation, _current_id):
@@ -1261,7 +1261,7 @@ def test_resolve_derived_filter_sort_edge_paths(monkeypatch):
         )
     ) == ([], {})
 
-    async def relation(_derivation):
+    async def relation(_derivation, **_kwargs):
         return {"relation_type_name": "customer_has_orders"}
 
     def side(_derivation, _relation, _current_id):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -11,7 +11,10 @@ from apps.ontology_app.schema import validate_ontology_query_action_payload
 from apps.ontology_app.services.datasource.manager import get_datasource_manager
 from apps.ontology_app.services.ontology import ontology_service
 from apps.ontology_app.services.ontology.query_actions import dispatch_ontology_query
-from apps.ontology_app.services.ontology.query_mode import load_domain_ontology_bundle_async
+from apps.ontology_app.services.ontology.query_mode import (
+    filter_bundle_by_ontology,
+    load_domain_ontology_bundle_async,
+)
 from apps.ontology_app.services.query.access import apply_member_scope, build_query_action_context
 from apps.ontology_app.services.query.execution import execute_readonly_sql
 from utils.execution_target import source_type_to_dialect
@@ -20,7 +23,11 @@ from utils.query_contract import QueryActionContext
 
 from .auth import build_bearer_auth
 from .caller import CallerContext, read_caller_context
-from .catalog import build_object_type_detail_report, build_object_type_list_report
+from .catalog import (
+    build_object_type_detail_report,
+    build_object_type_list_report,
+    build_relation_list_report,
+)
 from .result import json_text, query_result, tool_result
 
 logger = get_logger(__name__)
@@ -33,7 +40,12 @@ def _require_caller(ctx: Context) -> CallerContext:
     return caller
 
 
-async def _require_datasource_access(ctx: Context, datasource_id: str) -> QueryActionContext:
+async def _require_datasource_access(
+    ctx: Context,
+    datasource_id: str,
+    *,
+    ontology_id: int | None = None,
+) -> QueryActionContext:
     """数据源组由调用方显式传入，并校验当前用户确实有权访问。"""
     caller = _require_caller(ctx)
     try:
@@ -43,22 +55,78 @@ async def _require_datasource_access(ctx: Context, datasource_id: str) -> QueryA
             operator_name=caller.user_name or "",
             conversation_id=caller.conversation_id or "",
             query_text=str((ctx.request_context.meta or {}).get("query_text") or "").strip(),
+            ontology_id=ontology_id,
         )
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
 
 
+def _request_ontology_name(ctx: Context) -> str:
+    """按本体挂载点从请求路径取本体 API 名；不读取模型参数。"""
+    request_context = getattr(ctx, "request_context", None)
+    request = getattr(request_context, "request", None)
+    path_params = getattr(request, "path_params", None)
+    if not isinstance(path_params, dict):
+        scope = getattr(request, "scope", None)
+        path_params = scope.get("path_params") if isinstance(scope, dict) else None
+    if isinstance(path_params, dict):
+        return str(path_params.get("ontology_name") or "").strip()
+    return ""
+
+
+async def _ontology_scope(ctx: Context) -> dict[str, Any]:
+    """读取按本体端点注入的本体；缺少路径本体上下文时拒绝。"""
+    name = _request_ontology_name(ctx)
+    if not name:
+        raise ToolError("缺少本体上下文：请通过 /ontology/{ontology_name}/mcp 调用")
+    ontology = await ontology_service.get_ontology_async(name)
+    if ontology is None:
+        raise ToolError(f"本体不存在: {name}")
+    return ontology
+
+
+async def _ontology_group_ids(ontology: dict[str, Any]) -> set[str]:
+    """当前本体涉及的数据源组由对象类型 source binding 反推，不维护关联表。"""
+    try:
+        group_ids = await ontology_service.list_ontology_datasource_group_ids_async(
+            str(ontology.get("ontology_name") or "")
+        )
+    except LookupError as exc:
+        raise ToolError(str(exc)) from exc
+    return set(group_ids)
+
+
+def _ensure_group_in_scope(ontology: dict[str, Any], group_ids: set[str], datasource_id: str) -> None:
+    normalized = str(datasource_id or "").strip()
+    if normalized not in group_ids:
+        raise ToolError(f"数据源组不属于当前本体 {ontology.get('ontology_name', '')}: {normalized or '-'}")
+
+
+async def _datasource_context_for_scope(
+    ctx: Context,
+    datasource_id: str,
+    ontology: dict[str, Any],
+) -> QueryActionContext:
+    """构造数据源上下文；按本体入口额外校验组归属并注入本体范围。"""
+    context = await _require_datasource_access(ctx, datasource_id, ontology_id=int(ontology["id"]))
+    group_ids = await _ontology_group_ids(ontology)
+    _ensure_group_in_scope(ontology, group_ids, context.normalized_datasource_id)
+    return context
+
+
 # ---------------- 本体查询 ----------------
 
 
-async def _ontology_query(
+async def _ontology_query_payload(
     ctx: Context,
     *,
     datasource_id: str,
     operation: str,
     params: dict[str, Any] | None = None,
-) -> str:
-    context = await _require_datasource_access(ctx, datasource_id)
+) -> dict[str, Any]:
+    """执行一个本体只读 operation，返回未编码的 payload（供拼接与直接返回复用）。"""
+    ontology = await _ontology_scope(ctx)
+    context = await _datasource_context_for_scope(ctx, datasource_id, ontology)
     action_payload: dict[str, Any] = {"operation": operation, "params": params or {}}
     try:
         await apply_member_scope(context, action_payload)
@@ -75,12 +143,65 @@ async def _ontology_query(
     except Exception as exc:
         logger.exception("MCP 工具执行失败: action=ontology_query datasource_id=%s", context.datasource_id)
         raise ToolError("ontology_query 执行失败，请稍后重试") from exc
-    return tool_result({"payload": outcome.payload, "query_mode": outcome.query_mode})
+    return {"payload": outcome.payload, "query_mode": outcome.query_mode}
 
 
-async def ontology_list_targets(ctx: Context, datasource_id: str) -> str:
-    """List execution members authorized for the given datasource group."""
-    return await _ontology_query(ctx, datasource_id=datasource_id, operation="targets")
+async def _ontology_query(
+    ctx: Context,
+    *,
+    datasource_id: str,
+    operation: str,
+    params: dict[str, Any] | None = None,
+) -> str:
+    return tool_result(
+        await _ontology_query_payload(ctx, datasource_id=datasource_id, operation=operation, params=params)
+    )
+
+
+async def ontology_datasource(ctx: Context, datasource_id: str | None = None) -> str:
+    """列当前本体可用的数据源组，或指定组下的可查成员。
+
+    不传 ``datasource_id`` 时返回本体涉及、当前用户有机构权限的数据源组，每组带
+    ``execution_targets`` 与 ``query_context``；传 ``datasource_id`` 时只返回该组。
+    组与成员是同一条链路上的两次读，合并成一个工具避免模型多走一步、或选到没有
+    可查成员的组。
+    """
+    ontology = await _ontology_scope(ctx)
+    entries = await _authorized_scope_datasources(ctx, ontology)
+    requested = str(datasource_id or "").strip()
+    if requested:
+        entries = [entry for entry in entries if entry["datasource_id"] == requested]
+        if not entries:
+            raise ToolError(f"数据源组不属于当前本体或当前用户不可访问: {requested}")
+    datasources: list[dict[str, Any]] = []
+    for entry in entries:
+        target_payload = (
+            await _ontology_query_payload(ctx, datasource_id=entry["datasource_id"], operation="targets")
+        )["payload"]
+        datasources.append(
+            {
+                **entry,
+                "count": int(target_payload.get("count") or 0),
+                "execution_targets": list(target_payload.get("execution_targets") or []),
+                "query_context": str(target_payload.get("query_context") or "").strip(),
+            }
+        )
+    return json_text(
+        {
+            "success": True,
+            "ontology": {
+                "id": int(ontology.get("id") or 0),
+                "ontology_name": str(ontology.get("ontology_name") or ""),
+                "display_name": str(ontology.get("display_name") or ""),
+            },
+            "count": len(datasources),
+            "datasources": datasources,
+            "usage": (
+                "datasource_id 取 datasources[].datasource_id；member_datasource_ids 只能从"
+                " datasources[].execution_targets 选择；query_context 是数据源组的业务规则，本轮查询必须遵守。"
+            ),
+        }
+    )
 
 
 async def ontology_query_dsl(
@@ -104,7 +225,8 @@ async def ontology_query_sql(
     member_datasource_ids: list[str] | None = None,
 ) -> str:
     """Execute one read-only SQL fallback query against authorized members."""
-    context = await _require_datasource_access(ctx, datasource_id)
+    ontology = await _ontology_scope(ctx)
+    context = await _datasource_context_for_scope(ctx, datasource_id, ontology)
     action_payload: dict[str, Any] = {"sql": sql, "member_datasource_ids": member_datasource_ids}
     try:
         await apply_member_scope(context, action_payload)
@@ -168,13 +290,15 @@ async def _load_ontology_labels() -> dict[int, dict[str, str]]:
 async def _load_ontology_catalog(
     ctx: Context, datasource_id: str
 ) -> tuple[QueryActionContext, dict[str, Any], dict[int, dict[str, str]]]:
-    """校验数据源组权限并装载当前业务域的活跃本体目录。"""
-    context = await _require_datasource_access(ctx, datasource_id)
+    """校验本体/数据源组权限并装载当前本体目录。"""
+    ontology = await _ontology_scope(ctx)
+    context = await _datasource_context_for_scope(ctx, datasource_id, ontology)
     try:
         bundle = await load_domain_ontology_bundle_async(context.normalized_datasource_id)
     except Exception as exc:
         logger.exception("MCP 目录加载本体失败: datasource_id=%s", context.datasource_id)
         raise ToolError("加载本体目录失败，请稍后重试") from exc
+    bundle = filter_bundle_by_ontology(bundle, int(ontology["id"]))
     return context, bundle, await _load_ontology_labels()
 
 
@@ -188,8 +312,8 @@ async def ontology_list_object_types(ctx: Context, datasource_id: str) -> str:
     report["datasource_id"] = context.normalized_datasource_id
     report["usage"] = (
         "先按用户问题从 object_types 选择对象类型，再用 "
-        "mcp_ontology_describe_object_type 查看属性、关系和物理绑定，"
-        "最后通过 mcp_ontology_list_targets / mcp_ontology_query_dsl / "
+        'mcp_ontology_catalog(operation="describe_object_type") 查看属性、关系和物理绑定，'
+        "最后通过 mcp_ontology_datasource / mcp_ontology_query_dsl / "
         "mcp_ontology_object_detail / mcp_ontology_query_sql 取数。"
     )
     return json_text(report)
@@ -205,18 +329,64 @@ async def ontology_describe_object_type(ctx: Context, datasource_id: str, object
     report["datasource_id"] = context.normalized_datasource_id
     report["usage"] = (
         "查询对象时 property 必须使用 properties[].property 的 API 名；"
-        "member_datasource_ids 只能来自 mcp_ontology_list_targets 的返回清单，"
+        "member_datasource_ids 只能来自 mcp_ontology_datasource 的返回清单，"
         "physical_columns 与 column_mappings 用于 mcp_ontology_query_sql 的字段确认。"
     )
     return json_text(report)
 
 
+async def ontology_list_relations(ctx: Context, datasource_id: str) -> str:
+    """List all relations of the current ontology in the current datasource group."""
+    context, bundle, _labels = await _load_ontology_catalog(ctx, datasource_id)
+    try:
+        report = build_relation_list_report(bundle)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    report["datasource_id"] = context.normalized_datasource_id
+    report["usage"] = (
+        "用 relations[].relation_type_name 作为关系名；需要对象端定义时用 "
+        'mcp_ontology_catalog(operation="describe_object_type", datasource_id=..., object_type=...)。'
+    )
+    return json_text(report)
+
+
+CatalogOperation = Literal[
+    "list_object_types",
+    "describe_object_type",
+    "list_relations",
+]
+
+
+async def ontology_catalog(
+    ctx: Context,
+    operation: CatalogOperation,
+    datasource_id: str | None = None,
+    object_type: str | None = None,
+) -> str:
+    """按 operation 读取本体对象类型、对象结构与关系清单。"""
+    normalized_datasource = str(datasource_id or "").strip()
+    if operation == "list_object_types":
+        if not normalized_datasource:
+            raise ToolError("operation=list_object_types 需要 datasource_id")
+        return await ontology_list_object_types(ctx, normalized_datasource)
+    if operation == "describe_object_type":
+        if not normalized_datasource or not str(object_type or "").strip():
+            raise ToolError("operation=describe_object_type 需要 datasource_id 和 object_type")
+        return await ontology_describe_object_type(ctx, normalized_datasource, str(object_type or "").strip())
+    if operation == "list_relations":
+        if not normalized_datasource:
+            raise ToolError("operation=list_relations 需要 datasource_id")
+        return await ontology_list_relations(ctx, normalized_datasource)
+    raise ToolError(f"不支持的目录 operation: {operation}")
+
+
 # ---------------- 数据源发现 ----------------
 
 
-async def list_datasources(ctx: Context) -> str:
-    """List datasource groups the current user is authorized to query."""
+async def _authorized_scope_datasources(ctx: Context, ontology: dict[str, Any]) -> list[dict[str, Any]]:
+    """当前本体对象绑定涉及、且当前用户有机构权限的数据源组（含组元信息）。"""
     caller = _require_caller(ctx)
+    group_ids = await _ontology_group_ids(ontology)
     manager = get_datasource_manager()
     datasources = await manager.get_authorized_datasources_async(
         include_tables=False,
@@ -226,7 +396,7 @@ async def list_datasources(ctx: Context) -> str:
     entries = []
     for datasource in datasources:
         datasource_id = str(datasource.get("group_id") or datasource.get("id") or "").strip()
-        if not datasource_id:
+        if not datasource_id or datasource_id not in group_ids:
             continue
         source_type = str(datasource.get("source_type") or "").strip()
         entries.append(
@@ -237,7 +407,7 @@ async def list_datasources(ctx: Context) -> str:
                 "dialect": source_type_to_dialect(source_type),
             }
         )
-    return json_text({"success": True, "count": len(entries), "datasources": entries})
+    return entries
 
 
 # ---------------- server 装配 ----------------
@@ -250,10 +420,8 @@ def _new_server(title: str, audience: str) -> MCPServer:
 
 def _build_ontology_server() -> MCPServer:
     mcp = _new_server("ChatData Ontology Query Server", "ontology")
-    mcp.tool(name="mcp_ontology_list_datasources")(list_datasources)
-    mcp.tool(name="mcp_ontology_list_object_types")(ontology_list_object_types)
-    mcp.tool(name="mcp_ontology_describe_object_type")(ontology_describe_object_type)
-    mcp.tool(name="mcp_ontology_list_targets")(ontology_list_targets)
+    mcp.tool(name="mcp_ontology_catalog")(ontology_catalog)
+    mcp.tool(name="mcp_ontology_datasource")(ontology_datasource)
     mcp.tool(name="mcp_ontology_query_dsl")(ontology_query_dsl)
     mcp.tool(name="mcp_ontology_query_sql")(ontology_query_sql)
     mcp.tool(name="mcp_ontology_object_detail")(ontology_object_detail)
@@ -275,11 +443,12 @@ def build_server(name: str) -> MCPServer:
 
 __all__ = [
     "build_server",
-    "list_datasources",
+    "ontology_catalog",
+    "ontology_datasource",
     "ontology_describe_object_type",
     "ontology_help",
     "ontology_list_object_types",
-    "ontology_list_targets",
+    "ontology_list_relations",
     "ontology_object_detail",
     "ontology_query_dsl",
     "ontology_query_sql",

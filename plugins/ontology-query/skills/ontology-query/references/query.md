@@ -16,27 +16,32 @@
 数据库目录（默认）：
 
 ```text
-1. mcp_ontology_list_datasources                        选数据源组 datasource_id
-2. mcp_ontology_list_object_types(datasource_id=...)    定位对象类型
-3. mcp_ontology_describe_object_type(datasource_id=..., object_type=...)
+1. mcp_ontology_datasource                            列当前本体涉及、当前用户可查的数据源组与成员，选 datasource_id
+2. mcp_ontology_catalog(operation="list_object_types", datasource_id=...) 定位对象类型
+3. mcp_ontology_catalog(operation="describe_object_type", datasource_id=..., object_type=...)
    读 properties / relations / source_binding
+4. mcp_ontology_catalog(operation="list_relations", datasource_id=...) 查看当前本体全部关系
 ```
 
 项目文件（存在时）同样可用：`_catalog.yaml` → `object_types/<object_type>.yaml` →
 `tables/<physical_table>.yaml` → `relation_types.yaml`。数据库目录与项目文件使用同一份
-活跃对象口径；需要完整表字段说明时，以 `mcp_ontology_describe_object_type` 返回的
+活跃对象口径；需要完整表字段说明时，以
+`mcp_ontology_catalog(operation="describe_object_type")` 返回的
 `source_binding.physical_columns` 或项目 `tables/<physical_table>.yaml` 为准。
 
 ## 调用形状
 
 ```text
-mcp_ontology_list_datasources  （无参数）
-mcp_ontology_list_object_types    datasource_id: string
-mcp_ontology_describe_object_type datasource_id: string, object_type: string
+mcp_ontology_datasource(datasource_id?)
+    datasource_id    不传：列全部可查数据源组（含成员与 query_context）；传：只返回该组
+mcp_ontology_catalog(operation, datasource_id?, object_type?)
+    operation        list_object_types | describe_object_type | list_relations
+    datasource_id    都需要
+    object_type      仅 describe_object_type 需要
 mcp_ontology_object_detail        datasource_id: string, object_type: string, object_key: string, member_datasource_id?: string
 mcp_ontology_query_dsl            datasource_id: string, object_type: string, dsl: object, member_datasource_ids?: string[]
-mcp_ontology_list_targets         datasource_id: string
 mcp_ontology_query_sql            datasource_id: string, sql: string, member_datasource_ids?: string[]
+mcp_ontology_help                 datasource_id: string
 ```
 
 不确定字段时先调用 `mcp_ontology_help`；不认识的字段会被拒绝。
@@ -44,16 +49,18 @@ mcp_ontology_query_sql            datasource_id: string, sql: string, member_dat
 ## 标准流程
 
 ```text
-1. 确定 datasource_id（list_datasources 或项目 _catalog.yaml 的 datasource_group_id）
-2. 用 list_object_types 找对象类型；用 describe_object_type 确认 properties、relations、source_binding
-3. mcp_ontology_list_targets(datasource_id=...)
-   拿当前用户可查机构（member_datasource_id），并读取 dialect/query_context
+1. 确定 datasource_id（mcp_ontology_datasource 返回的 datasource_id 或项目 _catalog.yaml 的 datasource_group_id）
+2. catalog operation=list_object_types 找对象类型；operation=describe_object_type 确认 properties、relations、source_binding
+3. mcp_ontology_datasource(datasource_id=...)
+   复核该组可查机构（member_datasource_id），并读取 dialect/query_context
 4. mcp_ontology_object_detail(datasource_id=...)  按主键读单个对象属性与一跳 links
 5. mcp_ontology_query_dsl(datasource_id=...)      按属性过滤/排序/分页查对象集，或做分组聚合
 ```
 
-`datasource_id` 取项目 `_catalog.yaml` 的 `datasource_group_id` 或 `list_datasources` 返回的数据源组 ID；
-`member_datasource_ids` 只能来自 `list_targets` 返回清单，不传表示由服务端在授权成员内选择。
+`datasource_id` 取项目 `_catalog.yaml` 的 `datasource_group_id` 或
+`mcp_ontology_datasource` 返回的数据源组 ID；
+`member_datasource_ids` 只能来自 `mcp_ontology_datasource` 返回的 `execution_targets`，
+不传表示由服务端在授权成员内选择。
 返回的 `query_context` 是数据源组维护的业务规则，本轮查询必须遵守。
 
 ## 对象集 DSL
@@ -114,13 +121,14 @@ property 必须来自对象 properties[].property（或项目对象文件的 pro
 对象视图无法覆盖的粒度、报表指标或基础表明细，用 `mcp_ontology_query_sql`：
 
 ```text
-先用 describe_object_type 的 source_binding.physical_columns 或 tables/<physical_table>.yaml 确认字段
+先用 `mcp_ontology_catalog(operation="describe_object_type")` 的 `source_binding.physical_columns`
+或 `tables/<physical_table>.yaml` 确认字段
 只执行单条只读 SELECT；不写 DML/DDL，不拼多语句，不访问目录之外的表
 明细默认带时间范围和 LIMIT；聚合必须说明去重键
 结果截断时不能表述为全量结果
 ```
 
-`member_datasource_ids` 同样只能来自 `list_targets`；授权范围与对象查询一致。
+`member_datasource_ids` 同样只能来自 `mcp_ontology_datasource` 返回的 `execution_targets`；授权范围与对象查询一致。
 
 ## 边界
 

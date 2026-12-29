@@ -69,6 +69,15 @@ class _Dao:
     async def get_source_binding_async(self, _object_type_id: int):
         return None
 
+    async def list_datasource_group_ids_by_ontology_async(
+        self,
+        _ontology_id: int,
+        *,
+        active_only: bool = True,
+        exclude_object_type_id: int = 0,
+    ):
+        return []
+
     async def list_source_binding_conflicts_async(
         self,
         datasource_group_id: str,

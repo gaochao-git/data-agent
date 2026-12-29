@@ -9,8 +9,7 @@
 - 工具枚举结果按 TTL + 配置指纹缓存（``CHAT_DATA_MCP_TOOLS_CACHE_TTL_SECONDS``），
   装配 agent 时同步读取缓存，未命中才真正连接；manifest/工具策略一变即失效，
   不需要重启，也不依赖跨 worker 广播。
-- 任一 MCP 枚举失败都只跳过该 server；``required=true`` 仅在插件安装/管理阶段严格校验，
-  运行期不阻断智能体基础问答和其它工具装配。
+- 任一 MCP 枚举失败都只跳过该 server，运行期不阻断智能体基础问答和其它工具装配。
 - 挂到 LangChain 的工具名由 MCP server 在定义时直接给出完整名（``mcp_...``），
   manager 原样使用，不再运行时拼接 server id；完整名必须全局唯一。
 - ``ping`` 已随 2026-07-28 移除：健康检查改为 initialize/discover + 一次
@@ -380,10 +379,9 @@ class MCPToolManager:
                     server_ttls.append(ttl_ms)
             except Exception as err:
                 logger.warning(
-                    "MCP server 工具枚举失败（跳过该 server）: id=%s transport=%s required=%s err=%s",
+                    "MCP server 工具枚举失败（跳过该 server）: id=%s transport=%s err=%s",
                     config.server_id,
                     config.transport,
-                    config.required,
                     err,
                 )
         return tools, server_ttls

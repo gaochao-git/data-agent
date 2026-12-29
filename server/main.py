@@ -25,7 +25,7 @@ merge_no_proxy()
 from apps.agent_app.agent_core.context.context_budget import validate_context_budget_startup_config  # noqa: E402
 from apps.agent_app.agent_service.run.agent_run_runtime import agent_run_runtime  # noqa: E402
 from apps.agent_app.agent_service.schedule.runtime import get_agent_schedule_runtime  # noqa: E402
-from apps.ontology_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
+from apps.ontology_app.mcp.mount import is_mcp_request_path, mcp_lifespan, mount_mcp_servers  # noqa: E402
 from bootstrap import initialize_chat_data_app  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware
 from middleware.body_limit import OntologyModelingBodyLimitMiddleware
@@ -121,7 +121,7 @@ class _MCPGZipMiddleware(GZipMiddleware):
     """MCP 可能返回流式响应，跳过压缩避免 GZip 缓冲导致响应挂起。"""
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] == "http" and str(scope.get("path") or "").startswith("/mcp"):
+        if scope["type"] == "http" and is_mcp_request_path(str(scope.get("path") or "")):
             await self.app(scope, receive, send)
             return
         await super().__call__(scope, receive, send)

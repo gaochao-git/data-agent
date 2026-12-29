@@ -15,7 +15,7 @@
 | `officecli_run` | `officecli_run.py` | OfficeCLI 文档解析/编辑（argv 直 execve，非通用执行器） |
 | `present_artifacts` | `present_artifacts.py` | 展示 outputs 最终产物 |
 | `semantic_query_tool` | 业务端口（`chat_data_app/services/project_capabilities/`） | 项目已绑定数据源组时装配：`list_execution_targets` / `validate_dsl` / `execute_query` / `validate_dashboard`；未绑定或未装配实现时不出现 |
-| 本体查询 MCP | `mcp_ontology_*` | 由主进程内置 MCP（`/mcp/ontology`）提供：`mcp_ontology_list_datasources`、`mcp_ontology_list_targets`、`mcp_ontology_query_dsl`、`mcp_ontology_query_sql`、`mcp_ontology_object_detail`、`mcp_ontology_help`。工具要求插件技能 `ontology-query` |
+| 本体查询 MCP | `mcp_ontology_*` | 由主进程内置 MCP（`/ontology/{ontology_name}/mcp`）提供：`mcp_ontology_datasource`（不传参列数据源组，传 `datasource_id` 只返回该组成员）、`mcp_ontology_catalog`（`operation` 选 `list_object_types` / `describe_object_type` / `list_relations`）、`mcp_ontology_query_dsl`、`mcp_ontology_query_sql`、`mcp_ontology_object_detail`、`mcp_ontology_help`。工具要求插件技能 `ontology-query` |
 | `ask_user_question` | `ask_user_question.py` | 向用户追问 |
 | `calculator`/`current_time` | 同名模块 | 基础工具 |
 

@@ -50,7 +50,7 @@ data-agent/
 
 - 资源型插件位于 `plugins/`，通过 `plugin.json` 声明技能与 MCP server；当前内置 `ontology-query`、`fault-analysis`。
 - 项目绑定数据源组后，会提供项目专属的 `semantic_query_tool` 与 `semantic-query` 技能。
-- MCP 工具由插件声明，在会话中动态装配；主应用内置 `/mcp/ontology`，独立 MCP server 实现位于 `mcp_servers/`。
+- MCP 工具由插件声明，在会话中动态装配；主应用内置按本体挂载的本体查询 MCP `/ontology/{ontology_name}/mcp`（插件 URL 使用 `{ontology_name}` 占位），独立 MCP server 实现位于 `mcp_servers/`。
 
 
 ## 本地启动

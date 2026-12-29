@@ -143,7 +143,7 @@ index.vue
 会话技能快照；目录型项目两者都不出现。实现见 `services/project_capabilities/`，技能资产见
 `skills/semantic-query/`。
 本体查询仍由 `plugins/ontology-query` 提供：插件声明 `ontology-query` 技能和必需的本体查询 MCP，
-工具为 `list_targets`、`query_dsl`、`query_sql`、`object_detail`、`help`。
+工具为 `datasource`、`catalog`、`query_dsl`、`query_sql`、`object_detail`、`help`（完整名以 `mcp_ontology_` 开头）。
 MCP server 只做协议适配和可信上下文转发，编译与执行仍统一落在
 `services/query/actions.py`（内置工具与 MCP 直调同一套 service）。
 
@@ -154,7 +154,8 @@ MCP server 只做协议适配和可信上下文转发，编译与执行仍统一
 
 历史上承载这两类能力的插件 `semantic-query` / `dashboard-builder` 已下线，其遗留的
 `/mcp/semantic`、`/mcp/dashboard` 端点和 `mcp_semantic_*` / `mcp_dashboard_*` 工具已一并删除；
-主进程只保留 `/mcp/ontology`（`ontology-query` 插件）。
+主进程保留按本体挂载的 `/ontology/{ontology_name}/mcp`（`ontology-query` 插件 URL 使用
+`{ontology_name}` 占位）；项目级本体选择暂未接入，没有本体上下文时该 MCP server 会跳过装配。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。

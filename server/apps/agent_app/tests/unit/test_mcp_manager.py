@@ -329,7 +329,7 @@ def test_load_mcp_server_configs_plugin_only_skips_disabled_and_rejected(monkeyp
     assert [config.server_id for config in configs] == ["on"]
 
 
-def test_load_required_plugin_mcp_server_uses_manifest_url(monkeypatch):
+def test_load_plugin_mcp_server_uses_manifest_url(monkeypatch):
     from apps.agent_app.agent_admin.services import plugin_loader as plugin_loader
 
     entries = [
@@ -337,7 +337,6 @@ def test_load_required_plugin_mcp_server_uses_manifest_url(monkeypatch):
             "id": "chatdata",
             "transport": "streamable_http",
             "url": "http://127.0.0.1:3004/mcp",
-            "required": True,
             "identity": {"audience": "chatdata-query"},
             "tools": {"query_execute": {"approval": "allow"}},
         }
@@ -350,11 +349,10 @@ def test_load_required_plugin_mcp_server_uses_manifest_url(monkeypatch):
     query_config = configs[0]
     assert query_config.url == "http://127.0.0.1:3004/mcp"
     assert query_config.audience == "chatdata"
-    assert query_config.required is True
     assert query_config.resolve_tool("query_execute", 60000).approval == "allow"
 
 
-def test_load_required_plugin_mcp_server_skips_env_placeholder(monkeypatch):
+def test_load_plugin_mcp_server_skips_env_placeholder(monkeypatch):
     from apps.agent_app.agent_admin.services import plugin_loader as plugin_loader
 
     entries = [
@@ -362,7 +360,6 @@ def test_load_required_plugin_mcp_server_skips_env_placeholder(monkeypatch):
             "id": "chatdata",
             "transport": "streamable_http",
             "url": "${PLUGIN_URL}",
-            "required": True,
             "identity": {"audience": "chatdata-query"},
         }
     ]
@@ -371,7 +368,7 @@ def test_load_required_plugin_mcp_server_skips_env_placeholder(monkeypatch):
     assert load_mcp_server_configs() == []
 
 
-def test_load_required_plugin_mcp_server_skips_invalid_config(monkeypatch):
+def test_load_plugin_mcp_server_skips_invalid_config(monkeypatch):
     from apps.agent_app.agent_admin.services import plugin_loader as plugin_loader
 
     entries = [
@@ -379,7 +376,6 @@ def test_load_required_plugin_mcp_server_skips_invalid_config(monkeypatch):
             "id": "chatdata",
             "transport": "streamable_http",
             "url": "not-a-url",
-            "required": True,
             "identity": {"audience": "chatdata-query"},
         }
     ]
@@ -436,7 +432,7 @@ async def test_list_tools_async_fail_soft_on_bad_server():
 
 
 @pytest.mark.asyncio
-async def test_list_tools_async_skips_failed_required_server():
+async def test_list_tools_async_skips_failed_server():
     @asynccontextmanager
     async def factory(_config):
         raise RuntimeError("query mcp unavailable")
@@ -449,10 +445,9 @@ async def test_list_tools_async_skips_failed_required_server():
         identity_provider=_TestIdentityProvider(),
         config_loader=lambda _username: [
             MCPServerConfig(
-                server_id="required",
+                server_id="query",
                 transport="streamable_http",
                 url="https://query.example.com/mcp",
-                required=True,
             )
         ],
     )
@@ -1149,6 +1144,24 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
     assert configs[0].url == "https://docs.example.com/mcp"
     assert any("MCP server id 重复" in message for message in records)
     assert any("transport 只支持" in message for message in records)
+
+
+def test_load_mcp_server_configs_skips_ontology_placeholder_without_context(monkeypatch):
+    from apps.agent_app.agent_admin.services import plugin_loader
+
+    entries = [
+        {
+            "id": "ontology",
+            "transport": "streamable_http",
+            "url": "http://127.0.0.1:5001/ontology/{ontology_name}/mcp",
+        }
+    ]
+    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
+
+    assert load_mcp_server_configs() == []
+    configs = load_mcp_server_configs(ontology_name="sales")
+    assert [config.server_id for config in configs] == ["ontology"]
+    assert configs[0].url == "http://127.0.0.1:5001/ontology/sales/mcp"
 
 
 @pytest.mark.asyncio

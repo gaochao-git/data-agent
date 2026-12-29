@@ -7,16 +7,17 @@
 ## MCP server
 
 - server `id`：`ontology`（同时是 JWT `audience`；工具完整名以 `mcp_ontology_` 开头）；
-- 工具在 server 定义时即使用完整名：`mcp_ontology_list_datasources` /
-  `mcp_ontology_list_object_types` / `mcp_ontology_describe_object_type` /
-  `mcp_ontology_list_targets` / `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
+- 工具在 server 定义时即使用完整名：`mcp_ontology_datasource`（不传参列数据源组，传
+  `datasource_id` 只返回该组）/ `mcp_ontology_catalog`（`operation` 选 `list_object_types` /
+  `describe_object_type` / `list_relations`）/ `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
   `mcp_ontology_object_detail` / `mcp_ontology_help`；
-- `list_object_types` / `describe_object_type` 读取当前数据源组的活跃对象、属性、关系与绑定；
-  不提供 Action 工具；
+- `catalog` 的 `list_object_types` / `describe_object_type` / `list_relations` 读取当前数据源组的
+  活跃对象、属性、关系与绑定；不提供 Action 工具；
 - `query_sql` 只在对象视图无法覆盖时使用，执行单条只读 SQL，复用成员授权；
-- 端点：`plugin.json` 的 `mcp_servers[].url`，默认 `http://127.0.0.1:5001/mcp/ontology`；
-- 数据源组由调用时传入的 `datasource_id` 指定（取 `list_datasources` 返回或项目
-  `_catalog.yaml` 的 `datasource_group_id`），服务端按当前用户校验访问权限，同一实例可服务多个数据源组。
+- 端点：`plugin.json` 的 `mcp_servers[].url`，默认
+  `http://127.0.0.1:5001/ontology/{ontology_name}/mcp`；`{ontology_name}` 需由当前本体上下文提供；
+- `mcp_ontology_datasource` 只返回该本体对象类型绑定涉及、且当前用户有机构权限的数据源组，
+  每组带 `execution_targets` 与 `query_context`；查询时 `datasource_id` 必须是返回清单之一。
 
 该端点由主进程内置 MCP 提供（`server/apps/ontology_app/mcp`），JWT audience 为 `ontology`；
 工具直接调用 ChatData service，不经过独立 MCP 进程。
@@ -40,6 +41,6 @@ table 文件保存物理字段详情；`relation_types.yaml` 保存关系方向�
 ## 部署约束
 
 - 生产环境使用 HTTPS；本地回环地址允许 HTTP。
-- 插件安装时严格校验 `required=true` 的 MCP 配置；运行期 MCP 不可用只跳过本体工具，
+- 插件安装时严格校验 MCP 声明与准入（不通过直接拒绝安装）；运行期 MCP 不可用只跳过本体工具，
   不阻断智能体基础问答。
 - ChatData 每次枚举和调用前动态签发短时 JWT，插件不保存静态 token 或数据库凭据。

@@ -85,7 +85,6 @@ JWT issuer 固定为 `chatdata`。缺少公钥目录或 audience 时 server 启�
       "transport": "streamable_http",
       "url": "https://your-host/mcp",
       "tls_verify": true,
-      "required": true,
       "tools": {
         "mcp_hello_http_hello": {
           "label": "问候",

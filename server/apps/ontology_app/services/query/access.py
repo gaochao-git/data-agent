@@ -26,6 +26,7 @@ async def build_query_action_context(
     operator_name: str = "",
     conversation_id: str = "",
     query_text: str = "",
+    ontology_id: int | None = None,
 ) -> QueryActionContext:
     """校验调用者对数据源组的访问权限，返回可信的查询上下文。"""
     normalized = str(datasource_id or "").strip()
@@ -45,6 +46,7 @@ async def build_query_action_context(
         operator_name=operator_name or None,
         conversation_id=str(conversation_id or "").strip() or None,
         query_text=str(query_text or "").strip(),
+        ontology_id=ontology_id,
     )
 
 
