@@ -139,7 +139,8 @@ async def _run_object_dsl(params: Any, context: QueryActionContext) -> OntologyQ
             params.object_type,
             member_datasource_ids=params.member_datasource_ids,
             keyword=dsl.keyword,
-            sorts=[item.model_dump() for item in dsl.sort],
+            # DSL 对外统一用 field；投影层排序键是 property，边界处完成转换。
+            sorts=[{"property": item.field, "direction": item.direction} for item in dsl.sort],
             limit=dsl.limit,
             offset=dsl.offset,
             where=_dsl_where(dsl),

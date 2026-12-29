@@ -155,7 +155,7 @@ MCP server 只做协议适配和可信上下文转发，编译与执行仍统一
 历史上承载这两类能力的插件 `semantic-query` / `dashboard-builder` 已下线，其遗留的
 `/mcp/semantic`、`/mcp/dashboard` 端点和 `mcp_semantic_*` / `mcp_dashboard_*` 工具已一并删除；
 主进程保留按本体挂载的 `/ontology/{ontology_name}/mcp`（`ontology-query` 插件 URL 使用
-`{ontology_name}` 占位）；项目级本体选择暂未接入，没有本体上下文时该 MCP server 会跳过装配。
+`{ontology_name}` 占位，安装后按部署手工替换为具体本体 API 名）。
 
 语义模型治理和 YAML 检查属于项目文件管理阶段。平台导入接口继续执行必要的格式、引用和冲突
 校验，但 Agent 不再暴露 `semantic_model_check` 工具或 `check_yaml` 内部动作。

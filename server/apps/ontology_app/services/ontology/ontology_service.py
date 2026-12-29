@@ -1102,6 +1102,15 @@ class OntologyService:
         if missing:
             raise OntologyInvalidError(f"认证前数据源绑定必须覆盖全部标识属性，缺少: {', '.join(missing)}")
         group_id = _text(source_binding.get("datasource_group_id"))
+        # 发布态再校一次单数据源组：绑定保存时拦截的是新增/改绑，历史跨组数据不应被
+        # 带进 certified 物化范围（allow_legacy_unchanged=False 表示不豁免存量对象）。
+        await self._ensure_ontology_single_datasource_group_async(
+            detail.get("ontology_id") or ontology_id,
+            group_id,
+            int(detail.get("id") or 0),
+            allow_legacy_unchanged=False,
+            error_cls=OntologyInvalidError,
+        )
         physical_table = _text(source_binding.get("physical_table"))
         table = await get_group_table_async(group_id, physical_table)
         if table is None:

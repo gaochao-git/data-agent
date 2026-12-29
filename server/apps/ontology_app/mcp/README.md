@@ -16,8 +16,8 @@
 `mcp_semantic_*` / `mcp_dashboard_*` 工具均已删除。
 
 插件 `plugin.json` 的 `mcp_servers[].id` 全局唯一且等于 JWT audience；`ontology-query` 插件
-的 URL 使用 `{ontology_name}` 占位，路径参数即“当前本体”范围。项目级本体选择暂未接入，
-没有本体上下文时运行期会跳过该 MCP server。
+的 URL 使用 `{ontology_name}` 占位，路径参数即“当前本体”范围；插件安装后把占位手工替换为
+具体本体 API 名（本体详情页显示的 MCP Server 地址）即可使用。
 
 ### 本体目录工具
 

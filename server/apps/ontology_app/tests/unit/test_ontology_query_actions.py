@@ -268,6 +268,34 @@ def test_object_dsl_detail_uses_find_query_mode(monkeypatch):
     assert outcome.payload["dsl"] == {"keyword": "甲", "limit": 5, "offset": 0}
 
 
+def test_object_dsl_detail_converts_sort_field_to_projection_property(monkeypatch):
+    """DSL 对外统一 field；投影层吃 property，转换发生在 action 边界。"""
+    captured: dict[str, Any] = {}
+
+    async def fake_object_type(object_type_name: str, **_kwargs) -> dict[str, Any]:
+        return {"object_type_name": object_type_name}
+
+    async def fake_search(object_type, **kwargs):
+        captured.update(object_type=object_type, **kwargs)
+        return {"results": [], "total_count": 0}
+
+    monkeypatch.setattr(query_actions.ontology_service, "get_object_type_async", fake_object_type)
+    monkeypatch.setattr(query_actions, "search_objects_multi_projection", fake_search)
+
+    _dispatch(
+        "object_dsl",
+        {
+            "object_type": "customer",
+            "dsl": {"sort": [{"field": "amount", "direction": "desc"}, {"field": "city"}]},
+        },
+    )
+
+    assert captured["sorts"] == [
+        {"property": "amount", "direction": "desc"},
+        {"property": "city", "direction": "asc"},
+    ]
+
+
 def test_object_dsl_aggregate_uses_aggregate_query_mode(monkeypatch):
     captured: dict[str, Any] = {}
 

@@ -128,8 +128,8 @@ HTTPS 证书。仅当 MCP server 使用自签证书/内部 CA 且暂未纳入系
 }
 ```
 
-`{ontology_name}` 需要由项目或会话的本体上下文提供；当前项目级本体选择尚未接入，
-该占位未被提供时对应 MCP server 会被跳过。
+`{ontology_name}` 是占位符：插件安装后按部署手工替换为具体本体 API 名（取本体详情页显示的
+MCP Server 地址）；未替换时该地址无法连通，对应 MCP server 在枚举阶段被跳过。
 
 - ChatData 在每次 `tools/list`、`tools/call` 和健康探测前用 RS256 私钥签发短时
   JWT，`sub` 是唯一权限身份，`user_name` 只用于展示和审计，`aud` 为 server `id`。

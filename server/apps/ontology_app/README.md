@@ -50,7 +50,7 @@ ontology_app/
 管理端本体详情展示的 MCP Server 地址来自环境变量 `ONTOLOGY_MCP_SERVER_BASE_URL`（实际运行配置见
 `server/conf/.env-<env>`，示例值 `http://127.0.0.1:5001`），由后端按
 `{base}/ontology/{本体API名}/mcp` 拼接，与内置查询 MCP 路由一致。`ontology-query` 插件 URL
-使用 `{ontology_name}` 占位；项目级本体选择暂未接入，没有本体上下文时该 MCP server 会跳过装配。
+使用 `{ontology_name}` 占位；安装后按部署手工替换为具体本体 API 名（本体详情页显示的 MCP Server 地址）。
 
 ## 依赖边界
 

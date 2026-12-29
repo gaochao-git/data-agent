@@ -1808,9 +1808,10 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             </el-table-column>
             <el-table-column label="内容">
               <template #default="{ row }">
-                <div class="flex items-center gap-1">
+                <div class="flex items-start gap-1">
                   <span
                     :class="[
+                      'min-w-0 break-all',
                       row.mono ? 'font-mono' : '',
                       row.muted ? 'text-[11px] leading-relaxed text-slate-500' : 'text-xs text-slate-700'
                     ]"

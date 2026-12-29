@@ -1146,24 +1146,6 @@ def test_load_mcp_server_configs_uses_plugin_entries_only(monkeypatch):
     assert any("transport 只支持" in message for message in records)
 
 
-def test_load_mcp_server_configs_skips_ontology_placeholder_without_context(monkeypatch):
-    from apps.agent_app.agent_admin.services import plugin_loader
-
-    entries = [
-        {
-            "id": "ontology",
-            "transport": "streamable_http",
-            "url": "http://127.0.0.1:5001/ontology/{ontology_name}/mcp",
-        }
-    ]
-    monkeypatch.setattr(plugin_loader, "enabled_plugin_mcp_servers", lambda username=None: entries)
-
-    assert load_mcp_server_configs() == []
-    configs = load_mcp_server_configs(ontology_name="sales")
-    assert [config.server_id for config in configs] == ["ontology"]
-    assert configs[0].url == "http://127.0.0.1:5001/ontology/sales/mcp"
-
-
 @pytest.mark.asyncio
 async def test_list_tools_async_keeps_ask_allow_approval_policy():
     def config_loader(_username):

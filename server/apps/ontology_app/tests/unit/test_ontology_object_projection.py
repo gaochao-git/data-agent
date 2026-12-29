@@ -188,9 +188,9 @@ def test_build_object_search_query_rejects_unmapped_filter_and_sort():
         build_object_search_query(_detail(), _config(), sorts=[{"property": "missing", "direction": "asc"}])
 
 
-def test_build_object_search_query_requires_property_key_in_sort():
-    """明细 sort 只认 property；写成聚合口径的 field 时给出可读错误而不是「属性未映射: ?」。"""
-    with pytest.raises(ObjectProjectionError, match="sort 项缺少 property"):
+def test_build_object_search_query_rejects_sort_without_property():
+    """投影层排序键固定是 property；缺失时给出明确错误而不是「属性未映射: ?」。"""
+    with pytest.raises(ObjectProjectionError, match="排序项缺少属性名"):
         build_object_search_query(_detail(), _config(), sorts=[{"field": "amount", "direction": "desc"}])
 
 

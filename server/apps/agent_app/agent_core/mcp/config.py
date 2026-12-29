@@ -12,8 +12,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field, replace
-from urllib.parse import quote
+from dataclasses import dataclass, field
 
 from apps.agent_app.agent_core.runtime_config import read_positive_int_env
 from utils.logger import get_logger
@@ -31,7 +30,6 @@ if str(os.getenv("CHAT_DATA_MCP_SERVERS") or "").strip():
     )
 
 VALID_MCP_TRANSPORTS = frozenset({"streamable_http"})
-ONTOLOGY_NAME_URL_PLACEHOLDER = "{ontology_name}"
 
 # server id 只用于日志、缓存键与 JWT audience，约束成安全的标识符片段。
 _SERVER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$")
@@ -244,22 +242,8 @@ def _admit_config(config: MCPServerConfig, source: str) -> bool:
     return True
 
 
-def _resolve_ontology_mcp_url(url: str, ontology_name: str | None) -> str:
-    """展开插件 URL 中的本体占位；当前没有项目本体上下文时返回空串（跳过该 server）。"""
-    if ONTOLOGY_NAME_URL_PLACEHOLDER not in url:
-        return url
-    normalized = str(ontology_name or "").strip()
-    if not normalized:
-        return ""
-    return url.replace(ONTOLOGY_NAME_URL_PLACEHOLDER, quote(normalized, safe=""))
-
-
-def _load_plugin_mcp_config(
-    entry: object,
-    index: int,
-    ontology_name: str | None,
-) -> MCPServerConfig | None:
-    """解析单条插件 MCP 声明并完成本体地址展开与准入检查。"""
+def _load_plugin_mcp_config(entry: object, index: int) -> MCPServerConfig | None:
+    """解析单条插件 MCP 声明并完成准入检查。"""
     entry_source = f"plugin mcp_servers[{index}]"
     try:
         config = parse_mcp_server_config(entry, source=entry_source)
@@ -268,12 +252,6 @@ def _load_plugin_mcp_config(
         return None
     if not config.enabled:
         return None
-    resolved_url = _resolve_ontology_mcp_url(config.url, ontology_name)
-    if not resolved_url:
-        logger.debug("MCP server %s 地址按本体生成，但当前没有本体上下文，跳过", config.server_id)
-        return None
-    if resolved_url != config.url:
-        config = replace(config, url=resolved_url)
     if not _admit_config(config, entry_source):
         return None
     return config
@@ -282,7 +260,6 @@ def _load_plugin_mcp_config(
 def load_mcp_server_configs(
     username: str | None = None,
     plugin_names: tuple[str, ...] | None = None,
-    ontology_name: str | None = None,
 ) -> list[MCPServerConfig]:
     """读取已启用插件声明的 MCP server 配置，并逐条做准入检查。
 
@@ -306,7 +283,7 @@ def load_mcp_server_configs(
         logger.warning("读取插件 MCP 配置失败，忽略插件侧配置: %s", err)
         plugin_entries = []
     for index, entry in enumerate(plugin_entries):
-        config = _load_plugin_mcp_config(entry, index, ontology_name)
+        config = _load_plugin_mcp_config(entry, index)
         if config is None:
             continue
         if config.server_id in seen_ids:
@@ -325,7 +302,6 @@ __all__ = [
     "MCPToolPolicy",
     "MCPServerConfig",
     "MCPServerConfigError",
-    "ONTOLOGY_NAME_URL_PLACEHOLDER",
     "VALID_MCP_TRANSPORTS",
     "VALID_TOOL_APPROVALS",
     "default_mcp_tool_timeout_ms",

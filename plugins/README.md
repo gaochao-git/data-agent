@@ -45,7 +45,7 @@ JWT `iss` 固定为 `chatdata`，不需要配置。
   `mcp_ontology_catalog`（`operation` 选 `list_object_types` / `describe_object_type` /
   `list_relations`）/ `mcp_ontology_query_dsl` / `mcp_ontology_query_sql` /
   `mcp_ontology_object_detail` / `mcp_ontology_help`；
-- 端点（默认 `http://127.0.0.1:5001/ontology/{ontology_name}/mcp`，需当前本体上下文）
+- 端点（默认 `http://127.0.0.1:5001/ontology/{ontology_name}/mcp`，`{ontology_name}` 按部署手工替换为本体 API 名）
   与独立 JWT `audience`（`ontology`），
   与其它内置 MCP 端点共用主 API 端口、按路径区分；
 - 数据源组由工具参数 `datasource_id` 传入（取 `mcp_ontology_datasource` 返回或项目

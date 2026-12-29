@@ -27,7 +27,6 @@ from typing import Any
 from apps.agent_app.agent_core.contracts.skill_metadata import parse_metadata_text
 from apps.agent_app.agent_core.mcp.admission import validate_mcp_server_config, validate_mcp_server_tools
 from apps.agent_app.agent_core.mcp.config import (
-    ONTOLOGY_NAME_URL_PLACEHOLDER,
     MCPServerConfigError,
     default_mcp_tool_timeout_ms,
     parse_mcp_server_config,
@@ -229,10 +228,6 @@ async def probe_mcp_server_tools(
         config = parse_mcp_server_config(entry, source=f"plugin {plugin_name} mcp_servers[{server_id}]")
     except MCPServerConfigError as err:
         raise ValueError(str(err)) from err
-    if ONTOLOGY_NAME_URL_PLACEHOLDER in config.url:
-        raise ValueError(
-            "该 MCP Server 地址按本体动态生成，不能脱离本体上下文直接探测；请先为项目选定本体后再在会话中验证"
-        )
     config_report = validate_mcp_server_config(config)
     for issue in config_report.warnings:
         logger.warning(
