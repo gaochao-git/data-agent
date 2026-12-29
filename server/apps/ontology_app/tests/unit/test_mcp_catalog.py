@@ -170,6 +170,68 @@ def test_detail_report_reports_missing_and_ambiguous_object_types() -> None:
         build_object_type_detail_report(bundle, "cities")
 
 
+def test_detail_report_exposes_backing_object_relation() -> None:
+    bundle = _bundle()
+    bundle["object_types"].append(
+        {
+            "id": 127,
+            "object_type_name": "bridge",
+            "display_name": "桥接",
+            "description": "",
+            "status": "certified",
+            "ontology_id": 20,
+            "source_binding": _binding("bridge", column_mappings={"city_name": "cityname"}),
+        }
+    )
+    bundle["relation_types"].extend(
+        [
+            {
+                "id": 20,
+                "relation_type_name": "bridge_cities",
+                "from_object_type_id": 127,
+                "to_object_type_id": 125,
+                "from_columns": ["city_name"],
+                "to_columns": ["city_name"],
+                "multiplicity": "many_to_one",
+                "status": "certified",
+            },
+            {
+                "id": 21,
+                "relation_type_name": "bridge_districts",
+                "from_object_type_id": 127,
+                "to_object_type_id": 126,
+                "from_columns": ["city_name"],
+                "to_columns": ["city_name"],
+                "multiplicity": "many_to_one",
+                "status": "certified",
+            },
+            {
+                "id": 22,
+                "relation_type_name": "cities_districts_backed",
+                "relation_kind": "backing_object",
+                "from_object_type_id": 125,
+                "to_object_type_id": 126,
+                "backing_object_type_id": 127,
+                "left_to_backing_link_type_id": 20,
+                "backing_to_right_link_type_id": 21,
+                "from_columns": [],
+                "to_columns": [],
+                "multiplicity": "many_to_many",
+                "status": "certified",
+            },
+        ]
+    )
+    report = build_object_type_detail_report(bundle, "cities", ontology_labels=_ONTOLOGY_LABELS)
+    relation = next(item for item in report["relations"] if item["relation_type_name"] == "cities_districts_backed")
+    assert relation["relation_kind"] == "backing_object"
+    assert relation["direction"] == "outgoing"
+    assert relation["related_object_type"] == "districts"
+    assert relation["backing_object_type_id"] == 127
+    assert relation["backing_object_type"] == "bridge"
+    assert relation["left_to_backing_link_type"] == "bridge_cities"
+    assert relation["backing_to_right_link_type"] == "bridge_districts"
+
+
 def test_ontology_server_registers_catalog_tools() -> None:
     tools = asyncio.run(tools_module.build_server("ontology").list_tools())
     names = {tool.name for tool in tools}

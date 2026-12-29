@@ -511,6 +511,310 @@ def test_relation_metric_compiles_to_preaggregate_join_and_outer_sum(monkeypatch
     assert query["metric_keys"] == ["order_amount"]
 
 
+def test_backing_relation_metric_compiles_to_deduped_preaggregate_join(monkeypatch):
+    from apps.ontology_app.services.ontology import object_projection
+
+    detail = {
+        "id": 127,
+        "object_type_name": "Doctor",
+        "properties": [{"property_name": "docker_id", "is_identifier": True}],
+        "mappings": [{"semantic_config_id": "cfg", "column_mappings": {"docker_id": "docter_id"}}],
+    }
+    config = {"dimensions": [{"name": "docter_id", "table": "docter", "column": "docter_id"}]}
+    relation = {
+        "id": 144,
+        "relation_type_name": "outpatient1",
+        "relation_kind": "backing_object",
+        "from_object_type_id": 127,
+        "to_object_type_id": 126,
+        "from_object_type_name": "Doctor",
+        "to_object_type_name": "Patient",
+        "backing_object_type_id": 128,
+        "backing_object_type_name": "Visit",
+        "left_to_backing_link_type_id": 141,
+        "backing_to_right_link_type_id": 140,
+        "from_columns": [],
+        "to_columns": [],
+        "multiplicity": "many_to_many",
+    }
+    backing_context = {
+        "side": {"direction": "from", "related_object_type": "Patient"},
+        "current_property": "docker_id",
+        "backing_table": "visit",
+        "backing_current_column": "doctor_id",
+        "backing_neighbor_column": "patient_id",
+        "neighbor_table": "patient",
+        "neighbor_identifier_column": "id",
+        "neighbor_context": {
+            "table": "patient",
+            "column_mappings": {"people_id": "patient_id", "people_name": "name", "amount": "amount"},
+            "dimensions": {
+                "patient_id": {"table": "patient", "column": "id"},
+                "name": {"table": "patient", "column": "name"},
+                "amount": {"table": "patient", "column": "amount"},
+            },
+            "properties": {
+                "people_id": {"property_name": "people_id", "value_type": "Integer"},
+                "people_name": {"property_name": "people_name", "value_type": "String"},
+                "amount": {"property_name": "amount", "value_type": "Decimal"},
+            },
+        },
+    }
+
+    async def fake_relation(_derivation, _cache=None):
+        return relation
+
+    async def fake_backing_context(*_args, **_kwargs):
+        return backing_context
+
+    monkeypatch.setattr(object_projection, "_load_derived_relation", fake_relation)
+    monkeypatch.setattr(object_projection, "_backing_relation_context_async", fake_backing_context)
+
+    metric = {
+        "operation": "count_distinct",
+        "relation_type_name": "outpatient1",
+        "property": "people_id",
+        "alias": "patient_count",
+    }
+    joins, expressions = asyncio.run(
+        object_projection._resolve_relation_metric_expressions_async(
+            detail,
+            config,
+            [metric],
+            member_id="M1",
+            user_id="",
+            username="",
+            semantic_config_id="cfg",
+        )
+    )
+    assert len(joins) == 1
+    assert "SELECT DISTINCT `doctor_id` AS `join_key`, `patient_id` AS `neighbor_key` FROM `visit`" in joins[0]
+    assert "INNER JOIN `patient` AS `n` ON `n`.`id` = `j`.`neighbor_key`" in joins[0]
+    assert "COUNT(DISTINCT `n`.`id`) AS `value`" in joins[0]
+    assert "ON `rm0`.`join_key` = `docter`.`docter_id`" in joins[0]
+    assert expressions == {"__relation_metric__::patient_count": "`rm0`.`value`"}
+
+    query = build_object_aggregate_query(
+        detail,
+        config,
+        metrics=[metric],
+        semantic_config_id="cfg",
+        derived_joins=joins,
+        derived_expressions=expressions,
+    )
+    assert "SUM(COALESCE(`rm0`.`value`, 0)) AS `patient_count`" in query["sql"]
+    assert query["metric_keys"] == ["patient_count"]
+
+    count_metric = {
+        "operation": "count",
+        "relation_type_name": "outpatient1",
+        "alias": "patient_relation_count",
+    }
+    count_joins, count_expressions = asyncio.run(
+        object_projection._resolve_relation_metric_expressions_async(
+            detail,
+            config,
+            [count_metric],
+            member_id="M1",
+            user_id="",
+            username="",
+            semantic_config_id="cfg",
+        )
+    )
+    assert "COUNT(*) AS `value`" in count_joins[0]
+    assert count_expressions == {"__relation_metric__::patient_relation_count": "`rm0`.`value`"}
+
+    sum_metric = {
+        "operation": "sum",
+        "relation_type_name": "outpatient1",
+        "property": "amount",
+        "alias": "amount_sum",
+    }
+    sum_joins, _ = asyncio.run(
+        object_projection._resolve_relation_metric_expressions_async(
+            detail,
+            config,
+            [sum_metric],
+            member_id="M1",
+            user_id="",
+            username="",
+            semantic_config_id="cfg",
+        )
+    )
+    assert "SUM(CAST(`n`.`amount` AS DECIMAL(38,6))) AS `value`" in sum_joins[0]
+
+
+def test_backing_relation_side_and_link_entries(monkeypatch):
+    from apps.ontology_app.services.ontology import object_projection
+
+    relation = {
+        "id": 144,
+        "relation_type_name": "outpatient1",
+        "relation_kind": "backing_object",
+        "status": "certified",
+        "from_object_type_id": 127,
+        "to_object_type_id": 126,
+        "from_object_type_name": "Doctor",
+        "to_object_type_name": "Patient",
+        "backing_object_type_id": 128,
+        "backing_object_type_name": "Visit",
+        "left_to_backing_link_type_id": 141,
+        "backing_to_right_link_type_id": 140,
+        "from_columns": [],
+        "to_columns": [],
+        "multiplicity": "many_to_many",
+    }
+    forward = object_projection._backing_relation_side(relation, 127)
+    reverse = object_projection._backing_relation_side(relation, 126)
+    assert forward is not None and reverse is not None
+    assert forward["direction"] == "from"
+    assert forward["related_object_type"] == "Patient"
+    assert forward["current_link_type_id"] == 141
+    assert reverse["direction"] == "to"
+    assert reverse["related_object_type"] == "Doctor"
+    assert reverse["current_link_type_id"] == 140
+
+    context = {
+        "side": {"direction": "from", "related_object_type": "Patient"},
+        "current_property": "docker_id",
+        "backing_table": "visit",
+        "backing_current_column": "doctor_id",
+        "backing_neighbor_column": "patient_id",
+        "neighbor_table": "patient",
+        "neighbor_identifier_column": "id",
+        "neighbor_title_column": "name",
+        "neighbor_context": {"targets": [{"member_datasource_id": "M1"}], "group_id": "g1"},
+    }
+
+    async def fake_context(*_args, **_kwargs):
+        return context
+
+    captured: dict[str, object] = {}
+
+    async def fake_query_rows(_targets, sql, **kwargs):
+        captured["sql"] = sql
+        captured["kwargs"] = kwargs
+        return [
+            {"related_key": "P1", "related_title": "张三"},
+            {"related_key": "P2", "related_title": ""},
+        ]
+
+    monkeypatch.setattr(object_projection, "_backing_relation_context_async", fake_context)
+    monkeypatch.setattr(object_projection, "_query_rows", fake_query_rows)
+    entries, has_more = asyncio.run(
+        object_projection._relation_link_entries(relation, {"docker_id": "D1"}, current_id=127, member_id="M1")
+    )
+    assert has_more is False
+    assert entries == [
+        {
+            "relation": "outpatient1",
+            "direction": "from",
+            "related_object_type": "Patient",
+            "related_object_key": "M1:Patient:P1",
+            "related_title": "张三",
+        },
+        {
+            "relation": "outpatient1",
+            "direction": "from",
+            "related_object_type": "Patient",
+            "related_object_key": "M1:Patient:P2",
+        },
+    ]
+    sql = str(captured["sql"])
+    assert "FROM `visit` INNER JOIN `patient`" in sql
+    assert "`patient`.`id` = `visit`.`patient_id`" in sql
+    assert "`visit`.`doctor_id` = 'D1'" in sql
+    assert "LIMIT 21" in sql
+
+
+def test_backing_relation_context_resolves_support_columns(monkeypatch):
+    from apps.ontology_app.services.ontology import object_projection
+
+    relation = {
+        "id": 144,
+        "relation_type_name": "outpatient1",
+        "relation_kind": "backing_object",
+        "from_object_type_id": 127,
+        "to_object_type_id": 126,
+        "from_object_type_name": "Doctor",
+        "to_object_type_name": "Patient",
+        "backing_object_type_id": 128,
+        "backing_object_type_name": "Visit",
+        "left_to_backing_link_type_id": 141,
+        "backing_to_right_link_type_id": 140,
+        "from_columns": [],
+        "to_columns": [],
+    }
+    relations = [
+        relation,
+        {
+            "id": 141,
+            "relation_type_name": "visit_doctor",
+            "relation_kind": "foreign_key",
+            "multiplicity": "many_to_one",
+            "from_object_type_id": 128,
+            "to_object_type_id": 127,
+            "from_columns": ["docter_id"],
+            "to_columns": ["docker_id"],
+        },
+        {
+            "id": 140,
+            "relation_type_name": "visit_patient",
+            "relation_kind": "foreign_key",
+            "multiplicity": "many_to_one",
+            "from_object_type_id": 128,
+            "to_object_type_id": 126,
+            "from_columns": ["people_id"],
+            "to_columns": ["people_id"],
+        },
+    ]
+
+    async def fake_relations():
+        return relations
+
+    async def fake_context(_derivation, side, **_kwargs):
+        if side["related_object_type"] == "Visit":
+            return {
+                "table": "outpatient",
+                "filter_column": side["related_filter_property"],
+                "column_mappings": {"docter_id": "docter_id", "people_id": "people_id"},
+                "dimensions": {
+                    "docter_id": {"table": "outpatient", "column": "docter_id"},
+                    "people_id": {"table": "outpatient", "column": "people_id"},
+                },
+                "properties": {},
+            }
+        return {
+            "table": "people",
+            "filter_column": "id",
+            "column_mappings": {"people_id": "id", "people_name": "name"},
+            "dimensions": {
+                "id": {"table": "people", "column": "id"},
+                "name": {"table": "people", "column": "name"},
+            },
+            "properties": {
+                "people_id": {"property_name": "people_id", "is_identifier": True},
+                "people_name": {"property_name": "people_name", "is_title": True},
+            },
+        }
+
+    monkeypatch.setattr(object_projection.ontology_service, "list_relations_async", fake_relations)
+    monkeypatch.setattr(object_projection, "_derived_query_context", fake_context)
+    context = asyncio.run(
+        object_projection._backing_relation_context_async(
+            relation, 127, member_id="M1", user_id="u1", username="用户1", cache={}
+        )
+    )
+    assert context["current_property"] == "docker_id"
+    assert context["backing_table"] == "outpatient"
+    assert context["backing_current_column"] == "docter_id"
+    assert context["backing_neighbor_column"] == "people_id"
+    assert context["neighbor_table"] == "people"
+    assert context["neighbor_identifier_property"] == "people_id"
+    assert context["neighbor_identifier_column"] == "id"
+    assert context["neighbor_title_column"] == "name"
+
+
 def test_read_links_propagates_required_datasource_group(monkeypatch):
     from apps.ontology_app.services.ontology import object_projection
 
@@ -559,6 +863,40 @@ def test_read_links_propagates_required_datasource_group(monkeypatch):
     assert captured["access"].user_id == "u1"
     assert captured["access"].username == "用户1"
     assert captured["access"].datasource_group_id == "group-1"
+
+
+def test_read_links_includes_backing_relation(monkeypatch):
+    from apps.ontology_app.services.ontology import object_projection
+
+    relation = {
+        "relation_type_name": "outpatient1",
+        "relation_kind": "backing_object",
+        "status": "certified",
+        "from_object_type_id": 127,
+        "to_object_type_id": 126,
+        "backing_object_type_id": 128,
+        "left_to_backing_link_type_id": 141,
+        "backing_to_right_link_type_id": 140,
+        "from_columns": [],
+        "to_columns": [],
+    }
+
+    async def fake_relations():
+        return [relation]
+
+    async def fake_entries(_relation, *_args, **kwargs):
+        assert kwargs["relation_cache"]["relations"] == [relation]
+        return [{"relation": "outpatient1"}], False
+
+    monkeypatch.setattr(object_projection.ontology_service, "list_relations_async", fake_relations)
+    monkeypatch.setattr(object_projection, "_relation_link_entries", fake_entries)
+    links, meta = asyncio.run(object_projection._read_links({"id": 127}, {}, member_id="M1"))
+    assert links == {"outpatient1": [{"relation": "outpatient1"}]}
+    assert meta["relation_count"] == 1
+    assert meta["relations"]["outpatient1"] == {
+        "limit": object_projection._MAX_LINKS_PER_RELATION,
+        "has_more": False,
+    }
 
 
 def test_aggregate_object_projection_merges_relation_metric_joins(monkeypatch):

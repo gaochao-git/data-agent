@@ -21,6 +21,7 @@ metadata:
 对象属性过滤 / 排序 / 分页
 对象聚合（group_by + count/count_distinct/sum/avg/min/max）
 沿关系聚合关联对象（metrics[].relation_type_name）
+Backing object 关系的一跳 links 与关系聚合（返回的是对端对象，不是对象支撑）
 聚合后排序（TopN）与聚合后过滤（HAVING）
 对象表达式派生属性
 ```

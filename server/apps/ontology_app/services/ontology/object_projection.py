@@ -7,9 +7,9 @@
 
 对齐 Palantir Link Type 文档（object-link-types/link-types-overview、create-link-type）：
 - Link Type 双向，单条关系类型同时支持 from/to 两方向；
-- 当前只实现 foreign key → primary key 型 link（一跳，双向遍历）；
+- 支持 foreign key → primary key 型 link 与 Backing object 型 link（经对象支撑一跳连接两个端点）；
 - Link 由关系两侧属性值匹配产生，查询时投影，不落 link 表；
-- one-to-many / many-to-one 用方向表达，many-to-many / join table / backing object 暂不支持。
+- one-to-many / many-to-one 用方向表达；dataset-backed many-to-many / join table 暂不支持。
 
 MVP 约束：
 - 当前对象单映射配置、单标识属性；
@@ -39,6 +39,11 @@ from ..query.execution import execute_member_raw_async
 from . import ontology_service
 from .access_context import OntologyAccessContext
 from .derivation_expression import DerivationExpressionError, compile_derivation_expression
+from .object_backing_query import (
+    _backing_relation_side,
+    _backing_support_properties,
+    _relation_rows_by_id_async,
+)
 from .object_errors import ObjectProjectionError
 from .object_query_builder import (  # noqa: F401 - 兼容投影层内部/测试对纯函数的直接引用
     _aggregate_group_properties,
@@ -368,12 +373,51 @@ async def _relation_link_entries(
     member_id: str,
     access: OntologyAccessContext | None = None,
     warnings: list[str] | None = None,
+    relation_cache: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], bool] | None:
     """单条关系类型的一跳 link；同 member 内查询，不跨机构。"""
     relation_name = _text(relation.get("relation_type_name"))
     status = _text(relation.get("status"))
+    if not relation_name or status == "deprecated":
+        return None
+    if (_text(relation.get("relation_kind")) or "foreign_key") == "backing_object":
+        try:
+            return await _backing_relation_link_entries(
+                relation,
+                row,
+                current_id=current_id,
+                member_id=member_id,
+                access=access,
+                warnings=warnings,
+                relation_cache=relation_cache,
+            )
+        except ObjectProjectionError as err:
+            logger.warning("关系一跳查询跳过: relation=%s error=%s", relation_name, err)
+            _append_link_warning(warnings, f"{relation_name} 关系读取失败，已跳过")
+            return None
+    return await _direct_relation_link_entries(
+        relation,
+        row,
+        current_id=current_id,
+        member_id=member_id,
+        access=access,
+        warnings=warnings,
+    )
+
+
+async def _direct_relation_link_entries(
+    relation: dict[str, Any],
+    row: dict[str, Any],
+    *,
+    current_id: int,
+    member_id: str,
+    access: OntologyAccessContext | None = None,
+    warnings: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], bool] | None:
+    """Foreign key 关系的一跳 link。"""
+    relation_name = _text(relation.get("relation_type_name"))
     side = _relation_side(relation, current_id)
-    if not relation_name or not side or status == "deprecated":
+    if not side:
         return None
     current_value = row.get(side["current_property"])
     if current_value is None or _text(current_value) == "":
@@ -415,6 +459,147 @@ async def _relation_link_entries(
     return entries, bool(result.get("has_more"))
 
 
+async def _backing_relation_context_async(
+    relation: dict[str, Any],
+    current_object_type_id: int,
+    *,
+    member_id: str,
+    user_id: str,
+    username: str,
+    cache: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """解析 Backing object 路径：当前端点 → 对象支撑 → 对端对象类型。"""
+    side = _backing_relation_side(relation, current_object_type_id)
+    if side is None:
+        raise ObjectProjectionError("Backing object 关系未连接当前对象类型")
+    relation_rows = await _relation_rows_by_id_async(cache)
+    current_link = relation_rows.get(side["current_link_type_id"])
+    neighbor_link = relation_rows.get(side["neighbor_link_type_id"])
+    current_backing_property, current_property = _backing_support_properties(
+        current_link, side["backing_object_type_id"], current_object_type_id, "当前端"
+    )
+    neighbor_backing_property, neighbor_identifier_property = _backing_support_properties(
+        neighbor_link, side["backing_object_type_id"], side["related_object_type_id"], "对端"
+    )
+    backing_context = await _derived_query_context(
+        {"target_property": ""},
+        {
+            "direction": side["direction"],
+            "related_object_type": side["backing_object_type"],
+            "current_property": current_property,
+            "related_filter_property": current_backing_property,
+        },
+        member_id=member_id,
+        user_id=user_id,
+        username=username,
+        cache=cache,
+    )
+    neighbor_context = await _derived_query_context(
+        {"target_property": ""},
+        {
+            "direction": side["direction"],
+            "related_object_type": side["related_object_type"],
+            "current_property": neighbor_backing_property,
+            "related_filter_property": neighbor_identifier_property,
+        },
+        member_id=member_id,
+        user_id=user_id,
+        username=username,
+        cache=cache,
+    )
+    backing_table, backing_neighbor_column = _derived_physical_column(
+        neighbor_backing_property, backing_context["column_mappings"], backing_context["dimensions"]
+    )
+    if backing_table != backing_context["table"]:
+        raise ObjectProjectionError("Backing object 关系的两条前置关系不在对象支撑同一张表，MVP 暂不支持")
+    neighbor_properties = list((neighbor_context.get("properties") or {}).values())
+    title_property = _title_property_name(neighbor_properties, neighbor_identifier_property)
+    if _text((neighbor_context["properties"].get(title_property) or {}).get("derivation")):
+        title_property = neighbor_identifier_property
+    title_table, title_column = _derived_physical_column(
+        title_property, neighbor_context["column_mappings"], neighbor_context["dimensions"]
+    )
+    if title_table != neighbor_context["table"]:
+        raise ObjectProjectionError("Backing object 关系的对端标题属性不在对端主表，MVP 暂不支持")
+    return {
+        "side": side,
+        "current_property": current_property,
+        "backing_table": backing_context["table"],
+        "backing_current_column": backing_context["filter_column"],
+        "backing_neighbor_column": backing_neighbor_column,
+        "neighbor_table": neighbor_context["table"],
+        "neighbor_identifier_property": neighbor_identifier_property,
+        "neighbor_identifier_column": neighbor_context["filter_column"],
+        "neighbor_title_column": title_column,
+        "neighbor_context": neighbor_context,
+    }
+
+
+async def _backing_relation_link_entries(
+    relation: dict[str, Any],
+    row: dict[str, Any],
+    *,
+    current_id: int,
+    member_id: str,
+    access: OntologyAccessContext | None = None,
+    warnings: list[str] | None = None,
+    relation_cache: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], bool] | None:
+    """Backing object 一跳 links：从当前端点经对象支撑取对端对象引用。"""
+    user_id, username, _ = _access_values(access)
+    context = await _backing_relation_context_async(
+        relation,
+        current_id,
+        member_id=member_id,
+        user_id=user_id,
+        username=username,
+        cache=relation_cache,
+    )
+    current_value = row.get(context["current_property"])
+    if current_value is None or _text(current_value) == "":
+        return [], False
+    neighbor_context = context["neighbor_context"]
+    neighbor_table = _quote_identifier(context["neighbor_table"])
+    neighbour_id_column = _quote_identifier(context["neighbor_identifier_column"])
+    neighbor_title_column = _quote_identifier(context["neighbor_title_column"])
+    backing_table = _quote_identifier(context["backing_table"])
+    sql = (
+        f"SELECT DISTINCT {neighbor_table}.{neighbour_id_column} AS `related_key`, "
+        f"{neighbor_table}.{neighbor_title_column} AS `related_title` "
+        f"FROM {backing_table} INNER JOIN {neighbor_table} "
+        f"ON {neighbor_table}.{neighbour_id_column} = {backing_table}."
+        f"{_quote_identifier(context['backing_neighbor_column'])} "
+        f"WHERE {backing_table}.{_quote_identifier(context['backing_current_column'])} = "
+        f"'{escape_string(str(current_value))}' "
+        f"ORDER BY {neighbor_table}.{neighbour_id_column} ASC LIMIT {_MAX_LINKS_PER_RELATION + 1}"
+    )
+    rows = await _query_rows(
+        neighbor_context["targets"],
+        sql,
+        group_id=neighbor_context["group_id"],
+        user_id=user_id,
+        username=username,
+        limit=_MAX_LINKS_PER_RELATION + 1,
+    )
+    has_more = len(rows) > _MAX_LINKS_PER_RELATION
+    entries: list[dict[str, Any]] = []
+    for item in rows[:_MAX_LINKS_PER_RELATION]:
+        local_key = _text(item.get("related_key"))
+        if not local_key:
+            continue
+        entry = {
+            "relation": _text(relation.get("relation_type_name")),
+            "direction": context["side"]["direction"],
+            "related_object_type": context["side"]["related_object_type"],
+            "related_object_key": _qualified_object_key(member_id, context["side"]["related_object_type"], local_key),
+        }
+        title = _text(item.get("related_title"))
+        if title:
+            entry["related_title"] = title
+        entries.append(entry)
+    return entries, has_more
+
+
 async def _read_links(
     detail: dict[str, Any],
     row: dict[str, Any],
@@ -431,7 +616,9 @@ async def _read_links(
         for relation in relations
         if _text(relation.get("relation_type_name"))
         and _text(relation.get("status")) != "deprecated"
-        and _relation_side(relation, current_id) is not None
+        and (
+            _relation_side(relation, current_id) is not None or _backing_relation_side(relation, current_id) is not None
+        )
     ]
     candidates = participating[:_MAX_RELATIONS]
     if len(participating) > len(candidates):
@@ -440,6 +627,7 @@ async def _read_links(
             f"对象关系共 {len(participating)} 条，超过上限 {_MAX_RELATIONS}，仅展开前 {_MAX_RELATIONS} 条",
         )
     # 各关系一跳查询相互独立；并发执行避免每点一行都串行等 N 次数据源。
+    relation_cache = {"relations": relations}
     results = await asyncio.gather(
         *[
             _relation_link_entries(
@@ -449,6 +637,7 @@ async def _read_links(
                 member_id=member_id,
                 access=access,
                 warnings=warnings,
+                relation_cache=relation_cache,
             )
             for relation in candidates
         ],
@@ -1076,6 +1265,73 @@ def _relation_metric_property(metric: dict[str, Any], context: dict[str, Any]) -
     }
 
 
+async def _resolve_backing_relation_metric_async(
+    relation: dict[str, Any],
+    metric: dict[str, Any],
+    *,
+    index: int,
+    main_table: str,
+    main_column_mappings: dict[str, Any],
+    main_dimensions: dict[str, dict[str, str]],
+    current_id: int,
+    member_id: str,
+    user_id: str,
+    username: str,
+    relation_cache: dict[str, Any] | None = None,
+) -> tuple[str, str]:
+    """将 Backing object 关系指标编译为按当前端点预聚合的 LEFT JOIN。"""
+    derivation = _relation_metric_derivation(metric)
+    context = await _backing_relation_context_async(
+        relation,
+        current_id,
+        member_id=member_id,
+        user_id=user_id,
+        username=username,
+        cache=relation_cache,
+    )
+    neighbor_context = context["neighbor_context"]
+    prop = _relation_metric_property(metric, neighbor_context)
+    current_table, current_column = _derived_physical_column(
+        context["current_property"], main_column_mappings, main_dimensions
+    )
+    if current_table != main_table:
+        raise ObjectProjectionError("Backing object 关系当前端关联列与对象主表不一致，MVP 暂不支持")
+    operation = _text(metric.get("operation")).lower()
+    target_column = _derived_target_column(
+        derivation,
+        neighbor_context["column_mappings"],
+        neighbor_context["dimensions"],
+        context["neighbor_table"],
+    )
+    if operation == "count":
+        aggregate = "COUNT(*)"
+    else:
+        qualified_target = f"`n`.{_quote_identifier(target_column)}"
+        if operation == "count_distinct":
+            aggregate = f"COUNT(DISTINCT {qualified_target})"
+        elif _text(prop.get("value_type")) in {"Integer", "Decimal"} and operation in {"sum", "min", "max"}:
+            aggregate = f"{_DERIVED_AGGREGATE_SQL[operation]}(CAST({qualified_target} AS DECIMAL(38,6)))"
+        else:
+            aggregate = f"{_DERIVED_AGGREGATE_SQL[operation]}({qualified_target})"
+    backing_current_column = _quote_identifier(context["backing_current_column"])
+    backing_neighbor_column = _quote_identifier(context["backing_neighbor_column"])
+    pairs_sql = (
+        f"SELECT DISTINCT {backing_current_column} AS `join_key`, {backing_neighbor_column} AS `neighbor_key` "
+        f"FROM {_quote_identifier(context['backing_table'])} "
+        f"WHERE {backing_current_column} IS NOT NULL AND {backing_neighbor_column} IS NOT NULL"
+    )
+    neighbor_table = _quote_identifier(context["neighbor_table"])
+    neighbor_id_column = _quote_identifier(context["neighbor_identifier_column"])
+    alias = f"rm{index}"
+    join_sql = (
+        f" LEFT JOIN (SELECT `j`.`join_key`, {aggregate} AS `value` "
+        f"FROM ({pairs_sql}) AS `j` INNER JOIN {neighbor_table} AS `n` "
+        f"ON `n`.{neighbor_id_column} = `j`.`neighbor_key` GROUP BY `j`.`join_key`) AS `{alias}` "
+        f"ON `{alias}`.`join_key` = {_quote_identifier(main_table)}.{_quote_identifier(current_column)}"
+    )
+    return join_sql, f"`{alias}`.`value`"
+
+
 async def _resolve_relation_metric_expressions_async(
     detail: dict[str, Any],
     config: dict[str, Any],
@@ -1105,6 +1361,23 @@ async def _resolve_relation_metric_expressions_async(
         alias = aggregate_metric_key(metric)
         derivation = _relation_metric_derivation(metric)
         relation = await _load_derived_relation(derivation, relation_cache)
+        if (_text(relation.get("relation_kind")) or "foreign_key") == "backing_object":
+            join, source = await _resolve_backing_relation_metric_async(
+                relation,
+                metric,
+                index=index,
+                main_table=main_table,
+                main_column_mappings=column_mappings,
+                main_dimensions=dimensions,
+                current_id=current_id,
+                member_id=member_id,
+                user_id=user_id,
+                username=username,
+                relation_cache=relation_cache,
+            )
+            joins.append(join)
+            expressions[relation_metric_source_key(alias)] = source
+            continue
         side = _derived_relation_side(derivation, relation, current_id)
         context = await _derived_query_context(
             derivation,

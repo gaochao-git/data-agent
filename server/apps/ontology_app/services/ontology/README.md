@@ -153,7 +153,7 @@ Agent -> plugins/ontology-query 技能
 }
 ```
 
-- 对象类型须为关系的 **to 侧**（被外键引用侧），沿关系聚合 from 侧关联对象；
+- Foreign key 关系聚合要求对象类型为关系 **to 侧**（被外键引用侧），沿关系聚合 from 侧关联对象；Backing object 关系可从任意端点聚合经对象支撑关联的对端对象；
 - 关系 `count` 不带 `property`；`count_distinct` / `sum` / `min` / `max` 必须带对端 `property`；
 - 关系 `avg` 暂不支持，需要统一口径时改用 Metric；
 - 复用预聚合 LEFT JOIN，不另开第二条取数链路；结果字段默认 `{operation}_{relation_type_name}`，可用 `alias` 覆盖；
@@ -199,6 +199,7 @@ Agent -> plugins/ontology-query 技能
 
 - `object_query_builder.py`：对象投影的纯 SQL 构造层（映射/过滤/排序/分页/聚合/关联键查询），不触库、不组装对象；
 - `object_projection.py`：投影服务层，负责数据源上下文、执行、关系/派生值组装与对外 API；
+- `object_backing_query.py`：Backing object 关系查询的纯元数据解析，把关系拆成当前端点、对象支撑与对端端点的三段映射；
 - `object_errors.py`：投影错误类型，供构造层与服务层共用；
 - `query_mode.QueryModeDecision.degraded_reason`：探测异常时保留真实原因（`is_degraded`），禁止只返回 `probe_failed` 后静默降级。
 - `object_projection` 的 `semantic_config_id` 仅为旧客户端兼容参数，物理表/View source binding 是唯一取数路径；
@@ -210,9 +211,10 @@ Agent -> plugins/ontology-query 技能
 
 - 接口：`GET /admin/meta/ontology/object-types/{object_type_name}/objects/read?object_key=...`；
 - 数据来源：对象类型 source binding 的物理表/View 与属性列映射（`member_datasource_ids` 定位 member）；
-- 约束：单对象类型、单 source binding、单标识属性，属性必须同表；对象一跳 links（外键型，单关系最多 20 条）；
+- 约束：单对象类型、单 source binding、单标识属性，属性必须同表；对象一跳 links（外键型或 Backing object 型，单关系最多 20 条）；
 - 返回复合 `object_key = member_datasource_id:object_type:local_key`；
-- Link 对齐 Palantir：关系类型双向，当前对象既可作 from 也可作 to；关系类型的建模 CRUD 已包含 Backing object，但对象投影的一跳 links 与关系聚合仍只支持 foreign key → primary key 型，many-to-many/join table/backing object 的查询展开暂不支持；
+- Link 对齐 Palantir：关系类型双向，当前对象既可作 from 也可作 to；对象投影的一跳 links 与关系聚合支持 foreign key → primary key 型及 Backing object 型（当前端点 → 对象支撑 → 对端对象），dataset-backed many-to-many / join table 暂不支持；
+- Backing object 关系查询只返回对端对象（links 引用或关系聚合指标）；对象支撑的属性仍属于对象支撑对象类型，不合并进端点 link；关系聚合面向关联对象集合按对端对象去重后计算，`count_distinct` 统计对端属性去重值；
 - 安全：表/列只来自 source binding，值参数化转义，必须复用数据源组成员授权；对象 DSL 路径不执行任意 SQL（只读原生 SQL 走 `object_sql` 的统一守卫通道）；
 - 不落对象存储、不做写入；后续多列关联、对象存储/图数据库只替换 `object_projection.py` 的实现。对象类型主键唯一，只允许一个标识属性，不支持联合主键。
 

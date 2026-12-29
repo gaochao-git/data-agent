@@ -103,6 +103,23 @@ order_by/having 只能引用 metrics 的字段名（含 alias）
 property 必须来自对象 properties[].property（或项目对象文件的 properties[].property_name），不要写物理列名
 ```
 
+关系聚合的 `relation_type_name` 同时支持 Foreign key 与 Backing object 关系；Backing object
+关系可以从任一端点对象类型发起，在 `dsl.aggregate.metrics` 中写：
+
+```json
+{
+  "operation": "count_distinct",
+  "relation_type_name": "<Backing object 关系名>",
+  "property": "<对端对象标志/身份属性API名>",
+  "alias": "distinct_related_count"
+}
+```
+
+Backing object 关系的一次关系聚合就是经过对象支撑的一跳，不要拆成多轮 object_detail；
+`count_distinct` 的去重键是写明的对端对象属性。`property` 必须是 `related_object_type`
+的属性 API 名，不能写对象支撑的内部外键属性名。关系只返回端点对象及其聚合结果；
+对象支撑自身的属性需另行查询 `backing_object_type` 对象类型。
+
 ## 对象详情
 
 `object_detail` 的 `object_key` 取对象类型 `identifier_properties` 的值。返回对象属性与一跳 `links`；
