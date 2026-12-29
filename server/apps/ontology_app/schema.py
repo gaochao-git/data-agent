@@ -173,6 +173,7 @@ class OntologyObjectSort(BaseModel):
 class OntologyObjectSearchRequest(BaseModel):
     """通用对象实例查询：关键词 + 属性过滤 + 排序 + 分页。"""
 
+    ontology_id: int | None = Field(default=None, description="本体主键；跨本体对象类型同名时用于限定查询范围")
     keyword: str = Field(default="", max_length=200, description="标题键/主键模糊搜索")
     member_datasource_ids: list[str] = Field(default_factory=list, max_length=20, description="执行对象/机构范围")
     filters: list[OntologyObjectFilter] = Field(

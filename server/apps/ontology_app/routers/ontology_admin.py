@@ -174,6 +174,7 @@ async def list_ontology_objects(
     limit: int = 20,
     offset: int = 0,
     semantic_config_id: str | None = None,
+    ontology_id: int | None = None,
     member_datasource_ids: Annotated[list[str] | None, Query()] = None,
 ) -> JSONResponse:
     """对象实例分页列表（按标题键/主键搜索；只读投影）。"""
@@ -189,6 +190,7 @@ async def list_ontology_objects(
             access=OntologyAccessContext(
                 user_id=str(current_user.user_id or ""),
                 username=str(current_user.username or ""),
+                ontology_id=ontology_id,
             ),
         )
         return business_response(data=data, msg="获取成功")
@@ -231,6 +233,7 @@ async def search_ontology_objects(
             "access": OntologyAccessContext(
                 user_id=str(current_user.user_id or ""),
                 username=str(current_user.username or ""),
+                ontology_id=payload.ontology_id,
             ),
         }
         if len(selected_members) > 1:
@@ -265,6 +268,7 @@ async def read_ontology_object(
     object_key: str,
     request: Request,
     semantic_config_id: str | None = None,
+    ontology_id: int | None = None,
     member_datasource_ids: Annotated[list[str] | None, Query()] = None,
     member_datasource_id: Annotated[str | None, Query()] = None,
 ) -> JSONResponse:
@@ -280,6 +284,7 @@ async def read_ontology_object(
             access=OntologyAccessContext(
                 user_id=str(current_user.user_id or ""),
                 username=str(current_user.username or ""),
+                ontology_id=ontology_id,
             ),
         )
         return business_response(data=data, msg="获取成功")

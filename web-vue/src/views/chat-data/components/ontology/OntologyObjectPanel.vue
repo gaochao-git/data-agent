@@ -509,7 +509,9 @@ const loadObjectPreview = async () => {
     const res = await readAdminOntologyObject(
       objectPreviewType.value,
       objectPreviewKey.value.trim(),
-      previewMemberIds.value.slice(0, 1)
+      previewMemberIds.value.slice(0, 1),
+      undefined,
+      selectedObject.value?.node.ontology_id
     )
     if (res.status === 'success') {
       objectPreviewData.value = res.data
@@ -537,7 +539,13 @@ const openLinkedObjectPreview = async (rawKey: unknown) => {
   linkedPreviewData.value = null
   linkedPreviewKey.value = keyText
   try {
-    const res = await readAdminOntologyObject(objectType, objectKey, memberIds)
+    const res = await readAdminOntologyObject(
+      objectType,
+      objectKey,
+      memberIds,
+      undefined,
+      selectedObject.value?.node.ontology_id
+    )
     if (res.status === 'success') linkedPreviewData.value = res.data
     else linkedPreviewError.value = res.msg || '读取关联对象失败'
   } catch (err) {

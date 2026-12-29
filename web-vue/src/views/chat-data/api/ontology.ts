@@ -191,7 +191,7 @@ export function getAdminOntologyObjectTypes(params?: {
 /** 后台：对象实例分页列表（标题键/主键搜索） */
 export function listAdminOntologyObjects(
   objectType: string,
-  params: { keyword?: string; limit?: number; offset?: number } = {}
+  params: { keyword?: string; limit?: number; offset?: number; ontology_id?: number } = {}
 ): Promise<ApiResponse<OntologyObjectListResult>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectType)}/objects`,
@@ -212,6 +212,7 @@ export function searchAdminOntologyObjects(
     member_datasource_ids?: string[]
     semantic_config_id?: string
     include_derived_properties?: string[]
+    ontology_id?: number
   } = {}
 ): Promise<ApiResponse<OntologyObjectSearchResult>> {
   return request({
@@ -226,7 +227,8 @@ export function readAdminOntologyObject(
   objectTypeName: string,
   objectKey: string,
   memberDatasourceIds: string[] = [],
-  semanticConfigId?: string
+  semanticConfigId?: string,
+  ontologyId?: number | null
 ): Promise<ApiResponse<OntologyObjectInstance>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/objects/read`,
@@ -234,7 +236,8 @@ export function readAdminOntologyObject(
     params: {
       object_key: objectKey,
       ...(memberDatasourceIds[0] ? { member_datasource_id: memberDatasourceIds[0] } : {}),
-      ...(semanticConfigId ? { semantic_config_id: semanticConfigId } : {})
+      ...(semanticConfigId ? { semantic_config_id: semanticConfigId } : {}),
+      ...(ontologyId != null ? { ontology_id: ontologyId } : {})
     }
   })
 }

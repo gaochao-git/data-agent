@@ -76,11 +76,16 @@ const confirmStatus = async () => {
   }
   saving.value = true
   try {
-    const res = await changeAdminOntologyObjectTypeStatus(props.object!.object_type_name, {
-      status: target,
-      successor_object_type_name: isDeprecating.value && successorName.value ? successorName.value : undefined,
-      confirm_destructive: isCertifiedDowngrade ? true : undefined
-    })
+    // 同名对象可跨本体存在：状态写操作必须带当前对象的本体 id，不能只按对象名定位
+    const res = await changeAdminOntologyObjectTypeStatus(
+      props.object!.object_type_name,
+      {
+        status: target,
+        successor_object_type_name: isDeprecating.value && successorName.value ? successorName.value : undefined,
+        confirm_destructive: isCertifiedDowngrade ? true : undefined
+      },
+      props.object!.ontology_id
+    )
     if (res.status === 'success') {
       ElMessage.success(`状态已更新为 ${ONTOLOGY_STATUS_META[target].label}`)
       visible.value = false

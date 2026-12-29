@@ -200,6 +200,7 @@ def missing_header():
 def test_list_ontology_objects_contract(client, auth_headers, monkeypatch):
     async def fake_list(object_type_name, *, keyword="", limit=20, offset=0, **kwargs):
         assert keyword == "A00"
+        assert kwargs["access"].ontology_id == 7
         return {
             "objects": [
                 {"object_type": object_type_name, "object_key": "Order:A001", "properties": {"order_id": "A001"}}
@@ -214,7 +215,7 @@ def test_list_ontology_objects_contract(client, auth_headers, monkeypatch):
     monkeypatch.setattr(ontology_admin_routes, "list_object_projection", fake_list)
     response = client.get(
         "/api/chatdata/admin/meta/ontology/object-types/Order/objects",
-        params={"keyword": "A00", "limit": 20, "offset": 0},
+        params={"keyword": "A00", "limit": 20, "offset": 0, "ontology_id": 7},
         headers=auth_headers,
     )
     assert response.status_code == 200
@@ -226,6 +227,7 @@ def test_list_ontology_objects_contract(client, auth_headers, monkeypatch):
 def test_search_ontology_objects_contract(client, auth_headers, monkeypatch):
     async def fake_search(object_type_name, **kwargs):
         assert kwargs["filters"][0]["property"] == "amount"
+        assert kwargs["access"].ontology_id == 8
         return {
             "objects": [{"object_type": object_type_name, "object_key": "Order:A001", "properties": {"amount": 10}}],
             "has_more": False,
@@ -245,6 +247,7 @@ def test_search_ontology_objects_contract(client, auth_headers, monkeypatch):
             "sort": [{"property": "amount", "direction": "desc"}],
             "limit": 20,
             "offset": 0,
+            "ontology_id": 8,
         },
         headers=auth_headers,
     )
@@ -257,6 +260,7 @@ def test_search_ontology_objects_contract(client, auth_headers, monkeypatch):
 
 def test_read_ontology_object_contract(client, auth_headers, monkeypatch):
     async def fake_read(object_type_name, object_key, **kwargs):
+        assert kwargs["access"].ontology_id == 9
         return {
             "object_type": object_type_name,
             "object_key": f"{object_type_name}:{object_key}",
@@ -267,7 +271,7 @@ def test_read_ontology_object_contract(client, auth_headers, monkeypatch):
     monkeypatch.setattr(ontology_admin_routes, "read_object_projection", fake_read)
     response = client.get(
         "/api/chatdata/admin/meta/ontology/object-types/Order/objects/read",
-        params={"object_key": "A001"},
+        params={"object_key": "A001", "ontology_id": 9},
         headers=auth_headers,
     )
     assert response.status_code == 200

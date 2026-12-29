@@ -1963,6 +1963,18 @@
             "title": "Offset",
             "type": "integer"
           },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体对象类型同名时用于限定查询范围",
+            "title": "Ontology Id"
+          },
           "semantic_config_id": {
             "anyOf": [
               {
@@ -8353,6 +8365,22 @@
           },
           {
             "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "member_datasource_ids",
             "required": false,
             "schema": {
@@ -8441,6 +8469,22 @@
                 }
               ],
               "title": "Semantic Config Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
             }
           },
           {
