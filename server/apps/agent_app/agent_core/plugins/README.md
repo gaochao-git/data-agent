@@ -102,7 +102,8 @@ fail-closed 处理（快照清空、当轮全部按禁用，不兜底旧值）�
 - `POST /api/chatdata/admin/plugins/install`：上传 zip 安装（≤50MB，manifest 校验、
   zip-slip/符号链接/解压总量防护，同名拒绝；隐藏唯一临时目录 + rename 原子落盘，
   多节点并发安装同名插件互不覆盖；MCP server id（同时作为 JWT `audience`）与技能名
-  必须全局唯一，与内置技能或已安装插件冲突时拒绝安装）；
+  必须全局唯一，与内置技能或已安装插件冲突时拒绝安装；macOS 打包附带的
+  `.DS_Store`、`__MACOSX/`、AppleDouble `._*` 元数据会被忽略，不参与根目录判断也不落盘）；
 - `PUT  /api/chatdata/admin/plugins/{plugin_id}/enabled`：启用/禁用（写 DB
   `enabled_flag`，立即影响新会话快照与新装配）；
 - `PUT  /api/chatdata/admin/plugins/{plugin_id}/permissions`：设置 `all` 或 `selected`
