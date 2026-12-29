@@ -67,3 +67,16 @@ def test_hive_connect_params_skip_empty_auth():
         "username": "u",
         "password": "p",
     }
+
+
+def test_password_config_error_identifies_variable(monkeypatch):
+    monkeypatch.setenv("CHAT_DATA_MYSQL_USER", "mysql_user")
+    monkeypatch.setenv("CHAT_DATA_MYSQL_PASSWORD", "plain-text-password")
+
+    def _invalid_decrypt(_value):
+        raise ValueError("密码格式错误，应为 base64(iv):base64(ciphertext)")
+
+    monkeypatch.setattr(credentials, "decrypt_password", _invalid_decrypt)
+
+    with pytest.raises(ValueError, match="CHAT_DATA_MYSQL_PASSWORD 配置错误: 密码格式错误"):
+        credentials.resolve_mysql_credentials({})

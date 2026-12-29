@@ -30,7 +30,10 @@ def _get_env_password(name: str) -> str | None:
     value = _get_env_value(name)
     if not value:
         return None
-    return decrypt_password(value)
+    try:
+        return decrypt_password(value)
+    except ValueError as exc:
+        raise ValueError(f"{name} 配置错误: {exc}") from exc
 
 
 def get_http_auth_token() -> str:

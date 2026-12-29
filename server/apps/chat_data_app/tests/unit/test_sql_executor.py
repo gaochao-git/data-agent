@@ -480,6 +480,92 @@ def test_friendly_sql_error_keeps_raw_syntax_error():
     assert not result.startswith("SQL语法错误:")
 
 
+def test_friendly_sql_error_explains_timeout_and_utf8_decode_failure():
+    timeout = sql_executor._friendly_sql_error("Hive", TimeoutError("read timeout"))
+    assert timeout.startswith("Hive 数据源响应超时")
+    assert "read timeout" not in timeout
+
+    decode_error = UnicodeDecodeError("utf-8", b"\xe7", 0, 1, "invalid continuation byte")
+    message = sql_executor._friendly_sql_error("Hive", decode_error)
+    assert "Hive 返回的数据不是合法 UTF-8 编码" in message
+    assert "codec can't decode" not in message
+    encode_message = sql_executor._friendly_sql_error(
+        "MySQL", UnicodeEncodeError("gbk", "中文", 0, 1, "illegal multibyte sequence")
+    )
+    assert "MySQL 查询参数或数据存在字符编码错误" in encode_message
+
+
+def test_hive_executor_close_failure_does_not_mask_query_error(monkeypatch):
+    class _Cursor:
+        def execute(self, _sql):
+            raise TimeoutError("read timeout")
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            raise UnicodeDecodeError("utf-8", b"\xf9", 0, 1, "invalid start byte")
+
+    executor = sql_executor.HiveExecutor("127.0.0.1", 10000, "default")
+    monkeypatch.setattr(executor, "_get_connection", lambda: _Connection())
+
+    result = executor._execute_sync("select 1", 10)
+
+    assert result["status"] == "failed"
+    assert "Hive 数据源响应超时" in result["error"]
+    assert "UTF-8" not in result["error"]
+
+
+def test_hive_executor_close_failure_does_not_fail_successful_query(monkeypatch):
+    class _Cursor:
+        description = [("id",)]
+
+        def execute(self, _sql):
+            return None
+
+        def fetchall(self):
+            return [(1,)]
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            raise UnicodeDecodeError("utf-8", b"\xf9", 0, 1, "invalid start byte")
+
+    executor = sql_executor.HiveExecutor("127.0.0.1", 10000, "default")
+    monkeypatch.setattr(executor, "_get_connection", lambda: _Connection())
+
+    result = executor._execute_sync("select 1", 10)
+
+    assert result["status"] == "succeeded"
+    assert result["data"] == [{"id": 1}]
+    assert executor._test_sync() is True
+
+
+def test_hive_executor_decode_error_keeps_friendly_encoding_message(monkeypatch):
+    class _Cursor:
+        def execute(self, _sql):
+            raise UnicodeDecodeError("utf-8", b"\xe7", 0, 1, "invalid continuation byte")
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            return None
+
+    executor = sql_executor.HiveExecutor("127.0.0.1", 10000, "default")
+    monkeypatch.setattr(executor, "_get_connection", lambda: _Connection())
+
+    result = executor._execute_sync("select 1", 10)
+
+    assert result["status"] == "failed"
+    assert "Hive 返回的数据不是合法 UTF-8 编码" in result["error"]
+    assert "codec can't decode" not in result["error"]
+
+
 def test_hive_http_executor_submits_sql_org_code_limit_and_user_id(monkeypatch):
     captured_requests = []
     captured_remote_tasks = []
@@ -1259,6 +1345,24 @@ def test_mysql_executor_connection_error_writes_alarm(monkeypatch):
     assert db_alarms[0][1]["ext1"]["source_type"] == "mysql"
     assert db_alarms[0][1]["ext1"]["datasource_id"] == "ds_7"
     assert db_alarms[0][1]["ext1"]["user_id"] == "u_9"
+
+
+def test_mysql_executor_decode_error_keeps_friendly_encoding_message(monkeypatch):
+    class DecodeErrorCursor(_FakeMySQLCursor):
+        async def execute(self, sql):
+            if sql == "SELECT CONNECTION_ID()":
+                await super().execute(sql)
+                return
+            raise UnicodeDecodeError("utf-8", b"\xe7", 0, 1, "invalid continuation byte")
+
+    executor = sql_executor.MySQLExecutor("127.0.0.1", 3306, "demo", "u", "p")
+    monkeypatch.setattr(executor, "_get_pool", lambda: asyncio.sleep(0, result=_FakePool(DecodeErrorCursor())))
+
+    result = asyncio.run(executor.execute("select 1"))
+
+    assert result["status"] == "failed"
+    assert "MySQL 返回的数据不是合法 UTF-8 编码" in result["error"]
+    assert "codec can't decode" not in result["error"]
 
 
 def test_mysql_executor_get_pool_lazy_initialization(monkeypatch):
