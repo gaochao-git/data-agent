@@ -84,6 +84,13 @@ def test_http_payload_extractors_and_normalizers():
         "status": "succeeded",
         "cost": 0,
     }
+    assert sql_executor._http_response_summary(
+        {"code": 50000, "msg": "查询失败", "data": {"status": "failed", "msg": "字段 customer_id 不存在"}}
+    ) == {
+        "code": 50000,
+        "msg": "查询失败：字段 customer_id 不存在",
+        "status": "failed",
+    }
     assert sql_executor._extract_remote_data({"data": []}) == {}
     assert sql_executor._extract_remote_data(["bad"]) == {}
     assert sql_executor._extract_task_id({"data": {"task_id": "task_1"}}) == "task_1"
@@ -100,6 +107,28 @@ def test_http_payload_extractors_and_normalizers():
     assert sql_executor._extract_remote_message(["bad"], "默认") == "默认"
     assert sql_executor._extract_remote_message({}, "默认") == "默认"
     assert sql_executor._extract_remote_message({"detail": "无权限"}, "默认") == "无权限"
+    assert (
+        sql_executor._extract_remote_message(
+            {"code": 50000, "msg": "查询失败", "data": {"msg": "字段 customer_id 不存在"}}, "默认"
+        )
+        == "查询失败：字段 customer_id 不存在"
+    )
+    assert sql_executor._extract_remote_message({"data": {"status": "failed", "msg": "表不存在"}}, "默认") == "表不存在"
+    assert (
+        sql_executor._extract_remote_message({"code": 50000, "msg": "查询失败", "data": {"status": "failed"}}, "默认")
+        == "查询失败"
+    )
+    assert sql_executor._extract_remote_message({"code": 50000, "data": {"status": "failed"}}, "默认") == "默认"
+    assert sql_executor._extract_remote_message({"code": 50000, "msg": "查询失败", "data": []}, "默认") == "查询失败"
+    assert sql_executor._extract_remote_message({"msg": "查询失败", "data": {"msg": "查询失败"}}, "默认") == "查询失败"
+    assert (
+        sql_executor._extract_remote_message({"msg": "查询失败：表不存在", "data": {"msg": "表不存在"}}, "默认")
+        == "查询失败：表不存在"
+    )
+    assert (
+        sql_executor._extract_remote_message({"msg": "表不存在", "data": {"msg": "查询失败：表不存在"}}, "默认")
+        == "查询失败：表不存在"
+    )
     assert sql_executor._normalize_remote_task_status("queued") == "pending"
     assert sql_executor._normalize_remote_task_status("finished") == "succeeded"
     assert sql_executor._normalize_remote_task_status("killed") == "cancelled"
@@ -761,6 +790,25 @@ def test_hive_http_executor_handles_cancelled_and_failed_status(monkeypatch):
     assert cancelled["error"] == "用户取消"
     assert failed["status"] == "failed"
     assert failed["error"] == "表不存在"
+
+
+def test_hive_http_executor_combines_top_and_nested_failure_messages(monkeypatch):
+    responses = [
+        {"code": 20000, "data": {"task_id": "task_001"}, "msg": "提交成功"},
+        {"code": 20000, "data": {"status": "failed", "msg": "字段 customer_id 不存在"}, "msg": "查询失败"},
+    ]
+
+    async def fake_request_json(self, method: str, url: str, *, json_payload=None, task_id="", params=None):
+        return responses.pop(0)
+
+    monkeypatch.setattr(sql_executor, "HTTP_SUBMIT_URL", "http://hive/query-tasks")
+    monkeypatch.setattr(sql_executor, "HTTP_STATUS_URL", "http://hive/query-tasks/{task_id}")
+    monkeypatch.setattr(sql_executor.HiveHttpExecutor, "_request_json", fake_request_json)
+
+    result = asyncio.run(sql_executor.HiveHttpExecutor(namespace="ns_a").execute("select 1"))
+
+    assert result["status"] == "failed"
+    assert result["error"] == "查询失败：字段 customer_id 不存在"
 
 
 def test_hive_http_executor_polls_running_then_success_and_async_callback(monkeypatch):

@@ -114,7 +114,7 @@ def _http_response_summary(payload: Any) -> dict[str, Any]:
     tables = result.get("tables")
     summary = {
         "code": payload.get("code"),
-        "msg": _first_not_none(payload.get("msg"), payload.get("message")),
+        "msg": _extract_remote_message(payload) or None,
         "status": _first_not_none(result.get("status"), payload.get("status")),
         "task_id": _first_not_none(
             result.get("task_id"), result.get("taskId"), payload.get("task_id"), payload.get("taskId")
@@ -253,15 +253,27 @@ def _extract_remote_code(payload: dict[str, Any]) -> int | None:
         return None
 
 
-def _extract_remote_message(payload: dict[str, Any], default: str = "") -> str:
-    """提取远端错误或提示信息。"""
-    if not isinstance(payload, dict):
-        return default
+def _first_nonempty_message(source: dict[str, Any]) -> str:
     for key in ("msg", "message", "error_message", "error", "detail"):
-        value = str(payload.get(key) or "").strip()
+        value = str(source.get(key) or "").strip()
         if value:
             return value
-    return default
+    return ""
+
+
+def _extract_remote_message(payload: dict[str, Any], default: str = "") -> str:
+    """提取远端错误或提示信息：顶层结论 + data 明细，重复内容只保留一份。"""
+    if not isinstance(payload, dict):
+        return default
+    top_message = _first_nonempty_message(payload)
+    detail_message = _first_nonempty_message(_extract_remote_data(payload))
+    if top_message and detail_message:
+        if top_message == detail_message or detail_message in top_message:
+            return top_message
+        if top_message in detail_message:
+            return detail_message
+        return f"{top_message}：{detail_message}"
+    return top_message or detail_message or default
 
 
 def _normalize_remote_task_status(status: Any) -> str:

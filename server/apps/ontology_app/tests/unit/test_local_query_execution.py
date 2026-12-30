@@ -137,3 +137,16 @@ def test_password_config_error_identifies_variable(monkeypatch):
 
     with pytest.raises(ValueError, match="CHAT_DATA_MYSQL_PASSWORD 配置错误: 密码格式错误"):
         ontology_credentials.resolve_mysql_credentials({})
+
+
+def test_http_executor_combines_top_and_nested_data_msg() -> None:
+    payload = {"code": 50000, "msg": "查询失败", "data": {"status": "failed", "msg": "字段 customer_id 不存在"}}
+
+    assert ontology_executor._extract_remote_message(payload, "默认") == "查询失败：字段 customer_id 不存在"
+    assert ontology_executor._http_response_summary(payload) == {
+        "code": 50000,
+        "msg": "查询失败：字段 customer_id 不存在",
+        "status": "failed",
+    }
+    assert ontology_executor._extract_remote_message({"code": 50000, "msg": "查询失败"}, "默认") == "查询失败"
+    assert ontology_executor._extract_remote_message({"code": 50000, "data": {"status": "failed"}}, "默认") == "默认"
