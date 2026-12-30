@@ -70,6 +70,7 @@ type DatasourceGroupPayload = {
   template_source: {
     org_name: string
     org_code: string
+    data_zone?: 'external' | 'internal'
     query_executor_type: 'direct' | 'http'
     host?: string
     port?: number
@@ -78,6 +79,7 @@ type DatasourceGroupPayload = {
   member_sources?: Array<{
     org_name: string
     org_code: string
+    data_zone?: 'external' | 'internal'
     query_executor_type: 'direct' | 'http'
     host?: string
     port?: number

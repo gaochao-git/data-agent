@@ -2544,3 +2544,59 @@ def test_datasource_manager_async_default_and_cache_schema_branches():
         assert store.datasources["ds_b"]["is_default"] is True
 
     asyncio.run(run_checks())
+
+
+def test_member_source_text_line_includes_data_zone():
+    assert (
+        _build_member_source_text_line(
+            "hive",
+            {
+                "org_name": "机构A",
+                "org_code": "ORG_A",
+                "query_executor_type": "http",
+                "database": "dw",
+                "data_zone": "external",
+            },
+        )
+        == "机构A|ORG_A|http|dw|external"
+    )
+
+
+def test_update_datasource_preserves_data_zone_when_refreshing_tables():
+    class _ZonedSaveStore(_SaveStore):
+        def _get_datasource_payload(self, datasource_id: str):
+            payload = super()._get_datasource_payload(datasource_id)
+            payload["template_source"] = "机构A|ORG_A|http|dw|external"
+            payload["member_sources"][0]["data_zone"] = "external"
+            payload["member_sources"][1]["data_zone"] = "internal"
+            return payload
+
+    fake_store = _ZonedSaveStore()
+    manager = _build_manager(fake_store)
+
+    asyncio.run(
+        manager.update_datasource_async(
+            "ds_zone",
+            tables=[{"table_name": "orders", "description": "orders", "columns": []}],
+            source_config={"database": "dw"},
+        )
+    )
+
+    assert fake_store.saved_kwargs["template_source"] == "机构A|ORG_A|http|dw|external"
+    lines = fake_store.saved_kwargs["member_sources_text"].splitlines()
+    assert lines[0] == "机构A|ORG_A|http|dw|external"
+    assert lines[1] == "机构B|ORG_B|http|dw|internal"
+
+
+def test_member_source_text_line_rejects_invalid_data_zone():
+    with pytest.raises(ValueError, match="数据区无效"):
+        _build_member_source_text_line(
+            "hive",
+            {
+                "org_name": "机构A",
+                "org_code": "ORG_A",
+                "query_executor_type": "http",
+                "database": "dw",
+                "data_zone": "large",
+            },
+        )

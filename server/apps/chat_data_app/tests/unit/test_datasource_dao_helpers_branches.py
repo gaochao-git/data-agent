@@ -322,3 +322,45 @@ def test_parse_member_source_entries_falls_back_to_first_entry_without_template(
 
     assert helpers._parse_member_sources_text(text, None, None, "direct") == ["ORG1", "ORG2"]
     assert helpers._parse_member_sources_text("", None, None, "direct") == []
+
+
+def test_parse_member_source_entry_reads_optional_data_zone():
+    parsed = helpers._parse_member_source_entry("财付通|ORG1|http|risk_db|internal", None, "http")
+
+    assert parsed is not None
+    assert parsed["data_zone"] == "internal"
+    assert parsed["database"] == "risk_db"
+    assert "data_zone" not in helpers._parse_member_source_entry("财付通|ORG1|http|risk_db", None, "http")
+    assert helpers._parse_member_source_entry("财付通|ORG1|http|risk_db|large", None, "http") is None
+
+
+def test_build_member_source_text_line_roundtrips_data_zone():
+    direct = helpers._parse_member_source_entry("财付通|ORG1|direct|10.0.0.1:3306:tenpay|external", None, "direct")
+
+    assert direct is not None
+    assert helpers._build_member_source_text_line(direct) == "财付通|ORG1|direct|10.0.0.1:3306:tenpay|external"
+    assert (
+        helpers._build_member_source_text_line(
+            {
+                "org_name": "财付通",
+                "org_code": "ORG1",
+                "query_executor_type": "http",
+                "database": "risk_db",
+                "data_zone": "internal",
+            }
+        )
+        == "财付通|ORG1|http|risk_db|internal"
+    )
+
+
+def test_build_member_source_text_line_rejects_invalid_data_zone():
+    with pytest.raises(ValueError, match="数据区无效"):
+        helpers._build_member_source_text_line(
+            {
+                "org_name": "财付通",
+                "org_code": "ORG1",
+                "query_executor_type": "http",
+                "database": "risk_db",
+                "data_zone": "large",
+            }
+        )

@@ -35,13 +35,24 @@ const allSelected = computed(() => props.targets.length > 0 && pendingSelectedId
 const partiallySelected = computed(() => pendingSelectedIds.value.length > 0 && !allSelected.value)
 const getTargetName = (target: ExecutionTargetOption) => target.org_name || target.label || target.member_datasource_id
 const getTargetOrgCode = (target: ExecutionTargetOption) => target.org_code || target.member_datasource_id || '-'
+const getTargetDataZoneLabel = (target: ExecutionTargetOption) => {
+  if (target.data_zone === 'external') return '外部数据区'
+  if (target.data_zone === 'internal') return '内部数据区'
+  return ''
+}
+const getTargetDataZoneBadgeClass = (target: ExecutionTargetOption) => {
+  if (target.data_zone === 'external') return 'border-amber-200 bg-amber-50 text-amber-700'
+  if (target.data_zone === 'internal') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+  return ''
+}
 const filteredTargets = computed(() => {
   const keyword = searchText.value.trim().toLowerCase()
   if (!keyword) return props.targets
   return props.targets.filter((item) => {
     const label = String(getTargetName(item)).toLowerCase()
     const orgCode = String(getTargetOrgCode(item)).toLowerCase()
-    return label.includes(keyword) || orgCode.includes(keyword)
+    const dataZone = `${item.data_zone || ''} ${getTargetDataZoneLabel(item)}`.toLowerCase()
+    return label.includes(keyword) || orgCode.includes(keyword) || dataZone.includes(keyword)
   })
 })
 
@@ -162,7 +173,17 @@ const handleConfirm = () => {
             @click.stop
             @change="handleToggleSelect(target.member_datasource_id, ($event.target as HTMLInputElement).checked)"
           />
-          <span class="min-w-0 flex-1 truncate" :title="getTargetName(target)">{{ getTargetName(target) }}</span>
+          <span class="flex min-w-0 flex-1 items-center gap-2">
+            <span class="min-w-0 truncate" :title="getTargetName(target)">{{ getTargetName(target) }}</span>
+            <span
+              v-if="getTargetDataZoneLabel(target)"
+              :class="[
+                'shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] leading-none',
+                getTargetDataZoneBadgeClass(target),
+              ]"
+              data-zone-badge
+            >{{ getTargetDataZoneLabel(target) }}</span>
+          </span>
           <span class="max-w-[180px] shrink-0 truncate font-mono text-[12px] text-slate-500" :title="getTargetOrgCode(target)">
             {{ getTargetOrgCode(target) }}
           </span>
@@ -235,7 +256,17 @@ const handleConfirm = () => {
         </el-table-column>
         <el-table-column prop="org_name" label="名称" min-width="180">
           <template #default="{ row }">
-            {{ getTargetName(row) }}
+            <span class="flex min-w-0 items-center gap-2">
+              <span class="min-w-0 truncate">{{ getTargetName(row) }}</span>
+              <span
+                v-if="getTargetDataZoneLabel(row)"
+                :class="[
+                  'shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] leading-none',
+                  getTargetDataZoneBadgeClass(row),
+                ]"
+                data-zone-badge
+              >{{ getTargetDataZoneLabel(row) }}</span>
+            </span>
           </template>
         </el-table-column>
         <el-table-column prop="org_code" label="机构编码" min-width="160">

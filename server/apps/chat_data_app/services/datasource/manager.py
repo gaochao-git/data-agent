@@ -16,7 +16,13 @@ from typing import Any
 from utils.logger import get_logger
 
 from ...daos.datasource_dao import DataSourceDao
-from ...daos.datasource_dao_helpers import VALID_TABLE_INDEX_TYPES, _normalize_table_index_items
+from ...daos.datasource_dao_helpers import (
+    VALID_TABLE_INDEX_TYPES,
+    _normalize_table_index_items,
+)
+from ...daos.datasource_dao_helpers import (
+    _build_member_source_text_line as _format_member_source_line,
+)
 from ..meta.global_enum_service import global_enum_service
 from .credentials import resolve_execution_source_config, sanitize_source_config
 from .metadata import (
@@ -140,13 +146,10 @@ def _build_persisted_source_line(
 ) -> str:
     """将成员执行源配置格式化为落库文本。"""
     normalized_config = _normalize_member_source_config(source_type, source_config, default_query_executor_type)
-    org_name = str(normalized_config.get("org_name") or "").strip()
-    org_code = str(normalized_config.get("org_code") or "").strip()
-    query_executor_type = normalized_config.get("query_executor_type") or "direct"
-    if query_executor_type == "http":
-        database = str(normalized_config.get("database") or "").strip()
-        return f"{org_name}|{org_code}|http|{database}"
-    return f"{org_name}|{org_code}|direct|{_build_source_line(normalized_config)}"
+    persisted_line = _format_member_source_line(normalized_config)
+    if not persisted_line:
+        raise ValueError("成员数据源配置不完整")
+    return persisted_line
 
 
 def _build_template_source_line(
@@ -174,6 +177,7 @@ def _normalize_member_source_config(
     config = sanitize_source_config(source_config)
     normalized_org_name = str(config.get("org_name") or "").strip()
     normalized_org_code = str(config.get("org_code") or "").strip()
+    normalized_data_zone = str(config.get("data_zone") or "").strip().lower()
     normalized_query_executor_type = _normalize_query_executor_type(
         source_type, config.get("query_executor_type") or default_query_executor_type
     )
@@ -192,6 +196,10 @@ def _normalize_member_source_config(
     config["org_name"] = normalized_org_name
     config["org_code"] = normalized_org_code
     config["database"] = database
+    if normalized_data_zone:
+        config["data_zone"] = normalized_data_zone
+    else:
+        config.pop("data_zone", None)
     return config
 
 
@@ -269,6 +277,7 @@ def _extract_member_source_configs(
                     "org_name": (member or {}).get("org_name"),
                     "org_code": (member or {}).get("org_code"),
                     "query_executor_type": (member or {}).get("query_executor_type"),
+                    "data_zone": (member or {}).get("data_zone"),
                     "host": (member or {}).get("host"),
                     "port": (member or {}).get("port"),
                     "database": (member or {}).get("database"),
@@ -336,7 +345,7 @@ def _get_template_member_source_config(datasource: dict) -> dict[str, Any]:
 def _member_source_config_fields(member: Any, datasource: dict) -> dict[str, Any]:
     """按模板成员字段提取源配置；query_executor_type 缺省回退数据源配置再回退直连。"""
     member = member or {}
-    return {
+    fields = {
         "org_name": member.get("org_name"),
         "org_code": member.get("org_code"),
         "query_executor_type": member.get("query_executor_type") or datasource.get("query_executor_type") or "direct",
@@ -344,6 +353,10 @@ def _member_source_config_fields(member: Any, datasource: dict) -> dict[str, Any
         "port": member.get("port"),
         "database": member.get("database"),
     }
+    data_zone = str(member.get("data_zone") or "").strip().lower()
+    if data_zone:
+        fields["data_zone"] = data_zone
+    return fields
 
 
 def _build_meta_source_config(datasource: dict) -> dict[str, Any]:

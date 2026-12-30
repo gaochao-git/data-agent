@@ -68,6 +68,7 @@ def _normalize_group_sources(
             item.org_name,
             item.org_code,
             item.query_executor_type,
+            data_zone=item.data_zone,
         )
         for item in (body.member_sources or [])
     ]
@@ -83,6 +84,7 @@ def _normalize_template_source(body: DatasourceGroupCreateRequest | DatasourceGr
         body.template_source.org_name,
         body.template_source.org_code,
         body.template_source.query_executor_type,
+        data_zone=body.template_source.data_zone,
     )
 
 

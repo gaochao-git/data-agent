@@ -26,6 +26,12 @@ import type {
   DatasourceColumnDictPayload,
   DatasourceTableGroupItem,
 } from '../api'
+import {
+  buildDatasourceTemplateSnapshot,
+  formatDatasourceSourceLine,
+  parseDatasourceSourceLine,
+} from '../utils/datasourceSourceLine'
+import type { GroupDatasourceSource } from '../utils/datasourceSourceLine'
 import TableIndexDialog from './TableIndexDialog.vue'
 import ColumnDictEditDialog from './semantic/ColumnDictEditDialog.vue'
 import { sortTableGroupTables } from '../utils/tableGroupSort'
@@ -67,15 +73,6 @@ const groupForm = ref({
   source_type: 'hive' as 'mysql' | 'hive',
   datasource_sources_text: '',
 })
-
-type GroupDatasourceSource = {
-  org_name: string
-  org_code: string
-  query_executor_type: 'direct' | 'http'
-  host?: string
-  port?: number
-  database: string
-}
 
 // 设置默认
 const settingDefaultId = ref<string | null>(null)
@@ -503,9 +500,9 @@ const groupSelectAllButtonText = computed(() => hasGroupTableSearchKeyword.value
 const groupDeselectAllButtonText = computed(() => hasGroupTableSearchKeyword.value ? '清空筛选结果' : '清空')
 const groupSourcePlaceholder = computed(() => {
   if (groupForm.value.source_type === 'hive') {
-    return '每行一个数据源，格式：\nHTTP：机构名称|机构编码|http|db_name\n直连：机构名称|机构编码|direct|ip:port:db_name\n机构编码用于权限匹配和 HTTP 执行标识，第一行默认作为模板数据源，用于拉取表结构\n例如：\n机构名称xx|机构编码xx|http|default\n机构名称yy|机构编码yy|direct|10.0.0.10:10000:dw_prod'
+    return '每行一个数据源，格式：\nHTTP：机构名称|机构编码|http|db_name[|external 或 internal]\n直连：机构名称|机构编码|direct|ip:port:db_name[|external 或 internal]\n第五段可选：external=外部数据区，internal=内部数据区，不填=未标注\n机构编码用于权限匹配和 HTTP 执行标识，第一行默认作为模板数据源，用于拉取表结构\n例如：\n机构名称xx|机构编码xx|http|default|external\n机构名称yy|机构编码yy|direct|10.0.0.10:10000:dw_prod|internal'
   }
-  return '每行一个数据源，格式：\nHTTP：机构名称|机构编码|http|db_name\n直连：机构名称|机构编码|direct|ip:port:db_name\n机构编码用于权限匹配和 HTTP 执行标识，第一行默认作为模板数据源，用于拉取表结构\n例如：\n机构名称xx|机构编码xx|direct|db-host-1:3306:database_a\n机构名称yy|机构编码yy|http|database_b'
+  return '每行一个数据源，格式：\nHTTP：机构名称|机构编码|http|db_name[|external 或 internal]\n直连：机构名称|机构编码|direct|ip:port:db_name[|external 或 internal]\n第五段可选：external=外部数据区，internal=内部数据区，不填=未标注\n机构编码用于权限匹配和 HTTP 执行标识，第一行默认作为模板数据源，用于拉取表结构\n例如：\n机构名称xx|机构编码xx|direct|db-host-1:3306:database_a|external\n机构名称yy|机构编码yy|http|database_b|internal'
 })
 
 const parseRecommendedQuestions = () => {
@@ -534,26 +531,7 @@ const parseTemplateSourceForSnapshot = () => {
     .map(line => line.trim())
     .find(Boolean)
   if (!firstLine) return ''
-
-  const segments = firstLine.split('|').map(item => item.trim())
-  if (segments.length !== 4) {
-    return ''
-  }
-  const executorType = segments[2] || ''
-  const sourceText = segments[3] || ''
-
-  if (executorType === 'http') {
-    const database = sourceText.trim()
-    return database ? `${groupForm.value.source_type}|http|${segments[1] || ''}|${database}` : ''
-  }
-  if (executorType !== 'direct') return ''
-  const parts = sourceText.split(':')
-  if (parts.length !== 3) return ''
-  const host = parts[0]?.trim() || ''
-  const port = parts[1]?.trim() || ''
-  const database = parts[2]?.trim() || ''
-  if (!host || !port || !database) return ''
-  return `${groupForm.value.source_type}|${host}:${port}:${database}`
+  return buildDatasourceTemplateSnapshot(firstLine, groupForm.value.source_type)
 }
 
 const buildGroupSourceSnapshotKey = () => parseTemplateSourceForSnapshot()
@@ -770,15 +748,6 @@ const closeGroupModal = () => {
   savedGroupConfigSnapshotKey.value = ''
 }
 
-const formatGroupSourceLine = (item: Partial<GroupDatasourceSource>) => {
-  const executorType = item.query_executor_type || 'direct'
-  const database = String(item.database || '').trim()
-  if (executorType === 'http') {
-    return `${item.org_name || ''}|${item.org_code || ''}|http|${database}`
-  }
-  return `${item.org_name || ''}|${item.org_code || ''}|direct|${item.host || ''}:${item.port || ''}:${database}`
-}
-
 const openEditGroupModal = (ds: DataSource) => {
   editingGroupId.value = ds.id
   const sourceType = ((ds.source_type || 'mysql') as 'mysql' | 'hive')
@@ -791,7 +760,7 @@ const openEditGroupModal = (ds: DataSource) => {
     source_type: sourceType,
     datasource_sources_text: memberSourcesText
       ? memberSourcesText
-      : (ds.member_sources || []).map(formatGroupSourceLine).join('\n'),
+      : (ds.member_sources || []).map(formatDatasourceSourceLine).join('\n'),
   }
   groupDbTables.value = (ds.ds_tables || []).map(table => table.table_name).filter(Boolean)
   selectedGroupTables.value = new Set(groupDbTables.value)
@@ -819,82 +788,23 @@ const parseMemberSources = () => {
   const members: GroupDatasourceSource[] = []
   const nameSet = new Set<string>()
   const orgCodeSet = new Set<string>()
-  const identitySet = new Set<string>()
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] || ''
-    const segments = line.split('|').map(item => item.trim())
-    let orgName = ''
-    let orgCode = ''
-    let queryExecutorType: 'direct' | 'http' = 'direct'
-    let sourceText = ''
-
-    if (groupForm.value.source_type === 'hive' || groupForm.value.source_type === 'mysql') {
-      if (segments.length !== 4) {
-        throw new Error(`第 ${index + 1} 行格式错误，请使用固定格式：HTTP 为 机构名称|机构编码|http|db_name，直连为 机构名称|机构编码|direct|ip:port:db_name`)
-      }
-      orgName = segments[0] || ''
-      orgCode = segments[1] || ''
-      queryExecutorType = segments[2] === 'http' ? 'http' : 'direct'
-      sourceText = segments[3] || ''
-      if (!orgName) {
-        throw new Error(`第 ${index + 1} 行缺少机构名称`)
-      }
-      if (!orgCode) {
-        throw new Error(`第 ${index + 1} 行缺少机构编码`)
-      }
-      if (!['direct', 'http'].includes(segments[2] || '')) {
-        throw new Error(`第 ${index + 1} 行查询方式错误，仅支持 direct 或 http`)
-      }
+    let source: GroupDatasourceSource
+    try {
+      source = parseDatasourceSourceLine(line)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '数据源格式错误'
+      throw new Error(`第 ${index + 1} 行${message}`)
     }
-
-    let host = ''
-    let port: number | undefined
-    let database = ''
-    if (queryExecutorType === 'http') {
-      if (sourceText.includes(':')) {
-        throw new Error(`第 ${index + 1} 行格式错误，HTTP 模式只填写数据库名，不填写 IP 和端口`)
-      }
-      database = sourceText.trim()
-      if (!database) {
-        throw new Error(`第 ${index + 1} 行缺少数据库名`)
-      }
-    } else {
-      const parts = sourceText.split(':')
-      if (parts.length !== 3) {
-        throw new Error(`第 ${index + 1} 行格式错误，请检查直连连接串`)
-      }
-      host = parts[0]?.trim() || ''
-      port = Number(parts[1]?.trim() || '')
-      database = parts[2]?.trim() || ''
-      if (!host || !Number.isInteger(port) || port <= 0 || !database) {
-        throw new Error(`第 ${index + 1} 行格式错误，请检查直连连接串`)
-      }
+    if (nameSet.has(source.org_name)) {
+      throw new Error(`第 ${index + 1} 行名称重复：${source.org_name}`)
     }
-    if (orgName) {
-      if (nameSet.has(orgName)) {
-        throw new Error(`第 ${index + 1} 行名称重复：${orgName}`)
-      }
-      nameSet.add(orgName)
+    nameSet.add(source.org_name)
+    if (orgCodeSet.has(source.org_code)) {
+      throw new Error(`第 ${index + 1} 行机构编码重复：${source.org_code}`)
     }
-    if (orgCodeSet.has(orgCode)) {
-      throw new Error(`第 ${index + 1} 行机构编码重复：${orgCode}`)
-    }
-    orgCodeSet.add(orgCode)
-    const identityKey = orgCode
-    if (identitySet.has(identityKey)) {
-      throw new Error(`第 ${index + 1} 行机构编码重复：${orgCode}`)
-    }
-    identitySet.add(identityKey)
-    const source: GroupDatasourceSource = {
-      org_name: orgName,
-      org_code: orgCode,
-      query_executor_type: queryExecutorType,
-      database,
-    }
-    if (queryExecutorType === 'direct') {
-      source.host = host
-      source.port = port
-    }
+    orgCodeSet.add(source.org_code)
     members.push(source)
   }
   return members

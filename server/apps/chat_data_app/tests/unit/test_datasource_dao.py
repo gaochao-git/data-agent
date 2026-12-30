@@ -1177,3 +1177,15 @@ def test_fill_column_dict_short_circuits_on_invalid_args(monkeypatch):
 
     assert asyncio.run(run_checks()) == ([], [], [], [])
     assert not [stmt for stmt in executed if "INSERT" in str(stmt).upper()]
+
+
+def test_build_member_sources_includes_data_zone():
+    store = DataSourceDao.__new__(DataSourceDao)
+    row = store._group_model_to_row(_group_model())
+    row["template_source"] = "机构A|ORG_A|direct|127.0.0.1:3306:demo|external"
+    row["member_sources_text"] = "机构A|ORG_A|direct|127.0.0.1:3306:demo|external\n机构B|ORG_B|http|demo|internal"
+
+    members = store._build_member_sources(row)
+
+    assert members[0]["data_zone"] == "external"
+    assert members[1]["data_zone"] == "internal"

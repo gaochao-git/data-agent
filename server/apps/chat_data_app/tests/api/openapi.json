@@ -1424,6 +1424,22 @@
       "DatasourceSourceItem": {
         "description": "数据源连接项",
         "properties": {
+          "data_zone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "external",
+                  "internal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "数据区: external=外部数据区, internal=内部数据区；不填表示未标注",
+            "title": "Data Zone"
+          },
           "database": {
             "description": "数据库名",
             "minLength": 1,

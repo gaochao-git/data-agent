@@ -45,6 +45,22 @@ describe('buildExecutionTargets', () => {
     ])
   })
 
+  it('成员 data_zone 会传递到执行对象选项', () => {
+    const targets = buildExecutionTargets({
+      datasource: {
+        id: 'ds-1',
+        member_sources: [
+          { member_datasource_id: 'm-1', org_name: '机构A', data_zone: 'external', database: 'db_a' },
+          { member_datasource_id: 'm-2', org_name: '机构B', data_zone: 'internal', database: 'db_b' },
+          { member_datasource_id: 'm-3', org_name: '机构C', database: 'db_c' },
+        ],
+      },
+      fallbackId: 'ds-1',
+    })
+
+    expect(targets.map(target => target.data_zone)).toEqual(['external', 'internal', undefined])
+  })
+
   it('成员未声明 source_type 时回退数据源 source_type', () => {
     const targets = buildExecutionTargets({
       datasource: {

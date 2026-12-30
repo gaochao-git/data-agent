@@ -19,6 +19,7 @@ export interface ExecutionTargetDatasource {
     member_datasource_id?: string
     org_name?: string
     org_code?: string
+    data_zone?: 'external' | 'internal'
     source_type?: string
     host?: string
     port?: number
@@ -43,16 +44,22 @@ export const buildExecutionTargets = ({ datasource, fallbackId }: BuildExecution
   if (members.length) {
     return members
       .filter(member => member.member_datasource_id)
-      .map(member => ({
-        member_datasource_id: String(member.member_datasource_id),
-        org_name: member.org_name || '',
-        org_code: String(member.org_code || '').trim(),
-        source_type: member.source_type || datasource?.source_type || '',
-        host: member.host,
-        port: member.port,
-        database: member.database,
-        label: member.org_name || `${member.host}:${member.port}/${member.database}`,
-      }))
+      .map((member): ExecutionTargetOption => {
+        const target: ExecutionTargetOption = {
+          member_datasource_id: String(member.member_datasource_id),
+          org_name: member.org_name || '',
+          org_code: String(member.org_code || '').trim(),
+          source_type: member.source_type || datasource?.source_type || '',
+          host: member.host,
+          port: member.port,
+          database: member.database,
+          label: member.org_name || `${member.host}:${member.port}/${member.database}`,
+        }
+        if (member.data_zone) {
+          target.data_zone = member.data_zone
+        }
+        return target
+      })
   }
   if (!fallbackId) return []
   const sourceConfig = datasource?.source_config || {}

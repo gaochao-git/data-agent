@@ -254,18 +254,19 @@ class DataSourceDao:
             label = parsed.get("org_name") or (group_name if is_template_member else source_line)
             member_query_executor_type = parsed.get("query_executor_type") or query_executor_type
             org_code = parsed.get("org_code")
-            result.append(
-                {
-                    "member_datasource_id": parsed["datasource_id"],
-                    "org_name": label,
-                    "org_code": org_code,
-                    "source_type": source_type,
-                    "query_executor_type": member_query_executor_type,
-                    "host": parsed.get("host") or "",
-                    "port": parsed.get("port"),
-                    "database": parsed.get("database") or "",
-                }
-            )
+            member = {
+                "member_datasource_id": parsed["datasource_id"],
+                "org_name": label,
+                "org_code": org_code,
+                "source_type": source_type,
+                "query_executor_type": member_query_executor_type,
+                "host": parsed.get("host") or "",
+                "port": parsed.get("port"),
+                "database": parsed.get("database") or "",
+            }
+            if parsed.get("data_zone"):
+                member["data_zone"] = parsed["data_zone"]
+            result.append(member)
         return result
 
     async def _get_group_row_by_id_async(self, datasource_id: str) -> dict[str, Any] | None:

@@ -16,6 +16,7 @@ UPSERT_BATCH_SIZE = 200
 _PARSE_WARNING_KEYS: set[tuple[str, str]] = set()
 _PARSE_WARNING_LOCK = threading.Lock()
 VALID_TABLE_INDEX_TYPES = {"primary", "unique", "secondary"}
+SUPPORTED_DATA_ZONES = frozenset({"external", "internal"})
 
 
 def _warn_parse_once(message: str, text: str) -> None:
@@ -252,6 +253,7 @@ def _normalized_source_config_field(source_config: dict[str, Any] | None, key: s
 
 
 def _build_member_source_text_line(source_config: dict[str, Any] | None) -> str | None:
+    """成员源文本的唯一序列化入口；manager 的持久化构建复用此处。"""
     org_name = _normalized_source_config_field(source_config, "org_name")
     org_code = _normalized_source_config_field(source_config, "org_code")
     if not org_name or not org_code:
@@ -261,16 +263,20 @@ def _build_member_source_text_line(source_config: dict[str, Any] | None) -> str 
         database = _normalized_source_config_field(source_config, "database")
         if not database:
             return None
-        return f"{org_name}|{org_code}|http|{database}"
-
-    source_line = _build_source_line(
-        (source_config or {}).get("host"),
-        (source_config or {}).get("port"),
-        (source_config or {}).get("database"),
-    )
-    if not source_line:
-        return None
-    return f"{org_name}|{org_code}|{query_executor_type}|{source_line}"
+        persisted_line = f"{org_name}|{org_code}|http|{database}"
+    else:
+        source_line = _build_source_line(
+            (source_config or {}).get("host"),
+            (source_config or {}).get("port"),
+            (source_config or {}).get("database"),
+        )
+        if not source_line:
+            return None
+        persisted_line = f"{org_name}|{org_code}|{query_executor_type}|{source_line}"
+    data_zone = _normalized_source_config_field(source_config, "data_zone").lower()
+    if data_zone and data_zone not in SUPPORTED_DATA_ZONES:
+        raise ValueError(f"成员数据源数据区无效，仅支持 external/internal: {data_zone}")
+    return f"{persisted_line}|{data_zone}" if data_zone else persisted_line
 
 
 def _build_member_identity(source_type: Any, query_executor_type: Any, org_code: Any, source_line: Any) -> str | None:
@@ -318,7 +324,7 @@ def _parse_member_source_entry(raw_line: Any, source_type: Any, query_executor_t
     fields = _split_member_source_fields(text)
     if fields is None:
         return None
-    org_name, org_code, executor_type, source_text = fields
+    org_name, org_code, executor_type, source_text, data_zone = fields
     normalized_query_executor_type = _normalize_query_executor_type_for_parse(source_type, executor_type)
 
     if normalized_query_executor_type == "http":
@@ -340,19 +346,22 @@ def _parse_member_source_entry(raw_line: Any, source_type: Any, query_executor_t
     parsed["org_code"] = org_code or None
     parsed["query_executor_type"] = normalized_query_executor_type
     parsed["raw_line"] = text
+    if data_zone:
+        parsed["data_zone"] = data_zone
     return parsed
 
 
-def _split_member_source_fields(text: str) -> tuple[str, str, str, str] | None:
-    """校验并拆分「机构名称|机构编码|执行方式|源描述」四段格式。"""
+def _split_member_source_fields(text: str) -> tuple[str, str, str, str, str] | None:
+    """校验并拆分「机构名称|机构编码|执行方式|源描述[|data_zone]」格式。"""
     parts = [part.strip() for part in text.split("|")]
-    if len(parts) != 4:
+    if len(parts) not in {4, 5}:
         _warn_parse_once(
-            "成员数据源格式无效，仅支持 HTTP=机构名称|机构编码|http|db_name 或直连=机构名称|机构编码|direct|ip:port:db_name: %s",
+            "成员数据源格式无效，仅支持 HTTP=机构名称|机构编码|http|db_name 或直连=机构名称|机构编码|direct|ip:port:db_name，可选第五段 external/internal: %s",
             text,
         )
         return None
-    org_name, org_code, executor_type, source_text = parts
+    org_name, org_code, executor_type, source_text = parts[:4]
+    data_zone = parts[4].lower() if len(parts) == 5 else ""
     if not org_name:
         _warn_parse_once("成员数据源机构名称为空，忽略: %s", text)
         return None
@@ -362,7 +371,10 @@ def _split_member_source_fields(text: str) -> tuple[str, str, str, str] | None:
     if executor_type not in {"direct", "http"}:
         _warn_parse_once("成员数据源执行方式无效，忽略: %s", text)
         return None
-    return org_name, org_code, executor_type, source_text
+    if data_zone and data_zone not in SUPPORTED_DATA_ZONES:
+        _warn_parse_once("成员数据源数据区无效，仅支持 external/internal: %s", text)
+        return None
+    return org_name, org_code, executor_type, source_text, data_zone
 
 
 def _parse_http_member_source(source_text: str, raw_text: str) -> dict[str, Any] | None:

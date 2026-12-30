@@ -5292,3 +5292,45 @@ def test_routes_more_missing_branches_for_health_dict_cancel_and_tasks(monkeypat
     monkeypatch.setattr(query_runtime, "get_query_executions", lambda _task_id: asyncio.sleep(0, result=[]))
     task_payload = _payload(asyncio.run(query_execution_routes.get_query_task("task_remote", SimpleNamespace())))
     assert task_payload["data"]["status"] == "running"
+
+
+def test_create_datasource_group_preserves_data_zone(monkeypatch):
+    class RecordingManager(_FakeDatasourceManager):
+        def __init__(self):
+            super().__init__()
+            self.created_kwargs = None
+
+        async def create_datasource_group_from_sources_async(self, **kwargs):
+            self.created_kwargs = kwargs
+            return {"id": "ds_zone", "group_name": kwargs["group_name"], "ds_tables": []}
+
+    manager = RecordingManager()
+    _mock_authenticated_user(monkeypatch, user_id="creator_1", username="创建人1")
+    _mock_datasource_manager(monkeypatch, manager)
+    payload = DatasourceGroupCreateRequest(
+        group_name="数据区组",
+        source_type="mysql",
+        template_source={
+            "org_name": "template_a",
+            "org_code": "ORG_TEMPLATE",
+            "data_zone": "external",
+            "query_executor_type": "direct",
+            "host": "127.0.0.1",
+            "database": "db_template",
+        },
+        member_sources=[
+            {
+                "org_name": "member_a",
+                "org_code": "ORG_MEMBER_A",
+                "data_zone": "internal",
+                "query_executor_type": "http",
+                "database": "db_member",
+            },
+        ],
+    )
+
+    response = asyncio.run(create_datasource_group(payload, SimpleNamespace()))
+
+    assert _payload(response)["status"] == "success"
+    assert manager.created_kwargs["template_source_config"]["data_zone"] == "external"
+    assert manager.created_kwargs["member_source_configs"][0]["data_zone"] == "internal"

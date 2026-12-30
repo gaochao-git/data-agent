@@ -13,6 +13,7 @@ from .services.runtime_config import MAX_QUERY_TIMEOUT_SECONDS
 from .services.semantic.core.input_validator import FILTER_OPERATORS
 
 QueryExecutorType = Literal["direct", "http"]
+DataZoneType = Literal["external", "internal"]
 MAX_RECOMMENDED_QUESTION_COUNT = 50
 MAX_RECOMMENDED_QUESTION_LENGTH = 50
 
@@ -330,6 +331,9 @@ class DatasourceSourceItem(BaseModel):
 
     org_name: str = Field(..., min_length=1, max_length=128, description="机构名称")
     org_code: str = Field(..., min_length=1, max_length=128, description="机构编码")
+    data_zone: DataZoneType | None = Field(
+        default=None, description="数据区: external=外部数据区, internal=内部数据区；不填表示未标注"
+    )
     query_executor_type: QueryExecutorType = Field(..., description="查询执行方式: direct | http")
     host: str = Field(default="", description="主机地址")
     port: int | None = Field(default=None, description="端口")

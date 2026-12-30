@@ -96,6 +96,7 @@ def _build_source_item_result(
     normalized_org_name: str,
     normalized_org_code: str,
     normalized_executor_type: str,
+    data_zone: str | None = None,
 ) -> dict[str, Any]:
     """按执行方式构造标准化数据源连接项。"""
     if normalized_executor_type == "direct":
@@ -112,6 +113,8 @@ def _build_source_item_result(
         }
     result["org_name"] = normalized_org_name
     result["org_code"] = normalized_org_code
+    if data_zone:
+        result["data_zone"] = data_zone
     return result
 
 
@@ -123,6 +126,7 @@ def _normalize_source_item(
     org_name: str | None = None,
     org_code: str | None = None,
     query_executor_type: str | None = None,
+    data_zone: str | None = None,
 ) -> dict[str, Any]:
     """标准化数据源连接项。"""
     normalized_host = str(host or "").strip()
@@ -130,6 +134,7 @@ def _normalize_source_item(
     normalized_org_name = str(org_name or "").strip()
     normalized_org_code = str(org_code or "").strip()
     normalized_executor_type = str(query_executor_type or "direct").strip().lower() or "direct"
+    normalized_data_zone = str(data_zone or "").strip().lower() or None
     validation_error = _validate_source_item_params(
         normalized_host,
         normalized_database,
@@ -148,6 +153,7 @@ def _normalize_source_item(
         normalized_org_name,
         normalized_org_code,
         normalized_executor_type,
+        data_zone=normalized_data_zone,
     )
 
 

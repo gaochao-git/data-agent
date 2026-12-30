@@ -1416,6 +1416,24 @@ def test_route_common_and_schema_edge_branches(monkeypatch):
             host="127.0.0.1",
             database="demo",
         )
+    assert (
+        DatasourceSourceItem(
+            org_name="机构",
+            org_code="ORG",
+            query_executor_type="http",
+            database="demo",
+            data_zone="external",
+        ).data_zone
+        == "external"
+    )
+    with pytest.raises(ValueError):
+        DatasourceSourceItem(
+            org_name="机构",
+            org_code="ORG",
+            query_executor_type="http",
+            database="demo",
+            data_zone="large",
+        )
 
 
 def test_skills_loader_frontmatter_metadata_and_activation(tmp_path, monkeypatch):
