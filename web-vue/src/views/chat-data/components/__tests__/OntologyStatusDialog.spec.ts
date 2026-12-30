@@ -56,8 +56,7 @@ describe('OntologyStatusDialog', () => {
 
     expect(apiMocks.changeAdminOntologyObjectTypeStatus).toHaveBeenCalledWith(
       'customer_info',
-      expect.objectContaining({ status: 'experimental' }),
-      42,
+      expect.objectContaining({ status: 'experimental', ontology_id: 42 }),
     )
     wrapper.unmount()
   })

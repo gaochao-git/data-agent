@@ -518,6 +518,7 @@ const saveObject = async () => {
     if (res.status === 'success') {
       if (sourcePhysicalTable.value) {
         const binding = await setAdminOntologySourceBinding(formName.value.trim(), {
+          ontology_id: formOntologyId.value,
           datasource_group_id: selectedDatasourceGroupId.value,
           physical_table: sourcePhysicalTable.value,
           source_kind:
@@ -526,7 +527,7 @@ const saveObject = async () => {
               ? 'view'
               : 'table',
           column_mappings: sourceMappings.value,
-        }, formOntologyId.value)
+        })
         if (binding.status !== 'success') {
           ElMessage.error(binding.msg || '对象已保存，但数据源绑定失败')
           return

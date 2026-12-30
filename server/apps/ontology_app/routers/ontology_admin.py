@@ -137,13 +137,12 @@ async def set_ontology_object_source_binding(
     object_type_name: str,
     payload: OntologySourceBindingRequest,
     request: Request,
-    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_source_binding_async(
         object_type_name,
         payload.model_dump(),
-        ontology_id=ontology_id,
+        ontology_id=payload.ontology_id,
         operator=str(current_user.user_id or ""),
         operator_name=str(current_user.username or ""),
     )
@@ -307,12 +306,9 @@ async def upsert_ontology_object_type(
     object_type_name: str,
     payload: OntologyObjectTypeUpsertRequest,
     request: Request,
-    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     body = payload.model_dump(exclude_unset=True)
-    if ontology_id is not None and body.get("ontology_id") is None:
-        body["ontology_id"] = ontology_id
     data = await ontology_service.upsert_object_type_async(
         object_type_name,
         body,
@@ -344,14 +340,13 @@ async def change_ontology_object_type_status(
     object_type_name: str,
     payload: OntologyObjectTypeStatusRequest,
     request: Request,
-    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_object_type_status_async(
         object_type_name,
         payload.status,
         payload.model_dump(),
-        ontology_id=ontology_id,
+        ontology_id=payload.ontology_id,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
     )
@@ -364,13 +359,12 @@ async def change_ontology_object_type_ontology(
     object_type_name: str,
     payload: OntologyObjectTypeOntologyRequest,
     request: Request,
-    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_object_type_ontology_async(
         object_type_name,
         payload.ontology_id,
-        source_ontology_id=ontology_id,
+        source_ontology_id=payload.source_ontology_id,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
     )
@@ -399,12 +393,9 @@ async def upsert_ontology_relation(
     relation_type_name: str,
     payload: OntologyRelationTypeUpsertRequest,
     request: Request,
-    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     body = payload.model_dump(exclude_unset=True)
-    if ontology_id is not None and body.get("ontology_id") is None:
-        body["ontology_id"] = ontology_id
     data = await ontology_service.upsert_relation_async(
         relation_type_name,
         body,
@@ -436,7 +427,6 @@ async def change_ontology_relation_status(
     relation_type_name: str,
     payload: OntologyRelationTypeStatusRequest,
     request: Request,
-    ontology_id: int | None = None,
 ) -> JSONResponse:
     current_user = _get_current_user(request)
     data = await ontology_service.set_relation_status_async(
@@ -444,7 +434,7 @@ async def change_ontology_relation_status(
         payload.status,
         operator=str(current_user.user_id),
         operator_name=str(current_user.username or ""),
-        ontology_id=ontology_id,
+        ontology_id=payload.ontology_id,
     )
     return business_response(data=data, msg="状态更新成功")
 

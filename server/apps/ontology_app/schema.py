@@ -205,6 +205,7 @@ class OntologyObjectTypeUpsertRequest(BaseModel):
 class OntologyObjectTypeStatusRequest(BaseModel):
     """本体对象类型状态迁移请求"""
 
+    ontology_id: int | None = Field(default=None, description="本体主键；跨本体对象类型同名时用于限定当前对象")
     status: Literal["draft", "experimental", "certified", "deprecated"] = Field(..., description="目标状态")
     successor_object_type_name: str = Field(default="", max_length=128, description="替代对象类型API名，可选但必须存在")
     confirm_destructive: bool = Field(
@@ -217,11 +218,13 @@ class OntologyObjectTypeOntologyRequest(BaseModel):
     """本体对象类型归属变更请求（拖拽换本体等窄写路径；null=移出本体）"""
 
     ontology_id: int | None = Field(default=None, description="目标本体主键；null=移出本体")
+    source_ontology_id: int | None = Field(default=None, description="源本体主键；跨本体对象类型同名时用于限定当前对象")
 
 
 class OntologyRelationTypeStatusRequest(BaseModel):
     """本体关系类型状态迁移请求（deprecated 仅随对象类型级联，不接受手动迁移）"""
 
+    ontology_id: int | None = Field(default=None, description="本体主键；跨本体关系类型同名时用于限定当前关系")
     status: Literal["draft", "experimental", "certified"] = Field(
         ..., description="目标状态（上限=两侧对象类型状态的较低者，关系类型不得高于任一端）"
     )
@@ -252,6 +255,7 @@ class OntologyRelationTypeUpsertRequest(BaseModel):
 class OntologySourceBindingRequest(BaseModel):
     """对象类型数据源绑定请求；对象属性直接映射物理列。"""
 
+    ontology_id: int | None = Field(default=None, description="本体主键；跨本体对象类型同名时用于限定当前对象")
     datasource_group_id: str = Field(..., min_length=1, max_length=128, description="数据源组 ID")
     physical_table: str = Field(..., min_length=1, max_length=255, description="物理表或 View 名")
     source_kind: Literal["table", "view"] = Field(..., description="来源类型")

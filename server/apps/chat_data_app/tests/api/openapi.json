@@ -2052,6 +2052,18 @@
             ],
             "description": "目标本体主键；null=移出本体",
             "title": "Ontology Id"
+          },
+          "source_ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "源本体主键；跨本体对象类型同名时用于限定当前对象",
+            "title": "Source Ontology Id"
           }
         },
         "title": "OntologyObjectTypeOntologyRequest",
@@ -2065,6 +2077,18 @@
             "description": "破坏性变更确认；certified 降级到 experimental/draft 时必传 true（将解除主键/标题键/属性冻结）",
             "title": "Confirm Destructive",
             "type": "boolean"
+          },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体对象类型同名时用于限定当前对象",
+            "title": "Ontology Id"
           },
           "status": {
             "description": "目标状态",
@@ -2317,6 +2341,18 @@
       "OntologyRelationTypeStatusRequest": {
         "description": "本体关系类型状态迁移请求（deprecated 仅随对象类型级联，不接受手动迁移）",
         "properties": {
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体关系类型同名时用于限定当前关系",
+            "title": "Ontology Id"
+          },
           "status": {
             "description": "目标状态（上限=两侧对象类型状态的较低者，关系类型不得高于任一端）",
             "enum": [
@@ -2465,6 +2501,18 @@
             "minLength": 1,
             "title": "Datasource Group Id",
             "type": "string"
+          },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体对象类型同名时用于限定当前对象",
+            "title": "Ontology Id"
           },
           "physical_table": {
             "description": "物理表或 View 名",
@@ -8242,22 +8290,6 @@
               "title": "Object Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -8626,22 +8658,6 @@
               "title": "Object Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -8699,22 +8715,6 @@
               "title": "Object Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -8771,22 +8771,6 @@
             "schema": {
               "title": "Object Type Name",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
             }
           }
         ],
@@ -9136,22 +9120,6 @@
               "title": "Relation Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -9208,22 +9176,6 @@
             "schema": {
               "title": "Relation Type Name",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
             }
           }
         ],

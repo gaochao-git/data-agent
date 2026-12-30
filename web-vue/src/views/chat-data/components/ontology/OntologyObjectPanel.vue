@@ -1161,8 +1161,7 @@ const onNodeDrop = async (draggingNode: { data: TreeRow }, dropNode: { data: Tre
   try {
     const res = await changeAdminOntologyObjectTypeOntology(
       objectNode.object_type_name,
-      targetOntologyId,
-      objectNode.ontology_id
+      { ontology_id: targetOntologyId, source_ontology_id: objectNode.ontology_id }
     )
     if (res.status === 'success') {
       ElMessage.success(

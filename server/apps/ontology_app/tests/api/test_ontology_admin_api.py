@@ -281,6 +281,109 @@ def test_read_ontology_object_contract(client, auth_headers, monkeypatch):
     assert payload["data"]["properties"]["amount"] == 100
 
 
+def test_change_ontology_object_type_status_reads_ontology_id_from_body(client, auth_headers, monkeypatch):
+    captured: dict = {}
+
+    async def fake_set(object_type_name, target_status, payload, **kwargs):
+        captured.update(
+            object_type_name=object_type_name,
+            target_status=target_status,
+            payload=payload,
+            ontology_id=kwargs["ontology_id"],
+        )
+        return {
+            "object_type_name": object_type_name,
+            "status": target_status,
+            "ontology_id": kwargs["ontology_id"],
+        }
+
+    monkeypatch.setattr(ontology_admin_routes.ontology_service, "set_object_type_status_async", fake_set)
+    response = client.post(
+        "/api/chatdata/admin/meta/ontology/object-types/Order/status",
+        json={"ontology_id": 42, "status": "experimental"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["ontology_id"] == 42
+    assert captured["ontology_id"] == 42
+    assert captured["payload"]["ontology_id"] == 42
+
+
+def test_source_binding_reads_ontology_id_from_body(client, auth_headers, monkeypatch):
+    captured: dict = {}
+
+    async def fake_set(object_type_name, payload, **kwargs):
+        captured.update(object_type_name=object_type_name, payload=payload, ontology_id=kwargs["ontology_id"])
+        return {"object_type_name": object_type_name, "physical_table": payload["physical_table"]}
+
+    monkeypatch.setattr(ontology_admin_routes.ontology_service, "set_source_binding_async", fake_set)
+    response = client.put(
+        "/api/chatdata/admin/meta/ontology/object-types/Order/source-binding",
+        json={
+            "ontology_id": 42,
+            "datasource_group_id": "group-1",
+            "physical_table": "orders",
+            "source_kind": "table",
+            "column_mappings": {"order_id": "order_id"},
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "success"
+    assert captured["ontology_id"] == 42
+
+
+def test_relation_status_reads_ontology_id_from_body(client, auth_headers, monkeypatch):
+    captured: dict = {}
+
+    async def fake_set(relation_type_name, target_status, **kwargs):
+        captured.update(
+            relation_type_name=relation_type_name,
+            target_status=target_status,
+            ontology_id=kwargs["ontology_id"],
+        )
+        return {"relation_type_name": relation_type_name, "status": target_status}
+
+    monkeypatch.setattr(ontology_admin_routes.ontology_service, "set_relation_status_async", fake_set)
+    response = client.post(
+        "/api/chatdata/admin/meta/ontology/relation-types/rel_customer/status",
+        json={"ontology_id": 42, "status": "experimental"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "success"
+    assert captured["target_status"] == "experimental"
+    assert captured["ontology_id"] == 42
+
+
+def test_object_type_move_reads_source_ontology_id_from_body(client, auth_headers, monkeypatch):
+    captured: dict = {}
+
+    async def fake_move(object_type_name, ontology_id, **kwargs):
+        captured.update(
+            object_type_name=object_type_name,
+            ontology_id=ontology_id,
+            source_ontology_id=kwargs["source_ontology_id"],
+        )
+        return {"object_type_name": object_type_name, "ontology_id": ontology_id}
+
+    monkeypatch.setattr(ontology_admin_routes.ontology_service, "set_object_type_ontology_async", fake_move)
+    response = client.post(
+        "/api/chatdata/admin/meta/ontology/object-types/Order/ontology",
+        json={"ontology_id": 43, "source_ontology_id": 42},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "success"
+    assert captured == {"object_type_name": "Order", "ontology_id": 43, "source_ontology_id": 42}
+
+
 def test_upsert_object_type_omits_unset_derivation_in_service_payload(client, auth_headers, monkeypatch):
     """HTTP 请求未传 derivation 时，service 收到的属性 payload 不能带 derivation: null（否则会清空定义）。"""
     captured: dict = {}

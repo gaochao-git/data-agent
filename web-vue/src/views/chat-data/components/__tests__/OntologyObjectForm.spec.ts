@@ -280,8 +280,7 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
     expect(ElMessage.warning).not.toHaveBeenCalled()
     expect(apiMocks.setAdminOntologySourceBinding).toHaveBeenCalledWith(
       'Order',
-      expect.objectContaining({ column_mappings: { id: 'id' } }),
-      19
+      expect.objectContaining({ column_mappings: { id: 'id' }, ontology_id: 19 }),
     )
   })
 

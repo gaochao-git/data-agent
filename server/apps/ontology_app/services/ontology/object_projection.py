@@ -572,6 +572,7 @@ async def read_object_projection(
             user_id=user_id,
             username=username,
             datasource_group_id=required_datasource_group_id or group_id,
+            ontology_id=detail.get("ontology_id"),
         ),
         warnings=link_warnings,
     )

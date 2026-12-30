@@ -80,11 +80,11 @@ const confirmStatus = async () => {
     const res = await changeAdminOntologyObjectTypeStatus(
       props.object!.object_type_name,
       {
+        ontology_id: props.object!.ontology_id,
         status: target,
         successor_object_type_name: isDeprecating.value && successorName.value ? successorName.value : undefined,
         confirm_destructive: isCertifiedDowngrade ? true : undefined
-      },
-      props.object!.ontology_id
+      }
     )
     if (res.status === 'success') {
       ElMessage.success(`状态已更新为 ${ONTOLOGY_STATUS_META[target].label}`)
