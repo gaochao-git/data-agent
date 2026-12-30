@@ -7,6 +7,7 @@ import { ElMessage } from 'element-plus'
 import { compileSemanticBuilderSql, cancelQueryTask, getChatDataConfig } from '../../../api'
 import { isQuerySucceeded } from '../../../utils'
 import { isAbortError } from '../../../utils/abort'
+import { hasExternalDataZoneTarget } from '../../../utils/executionTargets'
 import {
   getApiErrorDetail,
   normalizeBuilderErrorMessage,
@@ -27,7 +28,7 @@ export interface UseQueryBuilderExecutionDeps {
   submitSqlTask: ReturnType<typeof import('../../../composables/useQueryTask').useQueryTask>['submitSqlTask']
   isBuilderConfigured: ComputedRef<boolean>
   builderConfigSnapshot: ComputedRef<string>
-  executionTargets: ComputedRef<Array<{ member_datasource_id?: string }>>
+  executionTargets: ComputedRef<Array<{ member_datasource_id?: string; data_zone?: 'external' | 'internal' }>>
   selectedMemberDatasourceIds: ComputedRef<string[]>
   validateBuilderFilters: () => boolean
   validateQueryPagination: () => boolean
@@ -42,6 +43,7 @@ export interface UseQueryBuilderExecutionDeps {
 export function useQueryBuilderExecution(deps: UseQueryBuilderExecutionDeps) {
   const executing = ref(false)
   const executingTaskText = ref('')
+  const executingIncludesExternalDataZone = ref(false)
   const executingTaskId = ref('')
   const cancellingTask = ref(false)
   const rawResultData = ref<string | null>(null)
@@ -162,6 +164,10 @@ export function useQueryBuilderExecution(deps: UseQueryBuilderExecutionDeps) {
     }
     executing.value = true
     executingTaskText.value = '任务创建中...'
+    executingIncludesExternalDataZone.value = hasExternalDataZoneTarget(
+      deps.executionTargets.value,
+      deps.selectedMemberDatasourceIds.value,
+    )
     executingTaskId.value = ''
     rawResultData.value = null
     deps.cancelResultAnalysis()
@@ -267,6 +273,7 @@ export function useQueryBuilderExecution(deps: UseQueryBuilderExecutionDeps) {
     } finally {
       executing.value = false
       executingTaskText.value = ''
+      executingIncludesExternalDataZone.value = false
       executingTaskId.value = ''
       cancellingTask.value = false
     }
@@ -315,6 +322,7 @@ export function useQueryBuilderExecution(deps: UseQueryBuilderExecutionDeps) {
   return {
     executing,
     executingTaskText,
+    executingIncludesExternalDataZone,
     executingTaskId,
     cancellingTask,
     rawResultData,

@@ -19,7 +19,12 @@ import { SQL_FUNCTION_GROUPS, buildSqlEditorResultData, getSqlFunctionCatalog, i
 import type { ChatDataSqlChangePayload, ExecutionTargetOption, SqlHistoryItem } from '../types'
 import type { SqlFunctionCatalogItem, SqlFunctionGroupKey } from '../utils'
 import { buildRecentDaysDateTimeRange, buildRecentMinutesRange, buildRecentHoursRange, buildRecentDaysRange, formatDateTimeRange } from '../utils/dateTime'
-import { buildExecutionTargets, isSameStringArray, normalizeSelectedMemberDatasourceIds } from '../utils/executionTargets'
+import {
+  buildExecutionTargets,
+  hasExternalDataZoneTarget,
+  isSameStringArray,
+  normalizeSelectedMemberDatasourceIds,
+} from '../utils/executionTargets'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { isAbortError } from '../utils/abort'
 import { parseSQLStatements } from '../utils/sqlStatements'
@@ -74,6 +79,7 @@ interface DataSource {
     member_datasource_id?: string
     org_name?: string
     org_code?: string
+    data_zone?: 'external' | 'internal'
     source_type?: string
     host?: string
     port?: number
@@ -336,6 +342,7 @@ const loadRuntimeConfig = async () => {
 // 执行状态
 const executing = ref(false)
 const executingTaskText = ref('')
+const executingIncludesExternalDataZone = ref(false)
 const executingTaskId = ref('')
 const cancellingTask = ref(false)
 const executionTime = ref<number | null>(null)
@@ -843,6 +850,10 @@ const handleExecute = async (options: { ignoreSelection?: boolean } = {}) => {
 
   executing.value = true
   executingTaskText.value = '任务创建中...'
+  executingIncludesExternalDataZone.value = hasExternalDataZoneTarget(
+    executionTargets.value,
+    selectedMemberDatasourceIds.value,
+  )
   executingTaskId.value = ''
   results.value = []
   executionTime.value = null
@@ -934,6 +945,7 @@ const handleExecute = async (options: { ignoreSelection?: boolean } = {}) => {
 
   executing.value = false
   executingTaskText.value = ''
+  executingIncludesExternalDataZone.value = false
   executingTaskId.value = ''
   cancellingTask.value = false
 
@@ -1379,6 +1391,14 @@ defineExpose({
             <i class="fa-solid fa-spinner fa-spin text-[32px] bg-gradient-to-br from-[#1f82d9] to-[#135589] bg-clip-text text-transparent"></i>
           </div>
           <p class="text-base font-semibold text-gray-700 m-0 mb-2">{{ executingTaskText || '执行查询中...' }}</p>
+          <p
+            v-if="executingIncludesExternalDataZone && !cancellingTask"
+            class="m-0 mb-2 flex items-center justify-center gap-1.5 text-[12px] text-amber-600"
+            data-external-query-hint
+          >
+            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+            <span>外部数据源查询，请耐心等待</span>
+          </p>
           <p v-if="executingTaskId" class="m-0 text-[12px] text-gray-400">任务ID: {{ executingTaskId }}</p>
         </div>
 

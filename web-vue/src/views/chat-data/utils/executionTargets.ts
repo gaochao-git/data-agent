@@ -74,6 +74,22 @@ export const buildExecutionTargets = ({ datasource, fallbackId }: BuildExecution
   }]
 }
 
+/**
+ * 本次查询选中的执行对象中是否包含外部数据区（external）。
+ * 用于执行期间提示“外部数据源查询，请耐心等待”；内部数据区与未标注成员不触发。
+ */
+export const hasExternalDataZoneTarget = (
+  targets: Array<{ member_datasource_id?: string; data_zone?: 'external' | 'internal' }>,
+  selectedIds: string[],
+): boolean => {
+  if (selectedIds.length === 0) return false
+  const selectedIdSet = new Set(selectedIds)
+  return targets.some((target) => {
+    const memberId = target.member_datasource_id
+    return target.data_zone === 'external' && !!memberId && selectedIdSet.has(memberId)
+  })
+}
+
 /** 按是否允许多选归一化执行对象选中 ID：单选时只保留第一个 */
 export const normalizeSelectedMemberDatasourceIds = (value: string[], multiple: boolean) => (
   multiple ? value : value.slice(0, 1)

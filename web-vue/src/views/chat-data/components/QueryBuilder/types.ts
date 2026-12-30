@@ -140,6 +140,7 @@ export interface DataSource {
     member_datasource_id?: string
     org_name?: string
     org_code?: string
+    data_zone?: 'external' | 'internal'
     source_type?: string
     host?: string
     port?: number

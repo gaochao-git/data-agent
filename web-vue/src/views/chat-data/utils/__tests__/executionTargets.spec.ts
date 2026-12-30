@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   buildExecutionTargets,
+  hasExternalDataZoneTarget,
   isSameStringArray,
   normalizeSelectedMemberDatasourceIds,
 } from '../executionTargets'
@@ -137,6 +138,31 @@ describe('normalizeSelectedMemberDatasourceIds', () => {
 
   it('单选时只保留第一个', () => {
     expect(normalizeSelectedMemberDatasourceIds(['a', 'b'], false)).toEqual(['a'])
+  })
+})
+
+describe('hasExternalDataZoneTarget', () => {
+  const targets = [
+    { member_datasource_id: 'm-external', data_zone: 'external' as const },
+    { member_datasource_id: 'm-internal', data_zone: 'internal' as const },
+    { member_datasource_id: 'm-unmarked' },
+  ]
+
+  it('选中的执行对象包含外部数据区时返回 true', () => {
+    expect(hasExternalDataZoneTarget(targets, ['m-internal', 'm-external'])).toBe(true)
+  })
+
+  it('仅选中内部数据区或未标注成员时返回 false', () => {
+    expect(hasExternalDataZoneTarget(targets, ['m-internal'])).toBe(false)
+    expect(hasExternalDataZoneTarget(targets, ['m-unmarked'])).toBe(false)
+  })
+
+  it('存在外部数据区但未被选中时返回 false', () => {
+    expect(hasExternalDataZoneTarget(targets, ['m-internal', 'm-unmarked'])).toBe(false)
+  })
+
+  it('未选择执行对象时返回 false', () => {
+    expect(hasExternalDataZoneTarget(targets, [])).toBe(false)
   })
 })
 

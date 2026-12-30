@@ -1317,6 +1317,7 @@ const handleFavoriteSaved = () => {
 const {
   executing,
   executingTaskText,
+  executingIncludesExternalDataZone,
   executingTaskId,
   cancellingTask,
   rawResultData,
@@ -2407,6 +2408,14 @@ defineExpose({
             <i class="fa-solid fa-spinner fa-spin text-[28px] text-[#165DFF]"></i>
           </div>
           <p class="text-[14px] font-medium text-[#2e2f32] m-0 mb-1">{{ executingTaskText || '执行查询中...' }}</p>
+          <p
+            v-if="executingIncludesExternalDataZone && !cancellingTask"
+            class="m-0 mb-1 flex items-center gap-1.5 text-[12px] text-amber-600"
+            data-external-query-hint
+          >
+            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+            <span>外部数据源查询，请耐心等待</span>
+          </p>
           <p v-if="executingTaskId" class="m-0 text-[12px] text-gray-400">任务ID: {{ executingTaskId }}</p>
         </div>
 
