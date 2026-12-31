@@ -15,7 +15,13 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import type { PropType } from 'vue'
-import type { ChatDataTokenUsage, ExecutionTargetOption } from '../../types'
+import type {
+  ChatDataTokenUsage,
+  ExecutionTargetOption,
+  SessionHistoryEvent,
+  SubagentSessionHistoryPage,
+  SubagentSessionSummary,
+} from '../../types'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { SemanticYamlFile, SubagentTaskRecord, ToolCallInfo } from '../../types'
 import ConversationSidePanel from './ConversationSidePanel.vue'
@@ -52,6 +58,8 @@ import {
   getConversationWorkspaceOfficeHtmlPreview,
   getConversationWorkspaceRawFile,
   getConversationWorkspaceArchive,
+  getSubagentSessionHistory,
+  getSubagentTaskUsageDetail,
   saveConversationWorkspaceFile,
   uploadFile,
   type ConversationWorkspaceDirectory,
@@ -85,6 +93,7 @@ import { extractChangedFilePathsFromResult, extractWrittenFilePathCandidates, ge
 import { resolveSubagentContextUsage } from '../../utils/subagentUsage'
 import { subagentStatusMeta } from '../../utils/subagentStatus'
 import { ACCEPTED_FILE_TYPES, MAX_FILE_SIZE } from '../../utils/uploadLimits'
+import { buildHistoryMessagesFromEvents } from '../../composables/useConversationHistory'
 
 const props = defineProps({
   conversationId: { type: String as PropType<string | null>, default: null },
@@ -175,14 +184,51 @@ const displayTabIsSubagentTask = computed(() => displayToolTab.value?.kind === '
 // 每个子智能体 tab 各渲染一份过程视图（v-for 常驻）：多开时内容不串、展开态与位置各自保留
 const agentProcessTabs = computed(() => panelTabs.value.filter(tab => tab.kind === 'agentProcess'))
 const subagentTaskTabs = computed(() => panelTabs.value.filter(tab => tab.kind === 'subagentTask'))
-const allSubagentTasks = computed(() => mergeSubagentTasks(props.subagentTasks, Object.values(props.subagentTaskDetails)))
+
+interface SubagentHistoryState {
+  events: SessionHistoryEvent[]
+  turns: SubagentTaskRecord[]
+  hasMore: boolean
+  nextCursor: string | null
+  loading: boolean
+  loadingEarlier: boolean
+  failed: boolean
+  loaded: boolean
+  loadedEarlier: boolean
+  session: SubagentSessionSummary | null
+}
+
+const emptySubagentHistoryState = (): SubagentHistoryState => ({
+  events: [],
+  turns: [],
+  hasMore: false,
+  nextCursor: null,
+  loading: false,
+  loadingEarlier: false,
+  failed: false,
+  loaded: false,
+  loadedEarlier: false,
+  session: null,
+})
+const subagentHistories = ref<Record<string, SubagentHistoryState>>({})
+const subagentHistoryTasks = computed(() => (
+  Object.values(subagentHistories.value).flatMap(state => state.turns)
+))
+// 历史快照字段更全但可能旧于列表轮询：历史作底，列表帧覆盖最新状态并保留报表等详情，最后再叠任务详情。
+const allSubagentTasks = computed(() => {
+  const merged = mergeSubagentTasks(subagentHistoryTasks.value, props.subagentTasks)
+  return mergeSubagentTasks(merged, Object.values(props.subagentTaskDetails))
+})
 const subagentSessions = computed(() => groupSubagentTaskSessions(allSubagentTasks.value))
 const subagentSessionCount = computed(() => subagentSessions.value.length)
 
 const subagentTaskForTab = (tab: RightSidebarTab | null | undefined): SubagentTaskRecord | null => {
   const taskId = tab?.taskId
   if (!taskId) return null
-  const current = props.subagentTaskDetails[taskId] || props.subagentTasks.find(task => task.task_id === taskId) || null
+  const current = props.subagentTaskDetails[taskId]
+    || props.subagentTasks.find(task => task.task_id === taskId)
+    || subagentHistoryTasks.value.find(task => task.task_id === taskId)
+    || null
   if (!current) return null
   const sessionId = subagentTaskSessionId(current)
   return subagentSessions.value.find(session => session.sessionId === sessionId)?.latestTask || current
@@ -269,6 +315,189 @@ const subagentUsageForPanel = computed<ChatDataTokenUsage | null>(() => {
   )
 })
 
+const pendingSubagentHistoryRequests = new Map<string, Promise<void>>()
+
+const subagentSessionIdForTab = (tab: RightSidebarTab | null | undefined): string => {
+  const task = subagentTaskForTab(tab)
+  return task ? subagentTaskSessionId(task) : ''
+}
+const subagentHistoryForTab = (tab: RightSidebarTab | null | undefined): SubagentHistoryState | null => {
+  const sessionId = subagentSessionIdForTab(tab)
+  return sessionId ? subagentHistories.value[sessionId] || null : null
+}
+const hasEarlierSubagentTurnsForTab = (tab: RightSidebarTab | null | undefined): boolean => (
+  Boolean(subagentHistoryForTab(tab)?.hasMore)
+)
+const isLoadingEarlierSubagentTurnsForTab = (tab: RightSidebarTab | null | undefined): boolean => (
+  Boolean(subagentHistoryForTab(tab)?.loadingEarlier)
+)
+const isSubagentHistoryLoadingForTab = (tab: RightSidebarTab | null | undefined): boolean => {
+  // 独立挂载（无会话上下文）时退回到传入的任务快照，不无限显示加载中。
+  if (!props.conversationId) return false
+  const state = subagentHistoryForTab(tab)
+  return !state || (!state.loaded && !state.failed)
+}
+
+/** 子任务用量面板按 message_id/tool_call_id 还原正文所需的已加载会话消息。 */
+const displaySubagentTaskMessages = computed(() => {
+  const task = displaySubagentTask.value
+  const history = subagentHistoryForTab(displayToolTab.value)
+  if (!task || !history) return []
+  return buildHistoryMessagesFromEvents(history.events)
+})
+
+const patchSubagentHistory = (sessionId: string, patch: Partial<SubagentHistoryState>): void => {
+  const current = subagentHistories.value[sessionId] || emptySubagentHistoryState()
+  subagentHistories.value = {
+    ...subagentHistories.value,
+    [sessionId]: { ...current, ...patch },
+  }
+}
+
+const mergeSubagentHistoryPage = (
+  current: SubagentHistoryState,
+  page: SubagentSessionHistoryPage,
+  earlier: boolean,
+): SubagentHistoryState => {
+  const pageTasks = page.turns.map(item => item.task).filter((item): item is SubagentTaskRecord => Boolean(item))
+  let events: SessionHistoryEvent[]
+  let turns: SubagentTaskRecord[]
+  let hasMore: boolean
+  let nextCursor: string | null
+  if (earlier) {
+    events = [...page.history_events, ...current.events]
+    turns = [...pageTasks, ...current.turns]
+    hasMore = page.has_more_turns
+    nextCursor = page.next_cursor
+  } else if (current.loaded) {
+    const incoming = new Set(page.turns.map(item => item.turn_id))
+    const pageTaskIds = new Set(pageTasks.map(item => item.task_id))
+    events = [...current.events.filter(item => !incoming.has(item.turn_id)), ...page.history_events]
+    turns = [
+      ...current.turns.filter(item => !pageTaskIds.has(item.task_id)),
+      ...pageTasks,
+    ]
+    hasMore = current.loadedEarlier ? current.hasMore : page.has_more_turns
+    nextCursor = current.loadedEarlier ? current.nextCursor : page.next_cursor
+  } else {
+    events = page.history_events
+    turns = pageTasks
+    hasMore = page.has_more_turns
+    nextCursor = page.next_cursor
+  }
+  turns.sort((left, right) => (Number(left.turn_index) || 1) - (Number(right.turn_index) || 1))
+  events.sort((left, right) => left.sequence_no - right.sequence_no)
+  return {
+    events,
+    turns,
+    hasMore,
+    nextCursor,
+    loading: false,
+    loadingEarlier: false,
+    failed: false,
+    loaded: true,
+    loadedEarlier: current.loadedEarlier || earlier,
+    session: page.session,
+  }
+}
+
+const loadSubagentHistory = (
+  tab: RightSidebarTab | null | undefined,
+  options: { earlier?: boolean; force?: boolean } = {},
+): Promise<void> => {
+  const earlier = options.earlier === true
+  const conversationId = props.conversationId
+  const sessionId = subagentSessionIdForTab(tab)
+  if (!conversationId || !sessionId) return Promise.resolve()
+  const state = subagentHistories.value[sessionId]
+  if (!earlier && !options.force && state?.loaded) return Promise.resolve()
+  if (earlier && (!state?.hasMore || !state.nextCursor || state.loadingEarlier)) return Promise.resolve()
+  const requestKey = `${conversationId}:${sessionId}:${earlier ? 'earlier' : 'initial'}`
+  const pending = pendingSubagentHistoryRequests.get(requestKey)
+  if (pending) return pending
+  const request = (async () => {
+    patchSubagentHistory(sessionId, earlier
+      ? { loadingEarlier: true }
+      : { loading: true, failed: false })
+    const sidePanel = sidePanelRef.value
+    const previousHeight = earlier ? sidePanel?.getBodyScrollHeight() ?? 0 : 0
+    const previousTop = earlier ? sidePanel?.getBodyScrollTop() ?? 0 : 0
+    try {
+      const page = await getSubagentSessionHistory(conversationId, sessionId, {
+        cursor: earlier ? state?.nextCursor || null : null,
+      })
+      if (props.conversationId !== conversationId) return
+      const current = subagentHistories.value[sessionId] || emptySubagentHistoryState()
+      patchSubagentHistory(sessionId, mergeSubagentHistoryPage(current, page, earlier))
+      await nextTick()
+      if (!earlier || !sidePanel || !previousHeight) return
+      const grew = sidePanel.getBodyScrollHeight() - previousHeight
+      if (grew > 0 && sidePanel.getBodyScrollTop() === previousTop) {
+        sidePanel.setBodyScrollTop(previousTop + grew)
+      }
+    } catch (error) {
+      if (props.conversationId === conversationId) {
+        const current = subagentHistories.value[sessionId] || emptySubagentHistoryState()
+        patchSubagentHistory(sessionId, { failed: !current.loaded, loading: false, loadingEarlier: false })
+      }
+      console.warn('加载子智能体历史失败:', error)
+    } finally {
+      if (props.conversationId === conversationId) {
+        patchSubagentHistory(sessionId, { loading: false, loadingEarlier: false })
+      }
+      pendingSubagentHistoryRequests.delete(requestKey)
+    }
+  })()
+  pendingSubagentHistoryRequests.set(requestKey, request)
+  return request
+}
+
+const loadEarlierSubagentTurns = (tab: RightSidebarTab | null | undefined): void => {
+  void loadSubagentHistory(tab, { earlier: true })
+}
+const retrySubagentHistory = (tab: RightSidebarTab | null | undefined): void => {
+  void loadSubagentHistory(tab, { force: true })
+}
+const refreshSubagentHistory = (tab: RightSidebarTab | null | undefined): void => {
+  void loadSubagentHistory(tab, { force: true })
+}
+
+const loadDisplaySubagentUsageDetail = async (): Promise<ChatDataTokenUsage | null> => {
+  const task = displaySubagentTask.value
+  const conversationId = props.conversationId
+  if (!task || !conversationId || isSubagentTaskActive(task)) return null
+  try {
+    const detail = await getSubagentTaskUsageDetail(conversationId, task.task_id)
+    if (displaySubagentTask.value?.task_id !== task.task_id) return null
+    return resolveSubagentContextUsage(detail.subagent_context_usage, detail.subagent_token_usage_detail)
+  } catch (error) {
+    console.warn('加载子智能体用量明细失败:', error)
+    return null
+  }
+}
+
+const displaySubagentHistoryKey = computed(() => {
+  const tab = displayToolTab.value
+  if (tab?.kind !== 'subagentTask') return ''
+  const latestTaskId = subagentTaskForTab(tab)?.task_id || tab.taskId || ''
+  return `${subagentSessionIdForTab(tab)}:${tab.taskId || ''}:${latestTaskId}`
+})
+watch(
+  [displaySubagentHistoryKey, () => props.open, () => activePanelTab.value?.id],
+  () => {
+    // 面板关闭或不在子智能体 tab 时不预取；重新展示时这里会再次触发补齐最新轮次。
+    if (!props.open || activePanelTab.value?.kind !== 'subagentTask') return
+    const tab = displayToolTab.value
+    if (tab?.kind !== 'subagentTask' || !tab.taskId) return
+    const sessionId = subagentSessionIdForTab(tab)
+    const state = sessionId ? subagentHistories.value[sessionId] : null
+    const latestTaskId = subagentTaskForTab(tab)?.task_id || tab.taskId
+    if (state?.loaded && state.turns.some(turn => turn.task_id === latestTaskId)) return
+    void loadSubagentHistory(tab, { force: Boolean(state?.loaded) })
+  },
+  { immediate: true },
+)
+
 const selectPanelTab = (tabId: string, fromTabStrip = false) => {
   const previousTabId = activePanelTabId.value
   const isSameActiveTab = tabId === previousTabId
@@ -280,9 +509,7 @@ const selectPanelTab = (tabId: string, fromTabStrip = false) => {
     void loadWorkspaceFileContent(props.conversationId, tab.path)
   }
   if (tab?.kind === 'subagentTask' && tab.taskId) {
-    for (const task of subagentTasksForTab(tab)) {
-      void props.loadSubagentTaskDetail?.(task.task_id)
-    }
+    void loadSubagentHistory(tab)
   }
   selectTab(tabId)
   emit('update:open', true)
@@ -434,6 +661,7 @@ const selectedConsoleFilePath = ref<string | null>(null)
 const collapsedConsoleDirectories = ref<Set<string>>(new Set(DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES))
 const consoleFilePreviewMode = ref<'render' | 'table' | 'source'>('render')
 const workspaceFiles = ref<ConversationWorkspaceFile[]>([])
+const workspaceFilesLoadedFor = ref<string | null>(null)
 const workspaceDirectories = ref<ConversationWorkspaceDirectory[]>([])
 const workspaceUsage = ref<ConversationWorkspaceUsage>({ used_bytes: 0, limit_bytes: 0, limit_mb: 0, percentage: 0 })
 const workspaceFileContents = ref<Record<string, string>>({})
@@ -595,6 +823,13 @@ watch(() => props.open, (open) => {
     rememberScroll(activePanelTabId.value, sidePanelRef.value?.getBodyScrollTop() ?? 0)
     return
   }
+  if (
+    props.conversationId
+    && workspaceFilesLoadedFor.value !== props.conversationId
+    && !isWorkspaceFilesLoading.value
+  ) {
+    void loadWorkspaceFiles(props.conversationId)
+  }
   void nextTick(() => {
     const sidePanel = sidePanelRef.value
     if (!sidePanel) return
@@ -617,6 +852,7 @@ onUnmounted(() => {
 
 const loadWorkspaceFiles = async (conversationId: string | null | undefined) => {
   if (!conversationId) {
+    workspaceFilesLoadedFor.value = null
     workspaceFiles.value = []
     workspaceDirectories.value = []
     workspaceUsage.value = { used_bytes: 0, limit_bytes: 0, limit_mb: 0, percentage: 0 }
@@ -641,8 +877,10 @@ const loadWorkspaceFiles = async (conversationId: string | null | undefined) => 
     workspaceFiles.value = response.data?.files || []
     workspaceDirectories.value = response.data?.directories || []
     if (response.data?.usage) workspaceUsage.value = response.data.usage
+    workspaceFilesLoadedFor.value = conversationId
   } catch (err) {
     if (conversationId !== props.conversationId) return
+    workspaceFilesLoadedFor.value = null
     workspaceFiles.value = []
     workspaceDirectories.value = []
     console.error('加载智能分析工作区文件失败:', err)
@@ -1560,12 +1798,15 @@ watch(
       workspaceFileEditorDraft.value = ''
       workspaceFileEditorBaseMtime.value = null
       liveSubagentTaskUsage.value = {}
+      subagentHistories.value = {}
+      pendingSubagentHistoryRequests.clear()
       selectedConsoleOfficeHtml.value = null
       selectedConsoleOfficePreviewReason.value = null
       loadingOfficePreviewKey.value = null
       consoleFilePreviewMode.value = 'render'
     }
-    void loadWorkspaceFiles(nextId)
+    if (props.open) void loadWorkspaceFiles(nextId)
+    else void loadWorkspaceFiles(null)
   },
   { immediate: true }
 )
@@ -1758,8 +1999,10 @@ defineExpose({
           </span>
           <ConversationTokenUsage
             v-if="displaySubagentTaskUsage"
+            :key="displaySubagentTask?.task_id || 'subagent-usage'"
             :usage="displaySubagentTaskUsage"
-            :messages="[]"
+            :messages="displaySubagentTaskMessages"
+            :usage-detail-loader="loadDisplaySubagentUsageDetail"
             compact
             data-subagent-task-usage
           />
@@ -1869,6 +2112,7 @@ defineExpose({
         :cancelling-task-ids="subagentTaskCancellingIds"
         :closing-task-ids="subagentTaskClosingIds"
         :load-task-detail="loadSubagentTaskDetail"
+        :active="isSubagentManagerTabActive"
         @open="openSubagentTaskPanelTab"
         @cancel="cancelSubagentTaskFromManager"
         @close-session="closeSubagentSessionFromManager"
@@ -1889,16 +2133,24 @@ defineExpose({
           v-if="subagentTaskForTab(taskTab)"
           v-show="displayToolTab?.id === taskTab.id"
           :task="subagentTaskForTab(taskTab) as SubagentTaskRecord"
-          :session-tasks="subagentTasksForTab(taskTab)"
+          :turns="subagentHistoryForTab(taskTab)?.turns || []"
+          :history-events="subagentHistoryForTab(taskTab)?.events || []"
           :conversation-id="conversationId"
           :datasource-id="datasourceId"
           :execution-targets="executionTargets"
           :on-save="onSave"
           :active-tool-call-id="activeToolCall?.tool_call_id || null"
           :view-mode="toolViewMode"
+          :has-earlier-turns="hasEarlierSubagentTurnsForTab(taskTab)"
+          :loading-earlier="isLoadingEarlierSubagentTurnsForTab(taskTab)"
+          :history-loading="isSubagentHistoryLoadingForTab(taskTab)"
+          :history-failed="Boolean(subagentHistoryForTab(taskTab)?.failed)"
           class="mb-3"
           @select-tool="emit('selectTool', $event)"
           @usage-updated="handleSubagentTaskUsageUpdated"
+          @load-earlier="loadEarlierSubagentTurns(taskTab)"
+          @retry-history="retrySubagentHistory(taskTab)"
+          @refresh-history="refreshSubagentHistory(taskTab)"
         />
       </template>
       <div

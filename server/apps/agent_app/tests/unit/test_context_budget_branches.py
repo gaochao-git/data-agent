@@ -439,6 +439,57 @@ def test_strip_context_usage_content_for_history_keeps_counts_and_drops_bodies()
     assert cb.strip_context_usage_content_for_history(None) is None
 
 
+def test_summarize_token_usage_for_history_drops_breakdown_and_keeps_summary():
+    usage = {
+        "used": 100,
+        "total": 1000,
+        "percentage": 10,
+        "context_window": 128000,
+        "breakdown": [{"content": "x" * 1000}],
+        "ignored_detail": "x" * 1000,
+    }
+
+    summary = cb.summarize_token_usage_for_history(usage)
+
+    assert summary == {
+        "used": 100,
+        "total": 1000,
+        "percentage": 10,
+        "context_window": 128000,
+    }
+    assert summary is not usage
+    assert cb.summarize_token_usage_for_history(None) is None
+
+
+def test_strip_local_resolvable_usage_content_keeps_remote_only_roles():
+    usage = {
+        "breakdown": [
+            {"role": "tool", "content": "tool-result", "tool_call_id": "t1"},
+            {"role": "human", "content": "hi"},
+            {"role": "ai", "content": "ai-content"},
+            {"role": "system", "content": "system-prompt"},
+            {"role": "tool_schema", "content": "schema"},
+            {
+                "role": "user",
+                "content": "u",
+                "children": [{"role": "tool", "content": "nested"}],
+            },
+        ]
+    }
+
+    stripped = cb.strip_local_resolvable_usage_content(usage)
+
+    assert "content" not in stripped["breakdown"][0]
+    assert stripped["breakdown"][1]["content"] == "hi"
+    assert stripped["breakdown"][2]["content"] == "ai-content"
+    assert stripped["breakdown"][3]["content"] == "system-prompt"
+    assert stripped["breakdown"][4]["content"] == "schema"
+    assert stripped["breakdown"][5]["content"] == "u"
+    assert "content" not in stripped["breakdown"][5]["children"][0]
+    assert usage["breakdown"][0]["content"] == "tool-result"
+    assert cb.strip_local_resolvable_usage_content(None) is None
+
+
 def test_compact_context_usage_for_history_truncates_text_keeps_counts():
     long_text = "x" * (cb.HISTORY_BREAKDOWN_TEXT_LIMIT + 10)
     usage = {

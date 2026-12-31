@@ -37,6 +37,8 @@ import type {
   SkillInfo,
   SkillVersionInfo,
   SubagentCompaction,
+  SubagentContextUsage,
+  SubagentSessionHistoryPage,
   SubagentTaskRecord,
   SubagentTrailItem,
   UserQuestionAnswer,
@@ -1073,7 +1075,7 @@ export function listRunInputs(
 /** 读取当前会话的后台子智能体任务；刷新页面后据此恢复任务面板。 */
 export async function listSubagentTasks(
   conversationId: string,
-  options?: { status?: string; limit?: number },
+  options?: { status?: string; limit?: number; includeActive?: boolean },
 ): Promise<SubagentTaskRecord[]> {
   const response = await request({
     url: `/agents/api/chatdata/conversations/${conversationId}/subagent-tasks`,
@@ -1081,16 +1083,22 @@ export async function listSubagentTasks(
     params: {
       ...(options?.status ? { status: options.status } : {}),
       ...(options?.limit ? { limit: options.limit } : {}),
+      ...(options?.includeActive ? { include_active: true } : {}),
     },
   })
   return Array.isArray(response.data?.tasks) ? response.data.tasks as SubagentTaskRecord[] : []
 }
 
-/** 读取单个任务的完整报告与过程快照。 */
-export async function getSubagentTask(conversationId: string, taskId: string): Promise<SubagentTaskRecord> {
+/** 读取单个任务详情；history 视图不返回过程与用量明细，分别由子会话历史、用量接口补齐。 */
+export async function getSubagentTask(
+  conversationId: string,
+  taskId: string,
+  options?: { view?: 'full' | 'history' },
+): Promise<SubagentTaskRecord> {
   const response = await request({
     url: `/agents/api/chatdata/conversations/${conversationId}/subagent-tasks/${taskId}`,
     method: 'get',
+    params: options?.view ? { view: options.view } : undefined,
   })
   return response.data as SubagentTaskRecord
 }
@@ -1140,6 +1148,23 @@ export async function getSubagentTaskTrail(
     method: 'get',
   })
   return (response.data || { available: false }) as SubagentTaskTrailSnapshot
+}
+
+export interface SubagentTaskUsageDetail {
+  subagent_context_usage?: SubagentContextUsage
+  subagent_token_usage_detail?: ChatDataTokenUsage
+}
+
+/** 按需读取子任务完整用量明细；历史详情只带汇总。 */
+export async function getSubagentTaskUsageDetail(
+  conversationId: string,
+  taskId: string,
+): Promise<SubagentTaskUsageDetail> {
+  const response = await request({
+    url: `/agents/api/chatdata/conversations/${conversationId}/subagent-tasks/${taskId}/token-usage`,
+    method: 'get',
+  })
+  return (response.data || {}) as SubagentTaskUsageDetail
 }
 
 /** 订阅后台子智能体的实时过程事件；父 Run 结束后仍可继续接收。 */
@@ -1200,19 +1225,29 @@ export function cancelRunQuestion(
   })
 }
 
-/** 获取会话历史（流式接口）。limitTurns 指定时按完整轮次取窗口，用 beforeTurnSequence 向上翻页。 */
+/** 获取主对话历史。服务端固定每页 5 轮，用响应中的 next_cursor 向上翻页。 */
 export function getConversationHistory(
   conversationId: string,
-  options?: { limitTurns?: number; beforeTurnSequence?: number },
+  options?: { cursor?: string | null },
 ): Promise<Response> {
   return requestStream({
-    url: `/agents/api/chatdata/conversations/${conversationId}`,
-    params: {
-      view: 'timeline',
-      limit_turns: options?.limitTurns,
-      before_turn_sequence: options?.beforeTurnSequence,
-    },
+    url: `/agents/api/chatdata/conversations/${conversationId}/history`,
+    params: options?.cursor ? { cursor: options.cursor } : undefined,
   })
+}
+
+/** 获取子智能体会话历史；分页与主对话共用同一套游标协议。 */
+export async function getSubagentSessionHistory(
+  conversationId: string,
+  sessionId: string,
+  options?: { cursor?: string | null },
+): Promise<SubagentSessionHistoryPage> {
+  const response = await request({
+    url: `/agents/api/chatdata/conversations/${conversationId}/subagents/${sessionId}/history`,
+    method: 'get',
+    params: options?.cursor ? { cursor: options.cursor } : undefined,
+  })
+  return response.data as SubagentSessionHistoryPage
 }
 
 /** 按需获取会话完整上下文用量明细（timeline 首屏只带摘要）。 */

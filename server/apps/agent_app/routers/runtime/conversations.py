@@ -13,8 +13,15 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from apps.agent_app.agent_admin.services import project_service
-from apps.agent_app.agent_core.context.context_budget import strip_context_usage_content_for_history
-from apps.agent_app.agent_core.contracts.subagent_task import CANCEL_ORIGIN_USER, SubagentSessionActiveError
+from apps.agent_app.agent_core.context.context_budget import (
+    strip_context_usage_content_for_history,
+    strip_local_resolvable_usage_content,
+)
+from apps.agent_app.agent_core.contracts.subagent_task import (
+    ACTIVE_TASK_STATUSES,
+    CANCEL_ORIGIN_USER,
+    SubagentSessionActiveError,
+)
 from apps.agent_app.agent_core.middleware.subagent_trail_snapshot import load_live_trail_snapshot
 from apps.agent_app.agent_core.workspace.runtime_skill_snapshot import build_runtime_skill_snapshot_async
 from apps.agent_app.agent_service.conversation import conversation_service as conversation
@@ -46,12 +53,19 @@ from apps.agent_app.agent_service.run.subagent_task_service import (
     parse_task_status_filter,
     subagent_task_service,
 )
+from apps.agent_app.agent_service.session_history import (
+    SessionHistoryCursorError,
+    SessionHistoryNotFoundError,
+    session_history_service,
+)
 from auth import AuthenticatedUser, AuthenticationError, get_forwarded_user
 from utils.error_codes import ErrorCode
 from utils.logger import get_logger
 from utils.response import business_response
 
 logger = get_logger(__name__)
+
+_SUBAGENT_ACTIVE_TASK_LIMIT = 100
 
 
 # ============ 请求模型 ============
@@ -520,7 +534,10 @@ async def get_conversation_token_usage(conversation_id: str, req: Request) -> JS
             conversation_id=conversation_id,
             user_id=user_id,
         )
-        return business_response(data=detail, msg="获取上下文用量成功")
+        return business_response(
+            data=strip_local_resolvable_usage_content(detail),
+            msg="获取上下文用量成功",
+        )
     except AuthenticationError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message) from e
     except Exception:
@@ -529,6 +546,98 @@ async def get_conversation_token_usage(conversation_id: str, req: Request) -> JS
             msg="获取上下文用量失败，请稍后重试",
             code=ErrorCode.CHATDATA_CONVERSATION_DETAIL_FAILED,
             status="error",
+        )
+
+
+@router.get("/{conversation_id}/history")
+async def get_conversation_history(
+    conversation_id: str,
+    req: Request,
+    cursor: str | None = Query(default=None, max_length=512, description="不透明游标：回传上一页的 next_cursor"),
+) -> JSONResponse:
+    """读取主对话历史；与子智能体共用一套游标分页与响应结构。"""
+    try:
+        user_id, _username = _get_current_user_identity(req)
+        data = await session_history_service.get_page(
+            kind="main",
+            conversation_id=conversation_id,
+            session_id=conversation_id,
+            user_id=user_id,
+            cursor=cursor,
+        )
+        return business_response(data=data, msg="获取会话历史成功")
+    except SessionHistoryCursorError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_BAD_REQUEST,
+            status="error",
+            http_status_code=http_status.HTTP_400_BAD_REQUEST,
+        )
+    except SessionHistoryNotFoundError:
+        return business_response(
+            msg="对话不存在",
+            code=ErrorCode.CHATDATA_NOT_FOUND,
+            status="error",
+            http_status_code=http_status.HTTP_404_NOT_FOUND,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error("读取会话历史失败: conversation_id=%s", conversation_id, exc_info=True)
+        return business_response(
+            msg="获取会话历史失败，请稍后重试",
+            code=ErrorCode.CHATDATA_CONVERSATION_DETAIL_FAILED,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@router.get("/{conversation_id}/subagents/{session_id}/history")
+async def get_subagent_session_history(
+    conversation_id: str,
+    session_id: str,
+    req: Request,
+    cursor: str | None = Query(default=None, max_length=512, description="不透明游标：回传上一页的 next_cursor"),
+) -> JSONResponse:
+    """读取子智能体会话历史；分页、游标与主对话完全一致。"""
+    try:
+        user_id, _username = _get_current_user_identity(req)
+        data = await session_history_service.get_page(
+            kind="subagent",
+            conversation_id=conversation_id,
+            session_id=session_id,
+            user_id=user_id,
+            cursor=cursor,
+        )
+        return business_response(data=data, msg="获取子智能体会话历史成功")
+    except SessionHistoryCursorError as exc:
+        return business_response(
+            msg=str(exc),
+            code=ErrorCode.CHATDATA_BAD_REQUEST,
+            status="error",
+            http_status_code=http_status.HTTP_400_BAD_REQUEST,
+        )
+    except SessionHistoryNotFoundError:
+        return business_response(
+            msg="子智能体会话不存在",
+            code=ErrorCode.CHATDATA_NOT_FOUND,
+            status="error",
+            http_status_code=http_status.HTTP_404_NOT_FOUND,
+        )
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error(
+            "读取子智能体会话历史失败: conversation_id=%s session_id=%s",
+            conversation_id,
+            session_id,
+            exc_info=True,
+        )
+        return business_response(
+            msg="获取子智能体会话历史失败，请稍后重试",
+            code=ErrorCode.CHATDATA_CONVERSATION_DETAIL_FAILED,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
 
@@ -1318,16 +1427,27 @@ async def list_subagent_tasks(
     req: Request,
     status_filter: str | None = Query(default=None, alias="status", max_length=64),
     limit: int = Query(default=20, ge=1, le=100),
+    include_active: bool = False,
 ) -> JSONResponse:
     """列出当前会话的后台子智能体任务；刷新/重连后仍可恢复任务卡。"""
     try:
         user_id, _username = _get_current_user_identity(req)
+        requested_statuses = parse_task_status_filter(status_filter)
         records = await subagent_task_service.list_tasks(
             conversation_id,
             user_id,
-            statuses=parse_task_status_filter(status_filter),
+            statuses=requested_statuses,
             limit=limit,
         )
+        if include_active and requested_statuses is None:
+            active_records = await subagent_task_service.list_tasks(
+                conversation_id,
+                user_id,
+                statuses=set(ACTIVE_TASK_STATUSES),
+                limit=_SUBAGENT_ACTIVE_TASK_LIMIT,
+            )
+            seen = {record.task_id for record in records}
+            records.extend(record for record in active_records if record.task_id not in seen)
         states = await subagent_task_service.list_session_states(
             [getattr(record, "agent_session_id", "") or record.task_id for record in records],
             conversation_id=conversation_id,
@@ -1357,8 +1477,13 @@ async def list_subagent_tasks(
 
 
 @router.get("/{conversation_id}/subagent-tasks/{task_id}")
-async def get_subagent_task(conversation_id: str, task_id: str, req: Request) -> JSONResponse:
-    """读取单个后台任务的完整报告、错误与过程快照。"""
+async def get_subagent_task(
+    conversation_id: str,
+    task_id: str,
+    req: Request,
+    view: Literal["full", "history"] = "full",
+) -> JSONResponse:
+    """读取单个后台任务详情；view=history 省略过程正文与用量明细，分别由子会话历史、用量接口提供。"""
     try:
         user_id, _username = _get_current_user_identity(req)
         record = await subagent_task_service.get_task(
@@ -1378,7 +1503,7 @@ async def get_subagent_task(conversation_id: str, task_id: str, req: Request) ->
             conversation_id=conversation_id,
             user_id=user_id,
         )
-        payload = record.as_dict()
+        payload = record.as_dict(history=view == "history")
         payload["session_status"] = state.status if state else "open"
         payload["session_closed_at"] = state.closed_at.isoformat() if state and state.closed_at else None
         return business_response(data=payload, msg="ok")
@@ -1488,7 +1613,7 @@ async def close_subagent_session(conversation_id: str, task_id: str, req: Reques
 
 @router.get("/{conversation_id}/subagent-tasks/{task_id}/trail")
 async def get_subagent_task_trail(conversation_id: str, task_id: str, req: Request) -> JSONResponse:
-    """返回运行中任务的检查点快照与续传游标，供详情页秒开；不可用时由前端回退全量重放。"""
+    """返回任务过程：运行中取检查点快照与续传游标，终态取持久化过程快照。"""
     try:
         user_id, _username = _get_current_user_identity(req)
         record = await subagent_task_service.get_task(
@@ -1504,7 +1629,7 @@ async def get_subagent_task_trail(conversation_id: str, task_id: str, req: Reque
                 http_status_code=http_status.HTTP_404_NOT_FOUND,
             )
         if record.is_terminal:
-            return business_response(data={"available": False}, msg="ok")
+            return business_response(data=record.trail_payload(), msg="ok")
         # 先取游标再读快照：快照来自检查点、游标来自 Redis 事件流，两者异步推进。
         # 若先读快照后取游标，两步之间写入的完成帧会落在游标之前，续传时被跳过，
         # 快照里的 running 工具就会一直转圈。游标前置可保证「游标之后」的事件
@@ -1535,6 +1660,45 @@ async def get_subagent_task_trail(conversation_id: str, task_id: str, req: Reque
             exc_info=True,
         )
         return business_response(data={"available": False}, msg="ok")
+
+
+@router.get("/{conversation_id}/subagent-tasks/{task_id}/token-usage")
+async def get_subagent_task_token_usage(conversation_id: str, task_id: str, req: Request) -> JSONResponse:
+    """按需读取子任务完整用量明细，历史详情只携带摘要。"""
+    try:
+        user_id, _username = _get_current_user_identity(req)
+        record = await subagent_task_service.get_task(
+            task_id,
+            conversation_id=conversation_id,
+            user_id=user_id,
+        )
+        if record is None:
+            return business_response(
+                msg="后台任务不存在",
+                code=ErrorCode.CHATDATA_NOT_FOUND,
+                status="error",
+                http_status_code=http_status.HTTP_404_NOT_FOUND,
+            )
+        detail = record.usage_detail()
+        detail["subagent_token_usage_detail"] = strip_local_resolvable_usage_content(
+            detail.get("subagent_token_usage_detail")
+        )
+        return business_response(data=detail, msg="ok")
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception:
+        logger.error(
+            "读取后台子智能体任务用量明细失败: conversation_id=%s task_id=%s",
+            conversation_id,
+            task_id,
+            exc_info=True,
+        )
+        return business_response(
+            msg="读取子智能体用量明细失败，请稍后重试",
+            code=ErrorCode.CHATDATA_BAD_REQUEST,
+            status="error",
+            http_status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
 
 
 @router.get("/{conversation_id}/subagent-tasks/{task_id}/events", responses=SSE_RESPONSES)

@@ -584,6 +584,19 @@ async def test_list_tasks_returns_task_views(harness):
 
 
 @pytest.mark.asyncio
+async def test_list_tasks_without_limit_returns_all_visible_rows(harness):
+    await harness.create_conversation()
+    first = await _create(harness)
+    second = await _create(harness, parent_tool_call_id="call-second")
+
+    limited = await harness.service.list_tasks(CONV, USER, limit=1)
+    unlimited = await harness.service.list_tasks(CONV, USER, limit=None)
+
+    assert len(limited) == 1
+    assert {item.task_id for item in unlimited} == {first.task_id, second.task_id}
+
+
+@pytest.mark.asyncio
 async def test_session_read_helpers_degrade_on_db_errors(harness):
     await harness.create_conversation()
     record = await _create(harness)

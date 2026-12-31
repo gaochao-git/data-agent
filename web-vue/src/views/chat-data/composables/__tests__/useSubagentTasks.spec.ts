@@ -111,9 +111,7 @@ const mountComposable = () => {
 }
 
 const mockTaskLoads = (recent: SubagentTaskRecord[], active: SubagentTaskRecord[] = []) => {
-  apiMocks.listSubagentTasks
-    .mockResolvedValueOnce(recent)
-    .mockResolvedValueOnce(active)
+  apiMocks.listSubagentTasks.mockResolvedValueOnce([...recent, ...active])
 }
 
 describe('useSubagentTasks', () => {
@@ -172,6 +170,7 @@ describe('useSubagentTasks', () => {
     const { state, wrapper } = mountComposable()
     await state.setConversation('conv-1')
     await state.loadTaskDetail('task-1')
+    expect(apiMocks.getSubagentTask).toHaveBeenCalledWith('conv-1', 'task-1', { view: 'history' })
     await state.loadTasks(false)
     await new Promise(resolve => setTimeout(resolve, 0))
 
@@ -198,7 +197,7 @@ describe('useSubagentTasks', () => {
     wrapper.unmount()
   })
 
-  it('活跃任务独立加载，不会因最近历史窗口截断而丢失', async () => {
+  it('一次请求合并最近与活跃任务，不会因最近历史窗口截断而丢失', async () => {
     const recent = Array.from({ length: 50 }, (_, index) => task({
       task_id: `recent-${index}`,
       agent_session_id: `session-${index}`,
@@ -216,8 +215,11 @@ describe('useSubagentTasks', () => {
     const { state, wrapper } = mountComposable()
     await state.setConversation('conv-1')
 
-    expect(apiMocks.listSubagentTasks).toHaveBeenNthCalledWith(1, 'conv-1', { limit: 50 })
-    expect(apiMocks.listSubagentTasks).toHaveBeenNthCalledWith(2, 'conv-1', { status: 'active', limit: 100 })
+    expect(apiMocks.listSubagentTasks).toHaveBeenCalledTimes(1)
+    expect(apiMocks.listSubagentTasks).toHaveBeenCalledWith('conv-1', {
+      limit: 50,
+      includeActive: true,
+    })
     expect(state.tasks.value.some(item => item.task_id === 'long-running')).toBe(true)
     wrapper.unmount()
   })

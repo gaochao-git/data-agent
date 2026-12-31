@@ -1,10 +1,19 @@
 import { mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ConversationWorkspacePanel from '../conversation/ConversationWorkspacePanel.vue'
 import AgentProcessView from '../conversation/AgentProcessView.vue'
 import ConversationSidePanel from '../conversation/ConversationSidePanel.vue'
 import type { SubagentTaskRecord, ToolCallInfo } from '../../types'
+
+const apiMocks = vi.hoisted(() => ({
+  getSubagentSessionHistory: vi.fn(),
+}))
+
+vi.mock('../../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api')>()
+  return { ...actual, getSubagentSessionHistory: apiMocks.getSubagentSessionHistory }
+})
 
 const SubagentTrailStub = defineComponent({
   name: 'SubagentTrail',
@@ -53,6 +62,7 @@ const backgroundTask: SubagentTaskRecord = {
   finished_at: '2026-11-15T10:01:00',
   notified_at: null,
   timeout_seconds: 60,
+  report: '入金趋势报告',
 }
 
 const followUpBackgroundTask: SubagentTaskRecord = {
@@ -109,6 +119,32 @@ const tabTitles = (wrapper: ReturnType<typeof mountPanel>) => (
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 40))
 
+const pageFor = (
+  sessionId: string,
+  tasks: SubagentTaskRecord[],
+  options: { hasMore?: boolean; nextCursor?: string | null } = {},
+) => ({
+  session: {
+    session_id: sessionId,
+    parent_session_id: 'conv-1',
+    title: '子智能体',
+    label: '子智能体',
+    readonly: true,
+    turn_count: tasks.length,
+    compaction_count: 0,
+    session_status: 'open',
+    latest_task_id: tasks[tasks.length - 1]?.task_id || null,
+  },
+  history_events: [],
+  turns: tasks.map(task => ({
+    turn_id: task.task_id,
+    task,
+  })),
+  has_more_turns: options.hasMore === true,
+  next_cursor: options.nextCursor || null,
+  turn_offset: 0,
+})
+
 const scrollBody = (wrapper: ReturnType<typeof mountPanel>) => {
   const body = wrapper.find('[data-side-panel-body]').element as HTMLElement
   let scrollTop = 0
@@ -129,6 +165,13 @@ const scrollBody = (wrapper: ReturnType<typeof mountPanel>) => {
 }
 
 describe('ConversationWorkspacePanel tab 容器', () => {
+  beforeEach(() => {
+    apiMocks.getSubagentSessionHistory.mockReset()
+    apiMocks.getSubagentSessionHistory.mockImplementation(async (_conversationId: string, sessionId: string) => (
+      pageFor(sessionId, [])
+    ))
+  })
+
   it('reserves header space for the parent console toggle', () => {
     const wrapper = mountPanel()
 
@@ -209,6 +252,7 @@ describe('ConversationWorkspacePanel tab 容器', () => {
 
     vm.openTool(syncCall)
     await wrapper.vm.$nextTick()
+    await flush()
 
     expect(tabTitles(wrapper)).toEqual(['工作台', '同步核对'])
     expect(wrapper.find('[data-subagent-task-detail]').exists()).toBe(true)
@@ -280,6 +324,45 @@ describe('ConversationWorkspacePanel tab 容器', () => {
     expect(wrapper.text()).not.toContain('发送追问')
   })
 
+  it('子智能体先只加载最新 5 轮历史，加载更早轮次时再请求旧页', async () => {
+    const tasks = Array.from({ length: 7 }, (_, index) => ({
+      ...backgroundTask,
+      task_id: `turn-${index + 1}`,
+      agent_session_id: 'agent-1',
+      turn_index: index + 1,
+      updated_at: `2026-11-15T10:0${index}:00`,
+      finished_at: `2026-11-15T10:0${index}:30`,
+    }))
+    apiMocks.getSubagentSessionHistory.mockImplementation(async (_conversationId: string, _sessionId: string, options?: { cursor?: string | null }) => (
+      options?.cursor === 'cursor-3'
+        ? pageFor('agent-1', tasks.slice(0, 2))
+        : pageFor('agent-1', tasks.slice(2), { hasMore: true, nextCursor: 'cursor-3' })
+    ))
+    const wrapper = mountPanel({
+      conversationId: 'conv-1',
+      subagentTasks: tasks,
+      subagentTaskDetails: {},
+    })
+    const vm = wrapper.vm as unknown as { openSubagentTask: (task: SubagentTaskRecord) => void }
+
+    vm.openSubagentTask(tasks[tasks.length - 1]!)
+    await flush()
+    expect(apiMocks.getSubagentSessionHistory).toHaveBeenCalledWith('conv-1', 'agent-1', { cursor: null })
+    let detail = wrapper.findComponent({ name: 'SubagentTaskProcessView' })
+    expect((detail.props('turns') as SubagentTaskRecord[]).map(task => task.task_id)).toEqual([
+      'turn-3', 'turn-4', 'turn-5', 'turn-6', 'turn-7',
+    ])
+
+    await wrapper.get('[data-subagent-load-earlier]').trigger('click')
+    await flush()
+    expect(apiMocks.getSubagentSessionHistory).toHaveBeenLastCalledWith('conv-1', 'agent-1', { cursor: 'cursor-3' })
+    detail = wrapper.findComponent({ name: 'SubagentTaskProcessView' })
+    expect((detail.props('turns') as SubagentTaskRecord[]).map(task => task.task_id)).toEqual([
+      'turn-1', 'turn-2', 'turn-3', 'turn-4', 'turn-5', 'turn-6', 'turn-7',
+    ])
+    expect(wrapper.find('[data-subagent-load-earlier]').exists()).toBe(false)
+  })
+
   it('同一子会话的多轮追问在管理页只显示一张智能体卡片', async () => {
     const loadTaskDetail = vi.fn().mockResolvedValue(null)
     const wrapper = mountPanel({
@@ -292,6 +375,7 @@ describe('ConversationWorkspacePanel tab 容器', () => {
     })
     const vm = wrapper.vm as unknown as { openSubagentManager: () => void }
 
+    expect(loadTaskDetail).not.toHaveBeenCalled()
     vm.openSubagentManager()
     await wrapper.vm.$nextTick()
 
@@ -308,7 +392,11 @@ describe('ConversationWorkspacePanel tab 容器', () => {
   })
 
   it('同一子会话的追问复用任务 tab，并切换到最新一轮', async () => {
+    apiMocks.getSubagentSessionHistory.mockImplementation(async (_conversationId: string, sessionId: string) => (
+      pageFor(sessionId, [backgroundTask, followUpBackgroundTask])
+    ))
     const wrapper = mountPanel({
+      conversationId: 'conv-1',
       subagentTasks: [backgroundTask],
       subagentTaskDetails: { [backgroundTask.task_id]: backgroundTask },
     })
@@ -316,6 +404,7 @@ describe('ConversationWorkspacePanel tab 容器', () => {
 
     vm.openSubagentTask(backgroundTask)
     await wrapper.vm.$nextTick()
+    await flush()
     expect(tabTitles(wrapper)).toEqual(['工作台', '入金趋势'])
 
     await wrapper.setProps({
@@ -330,10 +419,82 @@ describe('ConversationWorkspacePanel tab 容器', () => {
 
     const detail = wrapper.findComponent({ name: 'SubagentTaskProcessView' })
     expect((detail.props('task') as SubagentTaskRecord).task_id).toBe(followUpBackgroundTask.task_id)
-    expect((detail.props('sessionTasks') as SubagentTaskRecord[]).map(task => task.task_id)).toEqual([
+    expect((detail.props('turns') as SubagentTaskRecord[]).map(task => task.task_id)).toEqual([
       backgroundTask.task_id,
       followUpBackgroundTask.task_id,
     ])
+  })
+
+  it('列表的新状态不会被历史详情旧任务快照覆盖', async () => {
+    const runningTask: SubagentTaskRecord = {
+      ...backgroundTask,
+      agent_session_id: 'agent-1',
+      status: 'running',
+      status_label: '执行中',
+      finished_at: null,
+      report: '',
+      result_meta: { trail_available: true },
+    }
+    apiMocks.getSubagentSessionHistory.mockImplementation(async (
+      _conversationId: string,
+      sessionId: string,
+    ) => pageFor(sessionId, [runningTask]))
+    const wrapper = mountPanel({
+      conversationId: 'conv-1',
+      subagentTasks: [runningTask],
+      subagentTaskDetails: {},
+    })
+    const vm = wrapper.vm as unknown as { openSubagentTask: (task: SubagentTaskRecord) => void }
+
+    vm.openSubagentTask(runningTask)
+    await flush()
+    let detail = wrapper.findComponent({ name: 'SubagentTaskProcessView' })
+    expect((detail.props('task') as SubagentTaskRecord).status).toBe('running')
+
+    await wrapper.setProps({
+      subagentTasks: [{
+        ...runningTask,
+        status: 'completed',
+        status_label: '已完成',
+        finished_at: '2026-11-15T10:01:00',
+        report: undefined,
+        result_meta: undefined,
+      }],
+    })
+    await flush()
+
+    detail = wrapper.findComponent({ name: 'SubagentTaskProcessView' })
+    const task = detail.props('task') as SubagentTaskRecord
+    expect(task.status).toBe('completed')
+    expect(task.report).toBe('')
+  })
+
+  it('面板关闭时不为新轮次预取历史，重新打开后再补齐', async () => {
+    let historyTurns = [backgroundTask]
+    apiMocks.getSubagentSessionHistory.mockImplementation(async (
+      _conversationId: string,
+      sessionId: string,
+    ) => pageFor(sessionId, historyTurns))
+    const wrapper = mountPanel({
+      conversationId: 'conv-1',
+      subagentTasks: [backgroundTask],
+      subagentTaskDetails: {},
+    })
+    const vm = wrapper.vm as unknown as { openSubagentTask: (task: SubagentTaskRecord) => void }
+
+    vm.openSubagentTask(backgroundTask)
+    await flush()
+    expect(apiMocks.getSubagentSessionHistory).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ open: false })
+    historyTurns = [backgroundTask, followUpBackgroundTask]
+    await wrapper.setProps({ subagentTasks: [backgroundTask, followUpBackgroundTask] })
+    await flush()
+    expect(apiMocks.getSubagentSessionHistory).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ open: true })
+    await flush()
+    expect(apiMocks.getSubagentSessionHistory).toHaveBeenCalledTimes(2)
   })
 
   it('任务详情副标题不重复展示最近工具调用', async () => {

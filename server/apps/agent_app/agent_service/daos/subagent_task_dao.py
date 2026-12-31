@@ -110,7 +110,7 @@ class SubagentTaskDao:
         conversation_id: str,
         user_id: str,
         statuses: Collection[str] | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[ChatDataAgentInbox]:
         conditions = [
             ChatDataAgentInbox.conversation_id == conversation_id,
@@ -120,14 +120,16 @@ class SubagentTaskDao:
         ]
         if statuses:
             conditions.append(ChatDataAgentInbox.record_status.in_(sorted(statuses)))
-        result = await session.execute(
+        statement = (
             select(ChatDataAgentInbox)
             # 列表接口只需要状态/标签，不拉报告与过程快照（可能是上百 KB）。
             .options(defer(ChatDataAgentInbox.record_content))
             .where(*conditions)
             .order_by(ChatDataAgentInbox.id.desc())
-            .limit(max(int(limit or 0), 1))
         )
+        if limit is not None:
+            statement = statement.limit(max(int(limit), 1))
+        result = await session.execute(statement)
         return list(result.scalars().all())
 
     async def list_by_statuses(

@@ -12,6 +12,7 @@ import type {
   SubagentTokenUsage,
   SubagentTrailItem,
   ToolCallInfo,
+  ToolStatus,
   Message,
   SemanticParams,
   ThinkingSegment,
@@ -151,6 +152,8 @@ interface HistoryMessagePayload {
   subagent_supersteps?: unknown
   subagent_recursion_limit?: unknown
   generation_stats?: unknown
+  /** 子智能体 trail 映射出的工具终态；主对话历史事件没有该字段。 */
+  status?: unknown
   error?: unknown
   error_type?: unknown
 }
@@ -173,6 +176,7 @@ const normalizeContextCompressionEvent = (value: unknown): ChatDataContextCompre
   }
   return {
     id,
+    compressing: raw.compressing === true,
     turn_id: typeof raw.turn_id === 'string' ? raw.turn_id : undefined,
     anchor_message_id: typeof raw.anchor_message_id === 'string' ? raw.anchor_message_id : undefined,
     timestamp: typeof raw.timestamp === 'string' ? raw.timestamp : undefined,
@@ -192,6 +196,10 @@ const getHistoryToolCall = (value: unknown): ToolCallInfo | null => {
     display_name?: unknown
     content_lines?: unknown
     removed_lines?: unknown
+    args_text?: unknown
+    args_streaming?: unknown
+    args_truncated?: unknown
+    streaming_intent?: unknown
   }
   const toolCallId = String(toolCall.id || '').trim()
   const toolName = String(toolCall.name || '').trim()
@@ -207,7 +215,23 @@ const getHistoryToolCall = (value: unknown): ToolCallInfo | null => {
     // 后端历史读取时按 args 现算补齐（老事件没有这两个字段）
     contentLines: typeof toolCall.content_lines === 'number' ? toolCall.content_lines : undefined,
     removedLines: typeof toolCall.removed_lines === 'number' ? toolCall.removed_lines : undefined,
+    // 子智能体实时 trail 映射会把参数生成态带过来，工具卡据此展示流式参数预览。
+    argsText: typeof toolCall.args_text === 'string' ? toolCall.args_text : undefined,
+    argsStreaming: toolCall.args_streaming === true ? true : undefined,
+    argsTruncated: toolCall.args_truncated === true ? true : undefined,
+    streamingIntent: typeof toolCall.streaming_intent === 'string' ? toolCall.streaming_intent : undefined,
   }
+}
+
+const normalizeHistoryToolStatus = (value: unknown): ToolStatus | undefined => {
+  if (typeof value !== 'string') return undefined
+  return value === 'generating'
+    || value === 'running'
+    || value === 'completed'
+    || value === 'error'
+    || value === 'cancelled'
+    ? value
+    : undefined
 }
 
 const finalizeHistoryToolCallStatuses = (
@@ -453,6 +477,7 @@ const withHistoryToolResult = (
   subagentTokenUsageDetail?: ChatDataTokenUsage,
   subagentSupersteps?: number,
   subagentRecursionLimit?: number,
+  explicitStatus?: ToolStatus,
 ): ToolCallInfo => {
   let renderId: string | undefined
   let renderType: ToolCallInfo['renderType']
@@ -474,7 +499,7 @@ const withHistoryToolResult = (
   return {
     ...toolCall,
     result,
-    status: getQueryResultError(result) ? 'error' : 'completed',
+    status: explicitStatus ?? (getQueryResultError(result) ? 'error' : 'completed'),
     renderId,
     renderType,
     semanticParams,
@@ -640,9 +665,22 @@ export const buildHistoryMessagesFromEvents = (
     const subagentTokenUsageDetail = normalizeSubagentTokenUsageDetail(messagePayload.subagent_token_usage_detail)
     const subagentSupersteps = normalizeSubagentStepCount(messagePayload.subagent_supersteps)
     const subagentRecursionLimit = normalizeSubagentStepCount(messagePayload.subagent_recursion_limit)
+    const explicitStatus = normalizeHistoryToolStatus(messagePayload.status)
     target.toolCalls = target.toolCalls.map(toolCall => (
       toolCall.tool_call_id === toolCallId
-        ? withHistoryToolResult(toolCall, result, subagentTrail, timing, subagentContextUsage, subagentTokenUsage, subagentCompactions, subagentTokenUsageDetail, subagentSupersteps, subagentRecursionLimit)
+        ? withHistoryToolResult(
+          toolCall,
+          result,
+          subagentTrail,
+          timing,
+          subagentContextUsage,
+          subagentTokenUsage,
+          subagentCompactions,
+          subagentTokenUsageDetail,
+          subagentSupersteps,
+          subagentRecursionLimit,
+          explicitStatus,
+        )
         : toolCall
     ))
   }
@@ -868,21 +906,6 @@ interface UseConversationHistoryOptions {
   } | null) => void
 }
 
-/** 历史每页的完整轮次数：分页必须按 turn_id，不能按事件条数切轮 */
-export const HISTORY_TURN_PAGE_SIZE = 5
-
-/** 读取窗口内最小 sequence_no，作为向上翻页的游标；无法解析时返回 null */
-const readEarliestSequenceNo = (events: unknown[]): number | null => {
-  let earliest: number | null = null
-  for (const raw of events) {
-    if (!raw || typeof raw !== 'object') continue
-    const value = Number((raw as { sequence_no?: unknown }).sequence_no)
-    if (!Number.isFinite(value)) continue
-    if (earliest === null || value < earliest) earliest = value
-  }
-  return earliest
-}
-
 export function useConversationHistory({
   conversationId,
   messages,
@@ -905,8 +928,8 @@ export function useConversationHistory({
   const hasActiveRun = hostHasActiveRun ?? localHasActiveRun
   // 当前窗口之前已有多少轮：轮次导航显示真实序号，不按已加载窗口从 1 重新编号
   const turnOffset = ref(0)
-  // 按轮次接口返回的最早轮次游标；不能直接用事件最小 sequence（会被并发长轮次骗过）
-  const earliestTurnSequence = ref<number | null>(null)
+  // 服务端返回的不透明历史游标；前端只原样回传，不解析内部编号。
+  const nextHistoryCursor = ref<string | null>(null)
 
   const applyHistoryEvents = (events: unknown[]) => {
     historyEvents.value = events
@@ -930,7 +953,7 @@ export function useConversationHistory({
     const showLoading = !force || messages.value.length === 0
     if (showLoading) isLoadingHistory.value = true
     try {
-      const response = await getConversationHistory(convId, { limitTurns: HISTORY_TURN_PAGE_SIZE })
+      const response = await getConversationHistory(convId)
 
       if (response.ok) {
         const data = await response.json()
@@ -958,8 +981,8 @@ export function useConversationHistory({
         }
         hasMoreHistory.value = Boolean(data.data?.has_more_turns ?? data.data?.has_more)
         turnOffset.value = Math.max(Number(data.data?.turn_offset) || 0, 0)
-        const nextCursor = Number(data.data?.earliest_turn_sequence)
-        earliestTurnSequence.value = Number.isFinite(nextCursor) ? nextCursor : null
+        const nextCursor = data.data?.next_cursor
+        nextHistoryCursor.value = typeof nextCursor === 'string' && nextCursor ? nextCursor : null
       }
       loadedConversationId.value = convId
     } catch (error) {
@@ -987,18 +1010,15 @@ export function useConversationHistory({
       try {
         const convId = conversationId.value
         if (!convId || !hasMoreHistory.value) return 'skipped'
-        const cursor = earliestTurnSequence.value ?? readEarliestSequenceNo(historyEvents.value)
-        if (cursor === null) {
+        const cursor = nextHistoryCursor.value
+        if (!cursor) {
           // 拿不到游标说明历史结构异常，停止翻页避免死循环
           hasMoreHistory.value = false
           return 'loaded'
         }
         isLoadingEarlierHistory.value = true
         try {
-          const response = await getConversationHistory(convId, {
-            limitTurns: HISTORY_TURN_PAGE_SIZE,
-            beforeTurnSequence: cursor,
-          })
+          const response = await getConversationHistory(convId, { cursor })
           if (!response.ok) return 'failed'
           // 会话可能已在请求期间切换：只应用属于当前会话的响应，避免旧会话事件污染新会话
           if (conversationId.value !== convId) return 'skipped'
@@ -1017,8 +1037,8 @@ export function useConversationHistory({
             )
             turnOffset.value = Math.max(turnOffset.value - olderTurnIds.size, 0)
           }
-          const nextCursor = Number(data.data?.earliest_turn_sequence)
-          earliestTurnSequence.value = Number.isFinite(nextCursor) ? nextCursor : null
+          const nextCursor = data.data?.next_cursor
+          nextHistoryCursor.value = typeof nextCursor === 'string' && nextCursor ? nextCursor : null
           if (olderEvents.length === 0) return 'loaded'
           const allEvents = [...olderEvents, ...historyEvents.value]
           historyEvents.value = allEvents
@@ -1077,7 +1097,7 @@ export function useConversationHistory({
     isFirstMessage.value = true
     historyEvents.value = []
     hasMoreHistory.value = false
-    earliestTurnSequence.value = null
+    nextHistoryCursor.value = null
     turnOffset.value = 0
     activeRunTurnId.value = null
     hasActiveRun.value = false

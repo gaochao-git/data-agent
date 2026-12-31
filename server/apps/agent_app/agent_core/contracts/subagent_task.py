@@ -234,7 +234,7 @@ class SubagentTaskPort(Protocol):
         user_id: str,
         *,
         statuses: set[str] | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> Sequence[SubagentTaskView]: ...
 
     async def start_task(self, task_id: str, owner_token: str) -> SubagentTaskView | None: ...

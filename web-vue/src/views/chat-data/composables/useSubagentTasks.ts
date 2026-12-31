@@ -24,7 +24,6 @@ export const ACTIVE_SUBAGENT_TASK_STATUSES: ReadonlySet<SubagentTaskStatus> = ne
 ])
 export const SUBAGENT_TASK_POLL_MS = 3500
 const RECENT_TASK_LIMIT = 50
-const ACTIVE_TASK_LIMIT = 100
 
 export const isSubagentTaskActive = (task: Pick<SubagentTaskRecord, 'status'>): boolean =>
   ACTIVE_SUBAGENT_TASK_STATUSES.has(task.status)
@@ -157,13 +156,13 @@ export const useSubagentTasks = () => {
     const sequence = ++loadSequence
     if (showLoading) loading.value = true
     try {
-      // 活跃任务另取，避免长时间运行的任务被最近历史窗口截断后刷新即丢失。
-      const [recentTasks, activeTasks] = await Promise.all([
-        listSubagentTasks(currentConversationId, { limit: RECENT_TASK_LIMIT }),
-        listSubagentTasks(currentConversationId, { status: 'active', limit: ACTIVE_TASK_LIMIT }),
-      ])
+      // 一次请求同时取最近窗口和窗口外的活跃任务，避免两路请求重复/竞争。
+      const recentTasks = await listSubagentTasks(currentConversationId, {
+        limit: RECENT_TASK_LIMIT,
+        includeActive: true,
+      })
       if (sequence !== loadSequence || currentConversationId !== conversationId) return
-      const nextTasks = mergeSubagentTasks(recentTasks, activeTasks)
+      const nextTasks = recentTasks
       tasks.value = mergeSubagentTasks(tasks.value, nextTasks)
       syncOpenTaskDetails(nextTasks)
       error.value = null
@@ -176,7 +175,7 @@ export const useSubagentTasks = () => {
     }
   }
 
-  /** 已打开的详情页跟随列表快照更新状态/进度；任务刚收口时再拉一次完整报告与过程。 */
+  /** 已打开的详情页跟随列表快照更新状态/进度；任务刚收口时再拉一次轻量历史详情。 */
   const syncOpenTaskDetails = (listedTasks: SubagentTaskRecord[]) => {
     const listedById = new Map(listedTasks.map(task => [task.task_id, task]))
     const nextDetails = { ...details.value }
@@ -217,7 +216,7 @@ export const useSubagentTasks = () => {
     const currentConversationId = conversationId
     if (!currentConversationId || (!refresh && details.value[taskId])) return details.value[taskId] || null
     try {
-      const detail = await getSubagentTask(currentConversationId, taskId)
+      const detail = await getSubagentTask(currentConversationId, taskId, { view: 'history' })
       if (currentConversationId !== conversationId) return null
       details.value = { ...details.value, [taskId]: detail }
       tasks.value = mergeSubagentTasks(tasks.value, [detail])

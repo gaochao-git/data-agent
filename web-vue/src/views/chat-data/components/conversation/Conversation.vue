@@ -327,6 +327,8 @@ const restorePendingSteerQueue = async (options?: {
   const conversationId = localConversationId.value || props.conversationId
   if (!conversationId) return
   try {
+    const previousStatus = activeRunStatus.value
+    const previousActive = hasActiveRun.value
     const runsResponse = await listRuns(conversationId, 1)
     const latestRun = runsResponse.data?.runs?.[0] || null
     const isActive = Boolean(latestRun && ACTIVE_RUN_STATUSES.has(latestRun.status as RunActiveStatus))
@@ -335,11 +337,15 @@ const restorePendingSteerQueue = async (options?: {
     activeRunStatus.value = (latestRun?.status ?? null) as RunActiveStatus | null
     activeRunTurnId.value = isActive ? (latestRun?.turn_id || null) : null
     activeRunIsContinuation.value = Boolean(latestRun?.is_continuation)
-    emit(
-      'runStatusChanged',
-      conversationId,
-      hasActiveRun.value ? activeRunStatus.value : null,
-    )
+    pendingUserQuestion.value = latestRun?.pending_question || null
+    if (pendingUserQuestion.value && !activeAssistantMessageId.value) {
+      const lastAssistant = [...messages.value].reverse().find(item => item.role === 'assistant')
+      if (lastAssistant) activeAssistantMessageId.value = lastAssistant.id
+    }
+    const nextStatus = hasActiveRun.value ? activeRunStatus.value : null
+    if (nextStatus !== previousStatus || (previousActive && !hasActiveRun.value)) {
+      emit('runStatusChanged', conversationId, nextStatus)
+    }
     if (isActive && activeRunId.value) {
       if (activeRunResumeRunId.value !== activeRunId.value || !options?.preserveResumeCursor) {
         activeRunEventId.value = latestRun?.history_checkpoint?.stream_id || '0-0'
@@ -581,7 +587,6 @@ const removePendingSteerMessage = async (item: { clientId: string; messageId?: s
 onMounted(() => {
   focusInput()
   void recoverInterruptedPageRun()
-  restorePendingUserQuestion()
 })
 onUnmounted(() => {
   stopSteerRestorePolling()

@@ -30,6 +30,11 @@ interface Props {
   liveSuperstepLimit?: number | null
   /** 本轮已执行耗时（毫秒，从本轮发起起算的墙钟，实时递增）；null 表示暂不展示 */
   liveElapsedMs?: number | null
+  /** 是否展示消息级 footer（子智能体面板自行渲染任务统计 footer 时关闭） */
+  showFooters?: boolean
+  /** 是否启用划选引用浮层（只读子智能体面板关闭） */
+  enableSelectionQuote?: boolean
+  fillWidth?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -41,6 +46,9 @@ const props = withDefaults(defineProps<Props>(), {
   liveSupersteps: null,
   liveSuperstepLimit: null,
   liveElapsedMs: null,
+  showFooters: true,
+  enableSelectionQuote: true,
+  fillWidth: false,
 })
 
 const emit = defineEmits<{
@@ -76,34 +84,39 @@ const {
 </script>
 
 <template>
-  <div class="chat-message-list mx-auto flex w-[90%] max-w-[774px] flex-col gap-5" @mouseup="handleMouseUp">
-    <MessageItem
-      v-for="(message, messageIndex) in messages"
-      :key="message.id"
-      :message="message"
-      :datasource-id="datasourceId"
-      :execution-targets="executionTargets"
-      :active-tool-call-id="activeToolCallId"
-      :conversation-id="conversationId"
-      :on-save="onSave"
-      :is-current-run="isCurrentRun(messageIndex)"
-      :show-footer="shouldShowFooter(message, messageIndex)"
-      :live-generation-speed="liveGenerationSpeed"
-      :live-supersteps="liveSupersteps"
-      :live-superstep-limit="liveSuperstepLimit"
-      :live-elapsed-ms="liveElapsedMs"
-      :resolve-tool-call="resolveToolCall"
-      :should-inline-render-result="shouldInlineRenderResult"
-      @select-tool="emit('selectTool', $event)"
-      @open-attachment="emit('openAttachment', $event)"
-    >
-      <template #assistant-extra="slotProps">
-        <slot name="assistant-extra" v-bind="slotProps" />
-      </template>
-    </MessageItem>
+  <div
+    class="chat-message-list mx-auto flex flex-col gap-5"
+    :class="fillWidth ? 'w-full max-w-none' : 'w-[90%] max-w-[774px]'"
+    @mouseup="enableSelectionQuote ? handleMouseUp($event) : undefined"
+  >
+    <template v-for="(message, messageIndex) in messages" :key="message.id">
+      <MessageItem
+        :message="message"
+        :datasource-id="datasourceId"
+        :execution-targets="executionTargets"
+        :active-tool-call-id="activeToolCallId"
+        :conversation-id="conversationId"
+        :on-save="onSave"
+        :is-current-run="isCurrentRun(messageIndex)"
+        :show-footer="showFooters && shouldShowFooter(message, messageIndex)"
+        :live-generation-speed="liveGenerationSpeed"
+        :live-supersteps="liveSupersteps"
+        :live-superstep-limit="liveSuperstepLimit"
+        :live-elapsed-ms="liveElapsedMs"
+        :resolve-tool-call="resolveToolCall"
+        :should-inline-render-result="shouldInlineRenderResult"
+        @select-tool="emit('selectTool', $event)"
+        @open-attachment="emit('openAttachment', $event)"
+      >
+        <template #assistant-extra="slotProps">
+          <slot name="assistant-extra" v-bind="slotProps" />
+        </template>
+      </MessageItem>
+      <slot name="after-message" :message="message" :index="messageIndex" />
+    </template>
 
     <SelectionQuoteToolbar
-      v-if="quoteToolbar"
+      v-if="enableSelectionQuote && quoteToolbar"
       :state="quoteToolbar"
       :style="toolbarStyle"
       @copy="handleCopyQuoteSelection"

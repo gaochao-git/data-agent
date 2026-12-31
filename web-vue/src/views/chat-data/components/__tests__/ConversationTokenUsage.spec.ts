@@ -396,4 +396,56 @@ describe('ConversationTokenUsage', () => {
     expect(mockedDetail).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('子任务等非会话资源可通过 loader 按需加载完整用量明细', async () => {
+    const loader = vi.fn().mockResolvedValue({
+      used: 100,
+      total: 1000,
+      breakdown: [{ key: 'messages', label: '消息', tokens: 80 }],
+    })
+    const wrapper = mount(ConversationTokenUsage, {
+      props: {
+        usage: { used: 100, total: 1000 },
+        usageDetailLoader: loader,
+      },
+      attachTo: document.body,
+      global: { stubs: { teleport: true } },
+    })
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(loader).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('消息')
+    wrapper.unmount()
+  })
+
+  it('loader 返回 null 时不标记已加载，下次打开仍会重试', async () => {
+    const loader = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        used: 100,
+        total: 1000,
+        breakdown: [{ key: 'messages', label: '消息', tokens: 80 }],
+      })
+    const wrapper = mount(ConversationTokenUsage, {
+      props: {
+        usage: { used: 100, total: 1000 },
+        usageDetailLoader: loader,
+      },
+      attachTo: document.body,
+      global: { stubs: { teleport: true } },
+    })
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(loader).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('消息')
+    wrapper.unmount()
+  })
 })

@@ -13,6 +13,11 @@ const TrailStub = defineComponent({
     onSave: { type: Function, default: undefined },
     cancellable: { type: Boolean, default: false },
     cancelling: { type: Boolean, default: false },
+    taskId: { type: String, default: '' },
+    events: { type: Array, default: undefined },
+    activeTurnId: { type: String, default: null },
+    hasActiveRun: { type: Boolean, default: false },
+    running: { type: Boolean, default: false },
   },
   emits: ['selectTool', 'cancel'],
   template: '<div data-subagent-trail-stub :data-result="toolCall.result" :data-description="toolCall.args.description" :data-background="String(toolCall.args.background)" :data-cancellable="String(cancellable)" :data-cancelling="String(cancelling)" />',
@@ -68,7 +73,7 @@ describe('SubagentTaskProcessView', () => {
     const wrapper = mount(SubagentTaskProcessView, {
       props: {
         task: second,
-        sessionTasks: [first, second],
+        turns: [first, second],
         conversationId: 'conv-1',
         datasourceId: 'ds-1',
         executionTargets,
@@ -94,7 +99,7 @@ describe('SubagentTaskProcessView', () => {
   it('同步任务详情保留同步执行语义，不伪装成后台任务', () => {
     const synchronous = turn({ execution_mode: 'sync' })
     const wrapper = mount(SubagentTaskProcessView, {
-      props: { task: synchronous, sessionTasks: [synchronous], conversationId: 'conv-1' },
+      props: { task: synchronous, turns: [synchronous], conversationId: 'conv-1' },
       global: { stubs: { SubagentTrail: TrailStub } },
     })
 
@@ -113,7 +118,7 @@ describe('SubagentTaskProcessView', () => {
     const wrapper = mount(SubagentTaskProcessView, {
       props: {
         task: second,
-        sessionTasks: [first, second],
+        turns: [first, second],
         conversationId: 'conv-1',
         viewMode: 'generic',
       },
@@ -138,7 +143,7 @@ describe('SubagentTaskProcessView', () => {
     const wrapper = mount(SubagentTaskProcessView, {
       props: {
         task: failed,
-        sessionTasks: [failed],
+        turns: [failed],
         conversationId: 'conv-1',
         viewMode: 'generic',
       },
@@ -146,6 +151,69 @@ describe('SubagentTaskProcessView', () => {
     })
 
     expect(wrapper.find('[data-tool-detail-stub]').attributes('data-result')).toBe('错误：模型调用超时')
+  })
+
+  it('历史加载中显示加载态，而不是把报告缺失显示成无结果', () => {
+    const pending = { ...turn(), report: undefined }
+    const wrapper = mount(SubagentTaskProcessView, {
+      props: {
+        task: pending,
+        turns: [pending],
+        conversationId: 'conv-1',
+        historyLoading: true,
+      },
+      global: { stubs: { SubagentTrail: TrailStub } },
+    })
+
+    expect(wrapper.find('[data-subagent-history-loading]').exists()).toBe(true)
+    expect(wrapper.find('[data-subagent-trail-stub]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('无结果内容')
+  })
+
+  it('历史加载失败可重试，旧任务按轮次加载更早轮次', async () => {
+    const failed = turn()
+    const wrapper = mount(SubagentTaskProcessView, {
+      props: {
+        task: failed,
+        turns: [failed],
+        conversationId: 'conv-1',
+        hasEarlierTurns: true,
+        historyFailed: true,
+      },
+      global: { stubs: { SubagentTrail: TrailStub } },
+    })
+
+    expect(wrapper.find('[data-subagent-history-failed]').exists()).toBe(true)
+    await wrapper.find('[data-subagent-history-retry]').trigger('click')
+    expect(wrapper.emitted('retryHistory')).toHaveLength(1)
+    await wrapper.setProps({ historyFailed: false })
+    await wrapper.find('[data-subagent-load-earlier]').trigger('click')
+    expect(wrapper.emitted('loadEarlier')).toHaveLength(1)
+  })
+
+  it('历史页面把该轮事件传给过程视图，过程已随首屏返回', () => {
+    const withProcess = turn({
+      result_meta: { trail_available: true, trail_tool_count: 2, trail_thinking_count: 1 },
+    })
+    const event = {
+      sequence_no: 1,
+      turn_id: withProcess.task_id,
+      event_type: 'user_message',
+      payload: { id: 'task-1-task', role: 'user', content: '盘点语义模型目录' },
+    }
+    const wrapper = mount(SubagentTaskProcessView, {
+      props: {
+        task: withProcess,
+        turns: [withProcess],
+        conversationId: 'conv-1',
+        historyEvents: [event],
+      },
+      global: { stubs: { SubagentTrail: TrailStub } },
+    })
+
+    const trail = wrapper.findComponent(TrailStub)
+    expect(trail.props('taskId')).toBe('task-1')
+    expect(trail.props('events')).toEqual([event])
   })
 
   it('详情页上下文用量以快照为准，token 明细只补充明细', () => {
@@ -167,7 +235,7 @@ describe('SubagentTaskProcessView', () => {
       },
     })
     const wrapper = mount(SubagentTaskProcessView, {
-      props: { task: taskWithUsage, sessionTasks: [taskWithUsage], conversationId: 'conv-1' },
+      props: { task: taskWithUsage, turns: [taskWithUsage], conversationId: 'conv-1' },
       global: { stubs: { SubagentTrail: TrailStub } },
     })
 
@@ -186,7 +254,7 @@ describe('SubagentTaskProcessView', () => {
     const wrapper = mount(SubagentTaskProcessView, {
       props: {
         task: running,
-        sessionTasks: [running],
+        turns: [running],
         conversationId: 'conv-1',
       },
       global: { stubs: { SubagentTrail: TrailStub } },

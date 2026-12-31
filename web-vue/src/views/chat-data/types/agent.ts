@@ -524,6 +524,10 @@ export interface SubagentTaskProgress {
 export interface SubagentTaskResultMeta {
   tool_status?: string
   trail_items?: number
+  trail_tool_count?: number
+  trail_thinking_count?: number
+  /** 历史详情省略过程正文时，标记该任务仍有可展开的过程快照。 */
+  trail_available?: boolean
   subagent_trail?: SubagentTrailItem[]
   subagent_context_usage?: SubagentContextUsage
   subagent_token_usage?: SubagentTokenUsage
@@ -534,7 +538,7 @@ export interface SubagentTaskResultMeta {
   [key: string]: unknown
 }
 
-/** 子智能体任务账本（列表接口不含 report/result_meta，详情接口返回完整字段）。 */
+/** 子智能体任务账本（列表不含 report/result_meta；详情默认完整，history 视图会省略过程与用量明细）。 */
 export interface SubagentTaskRecord {
   task_id: string
   conversation_id: string
@@ -580,6 +584,41 @@ export interface SubagentTaskRecord {
   report_path?: string
   error?: string
   result_meta?: SubagentTaskResultMeta
+}
+
+/** 会话历史事件：主对话与子智能体共用同一种结构。 */
+export interface SessionHistoryEvent {
+  sequence_no: number
+  turn_id: string
+  event_type: string
+  payload: Record<string, unknown>
+}
+
+export interface SubagentSessionTurn {
+  turn_id: string
+  /** 历史视图的任务详情；主对话轮次没有该字段。 */
+  task?: SubagentTaskRecord
+}
+
+export interface SubagentSessionSummary {
+  session_id: string
+  parent_session_id: string | null
+  title: string
+  label: string
+  readonly: boolean
+  turn_count: number | null
+  compaction_count: number | null
+  session_status: string
+  latest_task_id: string | null
+}
+
+export interface SubagentSessionHistoryPage {
+  session: SubagentSessionSummary
+  history_events: SessionHistoryEvent[]
+  turns: SubagentSessionTurn[]
+  has_more_turns: boolean
+  next_cursor: string | null
+  turn_offset: number
 }
 
 // 消息内容片段（用于按顺序渲染文本和工具调用）

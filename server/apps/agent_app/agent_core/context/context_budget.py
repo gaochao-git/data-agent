@@ -366,6 +366,74 @@ def strip_context_usage_content_for_history(usage: Any) -> Any:
     return stripped
 
 
+_HISTORY_TOKEN_USAGE_FIELDS = frozenset(
+    {
+        "used",
+        "total",
+        "percentage",
+        "remaining",
+        "input_tokens",
+        "current_input_tokens",
+        "max_input_tokens",
+        "cumulative_input_tokens",
+        "current_cached_input_tokens",
+        "current_actual_input_tokens",
+        "actual_input_calls",
+        "cumulative_cached_input_tokens",
+        "cumulative_actual_input_tokens",
+        "input_tokens_source",
+        "current_cache_hit_rate",
+        "cumulative_cache_hit_rate",
+        "output_tokens",
+        "total_tokens",
+        "context_window",
+        "max_output_tokens",
+        "hard_input_limit_tokens",
+        "hard_input_guard_ratio",
+        "hard_input_guard_tokens",
+        "compression_trigger_tokens",
+        "compression_trigger_ratio",
+        "compression_target_tokens",
+        "estimated",
+        "context_compression",
+    }
+)
+_LOCAL_RESOLVABLE_USAGE_ROLES = frozenset({"tool", "tool_result"})
+
+
+def summarize_token_usage_for_history(usage: Any) -> Any:
+    """历史首屏只保留输入栏/圆环需要的摘要，breakdown 等大块明细由面板按需读取。"""
+    if not isinstance(usage, dict):
+        return usage
+    return {key: copy.deepcopy(value) for key, value in usage.items() if key in _HISTORY_TOKEN_USAGE_FIELDS}
+
+
+def strip_local_resolvable_usage_content(usage: Any) -> Any:
+    """详情接口只剥离可按 tool_call_id 本地还原的工具结果正文。
+
+    工具结果可由前端按 tool_call_id 从已加载消息还原；用户消息在子会话历史里的
+    id 与用量行的 message_id 可能不一致，保留正文更稳妥。AI 消息 id 是逐次模型
+    调用 id，不能可靠映射到前端合并后的助手消息，因此也保留。
+    """
+    if not isinstance(usage, dict):
+        return usage
+    stripped = copy.deepcopy(usage)
+
+    def strip_items(items: Any) -> None:
+        if not isinstance(items, list):
+            return
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").lower()
+            if role in _LOCAL_RESOLVABLE_USAGE_ROLES or item.get("tool_call_id"):
+                item.pop("content", None)
+            strip_items(item.get("children"))
+
+    strip_items(stripped.get("breakdown"))
+    return stripped
+
+
 def compact_context_usage_for_history(usage: Any) -> Any:
     """压缩落库 token_usage：只保留计数与短文本，避免完整工具 schema 重复入库。
 

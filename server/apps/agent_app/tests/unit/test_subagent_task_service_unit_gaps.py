@@ -128,6 +128,114 @@ def test_as_dict_includes_report_only_when_requested():
     assert full["status_label"] == "已完成"
 
 
+def test_as_dict_history_view_strips_process_and_usage_diagnostics():
+    trail = [
+        {"kind": "message", "id": "m1", "content": "过程", "thinking": "分析"},
+        {"kind": "tool", "id": "t1", "tool_name": "file_read", "args": {}, "status": "completed"},
+    ]
+    record = _record(
+        result_meta={
+            "subagent_trail": trail,
+            "subagent_context_usage": {
+                "used_tokens": 10,
+                "token_usage_detail": {"used": 10, "breakdown": [{"tokens": 10}]},
+            },
+            "subagent_token_usage_detail": {
+                "used": 10,
+                "context_window": 100,
+                "breakdown": [{"tokens": 10}],
+                "llm_calls": [{"model": "m"}],
+            },
+            "subagent_token_usage": {"input_tokens": 3},
+        }
+    )
+
+    full = record.as_dict()
+    history = record.as_dict(history=True)
+    meta = history["result_meta"]
+
+    assert full["result_meta"]["subagent_trail"] == trail
+    assert "subagent_trail" not in meta
+    assert meta["trail_available"] is True
+    assert meta["trail_items"] == 2
+    assert meta["trail_tool_count"] == 1
+    assert meta["trail_thinking_count"] == 1
+    assert meta["subagent_context_usage"] == {"used_tokens": 10}
+    assert meta["subagent_token_usage_detail"] == {"used": 10, "context_window": 100}
+    assert meta["subagent_token_usage"] == {"input_tokens": 3}
+
+    empty = _record(result_meta={"tool_status": "success"}).as_dict(history=True)["result_meta"]
+    assert empty["trail_available"] is False
+    assert empty["trail_items"] == 0
+    assert empty["trail_tool_count"] == 0
+    assert empty["trail_thinking_count"] == 0
+
+    legacy = _record(
+        result_meta={
+            "subagent_context_usage": {
+                "used_tokens": 20,
+                "token_usage_detail": {"used": 20, "breakdown": [{"tokens": 20}]},
+            },
+        }
+    ).as_dict(history=True)["result_meta"]
+    assert legacy["subagent_context_usage"] == {"used_tokens": 20}
+    assert legacy["subagent_token_usage_detail"] == {"used": 20}
+
+
+def test_usage_detail_keeps_breakdown_and_drops_duplicate_legacy_copy():
+    record = _record(
+        result_meta={
+            "subagent_context_usage": {
+                "used_tokens": 10,
+                "token_usage_detail": {"used": 10, "breakdown": [{"tokens": 1}]},
+            },
+            "subagent_token_usage_detail": {
+                "used": 10,
+                "breakdown": [{"tokens": 10}],
+                "llm_calls": [{"model": "m"}],
+            },
+        }
+    )
+
+    assert record.usage_detail() == {
+        "subagent_context_usage": {"used_tokens": 10},
+        "subagent_token_usage_detail": {"used": 10, "breakdown": [{"tokens": 10}]},
+    }
+
+    legacy = _record(
+        result_meta={
+            "subagent_context_usage": {
+                "used_tokens": 20,
+                "token_usage_detail": {"used": 20, "breakdown": []},
+            },
+        }
+    )
+    assert legacy.usage_detail()["subagent_token_usage_detail"] == {"used": 20, "breakdown": []}
+    assert _record(result_meta={}).usage_detail() == {
+        "subagent_context_usage": {},
+        "subagent_token_usage_detail": {},
+    }
+
+
+def test_trail_payload_returns_persisted_snapshot_only_when_present():
+    trail = [{"kind": "message", "id": "m1", "content": "历史过程"}]
+    record = _record(
+        result_meta={
+            "subagent_trail": trail,
+            "subagent_compactions": [{"id": "c1"}],
+        }
+    )
+    empty = _record(result_meta={"subagent_trail": []})
+
+    assert record.trail_payload() == {
+        "available": True,
+        "trail": trail,
+        "compactions": [{"id": "c1"}],
+    }
+    assert empty.trail_payload() == {"available": False}
+    assert _record(result_meta={"subagent_trail": "bad"}).trail_payload() == {"available": False}
+
+
 def test_datetime_parse_and_session_state():
     assert _parse_datetime(None) is None
     assert _parse_datetime("bad") is None

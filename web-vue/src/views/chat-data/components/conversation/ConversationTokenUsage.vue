@@ -27,6 +27,8 @@ interface Props {
   conversationId?: string
   /** 会话已加载消息：token_usage 明细行不再携带正文，展开时凭 message_id 在这里取 */
   messages?: Message[]
+  /** 子任务等非会话资源：打开用量面板时按需加载完整明细。 */
+  usageDetailLoader?: () => Promise<ChatDataTokenUsage | null>
   compact?: boolean
   isGenerating?: boolean
 }
@@ -149,16 +151,24 @@ const needsTokenUsageDetail = (items?: ChatDataTokenUsageBreakdown[]): boolean =
 }
 
 const loadTokenUsageDetail = async () => {
-  if (!props.conversationId || detailLoaded.value || detailLoading.value) return
+  if ((!props.conversationId && !props.usageDetailLoader) || detailLoaded.value || detailLoading.value) return
   if (!needsTokenUsageDetail(props.usage?.breakdown)) {
     detailLoaded.value = true
     return
   }
   detailLoading.value = true
   try {
-    const response = await getConversationTokenUsageDetail(props.conversationId)
-    if (response.data) detailUsage.value = response.data
-    detailLoaded.value = true
+    let loadedDetail: ChatDataTokenUsage | null = null
+    if (props.usageDetailLoader) {
+      loadedDetail = await props.usageDetailLoader()
+    } else {
+      const response = await getConversationTokenUsageDetail(props.conversationId!)
+      loadedDetail = response.data || null
+    }
+    if (loadedDetail) {
+      detailUsage.value = loadedDetail
+      detailLoaded.value = true
+    }
   } catch (error) {
     console.warn('加载上下文用量明细失败:', error)
   } finally {

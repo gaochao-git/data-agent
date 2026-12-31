@@ -328,8 +328,12 @@ class SubagentTaskRecord:
         running_count = running if isinstance(running, int) and not isinstance(running, bool) and running > 0 else 0
         return max(result_count, running_count)
 
-    def as_dict(self, *, include_report: bool = True) -> dict[str, Any]:
-        """API / 工具共用结构；时间统一 ISO，避免前端重复解析格式。"""
+    def as_dict(self, *, include_report: bool = True, history: bool = False) -> dict[str, Any]:
+        """API / 工具共用结构；时间统一 ISO，避免前端重复解析格式。
+
+        ``history=True`` 用于子智能体历史详情：任务快照不重复携带 trail 与用量诊断明细，
+        避免打开历史时把未展示的大字段一起传输。默认仍返回完整结构兼容旧调用方。
+        """
         payload: dict[str, Any] = {
             "task_id": self.task_id,
             "conversation_id": self.conversation_id,
@@ -362,9 +366,64 @@ class SubagentTaskRecord:
             payload["report"] = self.report
             payload["report_path"] = self.report_path
             payload["error"] = self.error
-            payload["result_meta"] = self.result_meta
+            payload["result_meta"] = self.history_result_meta() if history else self.result_meta
             payload["pending_interrupt"] = self.meta.get("pending_interrupt")
         return payload
+
+    def history_result_meta(self) -> dict[str, Any]:
+        """历史详情用的结果元数据投影：去掉 trail 与用量诊断，只留摘要与可用标记。"""
+        meta = dict(self.result_meta)
+        trail = meta.pop("subagent_trail", None)
+        trail_items = trail if isinstance(trail, list) else []
+        meta["trail_available"] = bool(trail_items)
+        meta["trail_items"] = len(trail_items)
+        meta["trail_tool_count"] = sum(
+            1 for item in trail_items if isinstance(item, dict) and item.get("kind") == "tool"
+        )
+        meta["trail_thinking_count"] = sum(
+            1 for item in trail_items if isinstance(item, dict) and str(item.get("thinking") or "").strip()
+        )
+        usage_detail = meta.get("subagent_token_usage_detail")
+        context_usage = meta.get("subagent_context_usage")
+        if not isinstance(usage_detail, dict) and isinstance(context_usage, dict):
+            usage_detail = context_usage.get("token_usage_detail")
+        if isinstance(usage_detail, dict):
+            meta["subagent_token_usage_detail"] = {
+                key: value for key, value in usage_detail.items() if key not in {"breakdown", "llm_calls"}
+            }
+        if isinstance(context_usage, dict):
+            meta["subagent_context_usage"] = {
+                key: value for key, value in context_usage.items() if key != "token_usage_detail"
+            }
+        return meta
+
+    def usage_detail(self) -> dict[str, Any]:
+        """按需返回完整用量明细；旧数据嵌套在 context_usage 里的明细只保留一份。"""
+        context_usage = self.result_meta.get("subagent_context_usage")
+        if not isinstance(context_usage, dict):
+            context_usage = self.progress.get("context_usage")
+        context = (
+            {key: value for key, value in context_usage.items() if key != "token_usage_detail"}
+            if isinstance(context_usage, dict)
+            else {}
+        )
+        detail = self.result_meta.get("subagent_token_usage_detail")
+        if not isinstance(detail, dict) and isinstance(context_usage, dict):
+            detail = context_usage.get("token_usage_detail")
+        detail = {key: value for key, value in detail.items() if key != "llm_calls"} if isinstance(detail, dict) else {}
+        return {"subagent_context_usage": context, "subagent_token_usage_detail": detail}
+
+    def trail_payload(self) -> dict[str, Any]:
+        """终态任务的过程快照；没有过程时返回 available=False。"""
+        trail = self.result_meta.get("subagent_trail")
+        if not isinstance(trail, list) or not trail:
+            return {"available": False}
+        compactions = self.result_meta.get("subagent_compactions")
+        return {
+            "available": True,
+            "trail": trail,
+            "compactions": compactions if isinstance(compactions, list) else [],
+        }
 
 
 @dataclass(frozen=True)
@@ -881,8 +940,9 @@ class SubagentTaskService:
         user_id: str,
         *,
         statuses: set[str] | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[SubagentTaskRecord]:
+        """列出会话内任务；``limit=None`` 供历史按 session 过滤后再分页。"""
         async with get_session() as session:
             rows = await self._dao.list_for_conversation(
                 session,

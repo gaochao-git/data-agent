@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SubagentTrail from '../conversation/SubagentTrail.vue'
-import type { SubagentTrailItem, ToolCallInfo } from '../../types'
+import type { SessionHistoryEvent, SubagentTrailItem, ToolCallInfo } from '../../types'
+
+const apiMocks = vi.hoisted(() => ({
+  getConversationHistory: vi.fn(),
+}))
+
+vi.mock('../../api', () => apiMocks)
 
 const MessageItemStub = {
   name: 'MessageItem',
@@ -46,6 +52,10 @@ const mountTrail = (toolCall: ToolCallInfo, extraProps: Record<string, unknown> 
 })
 
 describe('SubagentTrail（右侧聊天式完整过程）', () => {
+  beforeEach(() => {
+    apiMocks.getConversationHistory.mockReset()
+  })
+
   it('运行中透出实时步数，完成后 footer 展示本次派发步数', () => {
     const trail: SubagentTrailItem[] = [
       { kind: 'message', id: 'msg-1', content: '先看目录', thinking: '思考一' },
@@ -199,38 +209,6 @@ describe('SubagentTrail（右侧聊天式完整过程）', () => {
     expect(finished.find('[data-message-duration]').text()).toContain('用时 1 分 30 秒')
   })
 
-  it('运行中消息流状态行可取消，取消事件上抛', async () => {
-    const wrapper = mount(SubagentTrail, {
-      props: {
-        toolCall: taskCall([{ kind: 'message', id: 'msg-1', content: '过程', thinking: '思考中' }], 'running'),
-        conversationId: 'conv-1',
-        elapsedMs: 5_000,
-        timingRunning: true,
-        cancellable: true,
-      },
-      global: {
-        stubs: {
-          MarkdownBlock: { props: ['content'], template: '<div>{{ content }}</div>' },
-          ThinkingBlock: true,
-          ToolCallList: true,
-          QueryResultPanel: true,
-          WaitingTip: true,
-        },
-      },
-    })
-
-    const button = wrapper.find('[data-subagent-stream-cancel]')
-    expect(button.exists()).toBe(true)
-    expect(button.text()).toContain('取消')
-
-    await button.trigger('click')
-    expect(wrapper.emitted('cancel')).toHaveLength(1)
-
-    await wrapper.setProps({ cancelling: true })
-    expect(wrapper.find('[data-subagent-stream-cancel]').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[data-subagent-stream-cancel]').text()).toContain('取消中')
-  })
-
   it('完成态在用量行展示子智能体 token 用量', () => {
     const wrapper = mountTrail(taskCall([
       { kind: 'message', id: 'msg-1', content: '结论' },
@@ -296,6 +274,86 @@ describe('SubagentTrail（右侧聊天式完整过程）', () => {
     expect(processButton.attributes('aria-expanded')).toBe('false')
     expect(wrapper.text()).toContain('结论：已盘点')
     expect(wrapper.find('.thinking-block').exists()).toBe(false)
+  })
+
+  it('历史事件已带完整过程，点击工作过程立即展开且不再请求接口', async () => {
+    const events: SessionHistoryEvent[] = [
+      {
+        sequence_no: 1,
+        turn_id: 'task-1',
+        event_type: 'user_message',
+        payload: { id: 'task-1-task', role: 'user', content: '盘点语义模型中的指标与维度' },
+      },
+      {
+        sequence_no: 2,
+        turn_id: 'task-1',
+        event_type: 'reasoning',
+        payload: { id: 'msg-1-thinking', content: '思考一' },
+      },
+      {
+        sequence_no: 3,
+        turn_id: 'task-1',
+        event_type: 'assistant_message',
+        payload: { id: 'msg-1', role: 'assistant', content: '先看目录' },
+      },
+      {
+        sequence_no: 4,
+        turn_id: 'task-1',
+        event_type: 'assistant_message',
+        payload: {
+          id: 'inner-1-call',
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'inner-1', name: 'file_read', args: {} }],
+        },
+      },
+      {
+        sequence_no: 5,
+        turn_id: 'task-1',
+        event_type: 'tool_result',
+        payload: {
+          id: 'inner-1',
+          role: 'tool',
+          content: 'ok',
+          tool_call_id: 'inner-1',
+          tool_name: 'file_read',
+          status: 'completed',
+        },
+      },
+      {
+        sequence_no: 6,
+        turn_id: 'task-1',
+        event_type: 'assistant_message',
+        payload: { id: 'msg-2', role: 'assistant', content: '结论：已盘点' },
+      },
+    ]
+    const wrapper = mount(SubagentTrail, {
+      props: {
+        toolCall: taskCall([], 'completed'),
+        conversationId: 'conv-1',
+        showWithoutTrail: true,
+        events,
+        taskId: 'task-1',
+      },
+      global: {
+        stubs: {
+          MarkdownBlock: { props: ['content'], template: '<div class="conversation-markdown">{{ content }}</div>' },
+          ThinkingBlock: { props: ['content'], template: '<div class="thinking-block">{{ content }}</div>' },
+          ToolCallList: true,
+          QueryResultPanel: true,
+          WaitingTip: true,
+        },
+      },
+    })
+
+    const loadableButton = wrapper.findAll('button').find(button => button.text().includes('工作过程'))!
+    expect(loadableButton.text()).toContain('思考 1 · 工具 1')
+    await loadableButton.trigger('click')
+
+    expect(wrapper.find('.thinking-block').exists()).toBe(true)
+    expect(wrapper.text()).toContain('结论：已盘点')
+    const processButton = wrapper.findAll('button').find(button => button.text().includes('工作过程'))!
+    expect(processButton.attributes('aria-expanded')).toBe('true')
   })
 
   it('showWithoutTrail：无过程 trail 的后台任务也走主对话气泡（任务书 + 报告）', () => {

@@ -1,43 +1,56 @@
 <script setup lang="ts">
 /**
- * 子智能体会话详情：与主对话消息列表同构，并按轮次连续展示多轮问答。
+ * 子智能体会话详情：轮次来自子会话历史接口，每一轮复用主对话消息列表。
  *
- * 每一轮任务书是 user 气泡，子智能体过程 + 最终报告是 assistant 气泡；工作过程折叠、
- * 思考块、内层工具卡、查询结果全部复用 MessageItem。状态/类型/上下文用量放在
- * 右侧面板 subheader，详情区不再单独铺一张状态卡，也不再重复渲染最终报告。
+ * 历史事件与主对话 `history_events` 同构；过程事件随历史页一起返回，点击「工作
+ * 过程」直接展开。当前活跃轮次仍接子智能体 SSE，但同样把 trail 投影成事件后交给
+ * 同一个消息构建器。
  */
 import { computed, onMounted, watch } from 'vue'
 import type { PropType } from 'vue'
-import type { ChatDataTokenUsage, ExecutionTargetOption, SubagentTaskRecord, SubagentTokenUsage, ToolCallInfo } from '../../types'
+import type {
+  ChatDataTokenUsage,
+  ExecutionTargetOption,
+  SessionHistoryEvent,
+  SubagentTaskRecord,
+  SubagentTokenUsage,
+  ToolCallInfo,
+} from '../../types'
 import { isSubagentTaskActive } from '../../composables/useSubagentTasks'
 import { useSubagentTaskStream } from '../../composables/useSubagentTaskStream'
 import { useToolTiming } from '../../composables/useToolTiming'
 import { resolveSubagentContextUsage } from '../../utils/subagentUsage'
 import { subagentStatusMeta } from '../../utils/subagentStatus'
-import { clearSubagentCompactionPlaceholders } from '../../utils/subagentCompaction'
+import { buildSubagentTrailEvents } from '../../utils/subagentHistory'
 import SubagentTrail from './SubagentTrail.vue'
 import ToolCallDetailPanel from './ToolCallDetailPanel.vue'
 
 const props = defineProps({
   task: { type: Object as PropType<SubagentTaskRecord>, required: true },
-  /** 同一子会话的全部轮次，按轮次升序；缺省时只展示当前任务。 */
-  sessionTasks: { type: Array as PropType<SubagentTaskRecord[]>, default: () => [] },
+  turns: { type: Array as PropType<SubagentTaskRecord[]>, default: () => [] },
+  historyEvents: { type: Array as PropType<SessionHistoryEvent[]>, default: () => [] },
   conversationId: { type: String as PropType<string | null>, default: null },
   datasourceId: { type: String, default: '' },
   executionTargets: { type: Array as PropType<ExecutionTargetOption[]>, default: () => [] },
   onSave: { type: Function as PropType<(sql: string, chartType: string, memberDatasourceId?: string, memberDatasourceIds?: string[]) => void>, default: undefined },
   activeToolCallId: { type: String as PropType<string | null>, default: null },
-  /** agent=按多轮聊天过程展示；generic=按工具调用展示每轮请求参数与结果。 */
   viewMode: { type: String as PropType<'agent' | 'generic'>, default: 'agent' },
+  hasEarlierTurns: { type: Boolean, default: false },
+  loadingEarlier: { type: Boolean, default: false },
+  historyLoading: { type: Boolean, default: false },
+  historyFailed: { type: Boolean, default: false },
 })
 
 const emit = defineEmits<{
   selectTool: [toolCall: ToolCallInfo]
   usageUpdated: [taskId: string, usage: ChatDataTokenUsage | null]
+  loadEarlier: []
+  retryHistory: []
+  refreshHistory: []
 }>()
 
 const active = computed(() => isSubagentTaskActive(props.task))
-const sessionTasks = computed(() => (props.sessionTasks.length ? props.sessionTasks : [props.task]))
+const sessionTasks = computed(() => (props.turns.length ? props.turns : [props.task]))
 const startedAtMs = (task: SubagentTaskRecord): number | null => {
   const value = Date.parse(task.started_at || task.created_at || '')
   return Number.isFinite(value) ? value : null
@@ -63,11 +76,6 @@ const trailForTask = (task: SubagentTaskRecord) => {
   const candidate = isCurrentTask(task) && active.value && stream.trail.value.length
     ? stream.trail.value
     : (persisted.length ? persisted : (isCurrentTask(task) ? stream.trail.value : []))
-  // 占位只属于实时流：任务已收口或已有持久化快照时，异常取消/失败/超时可能
-  // 等不到 completed 帧，这里统一清掉，避免一直显示「上下文压缩中」。
-  if (!isSubagentTaskActive(task) || persisted.length) {
-    return clearSubagentCompactionPlaceholders(candidate)
-  }
   return candidate
 }
 const compactionsForTask = (task: SubagentTaskRecord) => {
@@ -110,17 +118,19 @@ const liveSuperstepsForTask = (task: SubagentTaskRecord): number | null => (
 const hasConversationForTask = (task: SubagentTaskRecord): boolean => Boolean(
   task.description
   || task.report
+  || task.report === undefined
   || task.error
+  || task.result_meta?.trail_available
   || trailForTask(task).length
   || isSubagentTaskActive(task),
 )
 
-const usageForPanel = computed<ChatDataTokenUsage | null>(() => {
-  return resolveSubagentContextUsage(
+const usageForPanel = computed<ChatDataTokenUsage | null>(() => (
+  resolveSubagentContextUsage(
     contextUsageForTask(props.task),
     tokenUsageDetailForTask(props.task),
   )
-})
+))
 const taskResultText = (task: SubagentTaskRecord): string => {
   const report = String(task.report || '').trim()
   const error = String(task.error || '').trim()
@@ -151,17 +161,74 @@ const toolCallForTask = (task: SubagentTaskRecord): ToolCallInfo => ({
   subagentCompactions: compactionsForTask(task),
   subagentTokenUsageDetail: tokenUsageDetailForTask(task),
 })
+
+/** 活跃轮次：实时 trail 投影成历史事件；其余轮次使用服务端历史事件。 */
+const liveEventsByTurn = computed<Record<string, SessionHistoryEvent[]>>(() => {
+  const task = sessionTasks.value.find(item => isCurrentTask(item))
+  if (!task || !active.value || !stream.trail.value.length) return {}
+  const events = buildSubagentTrailEvents({
+    task,
+    trail: stream.trail.value,
+    terminal: false,
+  })
+  return { [task.task_id]: events }
+})
+const eventsForTask = (task: SubagentTaskRecord): SessionHistoryEvent[] => {
+  const live = liveEventsByTurn.value[task.task_id]
+  if (live) return live
+  return props.historyEvents.filter(event => event.turn_id === task.task_id)
+}
+const activeSessionTurnId = computed(() => (
+  sessionTasks.value.find(item => isSubagentTaskActive(item))?.task_id || null
+))
 const hasConversation = computed(() => sessionTasks.value.some(hasConversationForTask))
 
-// 顶部副标题只拿得到任务账本快照，运行中的实时占用要从过程流回传；
-// 否则会出现「执行中时看不到上下文占用，任务结束才出现」。
+// 当前活跃任务收口后刷新历史页，避免停留在收口前的轻量/实时快照。
+watch(active, (next, previous) => {
+  if (previous && !next) emit('refreshHistory')
+})
+
 watch(usageForPanel, usage => emit('usageUpdated', props.task.task_id, usage))
 onMounted(() => emit('usageUpdated', props.task.task_id, usageForPanel.value))
 </script>
 
 <template>
   <div class="flex flex-col gap-3" data-subagent-task-detail>
-    <template v-if="hasConversation">
+    <div
+      v-if="historyLoading"
+      class="flex items-center gap-2 rounded-xl border border-dashed border-slate-200 px-3.5 py-4 text-[12px] text-slate-500"
+      data-subagent-history-loading
+    >
+      <i class="fa-solid fa-spinner fa-spin text-slate-400"></i>
+      <span>正在加载历史消息...</span>
+    </div>
+    <div
+      v-else-if="historyFailed"
+      class="flex items-center gap-2 rounded-xl border border-dashed border-rose-200 bg-rose-50/40 px-3.5 py-4 text-[12px] text-rose-500"
+      data-subagent-history-failed
+    >
+      <i class="fa-regular fa-circle-exclamation"></i>
+      <span>历史消息加载失败</span>
+      <button
+        type="button"
+        class="border-none bg-transparent p-0 text-[12px] font-medium text-rose-600 underline"
+        data-subagent-history-retry
+        @click="emit('retryHistory')"
+      >重试</button>
+    </div>
+    <template v-else-if="hasConversation">
+      <div v-if="hasEarlierTurns" class="flex justify-center">
+        <button
+          type="button"
+          class="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-[12px] text-slate-500 shadow-sm transition-colors hover:bg-slate-50 hover:text-blue-600 disabled:cursor-wait disabled:opacity-60"
+          :disabled="loadingEarlier"
+          data-subagent-load-earlier
+          @click="emit('loadEarlier')"
+        >
+          <i :class="loadingEarlier ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-arrow-up'" class="text-[10px]"></i>
+          <span>{{ loadingEarlier ? '正在加载更早轮次...' : '加载更早轮次' }}</span>
+        </button>
+      </div>
       <div
         v-for="(turn, index) in sessionTasks"
         :key="turn.task_id"
@@ -183,6 +250,11 @@ onMounted(() => emit('usageUpdated', props.task.task_id, usageForPanel.value))
           :supersteps="superstepsForTask(turn)"
           :recursion-limit="recursionLimitForTask(turn)"
           :live-supersteps="liveSuperstepsForTask(turn)"
+          :task-id="turn.task_id"
+          :events="eventsForTask(turn)"
+          :active-turn-id="activeSessionTurnId"
+          :has-active-run="Boolean(activeSessionTurnId)"
+          :running="isRunning && turn.task_id === task.task_id"
           show-without-trail
           @select-tool="emit('selectTool', $event)"
         />

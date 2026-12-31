@@ -12691,6 +12691,73 @@
         ]
       }
     },
+    "/api/chatdata/conversations/{conversation_id}/history": {
+      "get": {
+        "description": "读取主对话历史；与子智能体共用一套游标分页与响应结构。",
+        "operationId": "get_conversation_history_api_chatdata_conversations__conversation_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "不透明游标：回传上一页的 next_cursor",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "不透明游标：回传上一页的 next_cursor",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Conversation History",
+        "tags": [
+          "ChatData 会话"
+        ]
+      }
+    },
     "/api/chatdata/conversations/{conversation_id}/query-results/{result_id}": {
       "get": {
         "description": "读取当前用户会话内卸载的大查询结果。",
@@ -13484,6 +13551,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_active",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Active",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -13521,7 +13598,7 @@
     },
     "/api/chatdata/conversations/{conversation_id}/subagent-tasks/{task_id}": {
       "get": {
-        "description": "读取单个后台任务的完整报告、错误与过程快照。",
+        "description": "读取单个后台任务详情；view=history 省略过程正文与用量明细，分别由子会话历史、用量接口提供。",
         "operationId": "get_subagent_task_api_chatdata_conversations__conversation_id__subagent_tasks__task_id__get",
         "parameters": [
           {
@@ -13539,6 +13616,20 @@
             "required": true,
             "schema": {
               "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "full",
+              "enum": [
+                "full",
+                "history"
+              ],
+              "title": "View",
               "type": "string"
             }
           }
@@ -13750,9 +13841,66 @@
         ]
       }
     },
+    "/api/chatdata/conversations/{conversation_id}/subagent-tasks/{task_id}/token-usage": {
+      "get": {
+        "description": "按需读取子任务完整用量明细，历史详情只携带摘要。",
+        "operationId": "get_subagent_task_token_usage_api_chatdata_conversations__conversation_id__subagent_tasks__task_id__token_usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Subagent Task Token Usage",
+        "tags": [
+          "ChatData 会话"
+        ]
+      }
+    },
     "/api/chatdata/conversations/{conversation_id}/subagent-tasks/{task_id}/trail": {
       "get": {
-        "description": "返回运行中任务的检查点快照与续传游标，供详情页秒开；不可用时由前端回退全量重放。",
+        "description": "返回任务过程：运行中取检查点快照与续传游标，终态取持久化过程快照。",
         "operationId": "get_subagent_task_trail_api_chatdata_conversations__conversation_id__subagent_tasks__task_id__trail_get",
         "parameters": [
           {
@@ -13802,6 +13950,82 @@
           }
         ],
         "summary": "Get Subagent Task Trail",
+        "tags": [
+          "ChatData 会话"
+        ]
+      }
+    },
+    "/api/chatdata/conversations/{conversation_id}/subagents/{session_id}/history": {
+      "get": {
+        "description": "读取子智能体会话历史；分页、游标与主对话完全一致。",
+        "operationId": "get_subagent_session_history_api_chatdata_conversations__conversation_id__subagents__session_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "不透明游标：回传上一页的 next_cursor",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "不透明游标：回传上一页的 next_cursor",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "ServiceToken": []
+          }
+        ],
+        "summary": "Get Subagent Session History",
         "tags": [
           "ChatData 会话"
         ]

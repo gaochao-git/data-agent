@@ -7,7 +7,7 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('../../api', () => apiMocks)
 
-import { HISTORY_TURN_PAGE_SIZE, useConversationHistory } from '../useConversationHistory'
+import { useConversationHistory } from '../useConversationHistory'
 
 type PagingToolCall = {
   tool_call_id?: string
@@ -50,25 +50,25 @@ const assistantEvent = (sequenceNo: number, turnId: string, id: string, content:
   },
 })
 
-const historyResponse = (events: unknown[], hasMore: boolean, turnOffset = 0, activeRun: unknown = null) => ({
-  ok: true,
-  json: async () => ({
-    status: 'success',
-    data: {
-      history_events: events,
-      has_more: hasMore,
-      has_more_turns: hasMore,
-      active_run: activeRun,
-      turn_offset: turnOffset,
-      earliest_sequence_no: events.length
-        ? (events[0] as { sequence_no: number }).sequence_no
-        : null,
-      earliest_turn_sequence: events.length
-        ? (events[0] as { sequence_no: number }).sequence_no
-        : null,
-    },
-  }),
-})
+const historyResponse = (events: unknown[], hasMore: boolean, turnOffset = 0, activeRun: unknown = null) => {
+  const firstSequence = events.length
+    ? (events[0] as { sequence_no?: number }).sequence_no
+    : undefined
+  return {
+    ok: true,
+    json: async () => ({
+      status: 'success',
+      data: {
+        history_events: events,
+        has_more: hasMore,
+        has_more_turns: hasMore,
+        next_cursor: hasMore && Number.isFinite(firstSequence) ? `cursor-${firstSequence}` : null,
+        active_run: activeRun,
+        turn_offset: turnOffset,
+      },
+    }),
+  }
+}
 
 const setup = () => {
   const messages = ref<Array<{ id: string; role: string; content: string }>>([])
@@ -92,9 +92,7 @@ describe('useConversationHistory 分页', () => {
     const { messages, history } = setup()
     await vi.waitFor(() => expect(history.isLoadingHistory.value).toBe(false))
 
-    expect(apiMocks.getConversationHistory).toHaveBeenCalledWith('conv-1', {
-      limitTurns: HISTORY_TURN_PAGE_SIZE,
-    })
+    expect(apiMocks.getConversationHistory).toHaveBeenCalledWith('conv-1')
     expect(messages.value.map(item => item.content)).toEqual(['问题3', '回答3'])
     expect(history.hasMoreHistory.value).toBe(true)
   })
@@ -148,8 +146,7 @@ describe('useConversationHistory 分页', () => {
     await history.loadEarlierHistory()
 
     expect(apiMocks.getConversationHistory).toHaveBeenNthCalledWith(2, 'conv-1', {
-      limitTurns: HISTORY_TURN_PAGE_SIZE,
-      beforeTurnSequence: 5,
+      cursor: 'cursor-5',
     })
     expect(messages.value.map(item => item.content)).toEqual(['问题2', '回答2', '问题3', '回答3'])
     expect(history.hasMoreHistory.value).toBe(true)

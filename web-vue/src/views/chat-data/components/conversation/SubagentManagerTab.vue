@@ -10,6 +10,8 @@ const props = defineProps({
   cancellingTaskIds: { type: Array as PropType<string[]>, default: () => [] },
   closingTaskIds: { type: Array as PropType<string[]>, default: () => [] },
   loadTaskDetail: { type: Function as PropType<(taskId: string, refresh?: boolean) => Promise<SubagentTaskRecord | null>>, default: null },
+  /** 管理页非当前可见 tab 时不预取详情，避免打开面板就产生后台 XHR。 */
+  active: { type: Boolean, default: false },
 })
 
 const emit = defineEmits<{
@@ -31,9 +33,12 @@ const sessionCardTask = (session: SubagentTaskSession): SubagentTaskRecord => ({
 // 管理卡要汇总上下文用量，而列表接口不带 result_meta；按会话只预取最新任务详情，
 // 状态变化时再刷新一次，确保完成/取消后能拿到最终快照。会话上限为 5，请求量可控。
 watch(
-  () => sessions.value.map(session => `${session.latestTask.task_id}:${session.latestTask.status}`),
+  () => [
+    props.active,
+    ...sessions.value.map(session => `${session.latestTask.task_id}:${session.latestTask.status}`),
+  ] as const,
   () => {
-    if (!props.loadTaskDetail) return
+    if (!props.active || !props.loadTaskDetail) return
     for (const session of sessions.value) {
       const task = session.latestTask
       const key = `${task.task_id}:${task.status}`

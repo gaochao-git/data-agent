@@ -737,20 +737,28 @@ async def test_get_conversation_context_branches(router_state, monkeypatch):
         await conversation_router.get_conversation_context("conv_1", FakeRequest())
 
 
-def _subagent_task_record(status="completed", report="完整报告"):
-    def as_dict(include_report=True):
+def _subagent_task_record(status="completed", report="完整报告", task_id="t1"):
+    def as_dict(include_report=True, history=False):
         data = {
-            "task_id": "t1",
+            "task_id": task_id,
             "conversation_id": "conv_1",
             "status": status,
             "status_label": "已完成" if status == "completed" else status,
         }
         if include_report:
             data["report"] = report
-            data["result_meta"] = {"subagent_trail": []}
+            data["result_meta"] = {"history_view": True} if history else {"subagent_trail": []}
         return data
 
-    return SimpleNamespace(task_id="t1", status=status, as_dict=as_dict)
+    return SimpleNamespace(
+        task_id=task_id,
+        status=status,
+        as_dict=as_dict,
+        usage_detail=lambda: {
+            "subagent_context_usage": {"used_tokens": 10},
+            "subagent_token_usage_detail": {"used": 10, "breakdown": []},
+        },
+    )
 
 
 @pytest.mark.asyncio
@@ -786,6 +794,9 @@ async def test_subagent_task_routes_list_detail_and_cancel(router_state, monkeyp
     assert body["data"]["report"] == "完整报告"
     assert body["data"]["result_meta"] == {"subagent_trail": []}
 
+    history = payload(await conversation_router.get_subagent_task("conv_1", "t1", FakeRequest(), view="history"))
+    assert history["data"]["result_meta"] == {"history_view": True}
+
     missing = await conversation_router.get_subagent_task("conv_1", "missing", FakeRequest())
     assert missing.status_code == 404
     assert payload(missing)["msg"] == "后台任务不存在"
@@ -798,6 +809,44 @@ async def test_subagent_task_routes_list_detail_and_cancel(router_state, monkeyp
     body = payload(await conversation_router.cancel_subagent_task("conv_1", "t1", FakeRequest()))
     assert body["msg"] == "已提交取消请求"
     assert body["data"]["status"] == "cancelling"
+
+
+@pytest.mark.asyncio
+async def test_subagent_task_list_include_active_merges_beyond_recent_window(router_state, monkeypatch):
+    monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
+    calls = []
+    recent = _subagent_task_record(task_id="recent")
+    active_old = _subagent_task_record(task_id="active-old", status="running")
+
+    async def list_tasks(conversation_id, user_id, *, statuses=None, limit=50):
+        calls.append((statuses, limit))
+        if statuses is None:
+            return [recent]
+        if statuses == set(ACTIVE_TASK_STATUSES):
+            return [recent, active_old]
+        return []
+
+    async def empty_states(*_args, **_kwargs):
+        return {}
+
+    monkeypatch.setattr(conversation_router.subagent_task_service, "list_tasks", list_tasks)
+    monkeypatch.setattr(conversation_router.subagent_task_service, "list_session_states", empty_states)
+
+    body = payload(
+        await conversation_router.list_subagent_tasks(
+            "conv_1",
+            FakeRequest(),
+            status_filter=None,
+            limit=50,
+            include_active=True,
+        )
+    )
+
+    assert [task["task_id"] for task in body["data"]["tasks"]] == ["recent", "active-old"]
+    assert calls == [
+        (None, 50),
+        (set(ACTIVE_TASK_STATUSES), 100),
+    ]
 
 
 @pytest.mark.asyncio
@@ -872,6 +921,8 @@ async def test_subagent_task_trail_snapshot_route(router_state, monkeypatch):
             status=status,
             is_terminal=status in {"completed", "failed", "cancelled", "timeout", "interrupted", "lost"},
             agent_session_id="sess-1",
+            result_meta={},
+            trail_payload=lambda: {"available": False},
         )
 
     async def get_task(task_id, *, conversation_id=None, user_id=None):
@@ -930,6 +981,55 @@ async def test_subagent_task_trail_snapshot_route(router_state, monkeypatch):
     body = payload(await conversation_router.get_subagent_task_trail("conv_1", "t1", FakeRequest()))
     assert body["data"] == {"available": False}
 
+    trail = [{"kind": "message", "id": "m1", "content": "历史过程"}]
+
+    async def terminal_with_trail(task_id, *, conversation_id=None, user_id=None):
+        return SimpleNamespace(
+            task_id="t1",
+            status="completed",
+            is_terminal=True,
+            result_meta={"subagent_trail": trail},
+            trail_payload=lambda: {"available": True, "trail": trail, "compactions": []},
+        )
+
+    monkeypatch.setattr(conversation_router.subagent_task_service, "get_task", terminal_with_trail)
+    body = payload(await conversation_router.get_subagent_task_trail("conv_1", "t1", FakeRequest()))
+    assert body["data"] == {"available": True, "trail": trail, "compactions": []}
+
     monkeypatch.setattr(conversation_router.subagent_task_service, "get_task", get_task)
     missing = await conversation_router.get_subagent_task_trail("conv_1", "missing", FakeRequest())
     assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_subagent_task_token_usage_route(router_state, monkeypatch):
+    monkeypatch.setattr(conversation_router, "_get_current_user_identity", identity_sync)
+
+    async def get_task(task_id, *, conversation_id=None, user_id=None):
+        if task_id == "missing":
+            return None
+        if task_id == "boom":
+            raise RuntimeError("db boom")
+        return _subagent_task_record()
+
+    monkeypatch.setattr(conversation_router.subagent_task_service, "get_task", get_task)
+
+    body = payload(await conversation_router.get_subagent_task_token_usage("conv_1", "t1", FakeRequest()))
+    assert body["data"] == {
+        "subagent_context_usage": {"used_tokens": 10},
+        "subagent_token_usage_detail": {"used": 10, "breakdown": []},
+    }
+
+    missing = await conversation_router.get_subagent_task_token_usage("conv_1", "missing", FakeRequest())
+    assert missing.status_code == 404
+
+    failed = payload(await conversation_router.get_subagent_task_token_usage("conv_1", "boom", FakeRequest()))
+    assert failed["code"] == ErrorCode.CHATDATA_BAD_REQUEST
+
+    monkeypatch.setattr(
+        conversation_router,
+        "_get_current_user_identity",
+        lambda *_a: (_ for _ in ()).throw(AuthenticationError(401, "unauthorized")),
+    )
+    with pytest.raises(HTTPException):
+        await conversation_router.get_subagent_task_token_usage("conv_1", "t1", FakeRequest())

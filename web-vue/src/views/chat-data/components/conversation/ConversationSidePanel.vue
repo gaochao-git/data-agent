@@ -37,6 +37,8 @@ const emit = defineEmits<{
 defineExpose({
   /** 面板内容滚动位置（tab 切换时保存/恢复，避免定位丢失） */
   getBodyScrollTop: () => bodyRef.value?.scrollTop ?? 0,
+  /** 向上翻页补入旧内容后，用滚动高度差补偿视口位置。 */
+  getBodyScrollHeight: () => bodyRef.value?.scrollHeight ?? 0,
   setBodyScrollTop: (top: number) => {
     const element = bodyRef.value
     if (!element) return
