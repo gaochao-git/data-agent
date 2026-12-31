@@ -1,9 +1,37 @@
 import { mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
 import { describe, expect, it } from 'vitest'
 
 import ConversationSidebar from '../sidebars/ConversationSidebar.vue'
 import { formatLocalDateTime } from '../../utils'
 import type { ConversationItem } from '../../types'
+
+const ElDropdownStub = defineComponent({
+  name: 'ElDropdown',
+  emits: ['command', 'visible-change'],
+  template: '<div><slot /><slot name="dropdown" /></div>',
+})
+
+const ElDropdownMenuStub = defineComponent({
+  name: 'ElDropdownMenu',
+  template: '<div data-testid="conversation-action-menu"><slot /></div>',
+})
+
+const ElDropdownItemStub = defineComponent({
+  name: 'ElDropdownItem',
+  props: {
+    command: { type: [String, Number, Object], default: '' },
+    disabled: { type: Boolean, default: false },
+    divided: { type: Boolean, default: false },
+  },
+  template: '<div data-testid="conversation-action-item" :data-command="command"><slot /></div>',
+})
+
+const conversationActionMenuStubs = {
+  'el-dropdown': ElDropdownStub,
+  'el-dropdown-menu': ElDropdownMenuStub,
+  'el-dropdown-item': ElDropdownItemStub,
+}
 
 describe('ConversationSidebar history groups', () => {
 
@@ -19,6 +47,7 @@ describe('ConversationSidebar history groups', () => {
           items: [{ id: 'conv-a', title: '查询销售额', create_time: '2026-08-14 10:00:00' }],
         }],
       },
+      global: { stubs: conversationActionMenuStubs },
     })
 
     await wrapper.vm.$nextTick()
@@ -51,6 +80,7 @@ describe('ConversationSidebar history groups', () => {
           },
         ],
       },
+      global: { stubs: conversationActionMenuStubs },
     })
 
     expect(wrapper.text()).toContain('收藏会话')
@@ -79,6 +109,7 @@ describe('ConversationSidebar history groups', () => {
           has_more: true,
         }],
       },
+      global: { stubs: conversationActionMenuStubs },
     })
 
     const loadMoreButtons = wrapper.findAll('button').filter(button => button.text().trim() === '加载更多')
@@ -106,6 +137,7 @@ describe('ConversationSidebar history groups', () => {
           })),
         }],
       },
+      global: { stubs: conversationActionMenuStubs },
     })
     const scrollContainer = wrapper.find('[data-testid="conversation-scroll"]')
     Object.defineProperties(scrollContainer.element, {
@@ -136,6 +168,7 @@ describe('ConversationSidebar conversation row role zone', () => {
       semanticConfigs: [],
       groupedConversations: [{ key: 'system:pinned', label: '置顶', items }],
     },
+    global: { stubs: conversationActionMenuStubs },
   })
 
   it('shows relative time by default and keeps actions hidden until hover', () => {
@@ -157,7 +190,9 @@ describe('ConversationSidebar conversation row role zone', () => {
     const actions = wrapper.findAll('[data-testid="conversation-actions"]')
     expect(actions).toHaveLength(2)
     for (const layer of actions) {
+      expect(layer.classes()).toContain('pointer-events-none')
       expect(layer.classes()).toContain('opacity-0')
+      expect(layer.classes()).toContain('group-hover:pointer-events-auto')
       expect(layer.classes()).toContain('group-hover:opacity-100')
     }
   })
@@ -168,11 +203,11 @@ describe('ConversationSidebar conversation row role zone', () => {
       { id: 'conv-active', title: '运行中会话', create_time: '2026-08-14 10:00:00', run_status: 'active' },
     ])
 
-    // waiting_user 不会自己消失，圆点看不懂 → 文字徽标；且占右侧时间位，不占标题宽度
+    // waiting_user 不会自己消失，圆点看不懂 → 文字徽标；且占右侧角色区，不占标题宽度
     const badge = wrapper.find('[data-testid="conversation-run-status"]')
     expect(badge.text()).toBe('待确认')
     expect(badge.attributes('title')).toBe('待确认')
-    expect(badge.classes()).toContain('absolute')
+    expect(badge.classes()).not.toContain('absolute')
     expect(badge.classes()).toContain('group-hover:opacity-0')
     // 徽标顶掉时间位：这一行不再渲染时间，其余行照常
     expect(wrapper.findAll('[data-testid="conversation-time"]')).toHaveLength(1)
@@ -206,38 +241,72 @@ describe('ConversationSidebar conversation row role zone', () => {
     expect(marks[0]!.find('i.fa-circle-exclamation').classes()).toContain('text-red-500')
   })
 
-  it('stacks time and buttons in one fixed-width zone so the hover swap causes no layout shift', () => {
+  it('uses a single ellipsis menu and keeps hidden actions click-through', async () => {
     const wrapper = mountSidebar([{ id: 'conv-role', title: '角色区会话', create_time: '2026-08-14 10:00:00' }])
 
-    // 两态共用同一固定宽度容器（4×24px 按钮 + 3×4px 间距 = 108px），hover 时互不挤占
+    // 静止态由时间/状态内容自然撑开，不预留操作按钮宽度；角色区只需保证单个“…”按钮的最小宽度
     const zone = wrapper.find('[data-testid="conversation-role-zone"]')
-    expect(zone.classes()).toContain('w-[108px]')
+    expect(zone.classes()).not.toContain('w-[108px]')
+    expect(zone.classes()).not.toContain('@min-[380px]:w-[160px]')
+    expect(zone.classes()).not.toContain('group-hover:w-[108px]')
+    expect(zone.classes()).toContain('min-w-6')
     expect(zone.classes()).toContain('relative')
-    // 兜底裁剪：按钮束宽度一旦超过角色区，绝不能溢出压到标题（曾因「复制会话 ID」导致）
     expect(zone.classes()).toContain('overflow-hidden')
 
     const time = wrapper.find('[data-testid="conversation-time"]')
-    expect(time.classes()).toContain('absolute')
+    // 时间必须在文档流中，才能在不悬停时把角色区撑到实际内容宽度
+    expect(time.classes()).not.toContain('absolute')
     expect(time.classes()).toContain('group-hover:opacity-0')
 
     const actions = wrapper.find('[data-testid="conversation-actions"]')
     expect(actions.classes()).toContain('absolute')
-    expect(actions.classes()).toContain('group-hover:opacity-100')
-    // 三枚操作与宽度无关、任何档位都常驻在 DOM 里（hover 淡入即可，不做宽度档位的 display 隐藏）：
-    // 窄侧栏只把时间让位给按钮束，绝不隐藏按钮，也不允许溢出压标题
     expect(actions.classes()).toContain('flex')
+    expect(actions.classes()).toContain('pointer-events-none')
+    expect(actions.classes()).toContain('opacity-0')
+    expect(actions.classes()).toContain('group-hover:pointer-events-auto')
+    expect(actions.classes()).toContain('group-hover:opacity-100')
     expect(actions.classes()).not.toContain('hidden')
     expect(actions.classes().some(name => name.startsWith('@min-'))).toBe(false)
 
-    // 原子性：四枚操作（回放演示 / 置顶 / 复制会话 ID / 改名）同属一个按钮束，一起出现、一起消失，
-    // 不做单个按钮的档位隐藏（曾把复制按钮单独 hidden 到 380px）
-    const actionButtons = actions.findAll('button')
-    expect(actionButtons).toHaveLength(4)
-    expect(actionButtons.map(button => button.attributes('title'))).toEqual(['回放演示：在会话中流式模拟整个过程', '置顶', '复制会话 ID', '修改标题'])
-    for (const button of actionButtons) {
-      expect(button.classes()).not.toContain('hidden')
-      expect(button.classes().some(name => name.startsWith('@min-'))).toBe(false)
-    }
+    // 只有一个“…”入口，四枚操作收进点击后才出现的菜单
+    const more = wrapper.find('[data-testid="conversation-more-actions"]')
+    expect(more.exists()).toBe(true)
+    expect(more.attributes('title')).toBe('更多操作')
+    expect(more.find('i.fa-ellipsis').exists()).toBe(true)
+    expect(actions.findAll('button')).toHaveLength(1)
+
+    const menuItems = wrapper.findAll('[data-testid="conversation-action-item"]')
+    expect(menuItems.map(item => item.attributes('data-command'))).toEqual(['pin', 'rename', 'replay', 'copy-id'])
+    expect(menuItems.map(item => item.text().trim())).toEqual(['置顶', '重命名', '回放演示', '复制会话 ID'])
+
+    // 点击“…”只打开菜单，不能误触到会话行
+    await more.trigger('click')
+    expect(wrapper.emitted('selectConversation')).toBeUndefined()
+  })
+
+  it('opens the action menu without selecting the row and emits the chosen action', async () => {
+    const wrapper = mountSidebar([{ id: 'conv-menu', title: '菜单会话', create_time: '2026-08-14 10:00:00' }])
+    const dropdown = wrapper.findComponent({ name: 'ElDropdown' })
+    expect(dropdown.exists()).toBe(true)
+
+    dropdown.vm.$emit('visible-change', true)
+    await wrapper.vm.$nextTick()
+    const actions = wrapper.find('[data-testid="conversation-actions"]')
+    expect(actions.classes()).toContain('pointer-events-auto')
+    expect(actions.classes()).toContain('opacity-100')
+    expect(wrapper.find('[data-testid="conversation-time"]').classes()).toContain('opacity-0')
+
+    dropdown.vm.$emit('command', 'replay')
+    expect(wrapper.emitted('replayConversation')).toEqual([['conv-menu']])
+    await wrapper.vm.$nextTick()
+    expect(actions.classes()).toContain('pointer-events-none')
+    expect(actions.classes()).toContain('opacity-0')
+
+    dropdown.vm.$emit('visible-change', false)
+    await wrapper.vm.$nextTick()
+    expect(actions.classes()).toContain('pointer-events-none')
+    expect(actions.classes()).toContain('opacity-0')
+    expect(wrapper.emitted('selectConversation')).toBeUndefined()
   })
 
   it('shows the time at every width and only switches relative/full format by tier', () => {
@@ -247,7 +316,7 @@ describe('ConversationSidebar conversation row role zone', () => {
     // 侧栏拖拽范围 200-500px（index.vue）
     expect(wrapper.find('.conversation-tab-root').exists()).toBe(true)
 
-    // 时间在静止态始终显示：窄/中档是相对时间（80px 角色区装得下），只有 ≥380px 换成完整时间；
+    // 时间在静止态始终显示：窄/中档是相对时间，只有 ≥380px 换成完整时间；
     // 不再有「窄档隐藏时间」的 display:none 档位
     const shortTime = wrapper.find('[data-testid="conversation-time-short"]')
     expect(shortTime.classes()).toContain('block')
@@ -259,13 +328,15 @@ describe('ConversationSidebar conversation row role zone', () => {
     expect(fullTime.classes()).toContain('@min-[380px]:block')
     expect(fullTime.text()).toBe('2026-08-14 10:00:00')
 
-    // 宽档角色区同步加宽（160px ≈ 19 字符完整时间），中窄档固定 108px（容得下四枚按钮/相对时间）
+    // 角色区静止态不固定宽度，只由时间内容撑开
     const zone = wrapper.find('[data-testid="conversation-role-zone"]')
-    expect(zone.classes()).toContain('w-[108px]')
-    expect(zone.classes()).toContain('@min-[380px]:w-[160px]')
+    expect(zone.classes()).not.toContain('w-[108px]')
+    expect(zone.classes()).not.toContain('@min-[380px]:w-[160px]')
+    expect(zone.classes()).not.toContain('group-hover:w-[108px]')
+    expect(zone.classes()).toContain('min-w-6')
   })
 
-  it('keeps pinned rows quiet by default and reveals the pinned state only on hover', () => {
+  it('keeps pinned rows quiet by default and shows the pinned state in the action menu', () => {
     const updatedAt = fiveMinutesAgo()
     const wrapper = mountSidebar([
       { id: 'conv-pinned', title: '已置顶会话', create_time: updatedAt, updated_at: updatedAt, is_favorited: true },
@@ -278,11 +349,12 @@ describe('ConversationSidebar conversation row role zone', () => {
     const actions = wrapper.find('[data-testid="conversation-actions"]')
     expect(actions.classes()).toContain('opacity-0')
 
-    // hover 才出现的钉按状态着色（amber = 已置顶），且不再有常驻 opacity-100
-    const pin = actions.find('button[title="取消置顶"]')
+    // 菜单里的钉按状态着色（amber = 已置顶），菜单静止态不显示
+    const pin = wrapper.find('[data-testid="conversation-action-item"][data-command="pin"]')
     expect(pin.exists()).toBe(true)
-    expect(pin.classes()).toContain('text-amber-500')
-    expect(pin.classes()).not.toContain('opacity-100')
+    expect(pin.text()).toContain('取消置顶')
+    expect(pin.find('.fa-thumbtack').classes()).toContain('text-amber-500')
+    expect(actions.classes()).not.toContain('opacity-100')
   })
 })
 
@@ -298,6 +370,7 @@ describe('ConversationSidebar toolbar: refresh + view settings popover', () => {
       }],
       ...props,
     },
+    global: { stubs: conversationActionMenuStubs },
   })
 
   it('emits refreshConversations from the manual refresh button', async () => {

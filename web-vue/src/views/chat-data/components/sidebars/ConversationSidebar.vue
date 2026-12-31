@@ -418,6 +418,7 @@ const editingConversationId = ref<string | null>(null)
 const editingTitle = ref('')
 const editingInputRef = ref<HTMLInputElement | null>(null)
 const isSavingTitle = ref(false)
+const conversationActionMenuId = ref<string | null>(null)
 
 // 会话置顶（收藏）切换状态
 const favoritingId = ref<string | null>(null)
@@ -427,8 +428,7 @@ const setEditingInputRef = (el: Element | ComponentPublicInstance | null) => {
   editingInputRef.value = (el as HTMLInputElement) || null
 }
 
-const startEditConversationTitle = (conv: ConversationItem, event: MouseEvent) => {
-  event.stopPropagation()
+const startEditConversationTitle = (conv: ConversationItem) => {
   editingConversationId.value = conv.id
   editingTitle.value = conv.title || ''
   void nextTick(() => {
@@ -504,6 +504,28 @@ const toggleConversationFavoriteState = async (conv: ConversationItem) => {
     console.error('切换置顶状态失败:', err)
   } finally {
     favoritingId.value = null
+  }
+}
+
+const handleConversationAction = (conv: ConversationItem, command: unknown) => {
+  conversationActionMenuId.value = null
+  const action = String(command)
+  if (action === 'pin') {
+    void toggleConversationFavoriteState(conv)
+  } else if (action === 'rename') {
+    startEditConversationTitle(conv)
+  } else if (action === 'replay') {
+    emit('replayConversation', conv.id)
+  } else if (action === 'copy-id') {
+    void copyConversationId(conv.id)
+  }
+}
+
+const handleConversationMenuVisibleChange = (conv: ConversationItem, visible: boolean) => {
+  if (visible) {
+    conversationActionMenuId.value = conv.id
+  } else if (conversationActionMenuId.value === conv.id) {
+    conversationActionMenuId.value = null
   }
 }
 
@@ -798,20 +820,20 @@ onUnmounted(() => {
                         <i class="fa-solid fa-circle-exclamation text-[11px] text-red-500"></i>
                       </span>
                       <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm leading-relaxed">{{ conv.title }}</span>
-                      <!-- 右侧固定角色区：静止态显示时间（或待确认徽标），行内操作与宽度无关、永远保留—— -->
-                      <!-- 任意宽度：相对时间（“1分钟前”，约 40px，80px 角色区装得下）；≥380px：完整时间（19 字符）。 -->
+                      <!-- 右侧角色区：静止态只按时间/待确认徽标的自然宽度占位，不预留操作按钮的空白。 -->
+                      <!-- hover 时时间/徽标淡出，同一位置切换成单个「…」入口；点击后才弹出操作菜单。 -->
+                      <!-- 操作层静止态 pointer-events-none，点击会穿透到会话行，避免误触功能键。 -->
                       <!-- waiting_user 用「待确认」徽标顶掉时间位：这个状态不看时间、只看要不要动手， -->
                       <!-- 且和瞬时态图标不同，必须一眼读到，所以放右侧而不是标题前面占标题宽度。 -->
-                      <!-- 三枚操作（置顶 / 复制会话 ID / 改名）同属一个按钮束：hover 时整体淡入， -->
-                      <!-- 任何宽度都可用，不按宽度档位隐藏，也不做单个按钮的档位隐藏。 -->
-                      <!-- **宽度不变量**：角色区宽度恒定 ≥ 按钮束宽度（108px = 4×24 + 3×4）， -->
-                      <!-- 时间/徽标与按钮共用同一角色区、hover 互换，绝不溢出压标题。 -->
-                      <!-- 置顶状态不常驻展示（分组视图靠「置顶」分组、平铺视图靠排序置前感知），hover 时钉按状态着色提示。 -->
-                      <div data-testid="conversation-role-zone" class="conversation-role-zone relative h-6 w-[108px] shrink-0 overflow-hidden @min-[380px]:w-[160px]">
+                      <div
+                        data-testid="conversation-role-zone"
+                        class="conversation-role-zone relative flex h-6 min-w-6 shrink-0 items-center justify-end overflow-hidden"
+                      >
                         <span
                           v-if="isPersistentRunStatus(conv.run_status)"
                           data-testid="conversation-run-status"
-                          class="absolute inset-y-0 right-0 flex items-center transition-opacity duration-150 group-hover:opacity-0"
+                          class="flex items-center transition-opacity duration-150"
+                          :class="conversationActionMenuId === conv.id ? 'opacity-0' : 'group-hover:opacity-0'"
                           :title="getRunStatusLabel(conv.run_status)"
                         >
                           <span class="max-w-full truncate rounded-full bg-amber-50 px-1.5 text-[10px] leading-5 text-amber-600">{{ getRunStatusLabel(conv.run_status) }}</span>
@@ -819,53 +841,62 @@ onUnmounted(() => {
                         <span
                           v-else
                           data-testid="conversation-time"
-                          class="conversation-time-text absolute inset-y-0 right-0 flex max-w-full items-center truncate text-[10px] text-gray-400 transition-opacity duration-150 group-hover:opacity-0"
+                          class="conversation-time-text flex max-w-full items-center truncate text-[10px] text-gray-400 transition-opacity duration-150"
+                          :class="conversationActionMenuId === conv.id ? 'opacity-0' : 'group-hover:opacity-0'"
                           :title="conv.updated_at || conv.create_time"
                         >
-                          <!-- 静止态常显时间：窄档用相对时间（“1分钟前”约 40px，80px 角色区装得下），≥380px 换完整时间 -->
+                          <!-- 静止态常显时间：窄档用相对时间（约 40px），≥380px 换完整时间；角色区按内容自适应宽度 -->
                           <span data-testid="conversation-time-short" class="block @min-[380px]:hidden">{{ getConversationTimeText(conv) }}</span>
                           <span data-testid="conversation-time-full" class="hidden @min-[380px]:block">{{ getConversationFullTimeText(conv) }}</span>
                         </span>
                         <div
                           data-testid="conversation-actions"
-                          class="absolute inset-y-0 right-0 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                          class="absolute inset-y-0 right-0 flex items-center transition-opacity duration-150"
+                          :class="conversationActionMenuId === conv.id
+                            ? 'pointer-events-auto opacity-100'
+                            : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'"
+                          @click.stop
                         >
-                          <button
-                            type="button"
-                            class="flex h-6 w-6 items-center justify-center rounded text-gray-400 transition-colors duration-150 hover:bg-blue-100 hover:text-blue-600"
-                            title="回放演示：在会话中流式模拟整个过程"
-                            @click.stop="emit('replayConversation', conv.id)"
+                          <el-dropdown
+                            trigger="click"
+                            placement="right-start"
+                            :show-arrow="false"
+                            @command="handleConversationAction(conv, $event)"
+                            @visible-change="handleConversationMenuVisibleChange(conv, $event)"
                           >
-                            <i class="fa-regular fa-circle-play text-[10px]"></i>
-                          </button>
-                          <button
-                            type="button"
-                            class="flex h-6 w-6 items-center justify-center rounded transition-colors duration-150"
-                            :class="conv.is_favorited
-                              ? 'text-amber-500 hover:bg-amber-100 hover:text-amber-600'
-                              : 'text-gray-400 hover:bg-blue-100 hover:text-blue-600'"
-                            :title="conv.is_favorited ? '取消置顶' : '置顶'"
-                            :disabled="favoritingId === conv.id"
-                            @click.stop="toggleConversationFavoriteState(conv)"
-                          >
-                            <i :class="['fa-solid text-[10px]', favoritingId === conv.id ? 'fa-spinner fa-spin' : 'fa-thumbtack']"></i>
-                          </button>
-                          <button
-                            type="button"
-                            class="flex h-6 w-6 items-center justify-center rounded text-gray-400 transition-colors duration-150 hover:bg-blue-100 hover:text-blue-600"
-                            title="复制会话 ID"
-                            @click.stop="copyConversationId(conv.id)"
-                          >
-                            <i class="fa-regular fa-copy text-[10px]"></i>
-                          </button>
-                          <button
-                            type="button"
-                            class="flex h-6 w-6 items-center justify-center rounded text-gray-400 transition-colors duration-150 hover:bg-blue-100 hover:text-blue-600"
-                            title="修改标题"
-                            @click.stop="startEditConversationTitle(conv, $event)"
-                          >
-                            <i class="fa-solid fa-pen text-[10px]"></i>
-                          </button>
+                            <button
+                              type="button"
+                              class="flex h-6 w-6 items-center justify-center rounded text-gray-400 transition-colors duration-150 hover:bg-blue-100 hover:text-blue-600"
+                              title="更多操作"
+                              aria-label="更多操作"
+                              data-testid="conversation-more-actions"
+                            >
+                              <i class="fa-solid fa-ellipsis text-[12px]"></i>
+                            </button>
+                            <template #dropdown>
+                              <el-dropdown-menu>
+                                <el-dropdown-item command="pin" :disabled="favoritingId === conv.id">
+                                  <i
+                                    class="fa-solid fa-thumbtack mr-2 w-4 text-center text-[11px]"
+                                    :class="conv.is_favorited ? 'text-amber-500' : 'text-gray-400'"
+                                  ></i>
+                                  {{ conv.is_favorited ? '取消置顶' : '置顶' }}
+                                </el-dropdown-item>
+                                <el-dropdown-item command="rename">
+                                  <i class="fa-solid fa-pen mr-2 w-4 text-center text-[11px] text-gray-400"></i>
+                                  重命名
+                                </el-dropdown-item>
+                                <el-dropdown-item command="replay" divided>
+                                  <i class="fa-regular fa-circle-play mr-2 w-4 text-center text-[11px] text-gray-400"></i>
+                                  回放演示
+                                </el-dropdown-item>
+                                <el-dropdown-item command="copy-id">
+                                  <i class="fa-regular fa-copy mr-2 w-4 text-center text-[11px] text-gray-400"></i>
+                                  复制会话 ID
+                                </el-dropdown-item>
+                              </el-dropdown-menu>
+                            </template>
+                          </el-dropdown>
                         </div>
                       </div>
                     </template>
@@ -1100,18 +1131,16 @@ onUnmounted(() => {
 
 <style scoped>
 /* 会话 Tab 作为容器查询上下文：侧栏宽度只影响「时间用相对还是完整格式」，
-   不影响时间与行内操作的显示与否（两者都常显/常可用）。
+   不按宽度隐藏时间或“…”操作入口（操作入口悬停时出现）。
    工具栏（新建任务 / 技能管理 / 定时任务）文字始终显示；刷新与视图设置为纯图标按钮：
    侧栏最窄宽度也放得下，需要让位时由「搜索任务」输入框动态伸缩（flex-1 + min-w-0）。 */
 .conversation-tab-root {
   container-type: inline-size;
 }
 
-/* 时间在静止态始终显示（窄档用相对时间，≥380px 换完整时间），不再按宽度隐藏——
-   行内三枚操作（置顶 / 复制会话 ID / 改名）也与宽度无关：hover 时整体淡入，
-   不按宽度档位隐藏、也不做单按钮隐藏（功能优先于标题多显示几个字）。
-   宽度不变量：角色区宽度恒为 80px（= 3×24 按钮 + 2×4 间距，≥380px 档 132px），
-   时间与按钮共用这块宽度、hover 互换，absolute 按钮束永远不会向左溢出压到标题。 */
+/* 时间在静止态始终显示（窄档用相对时间，≥380px 换完整时间），不再按宽度隐藏。
+   角色区由时间/状态内容自然撑开，不预留操作按钮的空白；hover 时时间淡出，在同一位置显示
+   单个「…」入口，点击后再弹出操作菜单。操作层静止态为 pointer-events-none。 */
 
 /* 更窄（< 260px）时只留图标的历史降级已停用：按钮文字不再随宽度隐藏，
    宽度压力全部交给搜索框。如需恢复「窄侧栏只留图标」，取消下面规则注释即可。
