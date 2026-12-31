@@ -78,6 +78,14 @@ watch(
   { immediate: true }
 )
 
+watch(
+  () => props.targets.map(item => item.member_datasource_id).join(','),
+  () => {
+    // 切换数据源组后执行对象列表整体变化，清掉旧搜索词，避免新组只显示“无匹配”。
+    searchText.value = ''
+  },
+)
+
 const openDialog = () => {
   syncPendingSelection()
   searchText.value = ''
@@ -150,12 +158,35 @@ const handleConfirm = () => {
         <input
           v-if="multiple"
           type="checkbox"
+          class="shrink-0"
           :checked="allSelected"
           :indeterminate.prop="partiallySelected"
           @change="handleRootToggle(($event.target as HTMLInputElement).checked)"
         />
-        <i class="fa-solid fa-database text-[13px] text-slate-400"></i>
-        <span class="min-w-0 flex-1 truncate font-medium" :title="rootLabel">{{ rootLabel }}</span>
+        <i class="fa-solid fa-database shrink-0 text-[13px] text-slate-400"></i>
+        <span class="min-w-0 max-w-[40%] truncate font-medium" :title="rootLabel">{{ rootLabel }}</span>
+        <div class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5">
+          <i class="fa-solid fa-magnifying-glass shrink-0 text-[11px] text-slate-400"></i>
+          <input
+            v-model="searchText"
+            type="text"
+            class="min-w-0 flex-1 border-none bg-transparent text-[12px] text-slate-700 outline-none placeholder:text-slate-400"
+            placeholder="搜索机构名称或编码"
+            aria-label="搜索执行对象"
+            data-testid="execution-target-search"
+          />
+          <button
+            v-if="searchText"
+            type="button"
+            class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            title="清空搜索"
+            aria-label="清空搜索"
+            data-testid="execution-target-search-clear"
+            @click="searchText = ''"
+          >
+            <i class="fa-solid fa-xmark text-[11px]"></i>
+          </button>
+        </div>
         <span class="shrink-0 text-[12px] text-slate-400">{{ pendingSelectedIds.length }}/{{ targets.length }}</span>
       </div>
 
@@ -164,6 +195,7 @@ const handleConfirm = () => {
           v-for="target in filteredTargets"
           :key="target.member_datasource_id"
           class="ml-4 flex min-h-10 cursor-pointer items-center gap-3 px-3 py-2 text-[13px] text-slate-700 transition-colors hover:bg-slate-50"
+          data-testid="execution-target-row"
           @click="toggleRowSelection(target.member_datasource_id)"
         >
           <input
