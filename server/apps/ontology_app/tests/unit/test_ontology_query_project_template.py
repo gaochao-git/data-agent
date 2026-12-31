@@ -26,3 +26,19 @@ def test_skill_navigates_catalog_before_reading_object_files():
     assert "tables/<physical_table>.yaml" in skill
     assert "object-types.yaml" in skill
     assert "不得创建或读取聚合的 `object-types.yaml`" in skill
+
+
+def test_skill_prioritizes_backing_object_relation_paths():
+    skill = SKILL_PATH.read_text(encoding="utf-8")
+    relations = SKILL_PATH.parent / "references" / "relations.md"
+    query = SKILL_PATH.parent / "references" / "query.md"
+    combined = "\n".join([skill, relations.read_text(encoding="utf-8"), query.read_text(encoding="utf-8")])
+
+    assert "relation_kind: backing_object" in combined
+    assert "many_to_many" in combined
+    assert "physical_join.from_columns" in combined
+    assert "mcp_ontology_object_detail" in combined
+    assert "mcp_ontology_query_dsl" in combined
+    assert "aggregate.metrics[].relation_type_name" in combined
+    assert "不得默认" in combined
+    assert "mcp_ontology_query_sql" in combined

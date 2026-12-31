@@ -48,10 +48,23 @@ join 列以 from_physical_columns / to_physical_columns 为准，不要自行推
 ```
 
 对 Backing object 关系，`from_properties` / `to_properties` 为空是正常现象，不能用它们拼 join。
-`object_detail` 的 `links` 会直接返回对端对象引用；要做计数等关系聚合时，在
-`mcp_ontology_query_dsl` 的 `aggregate.metrics[].relation_type_name` 中直接使用该关系名，
-`property` 写**对端对象类型**的属性 API 名。要读取对象支撑自身的属性，另行查询
-`backing_object_type` 对应的对象类型。
+
+### Backing object 关系：强制优先使用关系路径
+
+- `relation_kind: backing_object` 是正式关系类型；`multiplicity: many_to_many` 是标准的对象支撑
+  桥表式建模，不能据此认为关系不好用。
+- `from_properties` / `to_properties` 为空、`physical_join.from_columns` / `to_columns` 为空是正常
+  形态：该关系没有自己的连接列，必须通过 `backing_object_type` 指向的对象支撑中转，而不是
+  直接 join 两端对象。
+- 需要一跳对端对象时，调用 `mcp_ontology_object_detail`，读取 `links` 中该关系名对应的对端引用。
+- 需要计数等关系聚合时，在 `mcp_ontology_query_dsl` 的
+  `aggregate.metrics[].relation_type_name` 中直接使用该关系名，`property` 写**对端对象类型**的
+  属性 API 名。
+- 关系存在且能回答问题时，必须优先使用上述关系路径。**不得默认拆成两条前置 foreign_key 关系
+  分步查询再手拼 `IN`**；只有对象查询无法覆盖粒度或报表口径时，才使用 `mcp_ontology_query_sql`
+  回退，并说明原因。
+- 要读取对象支撑自身的属性，另行查询 `backing_object_type` 对应的对象类型，不要把支撑对象
+  属性当作端点对象属性来过滤或聚合。
 
 `object_detail` 除 `links` 外还返回 `links_meta`：
 

@@ -324,8 +324,27 @@ describe('ConversationMessageList', () => {
     ], { runActive: true })
 
     // 只有历史消息（assistant-old）显示 footer；当前 run 的消息（assistant-new）被抑制
-    expect(wrapper.text().match(/复制/g)).toHaveLength(1)
+    expect(wrapper.findAll('[data-message-copy]')).toHaveLength(1)
     expect(wrapper.text().match(/本回答由 AI 生成/g)).toHaveLength(1)
+  })
+
+  it('copies a sent user message using its visible body text', async () => {
+    copyTextToClipboardMock.mockClear()
+    const wrapper = mountList([{
+      id: 'user-copy',
+      role: 'user',
+      content: '请看这个文件\n\n[引用文件：/tmp/demo.md]\n[本轮指定语义模型：cfg]\n[attachment] /mnt/user-data/outputs/orders.xlsx',
+    }])
+
+    const copyButton = wrapper.find('[data-user-message-copy]')
+    expect(copyButton.exists()).toBe(true)
+    expect(copyButton.attributes('title')).toBe('复制已发送消息')
+    expect(copyButton.attributes('aria-label')).toBe('复制已发送消息')
+
+    await copyButton.trigger('click')
+
+    expect(copyTextToClipboardMock).toHaveBeenCalledWith('请看这个文件', '已复制消息')
+    wrapper.unmount()
   })
 
   describe('划选引用浮层', () => {

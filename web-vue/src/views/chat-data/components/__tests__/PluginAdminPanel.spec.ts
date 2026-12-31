@@ -258,6 +258,27 @@ describe('PluginAdminPanel 授权与 MCP 探测', () => {
     expect(wrapper.find('[data-qa="mcp-probe-breadcrumb"]').text()).toBe('运维只读 / server-a / 查询城市 / 参数')
   })
 
+  it('MCP server 列表按列宽自适应，长内容不再 tooltip 截断而是换行', async () => {
+    const wrapper = mountPanel()
+    await (wrapper.vm as unknown as { ensureLoaded: () => Promise<void> }).ensureLoaded()
+    await flushPromises()
+
+    await buttonByText(wrapper, '1 个').trigger('click')
+    await flushPromises()
+
+    const table = wrapper.find('.mcp-server-table')
+    expect(table.exists()).toBe(true)
+    const columns = table.findAll('.table-column-stub')
+    expect(columns).toHaveLength(6)
+    for (const column of columns) {
+      expect(column.attributes('width')).toBeUndefined()
+      expect(column.attributes('min-width')).toBeTruthy()
+      expect(column.attributes('show-overflow-tooltip')).toBeUndefined()
+    }
+    expect(table.find('.break-all').exists()).toBe(true)
+    expect(table.find('.whitespace-normal').exists()).toBe(true)
+  })
+
   it('探测失败把后端详情放在弹窗内，不再显示泛化的连接失败提示', async () => {
     const detail = 'MCP server 工具准入未通过: ontology: too_many_tools: 工具数 8 超过上限 4'
     apiMocks.probeAdminPluginMcpServerTools.mockRejectedValueOnce(

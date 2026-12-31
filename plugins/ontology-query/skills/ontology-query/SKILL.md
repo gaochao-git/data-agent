@@ -119,6 +119,27 @@ query_sql                datasource_id: string, sql: string, member_datasource_i
 单条只读 SELECT；不写 DML/DDL、不做多语句拼接、不查询目录之外的表。明细默认带时间范围和
 `LIMIT`，聚合必须说明去重键。
 
+## Backing object 关系：必须优先使用关系路径
+
+`relation_kind: backing_object` 是由对象支撑连接两端对象的正式关系，不是“不能 join”的占位定义。
+`multiplicity: many_to_many`、`from_properties` / `to_properties` 为空、`physical_join.from_columns` /
+`to_columns` 为空，都是 backing object 关系的正常形态。关系的两端是 `from_object_type` /
+`to_object_type`，通过 `backing_object_type` 指向的对象支撑中转；不能因为它在当前对象上没有可直接
+过滤的外键列，就判定关系不可用或默认绕开它。
+
+处理关系查询时按以下顺序选择路径：
+
+1. **取一跳对端对象**：调用 `mcp_ontology_object_detail`，直接读取返回的 `links` 中该
+   `relation_type_name` 对应的对端对象引用。
+2. **计数/聚合关联对象**：调用 `mcp_ontology_query_dsl`，在
+   `aggregate.metrics[].relation_type_name` 中使用该关系名，`property` 写**对端对象类型**的属性 API 名。
+3. **查询对象支撑自身属性**：另行查询 `backing_object_type` 对应的对象类型。
+
+`where.property` 只能写当前对象自身的属性，不能写关系名；这并不表示关系不能用。只要问题需要
+对端对象或按关系聚合，且目录已定义对应的 `backing_object` 关系，就必须优先使用上述关系路径，
+**不得默认把两条前置 foreign_key 关系拆成多轮查询再手拼 `IN`**。只有对象查询确实无法覆盖所需粒度
+或报表口径时，才使用 `mcp_ontology_query_sql` 作为显式回退，并说明为何对象关系查询无法满足。
+
 对象集 DSL、聚合、关系导航的细节见：
 
 - `references/query.md`：对象集明细/聚合、过滤、排序、分页

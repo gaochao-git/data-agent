@@ -129,6 +129,13 @@ Backing object 关系的一次关系聚合就是经过对象支撑的一跳，�
 的属性 API 名，不能写对象支撑的内部外键属性名。关系只返回端点对象及其聚合结果；
 对象支撑自身的属性需另行查询 `backing_object_type` 对象类型。
 
+Backing object 关系的 `from_properties` / `to_properties` 为空、
+`physical_join.from_columns` / `to_columns` 为空，或 `multiplicity: many_to_many`，都是正常形态，
+不是关系不可用的理由。`where.property` 只能写当前对象自身属性，不能写关系名；需要一跳对端对象时
+必须优先用 `object_detail` 的 `links`，需要关系计数/聚合时优先用
+`aggregate.metrics[].relation_type_name`，不得默认拆成 foreign_key 分步查询并手拼 `IN`。
+只有对象关系查询无法覆盖所需粒度或报表口径时，才走 `mcp_ontology_query_sql` 回退并说明原因。
+
 ## 对象详情
 
 `object_detail` 的 `object_key` 取对象类型 `identifier_properties` 的值。返回对象属性与一跳 `links`；

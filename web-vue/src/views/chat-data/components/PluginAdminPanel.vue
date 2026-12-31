@@ -494,28 +494,28 @@ defineExpose({ ensureLoaded })
           show-icon
         />
       </div>
-      <el-table :data="mcpServers" size="small" border max-height="300">
-        <el-table-column label="Server" min-width="140" show-overflow-tooltip>
+      <el-table :data="mcpServers" size="small" border max-height="300" class="mcp-server-table w-full">
+        <el-table-column label="Server" min-width="110">
           <template #default="{ row: server }">
-            <span class="font-mono text-xs text-slate-700">{{ server.id }}</span>
+            <span class="block break-all font-mono text-xs text-slate-700">{{ server.id }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="连接方式" width="120" show-overflow-tooltip>
+        <el-table-column label="连接方式" min-width="95">
           <template #default="{ row: server }">
-            <span class="text-xs text-slate-600">{{ server.transport }}</span>
+            <span class="block whitespace-normal break-all text-xs text-slate-600">{{ server.transport }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="地址" min-width="180" show-overflow-tooltip>
+        <el-table-column label="地址" min-width="260">
           <template #default="{ row: server }">
-            <span class="text-xs text-slate-500">{{ server.url || '-' }}</span>
+            <span class="block whitespace-normal break-all text-xs text-slate-500">{{ server.url || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="工具配置" min-width="180" show-overflow-tooltip>
+        <el-table-column label="工具配置" min-width="240">
           <template #default="{ row: server }">
-            <span class="text-xs text-slate-600">{{ mcpToolSummary(server) }}</span>
+            <span class="block whitespace-normal break-words text-xs text-slate-600">{{ mcpToolSummary(server) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="准入" width="90" align="center">
+        <el-table-column label="准入" min-width="78" align="center">
           <template #default="{ row: server }">
             <el-tooltip
               v-if="server.admission"
@@ -533,7 +533,7 @@ defineExpose({ ensureLoaded })
             <el-tag v-else size="small" type="info" effect="plain">未知</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" align="center">
+        <el-table-column label="操作" min-width="88" align="center">
           <template #default="{ row: server }">
             <el-button link type="primary" size="small" @click.stop="probeMcpServerFromList(server)">
               探测工具

@@ -20,6 +20,7 @@ import {
 } from '../../../utils/messageView'
 import { fileIconNameByExtension } from '../../../utils/fileTypeIcon'
 import { formatDateTimeValue } from '../../../utils'
+import { copyTextToClipboard } from '../../../utils/clipboard'
 
 const props = defineProps({
   message: { type: Object as PropType<Message>, required: true },
@@ -36,10 +37,16 @@ const attachments = computed(() => getEffectiveAttachments(props.message))
 const displayContent = computed(() => (
   stripAttachmentPlaceholders(stripUserMessageInternalSuffixes(props.message.content))
 ))
+const copyText = computed(() => displayContent.value.trim())
 const longMessage = computed(() => isLongUserMessage(displayContent.value))
 
 const handleAttachmentClick = (attachment: MessageAttachment) => {
   emit('openAttachment', attachment)
+}
+
+const handleCopy = async () => {
+  if (!copyText.value) return
+  await copyTextToClipboard(copyText.value, '已复制消息')
 }
 
 // @ 引用 chip 点击：复用附件打开链路（presented artifact 同款），在会话工作区面板
@@ -141,5 +148,19 @@ const getFileIconClass = (fileType?: string): string => fileIconNameByExtension(
     >
       <div class="whitespace-pre-wrap">{{ displayContent }}</div>
     </div>
-    <div class="mr-1 text-[10px] text-gray-400">{{ formatDateTimeValue(message.timestamp) }}</div>
+    <div class="mr-1 flex items-center gap-1.5 text-[10px] text-gray-400">
+      <span>{{ formatDateTimeValue(message.timestamp) }}</span>
+      <button
+        v-if="copyText"
+        type="button"
+        class="inline-flex h-5 items-center gap-1 rounded px-1 text-[10px] text-gray-400 transition-colors hover:bg-blue-500/5 hover:text-blue-500"
+        title="复制已发送消息"
+        aria-label="复制已发送消息"
+        data-user-message-copy
+        @click="handleCopy"
+      >
+        <i class="fa-regular fa-copy text-[11px]"></i>
+        <span>复制</span>
+      </button>
+    </div>
 </template>
