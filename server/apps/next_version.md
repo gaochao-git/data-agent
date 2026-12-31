@@ -520,10 +520,19 @@ sudo systemctl status dataagent
 
 项目绑定数据源组后，可将该数据源组的历史 `chat_data` 会话一次性回填为项目会话：用项目 `bindings_json.datasource_group_id` 匹配 `user_threads.datasource_id`，只改项目 owner 的未删除会话，把 `user_threads.datasource_id` 更新为 `chat_data_project.project_id`。
 
-```sql
-UPDATE user_threads
-SET datasource_id = '<project_id>'
-WHERE datasource_id = '<old_datasource_group_id>' AND agent_id = 'chat_data';
+推荐使用脚本（默认 dry-run，会校验旧数据源组确实绑定到目标项目）：
+
+```bash
+cd server
+CHAT_DATA_ENV=dev python scripts/migrate_datasource_id.py \
+  --new_project_id <project_id> \
+  --old_datasource_id <old_datasource_group_id> \
+  --agent_id chat_data
+# 确认影响行数后加 --apply
 ```
 
-先确认一个数据源组只绑定一个未删除项目，并在事务中预览影响行数后再提交。项目绑定值存 JSON 数组字符串（如 `'["g1","g2"]'`，单组也是数组），按组匹配时要先解析数组再取交集；同一数据源组被多个项目绑定时无法唯一推导归属，只能人工指定 `project_id`。回填后会从「归档对话」回到对应项目分组并恢复可提问；未回填的保持归档只读。不按数据源组动态推导历史会话归属。
+先确认一个数据源组只绑定一个未删除项目，并先用 dry-run 核对影响行数后再加 `--apply`。项目绑定值存 JSON 数组字符串（如 `["g1","g2"]`，单组也是数组），脚本按数组解析；同一数据源组被多个项目绑定时无法唯一推导归属，只能人工指定 `project_id`。回填后会从「归档对话」回到对应项目分组并恢复可提问；未回填的保持归档只读。不按数据源组动态推导历史会话归属。
+
+默认只处理项目 owner 的未删除会话。需要放宽时：`--include-deleted` 包含已删除会话，`--include-non-owner` 包含非项目 owner 的会话（需自行确认这些用户有项目权限），`--force` 跳过“旧数据源组必须绑定到目标项目”的校验。脚本只改 `user_threads.datasource_id`，并保留原 `update_time`。
+
+注意：项目 owner 只是元信息，不会自动成为项目成员；前端项目分组与继续对话都要求当前用户有有效的项目成员授权（`chat_data_project_permission`，按 username）。如果对应用户不在项目成员中，回填后会话仍会归入「归档对话」，继续对话会被拒绝（403）。迁移前请先在「项目管理 → 成员」中给对应用户授权；脚本 dry-run 会输出 owner 是否有成员权限。

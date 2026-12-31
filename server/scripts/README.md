@@ -79,6 +79,39 @@ workspace/.system/tool-offload/  -> workspace/.system/tool-result/
 
 注意：历史消息里的旧 `result_path` 不会在数据库里自动改写，旧结果卡片可能需要重新查询或由前端按 `result_id` 重新定位。
 
+## 历史会话 datasource_id 回填
+
+项目制复用 `user_threads.datasource_id` 列：旧会话存数据源组 ID，新会话存项目 ID。项目绑定数据源组后，可把该数据源组的历史 `chat_data` 会话一次性回填为项目会话：
+
+```bash
+cd server
+
+# 默认 dry-run，只打印影响范围
+CHAT_DATA_ENV=dev python scripts/migrate_datasource_id.py \
+  --new_project_id <project_id> \
+  --old_datasource_id <old_datasource_group_id> \
+  --agent_id chat_data
+
+# 确认后执行
+CHAT_DATA_ENV=dev python scripts/migrate_datasource_id.py \
+  --new_project_id <project_id> \
+  --old_datasource_id <old_datasource_group_id> \
+  --agent_id chat_data \
+  --apply
+```
+
+默认规则与能力：
+
+- 默认只迁移项目 owner 的未删除会话，并校验旧数据源组绑定在目标项目上
+- 默认只改 `user_threads.datasource_id`；显式保留原 `update_time`
+- `--include-deleted` 包含已删除会话；`--include-non-owner` 包含非 owner 的会话；`--force` 跳过旧数据源组必须绑定目标项目的校验
+- 同一数据源组被多个项目绑定时归属不唯一，由 `--new_project_id` 人工指定目标项目；项目绑定多个数据源组时，每个旧组各执行一次
+- 脚本幂等，重复执行不会再次修改已回填会话
+
+执行前先确认一个数据源组只绑定一个未删除项目；参数校验失败不会写库。
+
+注意：项目 owner 只是元信息，不会自动成为项目成员。前端项目分组与继续对话要求对应用户有有效的项目成员授权（`chat_data_project_permission`，按 username），否则会话即使已绑定项目 ID 仍会归入“归档对话”、继续对话返回 403。脚本 dry-run 会输出 owner 是否有成员权限；`--include-non-owner` 涉及的其他用户脚本无法按 user_id 校验，需自行确认其已在项目成员中授权。
+
 ## MCP JWT 密钥
 
 每个部署环境只生成一套 RSA 密钥对，不能在每台 ChatData 副本或每个 MCP Server
