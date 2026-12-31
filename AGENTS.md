@@ -182,3 +182,51 @@
 - 后台管理使用手册
 - 普通用户使用手册
 - 系统内核链路手册
+
+## 10. 内部依赖模块与接口契约
+
+当前已知的依赖方式：
+
+- **前端**：内网宿主项目整体拷贝 `web-vue/src/views/chat-data/`，该项目的其他组件依赖这份模块
+  导出的组件或接口；
+- **后端**：目前尚未被其他内部项目直接调用，只有对话相关接口处于对外暴露状态，由拷贝的
+  ChatData 前端模块间接使用。
+
+代码只能说明“暴露/导出了哪些模块与接口”，不能说明“实际谁在依赖”；接口维护人要按模块/接口组
+维护依赖方。以下契约变化除代码和测试外，还须同步更新契约文档并通知依赖方（版本差异登记在
+`server/apps/next_version.md`）。
+
+### 10.1 后端
+
+- 当前后端依赖面仅限**对话相关接口**，以 `/api/chatdata/conversations/**` 为主；具体暴露范围以
+  宿主实际调用和网关配置为准。其他接口组（查询/看板、数据源/语义/元数据/本体管理、项目/技能/
+  插件/模型/评测、本体 MCP 等）暂未确认被其他内部项目直接使用，不能默认按依赖契约对外承诺。
+- 对话相关接口契约以 `server/apps/chat_data_app/tests/api/openapi.json` 对应条目为准，路由聚合在
+  `server/apps/chat_data_app/routes.py`，鉴权和权限边界见 `server/README.md` 的「权限边界」。
+- 以后有新的接口组被直接依赖时，先把接口组、依赖方和暴露范围补充到本节，再按下面的规则维护。
+- 以下变化都算依赖接口变更：路由/方法/路径参数/query/请求体、响应字段与类型、状态码/错误码、
+  SSE 事件名与载荷、默认值，以及不移除字段但改变返回内容或裁剪规则的行为变化。
+
+### 10.2 前端
+
+- 当前内网宿主项目的依赖入口：`web-vue/src/views/chat-data/index.ts` 的公开导出：`chatDataRoutes`、
+  `ChatDataDialog`、`ChatDataFloat`、`DataAgentPage`，以及 `api` / `types` / `composables` / `utils`
+  的既有导出；`api/index.ts`、`types/index.ts` 是兼容导出桶。
+- 被依赖的路由/嵌入页面：`pages/index.vue`、`pages/ChatDataDialog.vue`、`pages/ChatDataFloat.vue`。
+- 宿主接入契约：`ChatDataDialog` / `ChatDataFloat` 的 props、事件和 `ChatDataOptions` 字段
+  （`parentComponentName`、`defaultMode`、`modeLabels`、`hideTabs`、`initialSql`、
+  `initialBuilderConfig`、`onSqlChange` 等），以及 `DataAgentPage` 的 props/emits。
+- 接入说明以 `web-vue/src/views/chat-data/INTEGRATION.md`（尤其「公开导出与内部边界」）和
+  `pages/README.md` 为准；宿主只应依赖稳定入口，不要直接依赖内部组件或实现文件。
+- 公开导出名、函数签名、类型定义、组件 props/事件、options 字段、路由路径和主模式行为发生变化，
+  均需评估依赖项目/宿主兼容性并更新上述集成文档。
+
+### 10.3 提交流程
+
+- 先判断是否触碰当前已知依赖面（对话相关接口、ChatData 模块导出及宿主接入契约）；未暴露接口
+  暂不按依赖契约承诺，但新增暴露面时必须补充本节并确认依赖方。
+- 新增可选参数默认保持旧行为，已有字段不随意删除或改变含义。
+- 后端接口变化重新生成 OpenAPI 快照；前端公开入口或嵌入契约变化更新 `INTEGRATION.md` /
+  `pages/README.md`。
+- 在 `server/apps/next_version.md` 登记变更和不兼容点；涉及真实依赖方的按接口组通知并写明适配方式。
+- 改完运行 `scripts/verify --fast`；涉及前端嵌入构建契约时再运行 `npm run build-only`。
