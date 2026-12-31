@@ -124,4 +124,98 @@ describe('ExecutionTargetPicker', () => {
     expect(wrapper.findAll('[data-testid="execution-target-row"]')).toHaveLength(1)
     expect(wrapper.text()).toContain('新机构')
   })
+
+  it('内联表头全选/清空只作用于当前筛选结果，并保留筛选外已选项', async () => {
+    const wrapper = mount(ExecutionTargetPicker, {
+      props: {
+        modelValue: ['m-1'],
+        targets,
+        multiple: true,
+        inline: true,
+      },
+      global: {
+        stubs: {
+          'el-dialog': true,
+          'el-table': true,
+          'el-table-column': true,
+          'el-button': true,
+        },
+      },
+    })
+    const rows = () => wrapper.findAll('[data-testid="execution-target-row"]')
+    const search = wrapper.get('[data-testid="execution-target-search"]')
+    const selectAll = () => wrapper.get('[data-testid="execution-target-select-all"]').element as HTMLInputElement
+    const lastEmitted = () => {
+      const events = wrapper.emitted('update:modelValue') ?? []
+      return events[events.length - 1]
+    }
+
+    await search.setValue('内部')
+    expect(rows()).toHaveLength(1)
+    expect(selectAll().checked).toBe(false)
+    expect(selectAll().indeterminate).toBe(false)
+
+    // 只选中筛选出的 1 家，不连带选中筛选外的机构
+    await wrapper.get('[data-testid="execution-target-select-all"]').setValue(true)
+    expect(lastEmitted()).toEqual([['m-1', 'm-2']])
+    expect(selectAll().checked).toBe(true)
+    expect(selectAll().indeterminate).toBe(false)
+    expect(wrapper.text()).toContain('2/3')
+
+    // 清空搜索后恢复全量视角：只选中了 2/3，表头为半选
+    await wrapper.get('[data-testid="execution-target-search-clear"]').trigger('click')
+    expect(selectAll().checked).toBe(false)
+    expect(selectAll().indeterminate).toBe(true)
+
+    await search.setValue('内部')
+    expect(selectAll().checked).toBe(true)
+    // 取消表头全选只移除筛选出的机构，筛选外的 m-1 保留
+    await wrapper.get('[data-testid="execution-target-select-all"]').setValue(false)
+    expect(lastEmitted()).toEqual([['m-1']])
+    expect(selectAll().checked).toBe(false)
+
+    await search.setValue('不存在的机构')
+    expect(selectAll().disabled).toBe(true)
+  })
+
+  it('非行内弹窗的全选/清空同样只作用于当前筛选结果', async () => {
+    const wrapper = mount(ExecutionTargetPicker, {
+      props: {
+        modelValue: ['m-1'],
+        targets,
+        multiple: true,
+      },
+      global: {
+        stubs: {
+          'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
+          'el-table': true,
+          'el-table-column': true,
+          'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        },
+      },
+    })
+    await wrapper.find('input[placeholder="搜索执行对象"]').setValue('内部')
+    const buttons = () => wrapper.findAll('button')
+    const findButton = (label: string) => buttons().find(item => item.text() === label)!
+    const selectAllButton = () => findButton('全选')
+    const clearButton = () => findButton('清空')
+    const confirmButton = () => findButton('确定')
+    const lastEmitted = () => {
+      const events = wrapper.emitted('update:modelValue') ?? []
+      return events[events.length - 1]
+    }
+
+    // 当前筛选结果为空选，清空按钮不可点
+    expect(clearButton().attributes('disabled')).toBeDefined()
+    await selectAllButton().trigger('click')
+    expect(selectAllButton().attributes('disabled')).toBeDefined()
+    expect(clearButton().attributes('disabled')).toBeUndefined()
+    await confirmButton().trigger('click')
+    expect(lastEmitted()).toEqual([['m-1', 'm-2']])
+
+    await clearButton().trigger('click')
+    expect(clearButton().attributes('disabled')).toBeDefined()
+    await confirmButton().trigger('click')
+    expect(lastEmitted()).toEqual([['m-1']])
+  })
 })

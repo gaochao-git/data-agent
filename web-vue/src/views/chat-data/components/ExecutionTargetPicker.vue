@@ -31,8 +31,6 @@ const visible = ref(false)
 const searchText = ref('')
 const pendingSelectedIds = ref<string[]>([])
 const selectedIdSet = computed(() => new Set(pendingSelectedIds.value))
-const allSelected = computed(() => props.targets.length > 0 && pendingSelectedIds.value.length === props.targets.length)
-const partiallySelected = computed(() => pendingSelectedIds.value.length > 0 && !allSelected.value)
 const getTargetName = (target: ExecutionTargetOption) => target.org_name || target.label || target.member_datasource_id
 const getTargetOrgCode = (target: ExecutionTargetOption) => target.org_code || target.member_datasource_id || '-'
 const getTargetDataZoneLabel = (target: ExecutionTargetOption) => {
@@ -55,6 +53,16 @@ const filteredTargets = computed(() => {
     return label.includes(keyword) || orgCode.includes(keyword) || dataZone.includes(keyword)
   })
 })
+
+// 搜索态下全选/清空只作用于当前筛出的执行对象，避免误选中或误清空被筛选隐藏的机构。
+const allSelected = computed(() => (
+  filteredTargets.value.length > 0
+  && filteredTargets.value.every(item => selectedIdSet.value.has(item.member_datasource_id))
+))
+const hasFilteredSelection = computed(() => (
+  filteredTargets.value.some(item => selectedIdSet.value.has(item.member_datasource_id))
+))
+const partiallySelected = computed(() => hasFilteredSelection.value && !allSelected.value)
 
 const selectedSummary = computed(() => {
   const selectedTargets = props.targets.filter(item => props.modelValue.includes(item.member_datasource_id))
@@ -109,8 +117,11 @@ const handleToggleSelect = (datasourceId: string, checked: boolean) => {
 
 const handleSelectAll = () => {
   if (!props.multiple) return
-  if (props.targets.length === 0) return
-  const nextValue = props.targets.map(item => item.member_datasource_id)
+  if (filteredTargets.value.length === 0) return
+  const nextValue = Array.from(new Set([
+    ...pendingSelectedIds.value,
+    ...filteredTargets.value.map(item => item.member_datasource_id),
+  ]))
   pendingSelectedIds.value = nextValue
   if (props.inline) {
     emit('update:modelValue', nextValue)
@@ -118,9 +129,11 @@ const handleSelectAll = () => {
 }
 
 const handleClearAll = () => {
-  pendingSelectedIds.value = []
+  const filteredIds = new Set(filteredTargets.value.map(item => item.member_datasource_id))
+  const nextValue = pendingSelectedIds.value.filter(id => !filteredIds.has(id))
+  pendingSelectedIds.value = nextValue
   if (props.inline) {
-    emit('update:modelValue', [])
+    emit('update:modelValue', nextValue)
   }
 }
 
@@ -159,8 +172,11 @@ const handleConfirm = () => {
           v-if="multiple"
           type="checkbox"
           class="shrink-0"
+          :disabled="filteredTargets.length === 0"
+          :title="searchText.trim() ? '全选当前筛选结果' : '全选执行对象'"
           :checked="allSelected"
           :indeterminate.prop="partiallySelected"
+          data-testid="execution-target-select-all"
           @change="handleRootToggle(($event.target as HTMLInputElement).checked)"
         />
         <i class="fa-solid fa-database shrink-0 text-[13px] text-slate-400"></i>
@@ -246,14 +262,16 @@ const handleConfirm = () => {
         <div v-if="multiple" class="flex items-center gap-2">
           <button
             class="h-8 px-3 border rounded text-[12px] cursor-pointer transition-all duration-150 border-[#e5e7eb] bg-white text-[#374151] disabled:opacity-50 disabled:cursor-not-allowed"
-            :disabled="targets.length === 0 || allSelected"
+            :disabled="filteredTargets.length === 0 || allSelected"
+            :title="searchText.trim() ? '全选当前筛选结果' : '全选执行对象'"
             @click="handleSelectAll"
           >
             全选
           </button>
           <button
             class="h-8 px-3 border rounded text-[12px] cursor-pointer transition-all duration-150 border-[#e5e7eb] bg-white text-[#374151] disabled:opacity-50 disabled:cursor-not-allowed"
-            :disabled="pendingSelectedIds.length === 0"
+            :disabled="!hasFilteredSelection"
+            :title="searchText.trim() ? '清空当前筛选结果' : '清空已选执行对象'"
             @click="handleClearAll"
           >
             清空
