@@ -6,7 +6,8 @@
  * 状态迁移/删除仍从右键菜单发起。
  * 归属口径：属性/映射是对象自有物，挂对象下；关系是对象之间的边（双规范对齐 Palantir link type / Ossie
  * top-level relationships），挂本体下（两端同本体一条、跨本体两端各一条带「跨本体」标记），不放对象里。
- * 本体=纯语义容器，不绑数据源组；对象类型分别绑定数据源组内的物理表或 View；
+ * 本体=纯语义容器，不设独立数据源组字段；同一本体只能使用一个数据源组，
+ * 对象类型分别绑定该组内的物理表或 View；
  * 本体子节点为常驻「对象类型/关系类型」分组锚点。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -38,6 +39,7 @@ import OntologySchemaGraph from './OntologySchemaGraph.vue'
 import OntologyRelationForm from './OntologyRelationForm.vue'
 import OntologyStatusDialog from './OntologyStatusDialog.vue'
 import { ONTOLOGY_MULTIPLICITY_META, ONTOLOGY_STATUS_META } from './ontologyMeta'
+import { copyTextToClipboard } from '../../utils/clipboard'
 import { ontologyGraphEngine, setOntologyGraphEngine } from '../../utils/ontologyGraphEngine'
 
 const emit = defineEmits<{ changed: [] }>()
@@ -97,6 +99,20 @@ const occupiedSourceTables = computed<Record<string, string>>(() => {
     if (groupId && table) map[`${ontologyBucketKey(item.ontology_id)}::${groupId}::${table}`] = item.object_type_name
   }
   return map
+})
+// 本体 → 已使用数据源组：供对象编辑表单把整个本体限制在单一数据源组内
+const ontologyDatasourceGroups = computed<Record<string, string[]>>(() => {
+  const grouped: Record<string, Set<string>> = {}
+  for (const item of allObjects.value) {
+    const groupId = item.source_binding?.datasource_group_id || ''
+    if (!groupId || item.ontology_id == null) continue
+    const key = String(item.ontology_id)
+    if (!grouped[key]) grouped[key] = new Set()
+    grouped[key].add(groupId)
+  }
+  return Object.fromEntries(
+    Object.entries(grouped).map(([key, values]) => [key, [...values].sort()]),
+  )
 })
 const relation_types = ref<OntologyRelationTypeItem[]>([])
 
@@ -493,7 +509,9 @@ const loadObjectPreview = async () => {
     const res = await readAdminOntologyObject(
       objectPreviewType.value,
       objectPreviewKey.value.trim(),
-      previewMemberIds.value.slice(0, 1)
+      previewMemberIds.value.slice(0, 1),
+      undefined,
+      selectedObject.value?.node.ontology_id
     )
     if (res.status === 'success') {
       objectPreviewData.value = res.data
@@ -521,7 +539,13 @@ const openLinkedObjectPreview = async (rawKey: unknown) => {
   linkedPreviewData.value = null
   linkedPreviewKey.value = keyText
   try {
-    const res = await readAdminOntologyObject(objectType, objectKey, memberIds)
+    const res = await readAdminOntologyObject(
+      objectType,
+      objectKey,
+      memberIds,
+      undefined,
+      selectedObject.value?.node.ontology_id
+    )
     if (res.status === 'success') linkedPreviewData.value = res.data
     else linkedPreviewError.value = res.msg || '读取关联对象失败'
   } catch (err) {
@@ -714,12 +738,18 @@ const ontologyDetailRows = computed(() => {
     {
       label: '归属说明',
       value:
-        '本体不绑定数据源组，对象类型分别绑定数据源组内的物理表或 View；右键本体节点可编辑/删除本体，新建对象类型与关系类型在本体下「对象类型」「关系类型」分组节点右键发起。',
+        '本体不设独立的数据源组字段；同一本体只能使用一个数据源组（由对象类型 source binding 统一），对象类型分别绑定该组内的物理表或 View；右键本体节点可编辑/删除本体，新建对象类型与关系类型在本体下「对象类型」「关系类型」分组节点右键发起。',
       mono: false,
       muted: true
     }
   ]
 })
+
+/** 复制本体 MCP Server 地址；通过项目统一剪贴板工具兼容内网 http 部署。 */
+const copyOntologyMcpServerUrl = async (value: string) => {
+  if (!value || value === '-') return
+  await copyTextToClipboard(value, '已复制 MCP Server 地址')
+}
 
 
 
@@ -1131,8 +1161,7 @@ const onNodeDrop = async (draggingNode: { data: TreeRow }, dropNode: { data: Tre
   try {
     const res = await changeAdminOntologyObjectTypeOntology(
       objectNode.object_type_name,
-      targetOntologyId,
-      objectNode.ontology_id
+      { ontology_id: targetOntologyId, source_ontology_id: objectNode.ontology_id }
     )
     if (res.status === 'success') {
       ElMessage.success(
@@ -1540,6 +1569,7 @@ const onRelationSaved = (objectTypeNames: string[]) => {
           :ontologies="ontologies"
           :default-ontology-id="objectCreateOntologyId"
           :occupied-source-tables="occupiedSourceTables"
+          :ontology-datasource-groups="ontologyDatasourceGroups"
           @saved="onSaved"
         />
         <OntologyRelationForm
@@ -1793,12 +1823,25 @@ const onRelationSaved = (objectTypeNames: string[]) => {
             </el-table-column>
             <el-table-column label="内容">
               <template #default="{ row }">
-                <span
-                  :class="[
-                    row.mono ? 'font-mono' : '',
-                    row.muted ? 'text-[11px] leading-relaxed text-slate-500' : 'text-xs text-slate-700'
-                  ]"
-                >{{ row.value }}</span>
+                <div class="flex items-start gap-1">
+                  <span
+                    :class="[
+                      'min-w-0 break-all',
+                      row.mono ? 'font-mono' : '',
+                      row.muted ? 'text-[11px] leading-relaxed text-slate-500' : 'text-xs text-slate-700'
+                    ]"
+                  >{{ row.value }}</span>
+                  <el-button
+                    v-if="row.label === 'MCP Server' && row.value !== '-'"
+                    link
+                    size="small"
+                    title="复制 MCP Server 地址"
+                    data-testid="copy-ontology-mcp-url"
+                    @click="copyOntologyMcpServerUrl(row.value)"
+                  >
+                    <i class="fa-regular fa-copy text-[11px]"></i>
+                  </el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>

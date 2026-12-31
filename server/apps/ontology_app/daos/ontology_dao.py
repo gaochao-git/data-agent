@@ -1081,6 +1081,38 @@ class OntologyDao:
             for row in rows
         ]
 
+    async def list_datasource_group_ids_by_ontology_async(
+        self,
+        ontology_id: int,
+        *,
+        active_only: bool = True,
+        exclude_object_type_id: int = 0,
+    ) -> list[str]:
+        """按本体从对象类型物理源绑定反推数据源组，不维护本体级组关联表。"""
+        normalized_id = int(ontology_id or 0)
+        if normalized_id <= 0:
+            return []
+        stmt = (
+            select(ChatDataOntologySourceBinding.datasource_group_id)
+            .join(
+                ChatDataOntologyObjectType,
+                ChatDataOntologyObjectType.id == ChatDataOntologySourceBinding.object_type_id,
+            )
+            .where(
+                ChatDataOntologyObjectType.ontology_id == normalized_id,
+                ChatDataOntologyObjectType.delete_flag == 0,
+                ChatDataOntologySourceBinding.delete_flag == 0,
+            )
+            .distinct()
+        )
+        if int(exclude_object_type_id or 0) > 0:
+            stmt = stmt.where(ChatDataOntologyObjectType.id != int(exclude_object_type_id))
+        if active_only:
+            stmt = stmt.where(ChatDataOntologyObjectType.lifecycle_status.in_(("certified", "experimental")))
+        async with session_scope() as session:
+            rows = (await session.execute(stmt)).scalars().all()
+        return sorted({_text(group_id) for group_id in rows if _text(group_id)})
+
     async def list_source_binding_conflicts_async(
         self,
         datasource_group_id: str,

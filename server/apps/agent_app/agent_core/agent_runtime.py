@@ -152,7 +152,7 @@ def on_tool_error(exc: Exception, request: Any) -> str:
 # 校验实际组装结果与该表逐一致——插错位置会在 CI 直接失败，而不是靠 review 发现。
 MIDDLEWARE_CANONICAL_ORDER: tuple[str, ...] = (
     "ToolExecutionFenceMiddleware",  # 租约围栏必须最外层：所有权丢失不能被内层转成普通工具失败
-    "MCPToolDiscoveryMiddleware",  # 先拦幻觉直调 MCP 目标工具，再进入审批；避免用户先批一次才被拒
+    "MCPToolLoadMiddleware",  # 先拦幻觉直调 MCP 目标工具，再进入审批；避免用户先批一次才被拒
     "ProjectPermissionMiddleware",  # 每次工具调用前重新校验项目成员、版本和工具策略
     "SkillPrerequisiteMiddleware",  # 工具声明 required_skills 时，先拦未加载技能，再进入审批
     "ToolApprovalMiddleware",  # 工具审批：在围栏之内、任何工具副作用之前中断询问（交互会话装配）
@@ -188,7 +188,7 @@ def build_standard_agent_middleware(
     steering_middleware: Any | None = None,
     subagent_middleware: Any | None = None,
     after_model_history_middleware: Any | None = None,
-    mcp_tool_discovery_middleware: Any | None = None,
+    mcp_tool_load_middleware: Any | None = None,
     include_flags: frozenset[str] | None = None,
 ) -> list[Any]:
     """组装 create_agent 的公共 middleware 列表。
@@ -210,7 +210,7 @@ def build_standard_agent_middleware(
         "ToolExecutionFenceMiddleware": tool_execution_fence_middleware,
         "ToolApprovalMiddleware": tool_approval_middleware,
         "ImageInjectionMiddleware": image_injection_middleware,
-        "MCPToolDiscoveryMiddleware": mcp_tool_discovery_middleware,
+        "MCPToolLoadMiddleware": mcp_tool_load_middleware,
         "ProjectPermissionMiddleware": create_project_permission_middleware(),
         "SkillPrerequisiteMiddleware": SkillPrerequisiteMiddleware(
             merged_tool_required_skills(tools, TOOL_REQUIRED_SKILLS)

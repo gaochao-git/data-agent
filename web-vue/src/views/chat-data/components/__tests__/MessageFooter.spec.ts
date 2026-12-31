@@ -42,6 +42,7 @@ describe('MessageFooter', () => {
     const steps = wrapper.find('[data-message-steps]')
     expect(steps.attributes('title')).toBe('执行步骤 6 / 1000 步')
     expect(steps.find('.message-footer-label').text()).toBe('6 / 1000 步')
+    expect(steps.find('.fa-list-ol').exists()).toBe(true)
 
     expect(wrapper.find('.message-footer-timestamp').exists()).toBe(true)
     expect(wrapper.text()).toContain('本回答由 AI 生成，内容仅供参考，请仔细甄别')

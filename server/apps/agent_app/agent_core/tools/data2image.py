@@ -1,9 +1,9 @@
 """Agent 工具：data2image —— 把结果文件渲染成折线图 PNG，供视觉分析降上下文。
 
-与 ``read_image`` 的分工（转图与读图分两步各自管各自）：
+与 ``file_image_read`` 的分工（转图与读图分两步各自管各自）：
 - 本工具只做「结果文件 → 折线图 PNG → outputs 存档」，不把 base64 塞进工具结果
-  （同 read_image 的设计：避免 checkpoint 膨胀）；
-- 生成后模型用 ``read_image`` 读取图片，由 ``ImageInjectionMiddleware`` 注入视觉上下文。
+  （同 file_image_read 的设计：避免 checkpoint 膨胀）；
+- 生成后模型用 ``file_image_read`` 读取图片，由 ``ImageInjectionMiddleware`` 注入视觉上下文。
 
 输入只接受系统工具生成的结果文件（tool-result），不接受模型生成、
 改写或上传的中间数据文件：模型只传 result_path，不把行数据带进上下文。
@@ -78,7 +78,7 @@ def create_data2image_tool(workspace_runtime: ConversationWorkspaceRuntime) -> l
         查询结果必须直接满足绘图要求，否则本工具不渲染：x_field 是实际存在的时间列，
         y_fields 是 1~5 个实际存在的数值列。字段名、时间格式或数值类型不匹配时，
         应调整 SQL（别名、日期格式化、聚合或类型转换）后重新查询，而不是改写查询结果。
-        生成成功后用 read_image 读取图片；需要精确取值或逐行核对时继续用 file_read。
+        生成成功后用 file_image_read 读取图片；需要精确取值或逐行核对时继续用 file_read。
 
         X 轴只接受时间列，格式必须为：YYYY、YYYY-MM、YYYY-MM-DD、YYYY-MM-DD HH:MM[:SS]、
         斜杠分隔的 YYYY/MM、YYYY/MM/DD 或 YYYY/MM/DD HH:MM[:SS]，或 ISO 8601
@@ -180,7 +180,7 @@ async def _data2image_impl(
             "success": True,
             "images": saved_images,
             "skipped_points": skipped_points_total,
-            "next_step": "用 read_image 读取上述 file_path，看图分析趋势形态后回答用户；需要精确数值时按图上范围渐近取数：用 file_path 分页读取原始结果文件，或用 SQL 对对应区间重新精确查询",
+            "next_step": "用 file_image_read 读取上述 file_path，看图分析趋势形态后回答用户；需要精确数值时按图上范围渐近取数：用 file_path 分页读取原始结果文件，或用 SQL 对对应区间重新精确查询",
         },
     )
 

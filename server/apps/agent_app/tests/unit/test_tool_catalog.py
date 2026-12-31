@@ -19,8 +19,18 @@ def test_tool_catalog_covers_builtin_and_middleware_tools():
     assert by_name["file_read"].display_name == "读取文件"
     assert by_name["officecli_run"].required_skills
     assert by_name["ask_user_question"].requires_user_interaction is True
-    assert by_name["bash_run"].enabled is False
+    assert by_name["bash_run_in_sandbox"].enabled is True
+    assert by_name["bash_run_in_sandbox"].available is None
     assert catalog.to_dicts()[0]["display_name"]
+
+
+def test_tool_catalog_reports_dynamic_availability_from_assembled_tools():
+    hidden = build_tool_catalog([])
+    visible = build_tool_catalog([SimpleNamespace(name="bash_run_in_sandbox", description="", metadata={})])
+
+    assert hidden.by_name["bash_run_in_sandbox"].available is False
+    assert visible.by_name["bash_run_in_sandbox"].available is True
+    assert hidden.by_name["file_read"].available is None
 
 
 def test_tool_catalog_accepts_mcp_and_runtime_tools():
@@ -47,6 +57,18 @@ def test_tool_catalog_accepts_mcp_and_runtime_tools():
     assert by_name["mcp_fault_db_read"].approval == "allow"
     assert by_name["mcp_fault_db_read"].risk == "medium"
     assert by_name["runtime_custom"].source == "runtime"
+
+
+def test_tool_catalog_prefers_metadata_origin_over_name_prefix():
+    catalog = build_tool_catalog(
+        [
+            SimpleNamespace(name="mcp_builtin", description="builtin", metadata={"origin": "builtin"}),
+            SimpleNamespace(name="search", description="search", metadata={"origin": "mcp"}),
+        ]
+    )
+
+    assert catalog.by_name["mcp_builtin"].source == "runtime"
+    assert catalog.by_name["search"].source == "mcp"
 
 
 def test_tool_catalog_reads_current_system_approval_map(monkeypatch):

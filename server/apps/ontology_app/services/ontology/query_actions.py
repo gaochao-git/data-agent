@@ -61,17 +61,19 @@ def _help_payload() -> dict[str, Any]:
         "success": True,
         "status": "ok",
         "brief": (
-            "本体只读查询：用 mcp_ontology_list_object_types / "
-            "mcp_ontology_describe_object_type（或项目根下本体文件）确认对象结构，"
-            "再用 targets 取成员、object_dsl/object_detail 取数。"
+            '本体只读查询：用 mcp_ontology_catalog(operation="list_object_types" / '
+            '"describe_object_type" / "list_relations")（或项目根下本体文件）确认对象结构与关系，'
+            "再用 mcp_ontology_datasource 先列数据源组、传 datasource_id 取成员，再通过 object_dsl/object_detail 取数。"
         ),
         "operations": operations,
         "rules": [
             "operation 与 params 一起传；params 结构见对应 operation 的 params。",
             "未知字段会被拒绝；参数不确定时先调用 operation=help。",
-            "对象查询不走语义 DSL/SQL；成员范围先用 targets 获取，再传 member_datasource_ids。",
-            "本工具是查询执行器；对象类型目录和关系定义用 mcp_ontology_list_object_types / "
-            "mcp_ontology_describe_object_type 获取，项目有本体文件时也可读取。Action 定义不在只读查询范围内。",
+            "对象查询不走语义 DSL/SQL；先 mcp_ontology_datasource 列数据源组，再传 datasource_id 获取成员，"
+            "然后传 member_datasource_ids。",
+            "本工具是查询执行器；对象类型目录和关系定义用 mcp_ontology_catalog 的 "
+            "list_object_types / describe_object_type / list_relations 获取，项目有本体文件时也可读取。"
+            "Action 定义不在只读查询范围内。",
         ],
     }
 
@@ -79,6 +81,22 @@ def _help_payload() -> dict[str, Any]:
 async def _ensure_object_type(object_type_name: str, context: QueryActionContext) -> dict[str, Any]:
     """按「对象名 + 数据源组」解析对象类型：跨本体同名时用物理源绑定组消歧。"""
     try:
+        if context.ontology_id is not None:
+            detail = await ontology_service.get_object_type_async(
+                object_type_name,
+                ontology_id=context.ontology_id,
+                datasource_group_id=context.normalized_datasource_id,
+            )
+            if detail is None:
+                raise LookupError(f"对象类型不存在或不属于当前本体: {object_type_name}")
+            binding = detail.get("source_binding")
+            if (
+                isinstance(binding, dict)
+                and binding.get("datasource_group_id")
+                and str(binding.get("datasource_group_id")) != context.normalized_datasource_id
+            ):
+                raise LookupError(f"对象类型不属于当前数据源组: {object_type_name}")
+            return detail
         return await ontology_service.resolve_object_type_for_group_async(
             object_type_name, context.normalized_datasource_id
         )
@@ -91,6 +109,7 @@ def _access(context: QueryActionContext) -> OntologyAccessContext:
         user_id=context.normalized_user_id,
         username=str(context.operator_name or ""),
         datasource_group_id=context.normalized_datasource_id,
+        ontology_id=context.ontology_id,
     )
 
 
@@ -121,7 +140,8 @@ async def _run_object_dsl(params: Any, context: QueryActionContext) -> OntologyQ
             params.object_type,
             member_datasource_ids=params.member_datasource_ids,
             keyword=dsl.keyword,
-            sorts=[item.model_dump() for item in dsl.sort],
+            # DSL 对外统一用 field；投影层排序键是 property，边界处完成转换。
+            sorts=[{"property": item.field, "direction": item.direction} for item in dsl.sort],
             limit=dsl.limit,
             offset=dsl.offset,
             where=_dsl_where(dsl),

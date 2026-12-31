@@ -975,7 +975,7 @@ const isCurrentWorkspaceFilePreviewRequest = (
 // 预览内容缓存按路径命中短路（见 utils/workspacePreviewCache.ts），磁盘上的新内容不会自愈，
 // 必须由「知道文件已变」的一方显式 forceReload；工具 args 里的路径先归一化成与
 // selectedConsoleFilePath 同一口径（剥掉 /mnt/user-data 前缀）再比较。
-// bash_run / officecli_run 的间接写入没有结构化 args 路径，从结果 payload 的
+// bash_run_in_sandbox / officecli_run 的间接写入没有结构化 args 路径，从结果 payload 的
 // changed_files（服务端 manifest 前后对比产出）补齐归因。
 const reloadPreviewIfSelected = (toolInfo?: ToolCallInfo | null) => {
   const conversationId = props.conversationId
@@ -1470,9 +1470,9 @@ const handleDeleteConsoleFile = async (file: ProducedFile | null = null) => {
 }
 
 // 面板内补充文件：只把文件落进 uploads（会话工作区），**不**进入消息附件——
-// 智能体需要时通过 parse_document/file_list 自行读取。
-// 这条链路是现成的：app 侧 uploads 为权威副本，沙箱在执行前按 manifest 增量镜像，
-// 而 agent 的文件工具对 uploads 只读，用户是 uploads 唯一合法写入者。
+// 智能体需要时通过 file_parse/file_list 自行读取。
+// 这条链路是现成的：app 侧 uploads 为权威副本，沙箱通过只读 Host 卷直接挂载它
+// （启用上传加密时为明文只读临时视图），而 agent 的文件工具对 uploads 只读，用户是 uploads 唯一合法写入者。
 const openWorkspaceUploadPicker = () => {
   if (isWorkspaceFileUploading.value) return
   workspaceUploadInputRef.value?.click()
@@ -1736,6 +1736,11 @@ defineExpose({
         @select="selectPanelTabFromStrip"
         @close="closePanelTab"
       />
+    </template>
+    <!-- 上层 Conversation 的「收起右侧栏」按钮绝对定位在右上角。16px 占位 + 外层 gap
+         刚好让 tab 条停在按钮左缘，避免文件 tab 多了以后滑到它下面。 -->
+    <template #header-extra>
+      <div class="w-4 shrink-0" data-conversation-console-toggle-spacer aria-hidden="true" />
     </template>
 
     <template #subheader>

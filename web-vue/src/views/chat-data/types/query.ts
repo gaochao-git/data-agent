@@ -85,6 +85,7 @@ export interface StatementQueryResult {
   sql: string
   status: string
   error?: string | null
+  error_source?: 'service' | 'datasource' | 'remote_http' | string | null
   results?: MemberQueryResult[]
 }
 

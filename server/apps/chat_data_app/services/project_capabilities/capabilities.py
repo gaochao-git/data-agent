@@ -13,7 +13,7 @@ from typing import Any
 
 from utils.logger import get_logger
 
-from ..project_bindings import bound_datasource_group_id
+from ..project_bindings import bound_datasource_group_ids
 from .semantic_query_tool import SEMANTIC_QUERY_TOOL_NAME, create_semantic_query_tool
 
 logger = get_logger(__name__)
@@ -47,17 +47,17 @@ class ChatDataProjectTools:
                 "approval": "allow",
                 "risk": "medium",
                 "display_name": "语义查询",
-                "description": "项目专属语义查询工具：按项目绑定的数据源组执行语义/本体查询",
+                "description": "项目专属语义查询工具：按项目绑定的数据源组执行语义/本体查询（可绑定多个组，一条 SQL 只落一个组）",
             }
         ]
 
     def build_tools(self, context: Any) -> list[Any]:
         project = context.business.get("project")
-        datasource_group_id = bound_datasource_group_id(getattr(project, "bindings", None))
-        if not datasource_group_id:
+        datasource_group_ids = bound_datasource_group_ids(getattr(project, "bindings", None))
+        if not datasource_group_ids:
             return []
         tool = create_semantic_query_tool(
-            datasource_id=datasource_group_id,
+            datasource_group_ids=datasource_group_ids,
             user_id=context.identity.user_id or "",
             operator_name=context.identity.operator_name or "",
             conversation_id=_workspace_conversation_id(context.workspace_runtime.workspace_root),
@@ -82,7 +82,7 @@ class ChatDataProjectSkills:
     ) -> list[tuple[str, Path]]:
         # 绑定键由调用方的项目上下文透传；用户可见性已由项目权限在入口处校验。
         del user_id, project_id
-        if not bound_datasource_group_id(bindings):
+        if not bound_datasource_group_ids(bindings):
             return []
         skill_dir = PROJECT_SKILLS_ROOT / SEMANTIC_QUERY_SKILL
         if not (skill_dir / "SKILL.md").is_file():

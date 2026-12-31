@@ -212,7 +212,7 @@ file_write(file_path="/mnt/user-data/workspace/_batch.json",
 # 2) 用 --input 交给 batch（--input 指向的文件在 workspace 内，只读，不在 uploads）
 officecli_run(command_args=["batch", "/mnt/user-data/workspace/report.docx", "--input", "/mnt/user-data/workspace/_batch.json"])
 # 3) 可选清理
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 ```
 
 > 注意：word 的 batch 与 pptx/xlsx 同构，但 `props` 里的 key 仍是 `--prop` 的 `key=value`（如 `text`、`style`、`color`）。`merge` 仍是独立子命令（见上），不要与 batch 混用。
@@ -229,7 +229,7 @@ batch 能力边界与常见用法（实测确认）：
 把含 `{{key}}` 占位符的模板与 JSON 数据合并，生成成品——报告/合同/信函批量生成的主力命令。`<template>` 与 `<output>` 是位置参数，`--data` 接 JSON 字符串（也是单个 argv 元素），`--force` 覆盖已存在输出。
 
 ```text
-# 1) 建模板（上传的 .docx 亦可，用 file_copy 进 workspace）
+# 1) 建模板（上传的 .docx 亦可，用 file_transfer(operation="copy") 进 workspace）
 officecli_run(command_args=["create", "/mnt/user-data/workspace/tpl.docx"])
 officecli_run(command_args=["add", "/mnt/user-data/workspace/tpl.docx", "/body", "--type", "paragraph", "--prop", "text=尊敬的 {{name}}："])
 officecli_run(command_args=["add", "/mnt/user-data/workspace/tpl.docx", "/body", "--type", "paragraph", "--prop", "text=感谢您 {{action}}，本期金额 {{amount}}。"])
@@ -331,7 +331,7 @@ officecli_run(command_args=["set", "F", "/body/tbl[1]/tr[1]/tc[1]/p[1]", "--prop
 2. `officecli_run(command_args=["view", "F", "outline"])` — 标题层级（无 H1→H3 跳跃）、TOC 是否存在、节数。
 3. `officecli_run(command_args=["view", "F", "text", "--max-lines", "400"])` — 错别字、残留 `\$`/`\t`/`\n` 字面、占位符令牌。
 4. `officecli_run(command_args=["validate", "F"])` — schema 校验（交付门在落盘文件上重跑）。
-5. **视觉检查**：优先 `view screenshot`（真实分页渲染，能查分页位置、空白页、标题节奏、页边距、TOC/封面位置），截图后用 `read_image` 读图复核。`view screenshot` 报 `No headless browser available` 表示该环境未装无头浏览器，改用 `view html` 做近似视觉检查，**不要尝试安装浏览器**（浏览器由运维统一安装）。截图拼图可能把页面放在画布左侧、右侧/底部留空灰底（渲染视口大于纸面），这是渲染特性，不是文档版式问题。HTML 渲染不响应 keepNext/pageStart 等分页属性，分页细节以 `validate`/`view issues` 为准。无法视觉验证时在交付标注"跨页对齐/节奏未视觉验证"。"validate 通过"不等于"可交付"。
+5. **视觉检查**：优先 `view screenshot`（真实分页渲染，能查分页位置、空白页、标题节奏、页边距、TOC/封面位置），截图后用 `file_image_read` 读图复核。`view screenshot` 报 `No headless browser available` 表示该环境未装无头浏览器，改用 `view html` 做近似视觉检查，**不要尝试安装浏览器**（浏览器由运维统一安装）。截图拼图可能把页面放在画布左侧、右侧/底部留空灰底（渲染视口大于纸面），这是渲染特性，不是文档版式问题。HTML 渲染不响应 keepNext/pageStart 等分页属性，分页细节以 `validate`/`view issues` 为准。无法视觉验证时在交付标注"跨页对齐/节奏未视觉验证"。"validate 通过"不等于"可交付"。
 6. 任一失败→修复→**重跑整轮**（一次修复常引入新问题）。
 
 **域按结构判断，不按可见文本**：PAGE 页脚 `get /footer[N] --depth 3` 应见 begin/instrText/separate/cached/end 的 run 链（单个 PAGE ≥5 个 run，复合 "Page X of Y" ≥11 个）；只有一个含 "Page" 的 run = 域缺失，重加 `--prop field=page`。TOC `get /toc[1] --depth 2` 看域结构；页码可能读 `1 1 1 1` 直到重算。MERGEFIELD 用 `query 'field[fieldType=mergefield]'` 确认每槽一个、别处无字面 `{{name}}`。
@@ -363,7 +363,7 @@ officecli_run(command_args=["set", "F", "/body/tbl[1]/tr[1]/tc[1]/p[1]", "--prop
 | `merge` 写成 `-o` | 位置参数：先 `<template>` 再 `<output>`，数据走 `--data` |
 | batch 条目漏 `command` 字段 | 每个条目必须有 `command`（裸动词 `add`/`set`/…），缺了整批被拒 `missing required 'command' field` |
 | batch/单条命令里属性裸写 `text=xxx` | 单条命令必须 `--prop text=xxx`；batch JSON 里属性是 `props` 对象的 key，不带 `--prop` 前缀，两种形态别混 |
-| 用 `file_write` 造 .docx，或指望 `add` 自动建文件 | .docx 是 ZIP 包，0 字节不是合法文档——新建唯一入口是 `officecli create`（或 `file_copy` 已有文件），`add`/`batch` 只能改已存在的合法文档 |
+| 用 `file_write` 造 .docx，或指望 `add` 自动建文件 | .docx 是 ZIP 包，0 字节不是合法文档——新建唯一入口是 `officecli create`（或 `file_transfer(operation="copy")` 已有文件），`add`/`batch` 只能改已存在的合法文档 |
 | 在 `get`/`query` 的 JSON 顶层找分节属性 | 分节属性在 `data.results[N].format` 下（`pageStart`/`titlePage`/`type`…），先看原始返回再写解析 |
 | 用 HTML 预览/screenshot 判断分节、页码对错 | 结构回读（`get`/`query` section）是唯一可信依据；HTML 预览不分页、截图页码不保证反映 `pageStart` |
 | 想给中间节挂独立页脚就反复 `set` 试探 | 中间节 `footerRef` 只读，高层 API 挂不了；需求能收敛成"统一页脚 + titlePage + first 页脚"就别跨节挂接 |

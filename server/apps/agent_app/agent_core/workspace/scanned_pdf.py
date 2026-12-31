@@ -2,7 +2,7 @@
 
 PDF 解析主链路是 markitdown 的文本层提取（uploaded_file_parser）；扫描版没有文本层，
 提取为空。本模块作为 PDF 专属兜底：用 PyMuPDF 把每页渲染为图片，交给已配置的视觉模型
-分批转写为 Markdown 文本。转写发生在解析器内部、返回纯文本——parse_document 的
+分批转写为 Markdown 文本。转写发生在解析器内部、返回纯文本——file_parse 的
 「文本进 → 文本出」契约保持不变，不向 workspace 写二进制，沙箱后端无需任何改动。
 """
 
@@ -100,9 +100,9 @@ async def transcribe_scanned_pdf(source_path: Path, *, llm_factory: Callable[...
     """渲染扫描页并调用视觉模型分批转写为 Markdown。
 
     llm_factory 仅供测试注入；生产走 Agent 模型运行时新起一次独立模型调用——
-    与 read_image 的链路不同（后者把图注入主对话、由主模型看图，自身不调 LLM）。
+    与 file_image_read 的链路不同（后者把图注入主对话、由主模型看图，自身不调 LLM）。
     单模型部署下两者等价；将来主模型/工具模型分开配置时需各自对齐视觉能力。
-    模型不支持图片输入等失败统一包装为 ValueError，由 parse_document 返回给 agent。
+    模型不支持图片输入等失败统一包装为 ValueError，由 file_parse 返回给 agent。
     """
     max_pages = await get_runtime_setting("CHAT_DATA_MAX_SCAN_PDF_PAGES")
     _, max_bytes = await get_image_size_limit()

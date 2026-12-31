@@ -61,14 +61,11 @@ def test_ontology_plugin_manifest_declares_required_mcp_and_catalog_tools():
     assert manifest.skills == ("ontology-query",)
     assert len(manifest.mcp_servers) == 1
     server = manifest.mcp_servers[0]
-    assert server["url"] == "http://127.0.0.1:5001/mcp/ontology"
-    assert server["required"] is True
+    assert server["url"] == "http://127.0.0.1:5001/ontology/{ontology_name}/mcp"
     assert server["id"] == "ontology"
     assert set(server["tools"]) == {
-        "mcp_ontology_list_datasources",
-        "mcp_ontology_list_object_types",
-        "mcp_ontology_describe_object_type",
-        "mcp_ontology_list_targets",
+        "mcp_ontology_catalog",
+        "mcp_ontology_datasource",
         "mcp_ontology_query_dsl",
         "mcp_ontology_query_sql",
         "mcp_ontology_object_detail",
@@ -90,8 +87,8 @@ def test_ontology_skill_reads_project_ontology_files():
     assert "mcp_ontology_query_dsl" in combined
     assert "mcp_ontology_query_sql" in combined
     assert "mcp_ontology_object_detail" in combined
-    assert "mcp_ontology_list_object_types" in combined
-    assert "mcp_ontology_describe_object_type" in combined
+    assert "mcp_ontology_catalog" in combined
+    assert "mcp_ontology_datasource" in combined
     assert "mcp_chatdata_ontology" not in combined
 
 

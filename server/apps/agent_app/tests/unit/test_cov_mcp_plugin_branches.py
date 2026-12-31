@@ -1,4 +1,4 @@
-"""MCP / 插件安装分支补齐：配置解析、检索目录、连接门面与 zip 安全边界。"""
+"""MCP / 插件安装分支补齐：配置解析、工具目录、连接门面与 zip 安全边界。"""
 
 from __future__ import annotations
 
@@ -21,12 +21,10 @@ from apps.agent_app.agent_admin.services.plugin_installer import PluginInstallEr
 from apps.agent_app.agent_core.mcp import config as config_module
 from apps.agent_app.agent_core.mcp import manager as manager_module
 from apps.agent_app.agent_core.mcp.catalog import (
-    MCP_TOOL_SEARCH_TOOL_NAME,
-    MCPToolSearchService,
-    _BM25Index,
-    _param_docs,
+    MCP_TOOL_LOAD_TOOL_NAME,
+    MCPToolLoadService,
     create_mcp_tool_call_tool,
-    create_mcp_tool_search_tool,
+    create_mcp_tool_load_tool,
 )
 from apps.agent_app.agent_core.mcp.config import (
     MCPServerConfig,
@@ -113,15 +111,6 @@ def test_load_configs_skips_server_rejected_by_admission(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_param_docs_handles_non_dict_props_and_empty_description():
-    docs = _param_docs({"properties": {"raw": "oops", "blank": {"description": " "}, "named": {"description": "目标"}}})
-    assert docs == "raw blank named 目标"
-
-
-def test_bm25_search_without_documents_returns_empty_scores():
-    assert _BM25Index([]).search("任意") == []
-
-
 class _FakeManager:
     def __init__(self, tools):
         self._tools = tools
@@ -150,7 +139,7 @@ def _info(name: str) -> MCPToolInfo:
 
 @pytest.mark.asyncio
 async def test_lookup_text_skips_blank_dedupes_and_reports_all_missing():
-    service = MCPToolSearchService(_FakeManager([_info("overview")]))
+    service = MCPToolLoadService(_FakeManager([_info("overview")]))
 
     blank = json.loads(await service.lookup_text(["   "]))
     assert blank["count"] == 0
@@ -164,9 +153,9 @@ async def test_lookup_text_skips_blank_dedupes_and_reports_all_missing():
 
 
 @pytest.mark.asyncio
-async def test_search_tool_select_prefix_and_empty_arguments():
-    service = MCPToolSearchService(_FakeManager([_info("overview")]))
-    tool = create_mcp_tool_search_tool(service)
+async def test_load_tool_select_prefix_and_empty_arguments():
+    service = MCPToolLoadService(_FakeManager([_info("overview")]))
+    tool = create_mcp_tool_load_tool(service)
 
     selected = json.loads(await tool.coroutine(query="select:mcp_ssh_overview"))
     assert selected["count"] == 1
@@ -183,12 +172,12 @@ async def test_call_tool_rejects_control_name_and_serializes_non_text_result():
         return query
 
     target = StructuredTool(name="mcp_ssh_overview", description="x", args_schema=_Args, coroutine=_echo)
-    proxy = create_mcp_tool_call_tool({target.name: target, MCP_TOOL_SEARCH_TOOL_NAME: target})
+    proxy = create_mcp_tool_call_tool({target.name: target, MCP_TOOL_LOAD_TOOL_NAME: target})
     with pytest.raises(ToolException, match="控制工具"):
         await proxy.coroutine(
-            name=MCP_TOOL_SEARCH_TOOL_NAME,
+            name=MCP_TOOL_LOAD_TOOL_NAME,
             input={},
-            state={"discovered_tool_names": [MCP_TOOL_SEARCH_TOOL_NAME]},
+            state={"loaded_tool_names": [MCP_TOOL_LOAD_TOOL_NAME]},
         )
 
     async def _dict_result(query: str = "") -> dict:
@@ -199,7 +188,7 @@ async def test_call_tool_rejects_control_name_and_serializes_non_text_result():
     payload = await dict_proxy.coroutine(
         name=dict_target.name,
         input={"query": "cpu"},
-        state={"discovered_tool_names": [dict_target.name]},
+        state={"loaded_tool_names": [dict_target.name]},
     )
     assert json.loads(payload) == {"ok": "cpu"}
 
@@ -504,8 +493,3 @@ def test_install_fails_when_extraction_lost_manifest(monkeypatch, plugin_root):
     with pytest.raises(PluginInstallError, match="缺少 plugin.json"):
         install_plugin_from_zip_bytes(_zip_bytes(_manifest(), files=_skill_file("cov-skill")))
     assert not list(plugin_root.glob(".installing-*"))
-
-
-def test_param_docs_without_properties_returns_empty():
-    assert _param_docs({"properties": []}) == ""
-    assert _param_docs({"properties": None}) == ""

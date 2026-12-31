@@ -686,10 +686,9 @@ class SemanticQueryInput(BaseModel):
         default=None,
         description="SQL 模式专用：仅当 DSL 模式明确无法表达查询结构时使用的只读 SQL；直接执行且不调用 validate_dsl 校验；与顶层 dsl 二选一，不要传 mode",
     )
-    semantic_config_id: str = Field(
-        ...,
-        min_length=1,
-        description="本次查询使用的指标集 ID，来自物化语义模型的检索结果",
+    semantic_config_id: str | None = Field(
+        default=None,
+        description="DSL 模式必填；SQL 模式可选，仅用于查询历史归属",
     )
     member_datasource_ids: list[str] = Field(
         ...,
@@ -777,6 +776,8 @@ def validate_query_action_payload(action: str, action_payload: dict[str, Any]) -
         has_sql = bool(str(query_payload.sql or "").strip())
         if has_dsl == has_sql:
             raise ValueError("action=execute_query 必须且只能传入 dsl 或 sql 其中一个")
+        if has_dsl and not str(query_payload.semantic_config_id or "").strip():
+            raise ValueError("action=execute_query 的 DSL 模式必须提供 semantic_config_id")
     return payload
 
 

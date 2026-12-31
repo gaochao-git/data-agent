@@ -78,18 +78,6 @@ def test_resolve_workspace_path_rejects_system_result_write_after_policy(tmp_pat
         )
 
 
-def test_selector_indices_after_unknown_verb_returns_empty_set():
-    """未知动词不产生任何 selector 下标。"""
-    assert workspace_runtime._selector_indices_after_verb(["officecli", "unknown"], 1) == set()
-    assert workspace_runtime._selector_indices_after_verb(["officecli", "swap", "a", "b"], 1) == {3}
-
-
-def test_move_selector_indices_without_body_token_returns_empty_set():
-    """move 后没有足够 token 时不越界取下标。"""
-    assert workspace_runtime._move_selector_indices(["officecli", "move"], 1) == set()
-    assert workspace_runtime._move_selector_indices(["officecli", "move", "a", "--to", "b"], 1) == {3}
-
-
 def test_chart_spec_encoding_valid_rejects_non_dict_encoding():
     """encoding 不是字典时视为非法。"""
     assert artifact_registry._chart_spec_encoding_valid("bar", None) is False

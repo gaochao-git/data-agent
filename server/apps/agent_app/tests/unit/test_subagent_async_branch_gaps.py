@@ -84,8 +84,15 @@ class _Service:
             raise self.create_error
         return self.create_record
 
-    async def save_task_recovery_runtime(self, task_id, owner_token, *, state, tool_call_id):
-        self.saved.append({"task_id": task_id, "state": state, "tool_call_id": tool_call_id})
+    async def save_task_recovery_runtime(self, task_id, owner_token, *, state, tool_call_id, context=None):
+        self.saved.append(
+            {
+                "task_id": task_id,
+                "state": state,
+                "tool_call_id": tool_call_id,
+                "context": context,
+            }
+        )
         if self.save_error is not None:
             raise self.save_error
         return self.create_record
@@ -279,7 +286,7 @@ async def test_spawn_background_task_registers_runner_and_returns_message(monkey
         subagent_type="explore",
         description="任务",
         label="标签",
-        runtime=_runtime(),
+        runtime=_runtime(context={"user_id": "u1", "project_id": "project-1", "project_name": "项目一"}),
         run_controls=SimpleNamespace(owner_token="owner-1", run_id="run-1"),
         runner_factory=_noop_runner,
     )
@@ -288,6 +295,11 @@ async def test_spawn_background_task_registers_runner_and_returns_message(monkey
     assert service.created[0]["conversation_id"] == "conv-1"
     assert service.created[0]["parent_owner_token"] == "owner-1"
     assert service.registered_runners[0][0] == "task-1"
+    assert service.saved[0]["context"] == {
+        "user_id": "u1",
+        "project_id": "project-1",
+        "project_name": "项目一",
+    }
     await asyncio.gather(*service.local_tasks.values(), return_exceptions=True)
 
 

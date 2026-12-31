@@ -17,6 +17,8 @@ def _text(value: Any) -> str:
 
 async def _relation_rows_by_id_async(
     cache: dict[str, Any] | None = None,
+    *,
+    ontology_id: int | None = None,
 ) -> dict[int, dict[str, Any]]:
     """按主键索引关系元数据；复用 _load_derived_relation 已加载的全量关系列表。"""
     if cache is not None:
@@ -25,7 +27,11 @@ async def _relation_rows_by_id_async(
             return mapping
     relations = cache.get("relations") if cache is not None else None
     if not isinstance(relations, list):
-        relations = await ontology_service.list_relations_async()
+        relations = (
+            await ontology_service.list_relations_async(ontology_id=ontology_id)
+            if ontology_id is not None
+            else await ontology_service.list_relations_async()
+        )
         if cache is not None:
             cache["relations"] = relations
     mapping = {int(row["id"]): row for row in relations if isinstance(row, dict) and row.get("id")}

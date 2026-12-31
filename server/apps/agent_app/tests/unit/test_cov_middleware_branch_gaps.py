@@ -1,4 +1,4 @@
-"""middleware 分支缺口补测：压缩/子智能体/上下文计量/消息完整性/MCP 发现。
+"""middleware 分支缺口补测：压缩/子智能体/上下文计量/消息完整性/MCP 按需加载。
 
 覆盖点集中在各模块「异常兜底、防御性跳过、失败降级」分支：
 
@@ -10,7 +10,7 @@
   时间戳写回失败只告警、缓存命中率缺输入时跳过、bool 不当 token 数、
   未知消息类型角色兜底；
 - message_integrity：非法 tool_call 条目、无 id 组、孤儿 ToolMessage 修复；
-- mcp_tool_discovery：直调拒绝的三种前置条件与未知结果原样返回。
+- mcp_tool_load：直调拒绝的三种前置条件与未知结果原样返回。
 """
 
 from __future__ import annotations
@@ -31,11 +31,11 @@ from apps.agent_app.agent_core.context import context_budget as cb
 from apps.agent_app.agent_core.context.context_budget import ContextBudget
 from apps.agent_app.agent_core.middleware import context_compression as compression
 from apps.agent_app.agent_core.middleware import context_usage as usage
-from apps.agent_app.agent_core.middleware import mcp_tool_discovery as discovery
+from apps.agent_app.agent_core.middleware import mcp_tool_load as load_module
 from apps.agent_app.agent_core.middleware import message_integrity as integrity
 from apps.agent_app.agent_core.middleware import subagents
 from apps.agent_app.agent_core.middleware.context_compression import ContextInputLimitExceededError
-from apps.agent_app.agent_core.middleware.mcp_tool_discovery import MCPToolDiscoveryMiddleware
+from apps.agent_app.agent_core.middleware.mcp_tool_load import MCPToolLoadMiddleware
 from apps.agent_app.agent_core.middleware.subagent_text import TOOL_CALL_OPENER
 from apps.agent_app.agent_core.middleware.subagents import SubagentMiddleware, SubagentSpec
 
@@ -446,21 +446,21 @@ def test_skip_orphan_tool_results_drops_empty_ids_then_stops():
 
 
 # ---------------------------------------------------------------------------
-# mcp_tool_discovery
+# mcp_tool_load
 # ---------------------------------------------------------------------------
 
 
 def test_reject_direct_target_returns_none_for_inactive_and_non_mcp_requests():
-    inactive = MCPToolDiscoveryMiddleware(search_active=False)
+    inactive = MCPToolLoadMiddleware(load_active=False)
     assert inactive._reject_direct_target(SimpleNamespace(tool_call={"name": "mcp_sales", "id": "c1"})) is None
 
-    active = MCPToolDiscoveryMiddleware(search_active=True)
+    active = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     assert active._reject_direct_target(SimpleNamespace(tool_call=None)) is None
     assert active._reject_direct_target(SimpleNamespace(tool_call={"name": "file_read", "id": "c1"})) is None
 
 
 def test_wrap_tool_call_returns_rejection_without_invoking_handler():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     called: list = []
 
     result = middleware.wrap_tool_call(
@@ -476,7 +476,7 @@ def test_wrap_tool_call_returns_rejection_without_invoking_handler():
 
 @pytest.mark.asyncio
 async def test_awrap_tool_call_returns_rejection_without_invoking_handler():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     called: list = []
 
     async def handler(_request):
@@ -493,9 +493,9 @@ async def test_awrap_tool_call_returns_rejection_without_invoking_handler():
     assert result.status == "error"
 
 
-def test_capture_discovery_returns_unknown_result_unchanged(monkeypatch):
-    monkeypatch.setattr(discovery, "_names_from_tool_result", lambda _result: ["mcp_sales"])
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+def test_capture_load_returns_unknown_result_unchanged(monkeypatch):
+    monkeypatch.setattr(load_module, "_names_from_tool_result", lambda _result: ["mcp_sales"])
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_sales"})
     plain = "plain-result"
 
-    assert middleware._capture_discovery(plain) is plain
+    assert middleware._capture_load(plain) is plain

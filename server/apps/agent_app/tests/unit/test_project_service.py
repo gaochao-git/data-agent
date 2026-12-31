@@ -24,7 +24,9 @@ from apps.agent_app.agent_core.workspace.workspace_project_mount import prepare_
 from apps.agent_app.agent_service.conversation import conversation_service as conversation_module
 from apps.agent_app.agent_service.conversation.agent_run_support import _mount_project_files
 from utils.models import Base, ChatDataProject, ChatDataProjectPermission
+from utils.project_asset import ProjectAssetBundle
 from utils.storage_paths import project_dir
+from utils.workspace_system_paths import validate_project_directory_name
 
 _REAL_GET_PROJECT_BINDING = conversation_module.get_project_binding
 
@@ -462,6 +464,19 @@ async def test_project_mount_retries_transient_failure(tmp_path, monkeypatch):
     assert (workspace_root / "workspace" / ".system" / "重试项目").is_symlink()
 
 
+def test_project_directory_from_bundle_sanitizes_colon_for_sandbox_mount():
+    """来源目录名含冒号时规范为安全目录名，避免 Docker 挂载路径非法。"""
+    bundle = ProjectAssetBundle(directory_name="mysql-62.234.152.217:3307-fxcjg_ai")
+
+    assert project_service._project_directory_from_bundle(bundle) == "mysql-62.234.152.217_3307-fxcjg_ai"
+
+
+def test_validate_project_directory_name_rejects_colon():
+    """冒号是 Docker bind 语法分隔符，项目目录名必须拒绝。"""
+    with pytest.raises(ValueError, match="冒号"):
+        validate_project_directory_name("mysql-62.234.152.217:3307-fxcjg_ai")
+
+
 def test_build_project_runtime_context_uses_project_directory(tmp_path, monkeypatch):
     root = tmp_path / "projects" / "ontology"
     monkeypatch.setattr(project_service, "project_dir", lambda _name: root)
@@ -497,6 +512,17 @@ def test_build_project_runtime_context_treats_empty_bindings_as_directory_projec
     context = project_service.build_project_runtime_context(project)
 
     assert context.bindings == {}
+
+
+@pytest.mark.asyncio
+async def test_create_project_rejects_uploaded_directory_with_colon(project_db):
+    """上传目录名含冒号时返回项目校验错误，不因非法挂载目录名冒泡为未知错误。"""
+    with pytest.raises(project_service.ProjectValidationError, match="冒号"):
+        await project_service.create_project(
+            ProjectCreateRequest(project_name="冒号目录项目", project_files={"bad:dir/AGENTS.md": "rules"}),
+            user_id="u1",
+            user_name="用户一",
+        )
 
 
 @pytest.mark.asyncio

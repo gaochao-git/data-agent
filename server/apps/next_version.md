@@ -158,7 +158,9 @@ CREATE TABLE `chat_data_plugin_permission` (
 未删除项目中唯一，由数据库唯一索引兜底（软删行改墓碑名释放原名）。
 会话暂复用
 `user_threads.datasource_id` 列保存项目 ID，不新增项目列、不记录版本号。该列为
-临时承载方案，后续项目契约稳定后再改成正式 `project_id` 列。上线前执行：
+临时承载方案，后续项目契约稳定后再改成正式 `project_id` 列。旧数据源绑定的历史会话
+保留原值；会话侧栏统一按项目分组（仅前端动态展示，不新增归档字段）：无项目上下文的归入「普通对话」，有绑定但匹配不到当前可用项目的旧数据源/失效项目历史归入「归档对话」。归档对话只读：可查看历史，不能继续提问、追加消息或回答待答问题。
+上线前执行：
 
 ```sql
 CREATE TABLE `chat_data_project` (
@@ -520,3 +522,15 @@ sudo systemctl status dataagent
 
 - pip 若输出 `fish-speech 0.1.0 requires pydantic==2.9.2, but you have pydantic 2.13.4` 之类的一致性警告，是环境中其他项目的旧账，与本发版无关；**不要为消除它降级 pydantic**，LangChain 1.x 需要较新的 pydantic 2.x。
 - 本次未替换 `wheels/apache_ossie-*.whl`。若后续版本重新构建该 wheel，按 `requirements.txt` 中的注释用 `--force-reinstall --no-deps` 显式重装，普通 `pip install -r` 会因版本号未变而跳过。
+
+## 历史会话归属项目回填（上线后可选）
+
+项目绑定数据源组后，可将该数据源组的历史 `chat_data` 会话一次性回填为项目会话：用项目 `bindings_json.datasource_group_id` 匹配 `user_threads.datasource_id`，只改项目 owner 的未删除会话，把 `user_threads.datasource_id` 更新为 `chat_data_project.project_id`。
+
+```sql
+UPDATE user_threads
+SET datasource_id = '<project_id>'
+WHERE datasource_id = '<old_datasource_group_id>' AND agent_id = 'chat_data';
+```
+
+先确认一个数据源组只绑定一个未删除项目，并在事务中预览影响行数后再提交。项目绑定值存 JSON 数组字符串（如 `'["g1","g2"]'`，单组也是数组），按组匹配时要先解析数组再取交集；同一数据源组被多个项目绑定时无法唯一推导归属，只能人工指定 `project_id`。回填后会从「归档对话」回到对应项目分组并恢复可提问；未回填的保持归档只读。不按数据源组动态推导历史会话归属。

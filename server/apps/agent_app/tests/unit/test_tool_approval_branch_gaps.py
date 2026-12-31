@@ -40,20 +40,21 @@ def test_pending_call_generates_id_when_missing():
 
 
 def test_has_proxy_target_rejects_non_dict():
-    assert _has_proxy_target(None) is False
-    assert _has_proxy_target({"args": {"name": "mcp_demo_tool"}}) is True
-    assert _has_proxy_target({"args": {"name": "mcp_tool_search"}}) is False
+    assert _has_proxy_target(None, frozenset({"mcp_demo_tool"})) is False
+    assert _has_proxy_target({"args": {"name": "mcp_demo_tool"}}, frozenset({"mcp_demo_tool"})) is True
+    assert _has_proxy_target({"args": {"name": "mcp_tool_load"}}, frozenset({"mcp_tool_load"})) is False
 
 
 def test_approval_target_keeps_original_call_for_invalid_proxy_shapes():
+    entities = frozenset({"mcp_x"})
     non_proxy = {"id": "c1", "name": "write_file", "args": {"name": "mcp_x"}}
-    assert _approval_target("write_file", non_proxy) == ("write_file", non_proxy)
+    assert _approval_target("write_file", non_proxy, entities) == ("write_file", non_proxy)
 
     bad_args = {"id": "c1", "name": "mcp_tool_call", "args": ["mcp_x"]}
-    assert _approval_target("mcp_tool_call", bad_args) == ("mcp_tool_call", bad_args)
+    assert _approval_target("mcp_tool_call", bad_args, entities) == ("mcp_tool_call", bad_args)
 
     non_mcp_target = {"id": "c1", "name": "mcp_tool_call", "args": {"name": "other_tool"}}
-    assert _approval_target("mcp_tool_call", non_mcp_target) == ("mcp_tool_call", non_mcp_target)
+    assert _approval_target("mcp_tool_call", non_mcp_target, entities) == ("mcp_tool_call", non_mcp_target)
 
 
 def test_approval_target_carries_intent_into_effective_args():
@@ -62,7 +63,7 @@ def test_approval_target_carries_intent_into_effective_args():
         "name": "mcp_tool_call",
         "args": {"name": "mcp_demo_tool", "input": {"path": "/a"}, "intent": "读取文件"},
     }
-    target_name, effective = _approval_target("mcp_tool_call", proxy)
+    target_name, effective = _approval_target("mcp_tool_call", proxy, frozenset({"mcp_demo_tool"}))
     assert target_name == "mcp_demo_tool"
     assert effective["args"] == {"path": "/a", "intent": "读取文件"}
     assert effective is not proxy

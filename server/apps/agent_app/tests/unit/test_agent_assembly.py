@@ -120,7 +120,7 @@ def test_spec_validation_include_exclude_conflict_raises():
         validate_agent_assembly_spec(spec)
 
 
-# ============ MCP 按需检索装配 ============
+# ============ MCP 按需加载装配 ============
 
 
 def test_spec_validation_rejects_invalid_mcp_server_ids():
@@ -202,24 +202,24 @@ def test_query_mcp_load_failure_is_fail_soft(monkeypatch):
     assert _load_spec_mcp_tools(spec, username="张三", user_id="10001") == []
 
 
-def test_resolve_search_service_requires_mcp_tools():
-    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
+def test_resolve_load_service_requires_mcp_tools():
+    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_load_service
 
-    assert _resolve_mcp_tool_search_service(tool_tokens=0) is None
+    assert _resolve_mcp_tool_load_service(tool_tokens=0) is None
 
 
-def test_resolve_search_service_always_enabled():
-    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_search_service
-    from apps.agent_app.agent_core.mcp.catalog import MCPToolSearchService
+def test_resolve_load_service_always_enabled():
+    from apps.agent_app.agent_core.data_agent import _resolve_mcp_tool_load_service
+    from apps.agent_app.agent_core.mcp.catalog import MCPToolLoadService
 
-    service = _resolve_mcp_tool_search_service(
+    service = _resolve_mcp_tool_load_service(
         tool_tokens=1,
         username="张三",
         user_id="10001",
         project_id="project_a",
         conversation_id="conv_a",
     )
-    assert isinstance(service, MCPToolSearchService)
+    assert isinstance(service, MCPToolLoadService)
     assert service._username == "张三"
     assert service._user_id == "10001"
     assert service._project_id == "project_a"
@@ -254,9 +254,9 @@ def test_unattended_filter_excludes_ask_tools_and_builtin_approval():
 
     builtin = [SimpleNamespace(name="file_read"), SimpleNamespace(name="file_delete")]
     mcp = [
-        SimpleNamespace(name="mcp_ask_tool", metadata={"approval": "ask"}),
-        SimpleNamespace(name="mcp_allow_tool", metadata={"approval": "allow"}),
-        SimpleNamespace(name="mcp_default_tool", metadata={}),
+        SimpleNamespace(name="mcp_ask_tool", metadata={"origin": "mcp", "approval": "ask"}),
+        SimpleNamespace(name="mcp_allow_tool", metadata={"origin": "mcp", "approval": "allow"}),
+        SimpleNamespace(name="mcp_default_tool", metadata={"origin": "mcp"}),
     ]
     kept_builtin, kept_mcp, excluded = _filter_tools_for_unattended(builtin, mcp)
     assert [tool.name for tool in kept_builtin] == ["file_read", "file_delete"]
@@ -283,19 +283,3 @@ def test_write_todos_middleware_uses_compact_chinese_prompt():
     assert "write_todos" in system_prompt
     # 多步任务/in_progress/completed 已由工具描述承担，系统提示不重复
     assert "多步任务" not in system_prompt
-
-
-def test_sandbox_renewal_callback_only_for_sandbox_backend():
-    """local 模式返回 None（零续期开销）；sandbox 返回绑定的续期方法。"""
-    from types import SimpleNamespace
-
-    from apps.agent_app.agent_core.data_agent import _sandbox_renewal_callback
-
-    async def _renew():
-        return None
-
-    local = SimpleNamespace(backend_name="local")
-    assert _sandbox_renewal_callback(local) is None
-
-    sandbox = SimpleNamespace(backend_name="sandbox", renew_sandbox_async=_renew)
-    assert _sandbox_renewal_callback(sandbox) is _renew

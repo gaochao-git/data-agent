@@ -27,22 +27,20 @@ from apps.agent_app.agent_service.workspace.conversation_workspace import (  # n
     ConversationWorkspaceRuntime,
 )
 
-# 与 TOOL_BUILD_GROUPS 声明一一对应（bash_run 受运行选项控制，单独断言）
-EXPECTED_WITHOUT_BASH = [
+# 与 TOOL_BUILD_GROUPS 声明一一对应（bash_run_in_sandbox 仅 sandbox + 开关开启时动态装配）
+EXPECTED_TOOLS = [
     "file_read",
     "file_edit",
     "file_write",
-    "file_move",
-    "file_copy",
+    "file_transfer",
     "file_delete",
     "file_glob",
     "file_grep",
     "file_diff",
-    "dir_create",
-    "dir_list",
-    "dir_delete",
-    "parse_document",
-    "read_image",
+    "file_mkdir",
+    "file_list",
+    "file_parse",
+    "file_image_read",
     "data2image",
     "present_artifacts",
     "get_current_time",
@@ -53,16 +51,16 @@ EXPECTED_WITHOUT_BASH = [
 ]
 
 
-def _runtime(tmp_path):
+def _runtime(tmp_path, *, backend="local"):
     return ConversationWorkspaceRuntime(
         workspace_root=str(tmp_path),
         user_id="u1",
-        backend="local",
-    ), AgentRuntimeOptions(workspace_backend="local")
+        backend=backend,
+    ), AgentRuntimeOptions(workspace_backend=backend)
 
 
-def _tool_names(tmp_path, *, run_controls=None):
-    runtime, options = _runtime(tmp_path)
+def _tool_names(tmp_path, *, run_controls=None, backend="local"):
+    runtime, options = _runtime(tmp_path, backend=backend)
     return [
         tool.name
         for tool in assemble_tools(
@@ -76,14 +74,27 @@ def _tool_names(tmp_path, *, run_controls=None):
 
 
 def test_assembled_tools_match_registry_order(tmp_path):
-    assert _tool_names(tmp_path) == EXPECTED_WITHOUT_BASH
+    assert _tool_names(tmp_path) == EXPECTED_TOOLS
 
 
-def test_bash_run_is_disabled_by_declaration(tmp_path):
+def test_bash_run_in_sandbox_visibility_follows_env_and_backend(tmp_path, monkeypatch):
+    """bash_run_in_sandbox 静态声明存在，但只在实际支持（sandbox + 总闸开启）时进入模型工具面。"""
+    from apps.agent_app.agent_core.tools import bash_run as bash_run_module
     from apps.agent_app.agent_core.tools.registry import TOOL_DEFINITIONS
 
-    assert TOOL_DEFINITIONS["bash_run"].enabled is False
-    assert "bash_run" not in _tool_names(tmp_path)
+    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is True
+
+    # local 后端即使总闸开启也不可见
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    assert "bash_run_in_sandbox" not in _tool_names(tmp_path, backend="local")
+
+    # sandbox 后端但总闸关闭也不可见
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", False)
+    assert "bash_run_in_sandbox" not in _tool_names(tmp_path, backend="sandbox")
+
+    # sandbox + 总闸开启才可见
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    assert "bash_run_in_sandbox" in _tool_names(tmp_path, backend="sandbox")
 
 
 def test_subagent_tool_selection_is_explicit_and_registered():
@@ -102,23 +113,25 @@ def test_subagent_tool_selection_is_explicit_and_registered():
         assert not unknown, f"{name} 白名单引用了未注册工具: {sorted(unknown)}"
         assert "ask_user_question" not in allowed
         assert "present_artifacts" not in allowed
-        assert "bash_run" not in allowed
+        assert "bash_run_in_sandbox" not in allowed
         # 子智能体不能再派子智能体：subagent 工具只能由主智能体持有。
         assert "subagent" not in allowed
     denied = SUBAGENT_TOOL_DENYLISTS["general"]
     unknown_denied = denied - registered
     assert not unknown_denied, f"general 剔除集引用了未注册工具: {sorted(unknown_denied)}"
-    # 询问/审批、产物展示、任务计划、嵌套派发、脚本执行与 MCP 检索网关
-    # 都不能进入子图；新增工具默认继承，不在这张表里就自动可用。
+    # 询问/审批、产物展示、任务计划、嵌套派发不能进入子图；
+    # 新增工具默认继承，不在这张表里就自动可用。
     assert {
         "ask_user_question",
         "present_artifacts",
         "write_todos",
         "subagent",
-        "bash_run",
-        "mcp_tool_search",
-        "mcp_tool_call",
     } <= denied
+    # general 继承主图当前可用的工具；bash 是否在工具集里由主图装配决定。
+    assert "bash_run_in_sandbox" not in denied
+    # MCP 加载网关同样由主图装配决定；按需加载模式下 general 与主图统一走 load → call。
+    assert "mcp_tool_load" not in denied
+    assert "mcp_tool_call" not in denied
 
 
 def test_built_tools_are_declared_in_provides(tmp_path):
@@ -158,7 +171,7 @@ def test_system_tools_use_same_ask_allow_map_as_mcp():
     assert set(SYSTEM_TOOL_APPROVALS) == static_names
     assert set(SYSTEM_TOOL_APPROVALS.values()) == {"allow"}
     # write_todos / subagent 由中间件装配，不经过 TOOL_BUILD_GROUPS，但必须显式 allow 且进入铺底表
-    assert {"write_todos", "subagent", "mcp_tool_search", "mcp_tool_call"} == MIDDLEWARE_INJECTED_APPROVAL_TOOLS
+    assert {"write_todos", "subagent", "mcp_tool_load", "mcp_tool_call"} == MIDDLEWARE_INJECTED_APPROVAL_TOOLS
     assert not {name for name, approval in SYSTEM_TOOL_APPROVALS.items() if approval == "ask"}
     assert system_tool_approval("write_todos") == "allow"
     assert system_tool_approval("subagent") == "allow"
@@ -205,7 +218,8 @@ def test_tool_declarations_are_per_tool_and_complete():
     expected = {name for spec in TOOL_BUILD_GROUPS for name in spec.provides}
     expected |= set(MIDDLEWARE_INJECTED_APPROVAL_TOOLS)
     assert set(TOOL_DEFINITIONS) == expected
-    assert TOOL_DEFINITIONS["bash_run"].enabled is False
+    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].enabled is True
+    assert TOOL_DEFINITIONS["bash_run_in_sandbox"].availability is not None
     assert {"allow", "ask", "deny"} >= {declaration.approval for declaration in TOOL_DEFINITIONS.values()}
     assert {"low", "medium", "high"} >= {declaration.risk for declaration in TOOL_DEFINITIONS.values()}
     assert not any(hasattr(spec, "risk_overrides") for spec in TOOL_BUILD_GROUPS)
@@ -222,7 +236,7 @@ def test_tool_declarations_are_per_tool_and_complete():
 def test_port_declared_tools_join_registry(monkeypatch):
     """业务端口声明的工具必须进入注册表与工具目录。
 
-    漏声明不会报错，只会在装配时被 ``tool_enabled`` 过滤掉——工具从模型工具面
+    未声明或 ``enabled=False`` 的工具会在装配时被 ``tool_available`` 过滤掉——工具从模型工具面
     静默消失，所以这里正反两面都钉住：声明的进得来、``enabled=False`` 的不出现。
     """
     import importlib

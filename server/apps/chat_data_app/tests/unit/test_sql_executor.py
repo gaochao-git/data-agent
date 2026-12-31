@@ -84,6 +84,13 @@ def test_http_payload_extractors_and_normalizers():
         "status": "succeeded",
         "cost": 0,
     }
+    assert sql_executor._http_response_summary(
+        {"code": 50000, "msg": "查询失败", "data": {"status": "failed", "msg": "字段 customer_id 不存在"}}
+    ) == {
+        "code": 50000,
+        "msg": "查询失败：字段 customer_id 不存在",
+        "status": "failed",
+    }
     assert sql_executor._extract_remote_data({"data": []}) == {}
     assert sql_executor._extract_remote_data(["bad"]) == {}
     assert sql_executor._extract_task_id({"data": {"task_id": "task_1"}}) == "task_1"
@@ -100,6 +107,28 @@ def test_http_payload_extractors_and_normalizers():
     assert sql_executor._extract_remote_message(["bad"], "默认") == "默认"
     assert sql_executor._extract_remote_message({}, "默认") == "默认"
     assert sql_executor._extract_remote_message({"detail": "无权限"}, "默认") == "无权限"
+    assert (
+        sql_executor._extract_remote_message(
+            {"code": 50000, "msg": "查询失败", "data": {"msg": "字段 customer_id 不存在"}}, "默认"
+        )
+        == "查询失败：字段 customer_id 不存在"
+    )
+    assert sql_executor._extract_remote_message({"data": {"status": "failed", "msg": "表不存在"}}, "默认") == "表不存在"
+    assert (
+        sql_executor._extract_remote_message({"code": 50000, "msg": "查询失败", "data": {"status": "failed"}}, "默认")
+        == "查询失败"
+    )
+    assert sql_executor._extract_remote_message({"code": 50000, "data": {"status": "failed"}}, "默认") == "默认"
+    assert sql_executor._extract_remote_message({"code": 50000, "msg": "查询失败", "data": []}, "默认") == "查询失败"
+    assert sql_executor._extract_remote_message({"msg": "查询失败", "data": {"msg": "查询失败"}}, "默认") == "查询失败"
+    assert (
+        sql_executor._extract_remote_message({"msg": "查询失败：表不存在", "data": {"msg": "表不存在"}}, "默认")
+        == "查询失败：表不存在"
+    )
+    assert (
+        sql_executor._extract_remote_message({"msg": "表不存在", "data": {"msg": "查询失败：表不存在"}}, "默认")
+        == "查询失败：表不存在"
+    )
     assert sql_executor._normalize_remote_task_status("queued") == "pending"
     assert sql_executor._normalize_remote_task_status("finished") == "succeeded"
     assert sql_executor._normalize_remote_task_status("killed") == "cancelled"
@@ -480,6 +509,92 @@ def test_friendly_sql_error_keeps_raw_syntax_error():
     assert not result.startswith("SQL语法错误:")
 
 
+def test_friendly_sql_error_explains_timeout_and_utf8_decode_failure():
+    timeout = sql_executor._friendly_sql_error("Hive", TimeoutError("read timeout"))
+    assert timeout.startswith("Hive 数据源响应超时")
+    assert "read timeout" not in timeout
+
+    decode_error = UnicodeDecodeError("utf-8", b"\xe7", 0, 1, "invalid continuation byte")
+    message = sql_executor._friendly_sql_error("Hive", decode_error)
+    assert "Hive 返回的数据不是合法 UTF-8 编码" in message
+    assert "codec can't decode" not in message
+    encode_message = sql_executor._friendly_sql_error(
+        "MySQL", UnicodeEncodeError("gbk", "中文", 0, 1, "illegal multibyte sequence")
+    )
+    assert "MySQL 查询参数或数据存在字符编码错误" in encode_message
+
+
+def test_hive_executor_close_failure_does_not_mask_query_error(monkeypatch):
+    class _Cursor:
+        def execute(self, _sql):
+            raise TimeoutError("read timeout")
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            raise UnicodeDecodeError("utf-8", b"\xf9", 0, 1, "invalid start byte")
+
+    executor = sql_executor.HiveExecutor("127.0.0.1", 10000, "default")
+    monkeypatch.setattr(executor, "_get_connection", lambda: _Connection())
+
+    result = executor._execute_sync("select 1", 10)
+
+    assert result["status"] == "failed"
+    assert "Hive 数据源响应超时" in result["error"]
+    assert "UTF-8" not in result["error"]
+
+
+def test_hive_executor_close_failure_does_not_fail_successful_query(monkeypatch):
+    class _Cursor:
+        description = [("id",)]
+
+        def execute(self, _sql):
+            return None
+
+        def fetchall(self):
+            return [(1,)]
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            raise UnicodeDecodeError("utf-8", b"\xf9", 0, 1, "invalid start byte")
+
+    executor = sql_executor.HiveExecutor("127.0.0.1", 10000, "default")
+    monkeypatch.setattr(executor, "_get_connection", lambda: _Connection())
+
+    result = executor._execute_sync("select 1", 10)
+
+    assert result["status"] == "succeeded"
+    assert result["data"] == [{"id": 1}]
+    assert executor._test_sync() is True
+
+
+def test_hive_executor_decode_error_keeps_friendly_encoding_message(monkeypatch):
+    class _Cursor:
+        def execute(self, _sql):
+            raise UnicodeDecodeError("utf-8", b"\xe7", 0, 1, "invalid continuation byte")
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            return None
+
+    executor = sql_executor.HiveExecutor("127.0.0.1", 10000, "default")
+    monkeypatch.setattr(executor, "_get_connection", lambda: _Connection())
+
+    result = executor._execute_sync("select 1", 10)
+
+    assert result["status"] == "failed"
+    assert "Hive 返回的数据不是合法 UTF-8 编码" in result["error"]
+    assert "codec can't decode" not in result["error"]
+
+
 def test_hive_http_executor_submits_sql_org_code_limit_and_user_id(monkeypatch):
     captured_requests = []
     captured_remote_tasks = []
@@ -675,6 +790,25 @@ def test_hive_http_executor_handles_cancelled_and_failed_status(monkeypatch):
     assert cancelled["error"] == "用户取消"
     assert failed["status"] == "failed"
     assert failed["error"] == "表不存在"
+
+
+def test_hive_http_executor_combines_top_and_nested_failure_messages(monkeypatch):
+    responses = [
+        {"code": 20000, "data": {"task_id": "task_001"}, "msg": "提交成功"},
+        {"code": 20000, "data": {"status": "failed", "msg": "字段 customer_id 不存在"}, "msg": "查询失败"},
+    ]
+
+    async def fake_request_json(self, method: str, url: str, *, json_payload=None, task_id="", params=None):
+        return responses.pop(0)
+
+    monkeypatch.setattr(sql_executor, "HTTP_SUBMIT_URL", "http://hive/query-tasks")
+    monkeypatch.setattr(sql_executor, "HTTP_STATUS_URL", "http://hive/query-tasks/{task_id}")
+    monkeypatch.setattr(sql_executor.HiveHttpExecutor, "_request_json", fake_request_json)
+
+    result = asyncio.run(sql_executor.HiveHttpExecutor(namespace="ns_a").execute("select 1"))
+
+    assert result["status"] == "failed"
+    assert result["error"] == "查询失败：字段 customer_id 不存在"
 
 
 def test_hive_http_executor_polls_running_then_success_and_async_callback(monkeypatch):
@@ -1259,6 +1393,24 @@ def test_mysql_executor_connection_error_writes_alarm(monkeypatch):
     assert db_alarms[0][1]["ext1"]["source_type"] == "mysql"
     assert db_alarms[0][1]["ext1"]["datasource_id"] == "ds_7"
     assert db_alarms[0][1]["ext1"]["user_id"] == "u_9"
+
+
+def test_mysql_executor_decode_error_keeps_friendly_encoding_message(monkeypatch):
+    class DecodeErrorCursor(_FakeMySQLCursor):
+        async def execute(self, sql):
+            if sql == "SELECT CONNECTION_ID()":
+                await super().execute(sql)
+                return
+            raise UnicodeDecodeError("utf-8", b"\xe7", 0, 1, "invalid continuation byte")
+
+    executor = sql_executor.MySQLExecutor("127.0.0.1", 3306, "demo", "u", "p")
+    monkeypatch.setattr(executor, "_get_pool", lambda: asyncio.sleep(0, result=_FakePool(DecodeErrorCursor())))
+
+    result = asyncio.run(executor.execute("select 1"))
+
+    assert result["status"] == "failed"
+    assert "MySQL 返回的数据不是合法 UTF-8 编码" in result["error"]
+    assert "codec can't decode" not in result["error"]
 
 
 def test_mysql_executor_get_pool_lazy_initialization(monkeypatch):

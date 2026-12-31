@@ -732,8 +732,7 @@ const confirmStatus = async () => {
   try {
     const res = await changeAdminOntologyRelationTypeStatus(
       statusRow.value.relation_type_name,
-      { status: statusTarget.value },
-      statusRow.value.ontology_id
+      { status: statusTarget.value, ontology_id: statusRow.value.ontology_id }
     )
     if (res.status === 'success') {
       ElMessage.success(`状态已更新为 ${ONTOLOGY_STATUS_META[statusTarget.value].label}`)

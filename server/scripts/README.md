@@ -73,7 +73,7 @@ workspace/.system/query_result/  -> workspace/.system/tool-result/
 workspace/.system/tool-offload/  -> workspace/.system/tool-result/
 ```
 
-旧 `workspace/semantic/` 不参与工作区读取、占用统计或沙箱同步。
+旧 `workspace/semantic/` 不参与工作区读取或占用统计。
 
 脚本幂等，目标已存在时不覆盖；只处理会话 `user-data`，不碰用户技能、插件和运行缓存。
 

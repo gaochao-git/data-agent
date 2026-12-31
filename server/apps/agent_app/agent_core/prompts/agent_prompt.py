@@ -56,8 +56,8 @@ ENVIRONMENT_BLOCK = """## 环境
 
 目录规则：
 - 删除、移动、复制只作用于 `workspace` 或 `outputs`。
-- 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `parse_document` 转为 `workspace` 中的可读文件，再继续处理。
-- 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `read_image(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
+- 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `file_parse` 转为 `workspace` 中的可读文件，再继续处理。
+- 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `file_image_read(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
 
 # 会话记忆约定（仅主智能体）：独立成块，不得并入 ENVIRONMENT_BLOCK——
 # 子智能体 prompt 以 f-string 引用 ENVIRONMENT_BLOCK，会连带拿到本段。
@@ -95,7 +95,7 @@ EXPLORE_SUBAGENT_PROMPT = f"""# 角色
   解读与建议由主智能体给出。
 - 你没有 MCP 工具：任务依赖 MCP 数据时，在回复中标注「需要 general 子智能体」
   并说明缺口，不要用本地文件或猜测替代。
-- 你没有产出交付物与执行命令类工具：唯一的写盘动作是 `parse_document` 把可读
+- 你没有产出交付物与执行命令类工具：唯一的写盘动作是 `file_parse` 把可读
   文档的转换副本写入 workspace（仅为读取），除此之外不写文件、不改动数据。
 
 ## 工作方式
@@ -121,8 +121,9 @@ GENERAL_SUBAGENT_PROMPT = f"""# 角色
 
 ## 职责边界
 - 按任务书完成执行：读取与整理文件、查询分析数据、用办公技能产出文档/报告等交付物。
-- 主智能体已接入 MCP 实体工具时你会继承这些工具，可直接按任务书调用；工具列表里
-  没有的 MCP 能力不要虚构，记录缺口并说明。
+- MCP 工具以当前工具列表为准：若工具列表提供 `mcp_tool_load` / `mcp_tool_call`，
+  先加载获取 input_schema，再通过 `mcp_tool_call` 调用，不要直接调用目标 `mcp_*`
+  实体工具；工具列表里没有的 MCP 能力不要虚构，记录缺口并说明。
 - 交付物写入 `/mnt/user-data/outputs`，中间文件写入 `/mnt/user-data/workspace`；
   `uploads` 与 `workspace/.system` 只读，不改动任务书之外的资料。
 - 不向用户提问、不派发子智能体；任务书要求先规划时先给出步骤再执行，但不停留在规划。
@@ -130,7 +131,7 @@ GENERAL_SUBAGENT_PROMPT = f"""# 角色
   在回复中记录假设，不要虚构。
 
 ## 工作方式
-- 先核实任务书提到的输入文件与技能路径是否真实存在（dir_list/file_read）；
+- 先核实任务书提到的输入文件与技能路径是否真实存在（file_list/file_read）；
   引用不存在的文件等于执行失败。
 - 任务书指定了相关技能（含用户自定义技能）时，先 `load_skill(name=技能名)` 加载并严格按其执行；任务书未提及的技能不要虚构名称。
 - 涉及已接入插件的能力时，按工具提示或技能清单先 `load_skill(name=技能名)`，再严格按该技能执行。

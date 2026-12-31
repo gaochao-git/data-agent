@@ -10,35 +10,20 @@
     {
       "id": "ontology",
       "transport": "streamable_http",
-      "url": "http://127.0.0.1:5001/mcp/ontology",
-      "required": true,
+      "url": "http://127.0.0.1:5001/ontology/{ontology_name}/mcp",
+      "tls_verify": true,
+      "enabled": true,
       "tools": {
-        "mcp_ontology_list_datasources": {
-          "label": "查询可用数据源组",
+        "mcp_ontology_catalog": {
+          "label": "查看本体对象结构与关系",
           "approval": "allow",
           "timeout_ms": 30000,
           "required_skills": [
             "ontology-query"
           ]
         },
-        "mcp_ontology_list_object_types": {
-          "label": "查看本体对象类型",
-          "approval": "allow",
-          "timeout_ms": 30000,
-          "required_skills": [
-            "ontology-query"
-          ]
-        },
-        "mcp_ontology_describe_object_type": {
-          "label": "查看对象类型结构",
-          "approval": "allow",
-          "timeout_ms": 30000,
-          "required_skills": [
-            "ontology-query"
-          ]
-        },
-        "mcp_ontology_list_targets": {
-          "label": "查看可查询成员",
+        "mcp_ontology_datasource": {
+          "label": "查看数据源组与可查成员",
           "approval": "allow",
           "timeout_ms": 30000,
           "required_skills": [

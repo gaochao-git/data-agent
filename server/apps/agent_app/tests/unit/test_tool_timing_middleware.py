@@ -14,12 +14,7 @@ os.environ.setdefault("FXCJG_DB_USER", "fxcjg_test")
 os.environ.setdefault("FXCJG_DB_PASSWORD", "dummy")
 
 from apps.agent_app.agent_core.middleware.tool_timing import create_tool_timing_middleware
-from apps.agent_app.agent_core.tool_execution_timing import (
-    begin_tool_execution_clock,
-    mark_tool_execution_started,
-    reset_tool_execution_clock,
-)
-from apps.agent_app.agent_core.workspace.workspace_sandbox_api import InstrumentedOperationLock
+from apps.agent_app.agent_core.tool_execution_timing import mark_tool_execution_started
 
 
 def _request():
@@ -100,15 +95,3 @@ async def test_middleware_prefers_real_execution_start_over_wrapper_start():
     result = await middleware.awrap_tool_call(_request(), handler)
 
     assert result.additional_kwargs["started_at_ms"] == marked_at_ms
-
-
-@pytest.mark.asyncio
-async def test_operation_lock_marks_execution_clock_after_acquiring():
-    clock, token = begin_tool_execution_clock()
-    try:
-        lock = InstrumentedOperationLock()
-        assert clock.execution_started_at_ms is None
-        async with lock:
-            assert isinstance(clock.execution_started_at_ms, int)
-    finally:
-        reset_tool_execution_clock(token)

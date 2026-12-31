@@ -254,6 +254,24 @@ def _filter_bundle(
     }
 
 
+def filter_bundle_by_ontology(bundle: dict[str, Any], ontology_id: int | None) -> dict[str, Any]:
+    """把数据源组目录进一步收敛到当前本体；None 表示不按本体过滤（兼容旧调用）。"""
+    if ontology_id is None or not isinstance(bundle, dict):
+        return bundle
+    normalized_id = int(ontology_id)
+    object_types = [
+        item
+        for item in bundle.get("object_types") or []
+        if isinstance(item, dict) and int(item.get("ontology_id") or 0) == normalized_id
+    ]
+    return _filter_bundle(
+        bundle,
+        object_types,
+        _text(bundle.get("datasource_group_id")),
+        list(bundle.get("_source_tables") or []),
+    )
+
+
 async def load_domain_ontology_bundle_async(datasource_group_id: str | None) -> dict[str, Any]:
     """当前数据源组可消费的本体 bundle（对象类型/属性/关系类型 + 数据源绑定视图）。
 
@@ -381,6 +399,7 @@ __all__ = [
     "clear_query_mode_cache",
     "current_query_mode",
     "decide_query_mode",
+    "filter_bundle_by_ontology",
     "load_domain_ontology_bundle_async",
     "configured_query_mode",
     "ontology_query_enabled",

@@ -1109,8 +1109,149 @@ def test_move_object_type_syncs_source_binding_ontology(harness, deps_ok, monkey
     asyncio.run(ontology_service.set_object_type_ontology_async("Order", b_id, source_ontology_id=a_id))
 
     assert _binding_rows(harness) == [(b_id, 0)]
+
+
+def test_ontology_datasource_groups_are_derived_from_active_object_bindings(harness, deps_ok, monkeypatch):
+    """本体涉及组由活跃对象类型的 source binding 反推，不维护本体级关联表。"""
+    tables = {
+        ("group-1", "orders"): "table",
+        ("group-1", "payments"): "table",
+        ("group-2", "payments"): "table",
+        ("group-3", "orders"): "table",
+    }
+
+    async def _get_table(group_id: str, table_name: str):
+        kind = tables.get((group_id, table_name))
+        if kind is None:
+            return None
+        return {
+            "datasource_group_id": group_id,
+            "physical_table": table_name,
+            "source_kind": kind,
+            "columns": [{"name": "order_id", "type": "varchar"}],
+            "column_types": {"order_id": "varchar"},
+            "member_datasource_ids": ["m1"],
+            "member_count": 1,
+        }
+
+    monkeypatch.setattr(ontology_service_module, "get_group_table_async", _get_table)
+    ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_b = asyncio.run(ontology_service.upsert_ontology_async("ob", _ontology_payload(display_name="本体B")))
+    a_id, b_id = int(ontology_a["id"]), int(ontology_b["id"])
+    for name, ontology_id, group_id, table in (
+        ("Order", a_id, "group-1", "orders"),
+        ("Payment", a_id, "group-1", "payments"),
+        ("Order", b_id, "group-3", "orders"),
+    ):
+        asyncio.run(ontology_service.upsert_object_type_async(name, _object_payload(ontology_id=ontology_id)))
+        asyncio.run(
+            ontology_service.set_source_binding_async(
+                name,
+                {
+                    "datasource_group_id": group_id,
+                    "physical_table": table,
+                    "source_kind": "table",
+                    "column_mappings": {"order_id": "order_id"},
+                },
+                ontology_id=ontology_id,
+            )
+        )
+    asyncio.run(ontology_service.set_object_type_status_async("Order", "experimental", {}, ontology_id=a_id))
+    asyncio.run(ontology_service.set_object_type_status_async("Order", "experimental", {}, ontology_id=b_id))
+
+    assert asyncio.run(ontology_service.list_ontology_datasource_group_ids_async("oa")) == ["group-1"]
+    assert asyncio.run(ontology_service.list_ontology_datasource_group_ids_async("oa", active_only=False)) == [
+        "group-1"
+    ]
+    assert asyncio.run(ontology_service.list_ontology_datasource_group_ids_async("ob")) == ["group-3"]
+    with pytest.raises(OntologyNotFoundError, match="本体不存在"):
+        asyncio.run(ontology_service.list_ontology_datasource_group_ids_async("missing"))
     binding = asyncio.run(ontology_service.get_object_type_async("Order", ontology_id=b_id))["source_binding"]
     assert binding["physical_table"] == "orders"
+
+
+def test_ontology_rejects_second_datasource_group(harness, deps_ok, monkeypatch):
+    """同一本体下所有对象类型只能使用一个数据源组。"""
+
+    async def _get_table(group_id: str, table_name: str):
+        if (group_id, table_name) not in {("group-1", "orders"), ("group-2", "payments")}:
+            return None
+        return {
+            "datasource_group_id": group_id,
+            "physical_table": table_name,
+            "source_kind": "table",
+            "columns": [{"name": "order_id", "type": "varchar"}],
+            "column_types": {"order_id": "varchar"},
+            "member_datasource_ids": ["m1"],
+            "member_count": 1,
+        }
+
+    monkeypatch.setattr(ontology_service_module, "get_group_table_async", _get_table)
+    ontology = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_id = int(ontology["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=ontology_id)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=ontology_id))
+    asyncio.run(ontology_service.upsert_object_type_async("Payment", _object_payload(ontology_id=ontology_id)))
+
+    with pytest.raises(OntologyInvalidError, match="同一本体只能使用一个数据源组"):
+        asyncio.run(
+            ontology_service.set_source_binding_async(
+                "Payment",
+                {
+                    "datasource_group_id": "group-2",
+                    "physical_table": "payments",
+                    "source_kind": "table",
+                    "column_mappings": {"order_id": "order_id"},
+                },
+                ontology_id=ontology_id,
+            )
+        )
+
+    payment_binding = asyncio.run(ontology_service.get_object_type_async("Payment", ontology_id=ontology_id))
+    assert payment_binding is not None
+    assert not payment_binding.get("source_binding")
+
+
+def test_move_object_type_to_ontology_with_other_group_rejected(harness, deps_ok, monkeypatch):
+    """换本体时目标本体已有数据源组，迁入对象必须使用同一数据源组。"""
+
+    async def _get_table(group_id: str, table_name: str):
+        if (group_id, table_name) not in {("group-1", "orders"), ("group-2", "customers")}:
+            return None
+        return {
+            "datasource_group_id": group_id,
+            "physical_table": table_name,
+            "source_kind": "table",
+            "columns": [{"name": "order_id", "type": "varchar"}],
+            "column_types": {"order_id": "varchar"},
+            "member_datasource_ids": ["m1"],
+            "member_count": 1,
+        }
+
+    monkeypatch.setattr(ontology_service_module, "get_group_table_async", _get_table)
+    ontology_a = asyncio.run(ontology_service.upsert_ontology_async("oa", _ontology_payload()))
+    ontology_b = asyncio.run(ontology_service.upsert_ontology_async("ob", _ontology_payload(display_name="本体B")))
+    a_id, b_id = int(ontology_a["id"]), int(ontology_b["id"])
+    asyncio.run(ontology_service.upsert_object_type_async("Order", _object_payload(ontology_id=a_id)))
+    asyncio.run(ontology_service.set_source_binding_async("Order", _binding_payload(), ontology_id=a_id))
+    asyncio.run(ontology_service.upsert_object_type_async("Customer", _object_payload(ontology_id=b_id)))
+    asyncio.run(
+        ontology_service.set_source_binding_async(
+            "Customer",
+            {
+                "datasource_group_id": "group-2",
+                "physical_table": "customers",
+                "source_kind": "table",
+                "column_mappings": {"order_id": "order_id"},
+            },
+            ontology_id=b_id,
+        )
+    )
+
+    with pytest.raises(OntologyStateInvalidError, match="同一本体只能使用一个数据源组"):
+        asyncio.run(ontology_service.set_object_type_ontology_async("Order", b_id, source_ontology_id=a_id))
+
+    assert asyncio.run(ontology_service.get_object_type_async("Order", ontology_id=a_id))["ontology_id"] == a_id
 
 
 def test_move_object_type_rejected_when_target_ontology_table_taken(harness, deps_ok, monkeypatch):

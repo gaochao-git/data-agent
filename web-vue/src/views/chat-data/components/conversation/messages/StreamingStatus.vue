@@ -97,7 +97,7 @@ const loadingPixelStyle = (index: number): Record<string, string> =>
         :aria-label="`执行步骤 ${formatSuperstepsLabel(liveSupersteps, liveSuperstepLimit ?? undefined)}`"
         data-streaming-steps
       >
-        <i class="fa-solid fa-diagram-project text-[10px]"></i>
+        <i class="fa-solid fa-list-ol text-[10px]"></i>
         <span class="streaming-status-label">{{
           formatSuperstepsLabel(liveSupersteps, liveSuperstepLimit ?? undefined)
         }}</span>

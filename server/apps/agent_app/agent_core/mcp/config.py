@@ -4,8 +4,7 @@
 （见 ``agent/plugins/``）。环境变量独立挂载 MCP server 暂不启用（
 独立挂载/管理页面后续提供），届时在此恢复多来源合并即可。
 
-插件可在安装时声明 ``required=true``，用于表达该 MCP 属于插件的核心能力；
-管理端安装校验会严格失败。运行期任一 MCP 的配置、准入或连接失败都只跳过该 server，
+运行期任一 MCP 的配置、准入或连接失败都只跳过该 server，
 不能中断智能体基础问答和其它工具装配。
 """
 
@@ -79,7 +78,6 @@ class MCPServerConfig:
     # MCP 完整工具名（mcp_...）→ 工具策略（label/approval/timeout_ms）；未配置的工具走默认值。
     tools: dict[str, MCPToolPolicy] = field(default_factory=dict)
     enabled: bool = True
-    required: bool = False
 
     @property
     def audience(self) -> str:
@@ -212,9 +210,6 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise MCPServerConfigError(f"{source}: enabled 必须是布尔值")
-    required = raw.get("required", False)
-    if not isinstance(required, bool):
-        raise MCPServerConfigError(f"{source}: required 必须是布尔值")
     tls_verify = raw.get("tls_verify", True)
     if not isinstance(tls_verify, bool):
         raise MCPServerConfigError(f"{source}: tls_verify 必须是布尔值")
@@ -226,7 +221,6 @@ def parse_mcp_server_config(raw: object, *, source: str) -> MCPServerConfig:
         tls_verify=tls_verify,
         tools=_parse_tools(raw.get("tools"), source),
         enabled=bool(enabled),
-        required=required,
     )
 
 
@@ -246,6 +240,21 @@ def _admit_config(config: MCPServerConfig, source: str) -> bool:
         )
         return False
     return True
+
+
+def _load_plugin_mcp_config(entry: object, index: int) -> MCPServerConfig | None:
+    """解析单条插件 MCP 声明并完成准入检查。"""
+    entry_source = f"plugin mcp_servers[{index}]"
+    try:
+        config = parse_mcp_server_config(entry, source=entry_source)
+    except MCPServerConfigError as err:
+        logger.warning("忽略非法 MCP 配置: %s", err)
+        return None
+    if not config.enabled:
+        return None
+    if not _admit_config(config, entry_source):
+        return None
+    return config
 
 
 def load_mcp_server_configs(
@@ -274,15 +283,8 @@ def load_mcp_server_configs(
         logger.warning("读取插件 MCP 配置失败，忽略插件侧配置: %s", err)
         plugin_entries = []
     for index, entry in enumerate(plugin_entries):
-        entry_source = f"plugin mcp_servers[{index}]"
-        try:
-            config = parse_mcp_server_config(entry, source=entry_source)
-        except MCPServerConfigError as err:
-            logger.warning("忽略非法 MCP 配置: %s", err)
-            continue
-        if not config.enabled:
-            continue
-        if not _admit_config(config, entry_source):
+        config = _load_plugin_mcp_config(entry, index)
+        if config is None:
             continue
         if config.server_id in seen_ids:
             logger.warning("MCP server id 重复，忽略: %s", config.server_id)

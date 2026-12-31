@@ -14,6 +14,7 @@ import type {
   ChatDataProjectPermissionPayload,
   ChatDataProjectSourceSpec,
   ChatDataProjectUpdatePayload,
+  ChatDataProjectUpdateResult,
   ChatDataProjectDirectoryEntry,
   ChatDataProjectFileContent,
   ChatDataProjectFileEntry,
@@ -155,7 +156,7 @@ export function createProject(
 export function updateProject(
   projectId: string,
   data: ChatDataProjectUpdatePayload
-): Promise<ApiResponse<ChatDataProject>> {
+): Promise<ApiResponse<ChatDataProjectUpdateResult>> {
   return request({
     url: `${ADMIN_PROJECT_API_PREFIX}/${encodeURIComponent(projectId)}`,
     method: 'put',

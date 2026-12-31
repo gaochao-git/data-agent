@@ -22,6 +22,7 @@
 - 对象身份 = `member_datasource_id:object_type:local_key`（不同 member 同主键不是同一对象）；
 - certified 前置：至少一个标识属性，source binding 的 `column_mappings` 必须覆盖全部标识属性；
 - **一源一对象类型**：同一数据源组的同一张物理表或 View 只能被一个活跃对象类型绑定；
+- **同一本体单一数据源组**：同一本体下所有对象类型的 source binding 必须使用同一个数据源组（由既有绑定反推，不新增关联表）；历史混合组数据允许旧对象未改绑继续编辑，但新增或改绑到其他组会被拒绝；
 - View 是最终查询落点，不展开底层表；复杂 JOIN、UNION、类型转换放到 View 中维护。
 
 ## 本体建模文件导入（2026-12-12）
@@ -93,18 +94,19 @@
 
 ```text
 Agent -> plugins/ontology-query 技能
-      -> mcp_ontology_list_datasources
-      -> mcp_ontology_list_object_types / mcp_ontology_describe_object_type（主进程内置 MCP /mcp/ontology）
+      -> mcp_ontology_datasource（不传参只列数据源组、不加载成员；传 datasource_id 才返回该组成员与 query_context）
+      -> mcp_ontology_catalog(operation=list_object_types | describe_object_type | list_relations)
+         （主进程内置 MCP /ontology/{ontology_name}/mcp）
          （项目提供 _catalog.yaml/object_types/tables/relation_types.yaml 时也可辅助读取）
-      -> mcp_ontology_list_targets / query_dsl / object_detail / query_sql
+      -> query_dsl / object_detail / query_sql
       -> apps/ontology_app/mcp/tools.py
       -> services/ontology/query_actions.py
 ```
 
 - 参数契约在 `query_models.py`（operation + params，`operation="help"` 现算字段上限）；
-- 分派在 `query_actions.py`：object_detail / object_dsl / targets / help；对象目录与关系详情由
-  `mcp/ontology` 的 `mcp_ontology_list_object_types` / `mcp_ontology_describe_object_type`
-  从数据库活跃本体读取；
+- 分派在 `query_actions.py`：object_detail / object_dsl / targets / help；对象目录、对象结构与关系清单由
+  `mcp/tools.py` 的 `mcp_ontology_catalog`（`list_object_types` / `describe_object_type` /
+  `list_relations`）从数据库活跃本体读取；
 - 对象视图无法覆盖时，本体 MCP 另有 `query_sql` 工具，经本地 `services/query/execution.py` 的 `execute_readonly_sql` 执行单条只读 SQL，
   成员范围同样收敛到当前用户授权集合；
 - `object_dsl` 明细与聚合分别返回 `query_mode=ontology_find_objects` /

@@ -15,7 +15,7 @@ from apps.agent_app.agent_core.contracts.subagent_task import (
 )
 from apps.agent_app.agent_service.daos.subagent_session_dao import subagent_session_dao
 from apps.agent_app.agent_service.run.agent_inbox_service import AgentRunNotActiveError
-from apps.agent_app.agent_service.run.subagent_recovery import MAX_TASK_RECOVERY_ATTEMPTS
+from apps.agent_app.agent_service.run.subagent_recovery import MAX_TASK_RECOVERY_ATTEMPTS, recovery_runtime
 from apps.agent_app.tests.unit.subagent_test_support import CONV, USER, create_subagent_harness
 from utils.models import ChatDataAgentInbox, ChatDataSubagentSession
 
@@ -90,9 +90,48 @@ async def test_configure_execution_and_save_recovery_runtime(harness):
         "state": {"conversation_id": CONV},
         "tool_call_id": "call-1",
     }
+    restored = recovery_runtime(saved)
+    assert restored is not None
+    assert restored.context == {"user_id": USER, "operator_name": "用户一"}
     assert (
         await harness.service.save_task_recovery_runtime(record.task_id, "wrong", state={}, tool_call_id=None) is None
     )
+
+
+@pytest.mark.asyncio
+async def test_save_recovery_runtime_preserves_project_context(harness):
+    await harness.create_conversation()
+    record = await _create(harness)
+
+    saved = await harness.service.save_task_recovery_runtime(
+        record.task_id,
+        record.owner_token or "",
+        state={"conversation_id": CONV},
+        tool_call_id="call-1",
+        context={
+            "user_id": USER,
+            "operator_name": "用户一",
+            "project_id": "project-1",
+            "project_name": "项目一",
+            "conversation_id": CONV,
+        },
+    )
+
+    assert saved is not None
+    assert saved.meta["recovery_runtime"]["context"] == {
+        "user_id": USER,
+        "operator_name": "用户一",
+        "project_id": "project-1",
+        "project_name": "项目一",
+    }
+    restored = recovery_runtime(saved)
+    assert restored is not None
+    assert restored.context == {
+        "user_id": USER,
+        "operator_name": "用户一",
+        "project_id": "project-1",
+        "project_name": "项目一",
+    }
 
 
 @pytest.mark.asyncio
@@ -379,11 +418,26 @@ async def test_reap_expired_pending_defers_then_marks_lost(harness):
 async def test_reap_expired_running_recovers_with_registered_runner(harness):
     await harness.create_conversation()
     record = await _create(harness)
+    saved = await harness.service.save_task_recovery_runtime(
+        record.task_id,
+        record.owner_token or "",
+        state={"conversation_id": CONV},
+        tool_call_id="call-1",
+        context={
+            "user_id": USER,
+            "operator_name": "用户一",
+            "project_id": "project-1",
+            "project_name": "项目一",
+        },
+    )
+    assert saved is not None
     started = await _start(harness, record)
     calls: list[str] = []
+    recovered_contexts: list[dict] = []
 
     async def runner(recovered, runtime):
         calls.append(recovered.task_id)
+        recovered_contexts.append(runtime.context)
 
     harness.service.register_recovery_runner(runner, task_id=started.task_id)
     await _expire_lease(harness, started.task_id)
@@ -394,6 +448,14 @@ async def test_reap_expired_running_recovers_with_registered_runner(harness):
     recovered = await harness.service.get_task(started.task_id)
     assert recovered is not None and recovered.status == "running"
     assert calls == [started.task_id]
+    assert recovered_contexts == [
+        {
+            "user_id": USER,
+            "operator_name": "用户一",
+            "project_id": "project-1",
+            "project_name": "项目一",
+        }
+    ]
 
 
 @pytest.mark.asyncio

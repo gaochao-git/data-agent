@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 
-type PresentedFileArtifactType = 'document' | 'spreadsheet' | 'presentation' | 'markdown' | 'html' | 'yaml'
+type PresentedFileArtifactType = 'document' | 'spreadsheet' | 'presentation' | 'markdown' | 'html' | 'yaml' | 'image'
 
 interface PresentedFileArtifact {
   path: string
@@ -58,6 +58,11 @@ const displayMeta: Record<PresentedFileArtifactType, ArtifactDisplayMeta> = {
     label: 'YAML 文件',
     icon: 'fa-solid fa-file-code',
     iconClass: 'bg-cyan-600 text-white',
+  },
+  image: {
+    label: '图片',
+    icon: 'fa-regular fa-image',
+    iconClass: 'bg-violet-600 text-white',
   },
 }
 

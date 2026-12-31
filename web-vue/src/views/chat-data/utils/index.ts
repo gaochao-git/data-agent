@@ -26,6 +26,7 @@ export { getSafeNumericColumns, isNumericValue, isSafeNumericValue, toSafeNumber
 export {
   QUERY_MEMBER_ID_COLUMN,
   QUERY_MEMBER_NAME_COLUMN,
+  buildSqlEditorResultData,
   flattenQueryResultForDisplay,
   isQueryFailed,
   isQuerySucceeded,

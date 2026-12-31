@@ -25,23 +25,10 @@ from apps.agent_app.agent_core.workspace import runtime as workspace_runtime_mod
 from apps.agent_app.agent_core.workspace import (
     workspace_local_backend as workspace_local_backend_module,
 )
-from apps.agent_app.agent_core.workspace import (
-    workspace_ops as we_ops,  # noqa: F401  # 测试按模块属性引用 workspace_ops，属有意重导出
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_sandbox_api as we_api,  # noqa: F401  # 测试按模块属性引用 workspace_sandbox_api，属有意重导出
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_sandbox_backend as workspace_sandbox_backend_module,
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_sandbox_paths as we_paths,  # noqa: F401  # 测试按模块属性引用 workspace_sandbox_paths，属有意重导出
-)
-from apps.agent_app.agent_core.workspace import (
-    workspace_search as we_search,  # noqa: F401  # 测试按模块属性引用 workspace_search，属有意重导出
+from apps.agent_app.agent_core.workspace.artifact_registry import (
+    parse_output_artifact as _artifact_payload_from_bytes,
 )
 from apps.agent_app.agent_core.workspace.runtime_skill_snapshot import runtime_skills_snapshot_dir_from_workspace
-from apps.agent_app.agent_core.workspace.workspace_ops import _artifact_payload_from_bytes
 from apps.agent_app.agent_core.workspace.workspace_project_mount import prepare_project_mount
 from apps.agent_app.agent_core.workspace.workspace_special_services import (
     WorkspaceOfficePreviewService,
@@ -95,39 +82,6 @@ def test_workspace_runtime_from_state_rebuilds_runtime_context(tmp_path):
 def test_workspace_backend_factory_fails_for_unknown_backend():
     with pytest.raises(ValueError, match="不支持的工作区后端"):
         create_workspace_backend("unknown-backend")
-
-
-@pytest.mark.asyncio
-async def test_sandbox_backend_reuses_initialization_error_within_runtime(tmp_path, monkeypatch):
-    attempts = 0
-
-    async def no_op():
-        return None
-
-    async def fail_to_create_session(*_args, **_kwargs):
-        nonlocal attempts
-        attempts += 1
-        raise ValueError("OpenSandbox 服务不可达")
-
-    backend = conversation_workspace_module.SandboxWorkspaceBackend()
-    runtime = ConversationWorkspaceRuntime(
-        workspace_root=str(tmp_path),
-        user_id="u1",
-        backend=backend,
-    )
-    monkeypatch.setattr(runtime, "_ensure_snapshot_async", no_op)
-    monkeypatch.setattr(
-        workspace_sandbox_backend_module,
-        "get_workspace_execution_session",
-        fail_to_create_session,
-    )
-
-    with pytest.raises(ValueError, match="OpenSandbox 服务不可达"):
-        await backend._session_ref(runtime)
-    with pytest.raises(ValueError, match="OpenSandbox 服务不可达"):
-        await backend._session_ref(runtime)
-
-    assert attempts == 1
 
 
 @pytest.mark.asyncio
@@ -525,7 +479,7 @@ async def test_file_copy_rejects_invalid_source_and_destination(monkeypatch, tmp
 
 @pytest.mark.asyncio
 async def test_file_copy_accepts_readonly_skill_source_and_keeps_skill_immutable(tmp_path, monkeypatch):
-    """/mnt/skills 只读技能文件可作为 file_copy 源，且技能路径不能作为复制目标。"""
+    """/mnt/skills 只读技能文件可作为 file_transfer(operation='copy') 源，且技能路径不能作为复制目标。"""
     monkeypatch.setattr("utils.storage_paths.THREADS_DIR", tmp_path / "threads")
     workspace_root = tmp_path / "threads" / "u1" / "conv_skill_copy" / "user-data"
     (workspace_root / "workspace").mkdir(parents=True)
@@ -774,6 +728,16 @@ def test_outputs_standard_file_artifact_detected_by_native_suffix():
     assert artifact["renderer"] == "document"
 
 
+def test_outputs_svg_image_artifact_detected_by_native_suffix():
+    artifact = _artifact_payload_from_bytes(
+        visible_path="/mnt/user-data/outputs/dimension_chart.svg",
+        data=b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    )
+
+    assert artifact["artifact_type"] == "image"
+    assert artifact["renderer"] == "image"
+
+
 @pytest.mark.asyncio
 async def test_file_write_accepts_structured_content(monkeypatch):
     paths = ensure_conversation_workspace("conv_workspace_file_edit")
@@ -892,6 +856,26 @@ async def test_present_artifacts_returns_outputs_artifact_payload(monkeypatch):
     assert payload["artifacts"][0]["renderer"] == "chart"
     assert "artifact_payload" not in payload["artifacts"][0]
     assert "chart_spec" not in payload["artifacts"][0]
+
+
+@pytest.mark.asyncio
+async def test_present_artifacts_returns_svg_image(monkeypatch):
+    paths = ensure_conversation_workspace("conv_present_artifacts_svg")
+    svg_path = Path(paths["outputs"]) / "dimension_chart.svg"
+    svg_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>',
+        encoding="utf-8",
+    )
+    tools = _create_local_workspace_tools(monkeypatch, paths)
+
+    result = await tools["present_artifacts"].ainvoke({"files": ["/mnt/user-data/outputs/dimension_chart.svg"]})
+
+    payload = json.loads(result.replace("[present_artifacts]\n", "", 1))
+    assert payload["artifact_count"] == 1
+    assert payload["errors"] == []
+    assert payload["artifacts"][0]["artifact_type"] == "image"
+    assert payload["artifacts"][0]["renderer"] == "image"
+    assert payload["artifacts"][0]["mime_type"] == "image/svg+xml"
 
 
 @pytest.mark.asyncio
@@ -1073,6 +1057,7 @@ def test_present_artifacts_display_name_and_mime_helpers():
     assert present_artifacts_tool_module._artifact_display_name("/mnt/user-data/outputs/README") == "README"
     assert present_artifacts_tool_module._artifact_display_name("") == ""
     assert present_artifacts_tool_module._artifact_mime_type("report.pdf", "file") == "application/pdf"
+    assert present_artifacts_tool_module._artifact_mime_type("chart.svg", "image") == "image/svg+xml"
     assert present_artifacts_tool_module._artifact_mime_type("unknown.bin", "dashboard_spec") == "application/json"
 
 
@@ -1197,6 +1182,7 @@ async def test_file_read_delegates_to_runtime_backend():
                 "offset": 0,
                 "limit": 200,
                 "max_chars": 25000,
+                "max_line_chars": 500,
             }
             return {
                 "exists": True,
@@ -1231,9 +1217,6 @@ async def test_file_read_delegates_to_runtime_backend():
 
         async def list_dir(self, *_args, **_kwargs):
             raise AssertionError("unexpected list")
-
-        async def validate_bash_paths(self, *_args, **_kwargs):
-            raise AssertionError("unexpected bash validation")
 
         async def run_bash(self, *_args, **_kwargs):
             raise AssertionError("unexpected bash run")

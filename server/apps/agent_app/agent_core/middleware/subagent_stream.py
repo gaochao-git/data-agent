@@ -56,6 +56,7 @@ from .context_usage import per_call_decode_stats
 from .subagent_async import _truncate_text
 from .subagent_config import SUBAGENT_STATE_PASSTHROUGH_KEYS
 from .subagent_history import apply_state_message_update as _apply_state_message_update
+from .subagent_history import restored_subagent_loaded_state
 from .subagent_text import (
     StreamingToolCallMarkupFilter as _StreamingToolCallMarkupFilter,
 )
@@ -362,14 +363,7 @@ def _usage_totals_from_metadata(usage: Any) -> dict[str, int] | None:
     }
 
 
-def _aggregate_subagent_token_usage(messages: list, timing: dict[str, Any] | None = None) -> dict[str, Any]:
-    """汇总子图内每次模型调用的 token 用量（billing 口径，不是上下文占用估算）。
-
-    子图不挂主图 ContextUsageMiddleware，但子图自有实例同样把每次模型调用起止
-    盖在 AIMessage 上；速率与主对话共用同一口径：优先按每次调用窗口聚合，缺调用戳
-    时回退「首 token → 流结束 − 窗口内工具执行（区间并集）」，TTFT 不进分母。
-    旧任务没有计时印章时省略速率，不用模型调用总时长冒充。
-    """
+def _sum_subagent_token_usage(messages: list) -> dict[str, Any]:
     totals: dict[str, Any] = {
         "input_tokens": 0,
         "output_tokens": 0,
@@ -384,31 +378,48 @@ def _aggregate_subagent_token_usage(messages: list, timing: dict[str, Any] | Non
             continue
         for key, value in part.items():
             totals[key] += value
+    return totals
+
+
+def _attach_subagent_decode_rate(totals: dict[str, Any], messages: list, timing: dict[str, Any]) -> None:
+    first_token_wall_ms = _non_negative_int(timing.get("first_token_wall_ms")) or None
+    if first_token_wall_ms is None:
+        return
+    per_call_stats = per_call_decode_stats(
+        messages,
+        turn_started_wall_ms=_non_negative_int(timing.get("stream_started_wall_ms")) or None,
+        first_token_wall_ms=first_token_wall_ms,
+    )
+    duration_ms: int | None
+    if per_call_stats is not None:
+        decode_tokens, duration_ms = per_call_stats
+        rate_basis = "per_call"
+    else:
+        decode_tokens = int(totals["output_tokens"])
+        rate_basis = "global_window"
+        duration_ms = decode_duration_ms(
+            first_token_wall_ms=first_token_wall_ms,
+            stream_ended_wall_ms=_non_negative_int(timing.get("stream_ended_wall_ms")) or None,
+            tool_duration_ms=_non_negative_int(timing.get("tool_duration_ms")),
+        )
+    tokens_per_second = decode_tokens_per_second(output_tokens=decode_tokens, duration_ms=duration_ms)
+    if tokens_per_second is not None:
+        totals["tokens_per_second"] = tokens_per_second
+        # 与主对话同口径标识，便于区分逐次窗口与整轮墙钟兜底。
+        totals["rate_basis"] = rate_basis
+
+
+def _aggregate_subagent_token_usage(messages: list, timing: dict[str, Any] | None = None) -> dict[str, Any]:
+    """汇总子图内每次模型调用的 token 用量（billing 口径，不是上下文占用估算）。
+
+    子图不挂主图 ContextUsageMiddleware，但子图自有实例同样把每次模型调用起止
+    盖在 AIMessage 上；速率与主对话共用同一口径：优先按每次调用窗口聚合，缺调用戳
+    时回退「首 token → 流结束 − 窗口内工具执行（区间并集）」，TTFT 不进分母。
+    旧任务没有计时印章时省略速率，不用模型调用总时长冒充。
+    """
+    totals = _sum_subagent_token_usage(messages)
     if isinstance(timing, dict):
-        first_token_wall_ms = _non_negative_int(timing.get("first_token_wall_ms")) or None
-        if first_token_wall_ms is not None:
-            per_call_stats = per_call_decode_stats(
-                messages,
-                turn_started_wall_ms=_non_negative_int(timing.get("stream_started_wall_ms")) or None,
-                first_token_wall_ms=first_token_wall_ms,
-            )
-            duration_ms: int | None
-            if per_call_stats is not None:
-                decode_tokens, duration_ms = per_call_stats
-                rate_basis = "per_call"
-            else:
-                decode_tokens = int(totals["output_tokens"])
-                rate_basis = "global_window"
-                duration_ms = decode_duration_ms(
-                    first_token_wall_ms=first_token_wall_ms,
-                    stream_ended_wall_ms=_non_negative_int(timing.get("stream_ended_wall_ms")) or None,
-                    tool_duration_ms=_non_negative_int(timing.get("tool_duration_ms")),
-                )
-            tokens_per_second = decode_tokens_per_second(output_tokens=decode_tokens, duration_ms=duration_ms)
-            if tokens_per_second is not None:
-                totals["tokens_per_second"] = tokens_per_second
-                # 与主对话同口径标识，便于区分逐次窗口与整轮墙钟兜底。
-                totals["rate_basis"] = rate_basis
+        _attach_subagent_decode_rate(totals, messages, timing)
     return totals if totals["total_tokens"] > 0 else {}
 
 
@@ -483,6 +494,8 @@ class _SubagentStreamState:
     def __init__(self, parent_tool_call_id: str | None) -> None:
         self.parent_tool_call_id = parent_tool_call_id
         self.seen_ids: set[str] = set()
+        # 本轮 seed 进入子图的历史消息 id；压缩全量替换时不能把上一轮历史当成本轮新增。
+        self.baseline_ids: set[str] = set()
         # 按消息隔离的流式标记剥除器：硬线摘工具轮次的退化文本不允许进直播
         self.text_markup_filters: dict[str, _StreamingToolCallMarkupFilter] = {}
         self.streamed_text_ids: set[str] = set()
@@ -551,6 +564,17 @@ class _SubagentStreamState:
         # 追问的历史消息不带 id；先按历史出现次数预占分配器序号，否则新一轮
         # 同内容消息会拿到与历史相同的 key，被最终快照按 seen_ids 吞掉。
         self.anonymous_ai_ids.prime(self.state_messages)
+        # seed 历史已经在上轮呈现过，记为 baseline；先钉住无 id 消息的稳定 id，
+        # 避免进入图后被 add_messages 重新分配，压缩重建时误判为本轮新增。
+        self.baseline_ids = set()
+        for message in self.state_messages:
+            message_id = str(getattr(message, "id", "") or "")
+            if not message_id:
+                message_id = self.resolve_anonymous_id(message)
+                if hasattr(message, "id"):
+                    message.id = message_id
+            self.baseline_ids.add(message_id)
+        self.seen_ids.update(self.baseline_ids)
 
     def track_state_messages(self, update: dict[str, Any]) -> None:
         """按 LangGraph add_messages 语义应用节点更新，得到最终完整消息列表。"""
@@ -808,20 +832,27 @@ class _SubagentStreamState:
             if str(message_id) in targeted_ids or message_id in self.seen_ids:
                 continue
             self.seen_ids.add(message_id)
+            # 上一轮 seed 历史只保留在 state_messages 供模型续聊，不进入本轮
+            # collected/trail，也不能作为新增事件再次外发。
+            if message_id in self.baseline_ids:
+                continue
             self.collected.append(message)
             if message_id not in previous_ids:
                 new_messages.append(message)
 
 
-def _subagent_usage_snapshot(usage_meta: dict[str, int], collected: list) -> dict[str, int]:
-    """按静态口径+已收集消息估算当前子图上下文用量快照。
+def _subagent_usage_snapshot(usage_meta: dict[str, int], context_messages: list) -> dict[str, int]:
+    """按静态口径 + state_messages 估算当前子图上下文用量快照。
 
     两个百分比口径明确分工：
     - ``percent``：占**模型上下文窗口**比例，与主对话「上下文 N%」同口径，可直接对比；
     - ``budget_percent``：占**压缩触发阈值**（窗口 × 压缩触发比例）比例，
       前端用它展示与主图一致的压缩水位。
     """
-    used = usage_meta["static_tokens"] + count_messages_tokens(collected)
+    # 上下文占用以 state_messages（含追问 seed 历史与压缩后保留消息）为准；
+    # collected 只记本轮新增，不能用于上下文用量，更不能把历史排除在窗口占比外。
+    # 请求期注入的压缩摘要/图片不在 state_messages 中，本函数不包含这部分口径。
+    used = usage_meta["static_tokens"] + count_messages_tokens(context_messages)
     threshold_tokens = max(usage_meta["threshold_tokens"], 1)
     context_window = max(int(usage_meta.get("context_window") or threshold_tokens), 1)
     return {
@@ -1071,6 +1102,28 @@ def _capture_subagent_token_usage(chunk: Any, captured: dict[str, Any] | None) -
         _capture_update_subagent_usage(payload, captured)
 
 
+def _capture_subagent_loaded_state(chunk: Any, captured: dict[str, Any] | None) -> None:
+    """抓 values 流里的最终加载态；消息历史被压缩/截断也不丢。"""
+    if captured is None or not (isinstance(chunk, tuple) and len(chunk) == 2):
+        return
+    mode, payload = chunk
+    if mode != "values" or not isinstance(payload, dict):
+        return
+    if not any(key in payload for key in ("loaded_tool_names", "loaded_skills")):
+        return
+    loaded_state: dict[str, list[str]] = {}
+    for key in ("loaded_tool_names", "loaded_skills"):
+        values = payload.get(key)
+        if isinstance(values, (list, tuple, set, frozenset)):
+            names = [str(name).strip() for name in values if str(name).strip()]
+            if names:
+                loaded_state[key] = names
+    if loaded_state:
+        captured["loaded_state"] = loaded_state
+    else:
+        captured.pop("loaded_state", None)
+
+
 async def _run_subagent_with_events(
     runnable: Any,
     state: Any,
@@ -1121,6 +1174,7 @@ async def _run_subagent_with_events(
                 parent_tool_call_id=parent_tool_call_id,
                 usage_meta=usage_meta,
                 collected=stream_state.collected,
+                context_messages=stream_state.state_messages,
                 captured=captured,
                 timing=generation_timing,
                 emit=False,
@@ -1157,6 +1211,7 @@ async def _consume_subagent_stream(
         context=context,
     ):
         _capture_subagent_token_usage(chunk, captured)
+        _capture_subagent_loaded_state(chunk, captured)
         context_usage = None
         if _process_subagent_chunk(chunk, stream_state, writer, parent_tool_call_id):
             context_usage = _emit_context_usage_snapshot(
@@ -1164,6 +1219,7 @@ async def _consume_subagent_stream(
                 parent_tool_call_id=parent_tool_call_id,
                 usage_meta=usage_meta,
                 collected=stream_state.collected,
+                context_messages=stream_state.state_messages,
                 captured=captured,
                 timing=stream_state.generation_timing(),
             )
@@ -1177,6 +1233,7 @@ def _emit_context_usage_snapshot(
     parent_tool_call_id: str | None,
     usage_meta: dict[str, int] | None,
     collected: list,
+    context_messages: list | None = None,
     captured: dict[str, Any] | None,
     timing: dict[str, Any] | None = None,
     emit: bool = True,
@@ -1184,7 +1241,9 @@ def _emit_context_usage_snapshot(
     """计算（并按需外发）上下文用量；直播与失败快照共用同一口径。"""
     if usage_meta is None:
         return None
-    usage: dict[str, Any] = dict(_subagent_usage_snapshot(usage_meta, collected))
+    usage: dict[str, Any] = dict(
+        _subagent_usage_snapshot(usage_meta, context_messages if context_messages is not None else collected)
+    )
     detail = _resolve_subagent_usage_detail(captured)
     if detail:
         usage["token_usage_detail"] = detail
@@ -1245,6 +1304,7 @@ def _build_subagent_state(
     *,
     task_id: str | None = None,
     owner_token: str | None = None,
+    spec: Any | None = None,
 ) -> dict[str, Any]:
     state = {key: value for key, value in dict(runtime.state or {}).items() if key in SUBAGENT_STATE_PASSTHROUGH_KEYS}
     if task_id:
@@ -1254,4 +1314,7 @@ def _build_subagent_state(
     # 追问：历史消息（含上一轮工具调用与结论）+ 本轮用户消息，直接在同一个
     # 子会话上下文里继续；首轮 history 为空，行为与旧版一致。
     state["messages"] = [*(history or []), HumanMessage(content=description)]
+    if history and spec is not None:
+        persisted_state = getattr(history, "loaded_state", None)
+        state.update(restored_subagent_loaded_state(history, spec, persisted_state))
     return state

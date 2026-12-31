@@ -28,7 +28,7 @@ def _synthetic_system_approval_policy(monkeypatch):
     """审批中间件单测使用合成策略：真实系统工具已统一 allow，MCP 仍默认 ask。"""
     from apps.agent_app.agent_core.tools import registry as registry_module
 
-    for tool_name in ("file_delete", "dir_delete", "file_move"):
+    for tool_name in ("file_delete", "file_transfer"):
         monkeypatch.setitem(registry_module.SYSTEM_TOOL_APPROVALS, tool_name, "ask")
 
 
@@ -55,6 +55,11 @@ def _batch_answer(selected_by_id: dict[str, str]) -> dict:
             for call_id, label in selected_by_id.items()
         ]
     }
+
+
+def test_tool_approval_requires_entity_map_when_tool_labels_present():
+    with pytest.raises(ValueError, match="mcp_entity_names"):
+        tool_approval.ToolApprovalMiddleware({"file_delete": "file_delete"})
 
 
 def test_build_approval_payload_is_question_shaped():
@@ -97,7 +102,7 @@ def test_resolve_approval_policies_covers_system_mcp_and_control_tools():
     assert policies["file_read"] == "allow"
     assert policies["mcp_fault_db_db_mysql_info"] == "ask"
     assert policies["mcp_fault_db_db_readonly"] == "allow"
-    assert policies["mcp_tool_search"] == "allow"
+    assert policies["mcp_tool_load"] == "allow"
     assert policies["mcp_tool_call"] == "allow"
 
 
@@ -111,17 +116,18 @@ async def test_mcp_tool_triggers_approval_with_display_metadata(monkeypatch):
 
     monkeypatch.setattr(tool_approval, "interrupt", fake_interrupt)
     middleware = create_tool_approval_middleware(
-        [SimpleNamespace(name="mcp_fault_db_db_mysql_info", metadata={"approval": "ask"})]
+        [SimpleNamespace(name="mcp_fault_db_db_mysql_info", metadata={"origin": "mcp", "approval": "ask"})]
     )
     request = SimpleNamespace(
         tool_call={"id": "call-mcp", "name": "mcp_fault_db_db_mysql_info", "args": {"host": "db1"}},
         tool=SimpleNamespace(
+            name="mcp_fault_db_db_mysql_info",
             metadata={
                 "origin": "mcp",
                 "mcp_server_id": "fault-db",
                 "mcp_tool_name": "db_mysql_info",
                 "display_name": "MySQL 基本信息",
-            }
+            },
         ),
     )
 
@@ -135,7 +141,7 @@ async def test_mcp_tool_triggers_approval_with_display_metadata(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_without_metadata_falls_back_to_tool_name(monkeypatch):
+async def test_mcp_tool_without_display_metadata_falls_back_to_tool_name(monkeypatch):
     payloads: list[dict] = []
 
     def fake_interrupt(payload: dict) -> dict:
@@ -143,7 +149,7 @@ async def test_mcp_tool_without_metadata_falls_back_to_tool_name(monkeypatch):
         return _answer([APPROVAL_DENY_LABEL])
 
     monkeypatch.setattr(tool_approval, "interrupt", fake_interrupt)
-    middleware = create_tool_approval_middleware([SimpleNamespace(name="mcp_srv_do", metadata={})])
+    middleware = create_tool_approval_middleware([SimpleNamespace(name="mcp_srv_do", metadata={"origin": "mcp"})])
     request = SimpleNamespace(tool_call={"id": "call-mcp", "name": "mcp_srv_do", "args": {}}, tool=None)
 
     result = await middleware.awrap_tool_call(request, _ok_handler)
@@ -220,6 +226,46 @@ def _ai_message(tool_calls: list[dict]) -> AIMessage:
 
 
 @pytest.mark.asyncio
+async def test_skill_prerequisite_filters_approval_before_interrupt(monkeypatch):
+    def fail_interrupt(_payload):
+        raise AssertionError("缺少技能不应发起审批")
+
+    monkeypatch.setattr(tool_approval, "interrupt", fail_interrupt)
+    middleware = create_tool_approval_middleware(
+        [SimpleNamespace(name="protected_tool", metadata={"required_skills": ["data-analyzing"]})]
+    )
+    state = {
+        "messages": [_ai_message([{"id": "c1", "type": "tool_call", "name": "protected_tool", "args": {}}])],
+        "loaded_skills": [],
+    }
+
+    assert await middleware.aafter_model(state, None) == {"approval_decisions": {}}
+
+    state["loaded_skills"] = ["data-analyzing"]
+    assert [call["tool_name"] for call in middleware._pending_calls(state)] == ["protected_tool"]
+
+
+def test_direct_mcp_entity_call_skips_approval_when_load_gate_active():
+    middleware = create_tool_approval_middleware(
+        [
+            SimpleNamespace(name="mcp_tool_load", metadata={}),
+            SimpleNamespace(name="mcp_tool_call", metadata={}),
+            SimpleNamespace(name="mcp_srv_search", metadata={"origin": "mcp", "approval": "ask"}),
+        ]
+    )
+
+    assert middleware._pending_call({"id": "c1", "name": "mcp_srv_search", "args": {}}, 0, set()) is None
+
+    proxy = middleware._pending_call(
+        {"id": "c2", "name": "mcp_tool_call", "args": {"name": "mcp_srv_search"}},
+        1,
+        set(),
+    )
+    assert proxy is not None
+    assert proxy["tool_name"] == "mcp_srv_search"
+
+
+@pytest.mark.asyncio
 async def test_after_model_batches_parallel_approvals(monkeypatch):
     payloads: list[dict] = []
 
@@ -231,7 +277,7 @@ async def test_after_model_batches_parallel_approvals(monkeypatch):
     middleware = create_tool_approval_middleware(
         [
             SimpleNamespace(name="file_delete", metadata={}),
-            SimpleNamespace(name="mcp_fault_db_db_info", metadata={"approval": "ask"}),
+            SimpleNamespace(name="mcp_fault_db_db_info", metadata={"origin": "mcp", "approval": "ask"}),
         ]
     )
     state = {
@@ -375,16 +421,10 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     executed: list[str] = []
 
     @lc_tool
-    def file_delete(path: str) -> str:
-        """删除文件（测试用）。"""
+    def file_delete(path: str, recursive: bool = False) -> str:
+        """删除文件或目录（测试用）。"""
         executed.append(f"delete:{path}")
         return f"deleted {path}"
-
-    @lc_tool
-    def dir_delete(path: str) -> str:
-        """删除目录（测试用）。"""
-        executed.append(f"rmdir:{path}")
-        return f"removed {path}"
 
     class _ToolCallingFakeModel(FakeMessagesListChatModel):
         def bind_tools(self, _tools, **_kwargs):
@@ -396,7 +436,7 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
                 content="",
                 tool_calls=[
                     {"id": "d1", "type": "tool_call", "name": "file_delete", "args": {"path": "/a"}},
-                    {"id": "d2", "type": "tool_call", "name": "dir_delete", "args": {"path": "/b"}},
+                    {"id": "d2", "type": "tool_call", "name": "file_delete", "args": {"path": "/b", "recursive": True}},
                 ],
             ),
             AIMessage(content="全部删除完成"),
@@ -404,9 +444,9 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     )
     graph = create_agent(
         model=model,
-        tools=[file_delete, dir_delete],
+        tools=[file_delete],
         system_prompt="test",
-        middleware=[create_tool_approval_middleware([file_delete, dir_delete])],
+        middleware=[create_tool_approval_middleware([file_delete])],
         state_schema=ChatDataAgentState,
         checkpointer=MemorySaver(),
     )
@@ -416,7 +456,7 @@ async def test_parallel_tool_calls_single_approval_end_to_end():
     assert result.get("__interrupt__")
     assert executed == []
     await graph.ainvoke(Command(resume=_batch_answer({"d1": APPROVAL_ALLOW_LABEL, "d2": APPROVAL_ALLOW_LABEL})), config)
-    assert sorted(executed) == ["delete:/a", "rmdir:/b"]
+    assert sorted(executed) == ["delete:/a", "delete:/b"]
 
 
 @pytest.mark.asyncio
@@ -453,7 +493,7 @@ async def test_after_model_interrupt_channel_error_denies_all(monkeypatch):
             _ai_message(
                 [
                     {"id": "c1", "type": "tool_call", "name": "file_delete", "args": {}},
-                    {"id": "c2", "type": "tool_call", "name": "dir_delete", "args": {}},
+                    {"id": "c2", "type": "tool_call", "name": "file_delete", "args": {}},
                 ]
             )
         ]
@@ -525,14 +565,14 @@ def test_resolve_batch_answers_malformed_answers_fail_closed():
 
 def test_create_middleware_skips_tools_without_name():
     tool = SimpleNamespace(name="", metadata=None)
-    named = SimpleNamespace(name="mcp_s_t", metadata={"display_name": "展示名"})
+    named = SimpleNamespace(name="mcp_s_t", metadata={"origin": "mcp", "display_name": "展示名"})
     middleware = create_tool_approval_middleware([tool, named])
     assert middleware._tool_labels == {"mcp_s_t": "展示名"}
 
 
 def test_single_approval_payload_includes_item_with_call_id():
     payload = build_approval_payload(
-        "file_delete", {"id": "call-9", "args": {"file_path": "/mnt/user-data/workspace/a.txt", "intent": "删除 a"}}
+        "file_delete", {"id": "call-9", "args": {"path": "/mnt/user-data/workspace/a.txt", "intent": "删除 a"}}
     )
     assert payload["approval_items"] == [
         {
@@ -540,7 +580,7 @@ def test_single_approval_payload_includes_item_with_call_id():
             "tool_name": "file_delete",
             "label": "file_delete",
             "intent": "删除 a",
-            "args_summary": {"file_path": "/mnt/user-data/workspace/a.txt"},
+            "args_summary": {"path": "/mnt/user-data/workspace/a.txt"},
         }
     ]
 
@@ -602,19 +642,47 @@ def test_mcp_tool_call_approval_targets_wrapped_tool_not_proxy():
     assert call["tool_call"]["args"] == {"cmd": "rm -rf /tmp/x"}
 
 
+def test_mcp_tool_call_approval_targets_metadata_entity_without_name_prefix():
+    middleware = create_tool_approval_middleware(
+        tools=[
+            SimpleNamespace(name="search", metadata={"origin": "mcp", "approval": "ask"}),
+        ]
+    )
+    tool_call = {
+        "id": "call-proxy",
+        "name": "mcp_tool_call",
+        "args": {"name": "search", "input": {"query": "orders"}},
+    }
+    call = middleware._pending_call(tool_call, 0, decided=set())
+    assert call is not None
+    assert call["tool_name"] == "search"
+    assert call["tool_call"]["args"] == {"query": "orders"}
+
+
 def test_mcp_tool_call_invalid_target_skips_approval():
-    middleware = create_tool_approval_middleware()
+    middleware = create_tool_approval_middleware([SimpleNamespace(name="mcp_known", metadata={"origin": "mcp"})])
     for args in ({}, {"name": "bash_run"}, {"name": "mcp_tool_call"}):
         call = middleware._pending_call({"id": "call-proxy", "name": "mcp_tool_call", "args": args}, 0, decided=set())
         assert call is None
 
 
+def test_mcp_tool_call_without_assembled_entity_map_fails_closed():
+    middleware = create_tool_approval_middleware()
+    call = middleware._pending_call(
+        {"id": "call-proxy", "name": "mcp_tool_call", "args": {"name": "mcp_unknown"}},
+        0,
+        decided=set(),
+    )
+    assert call is not None
+    assert call["tool_name"] == "mcp_unknown"
+
+
 def test_tool_approval_policy_matrix():
     tools = [
         SimpleNamespace(name="file_delete", metadata={}),
-        SimpleNamespace(name="mcp_allow", metadata={"approval": "allow"}),
-        SimpleNamespace(name="mcp_ask", metadata={"approval": "ask"}),
-        SimpleNamespace(name="mcp_default", metadata={}),
+        SimpleNamespace(name="mcp_allow", metadata={"origin": "mcp", "approval": "allow"}),
+        SimpleNamespace(name="mcp_ask", metadata={"origin": "mcp", "approval": "ask"}),
+        SimpleNamespace(name="mcp_default", metadata={"origin": "mcp"}),
     ]
     middleware = create_tool_approval_middleware(tools)
     assert middleware._needs_approval("mcp_allow") is False
@@ -635,7 +703,7 @@ def test_resolve_batch_answers_unknown_label_fails_closed():
 
 
 def test_unknown_direct_mcp_tool_skips_approval():
-    middleware = create_tool_approval_middleware([SimpleNamespace(name="mcp_known", metadata={})])
+    middleware = create_tool_approval_middleware([SimpleNamespace(name="mcp_known", metadata={"origin": "mcp"})])
     call = middleware._pending_call({"id": "c1", "name": "mcp_boom", "args": {}}, 0, decided=set())
     assert call is None
 

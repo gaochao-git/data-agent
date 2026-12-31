@@ -397,7 +397,7 @@ officecli_run(
     command_args=["batch", "/mnt/user-data/workspace/销售分析.xlsx", "--input", "/mnt/user-data/workspace/_batch.json"]
 )
 # 3) 可选清理
-file_delete(file_path="/mnt/user-data/workspace/_batch.json")
+file_delete(path="/mnt/user-data/workspace/_batch.json")
 ```
 
 JSON 结构（与 pptx/word 一致）：每个元素是 `{"command": <裸动词>, "parent"|"path": <目标>, "type"?: <元素类型>, "props": {...}}`。`props` 的键即 `--prop` 的 `key=value`（如 `formula`、`value`、`numFmt`、`fill`）。推荐块大小 ≤ 50 ops/块（纯值设置可 80+）；大批量用 Python 生成多块。

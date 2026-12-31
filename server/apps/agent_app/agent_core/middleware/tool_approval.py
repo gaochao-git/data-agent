@@ -6,8 +6,8 @@
   在装配层 fail-closed 剔除；
 - 需要审批的工具：系统工具声明（内置 ``TOOL_DEFINITIONS`` + 业务端口 ``tool_specs``，
   经 ``system_tool_approval`` 解析，未声明缺省 ask）
-  + MCP 动态工具（不在注册表、第三方默认严格，按 ``mcp_`` 前缀统一 ask；
-  ``mcp_tool_search`` 只读检索除外）；
+  + MCP 动态工具（不在注册表、第三方默认严格，按 MCP 实体口径统一 ask；
+  ``mcp_tool_load`` 只读加载除外）；
 - 每工具审批档位（``plugin.json`` 的 ``mcp_servers[].tools.<name>.approval``，按工具
   metadata ``approval`` 透传到本中间件）：``allow`` 免审批；缺省 ``ask``。
   不使用 ``deny/force_ask/auto``；不需要的工具在装配层不挂载；
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -36,14 +36,17 @@ from langgraph.types import Command, interrupt
 from utils.logger import get_logger
 
 from ..approval_policy import resolve_approval_policies
+from ..contracts.mcp_tools import (
+    MCP_RESERVED_TOOL_NAMES,
+    MCP_TOOL_CALL_TOOL_NAME,
+    MCP_TOOL_LOAD_TOOL_NAME,
+    is_mcp_entity_tool,
+    mcp_entity_tool_names,
+)
+from ..tools.registry import TOOL_REQUIRED_SKILLS
+from .skill_prerequisite import loaded_skill_names, merged_tool_required_skills
 
 logger = get_logger(__name__)
-
-# MCP 工具命名与检索工具的单一事实源在 agent/mcp（manager / catalog）；此处用常量
-# 保持轻量依赖，不把 mcp SDK 拉进审批中间件模块。
-_MCP_TOOL_PREFIX = "mcp_"
-_MCP_TOOL_SEARCH_TOOL_NAME = "mcp_tool_search"
-_MCP_TOOL_CALL_TOOL_NAME = "mcp_tool_call"
 
 # 审批选项文案：与前端询问卡片渲染一致；答案解析按 label 匹配（严格白名单）
 APPROVAL_ALLOW_LABEL = "允许"
@@ -60,7 +63,11 @@ _ARGS_PREVIEW_MAX_CHARS = 500
 
 
 class ToolApprovalMiddleware(AgentMiddleware):
-    """工具审批：``after_model`` 批量中断 + ``wrap_tool_call`` 按决策放行/拒绝。"""
+    """工具审批：``after_model`` 批量中断 + ``wrap_tool_call`` 按决策放行/拒绝。
+
+    ``after_model`` 阶段会预先排除将被 Skill/MCP 前置门禁直接拒绝的调用，
+    避免先弹审批卡再由 ``wrap_tool_call`` 拒绝。
+    """
 
     def __init__(
         self,
@@ -68,6 +75,9 @@ class ToolApprovalMiddleware(AgentMiddleware):
         run_id: str | None = None,
         *,
         approval_policies: Mapping[str, str] | None = None,
+        mcp_entity_names: Iterable[str] | None = None,
+        required_skills: Mapping[str, Iterable[str]] | None = None,
+        mcp_direct_calls_gated: bool = False,
     ) -> None:
         super().__init__()
         # 工具名 → 用户可见名（MCP 的 display_name；内置工具用原始名）
@@ -76,6 +86,17 @@ class ToolApprovalMiddleware(AgentMiddleware):
         self._run_id = str(run_id or "")
         # 统一审批策略映射：中间件不再区分系统工具/MCP 工具。
         self._approval_policies = dict(approval_policies or {})
+        if self._tool_labels and mcp_entity_names is None:
+            raise ValueError("提供 tool_labels 时必须同时提供 mcp_entity_names")
+        # 装配期冻结的 MCP 实体名；None 表示装配工具集不可用，
+        # 代理调用按未知目标保守走审批，不能静默放行。
+        self._mcp_entity_names = frozenset(mcp_entity_names) if mcp_entity_names is not None else None
+        self._required_skills = {
+            str(tool_name): tuple(str(skill).strip() for skill in skills if str(skill or "").strip())
+            for tool_name, skills in (required_skills or {}).items()
+            if skills
+        }
+        self._mcp_direct_calls_gated = bool(mcp_direct_calls_gated)
 
     def _decision(self, tool_name: str) -> str:
         """查统一策略：allow / ask / deny；未知按 ask fail-closed。"""
@@ -132,18 +153,25 @@ class ToolApprovalMiddleware(AgentMiddleware):
         if latest_ai is None:
             return []
         decided = _string_set(state, "approval_decisions")
+        loaded_skills = loaded_skill_names(state)
         calls: list[dict[str, Any]] = []
         for index, tool_call in enumerate(latest_ai.tool_calls or []):
             call = self._pending_call(tool_call, index, decided)
-            if call is not None:
-                calls.append(call)
+            if call is None:
+                continue
+            required = self._required_skills.get(str(call["tool_name"]))
+            if required and any(skill not in loaded_skills for skill in required):
+                continue
+            calls.append(call)
         return calls
 
     def _pending_call(self, tool_call: Any, index: int, decided: set[str]) -> dict[str, Any] | None:
         tool_name = str(tool_call.get("name") or "")
-        if tool_name == _MCP_TOOL_CALL_TOOL_NAME and not _has_proxy_target(tool_call):
+        if self._mcp_direct_calls_gated and self._mcp_entity_names and tool_name in self._mcp_entity_names:
             return None
-        target_name, effective_call = _approval_target(tool_name, tool_call)
+        if tool_name == MCP_TOOL_CALL_TOOL_NAME and not _has_proxy_target(tool_call, self._mcp_entity_names):
+            return None
+        target_name, effective_call = _approval_target(tool_name, tool_call, self._mcp_entity_names)
         if not self._needs_approval(target_name):
             return None
         call_id = str(tool_call.get("id") or f"{tool_name}:{index}")
@@ -164,9 +192,9 @@ class ToolApprovalMiddleware(AgentMiddleware):
     ) -> ToolMessage | Command[Any]:
         tool_call = request.tool_call if isinstance(request.tool_call, dict) else {}
         tool_name = str(tool_call.get("name") or "")
-        if tool_name == _MCP_TOOL_CALL_TOOL_NAME and not _has_proxy_target(tool_call):
+        if tool_name == MCP_TOOL_CALL_TOOL_NAME and not _has_proxy_target(tool_call, self._mcp_entity_names):
             return await handler(request)
-        target_name, effective_call = _approval_target(tool_name, tool_call)
+        target_name, effective_call = _approval_target(tool_name, tool_call, self._mcp_entity_names)
         if self._decision(target_name) == "deny":
             return _deny_message(request, "工具策略禁止调用")
         if not self._needs_approval(target_name):
@@ -209,8 +237,10 @@ def _tool_args_preview(tool_call: Any) -> str:
 
 def _mcp_display_info(tool: Any) -> dict[str, str]:
     """从 StructuredTool.metadata 取 MCP 来源信息；非 MCP 或未带 metadata 返回空。"""
+    if not is_mcp_entity_tool(tool):
+        return {}
     metadata = getattr(tool, "metadata", None)
-    if not isinstance(metadata, dict) or metadata.get("origin") != "mcp":
+    if not isinstance(metadata, Mapping):
         return {}
     info = {
         "mcp_server_id": str(metadata.get("mcp_server_id") or ""),
@@ -222,29 +252,35 @@ def _mcp_display_info(tool: Any) -> dict[str, str]:
     return {key: value for key, value in info.items() if value}
 
 
-def _has_proxy_target(tool_call: Any) -> bool:
+def _is_proxy_entity_target(target: str, mcp_entity_names: frozenset[str] | None) -> bool:
+    if not target or target in MCP_RESERVED_TOOL_NAMES:
+        return False
+    if mcp_entity_names is None:
+        return True
+    return target in mcp_entity_names
+
+
+def _has_proxy_target(tool_call: Any, mcp_entity_names: frozenset[str] | None) -> bool:
     if not isinstance(tool_call, dict):
         return False
     args = tool_call.get("args")
     target = str((args or {}).get("name") or "").strip() if isinstance(args, dict) else ""
-    return target.startswith(_MCP_TOOL_PREFIX) and target not in {
-        _MCP_TOOL_SEARCH_TOOL_NAME,
-        _MCP_TOOL_CALL_TOOL_NAME,
-    }
+    return _is_proxy_entity_target(target, mcp_entity_names)
 
 
-def _approval_target(tool_name: str, tool_call: Any) -> tuple[str, Any]:
+def _approval_target(
+    tool_name: str,
+    tool_call: Any,
+    mcp_entity_names: frozenset[str] | None,
+) -> tuple[str, Any]:
     """代理调用把审批对象落到目标 MCP 工具，避免 grant 坍缩到 mcp_tool_call。"""
-    if tool_name != _MCP_TOOL_CALL_TOOL_NAME or not isinstance(tool_call, dict):
+    if tool_name != MCP_TOOL_CALL_TOOL_NAME or not isinstance(tool_call, dict):
         return tool_name, tool_call
     args = tool_call.get("args")
     if not isinstance(args, dict):
         return tool_name, tool_call
     target = str(args.get("name") or "").strip()
-    if not target.startswith(_MCP_TOOL_PREFIX) or target in {
-        _MCP_TOOL_SEARCH_TOOL_NAME,
-        _MCP_TOOL_CALL_TOOL_NAME,
-    }:
+    if not _is_proxy_entity_target(target, mcp_entity_names):
         return tool_name, tool_call
     effective = dict(tool_call)
     target_input = dict(args["input"]) if isinstance(args.get("input"), dict) else {}
@@ -499,4 +535,14 @@ def create_tool_approval_middleware(
         display = str(metadata.get("display_name") or "").strip() if isinstance(metadata, dict) else ""
         labels[name] = display or name
     policies = dict(approval_policies) if approval_policies is not None else resolve_approval_policies(tools or [])
-    return ToolApprovalMiddleware(labels, run_id=run_id, approval_policies=policies)
+    mcp_entity_names = mcp_entity_tool_names(tools) if tools is not None else None
+    required_skills = merged_tool_required_skills(tools or [], TOOL_REQUIRED_SKILLS)
+    mcp_direct_calls_gated = MCP_TOOL_LOAD_TOOL_NAME in labels and MCP_TOOL_CALL_TOOL_NAME in labels
+    return ToolApprovalMiddleware(
+        labels,
+        run_id=run_id,
+        approval_policies=policies,
+        mcp_entity_names=mcp_entity_names,
+        required_skills=required_skills,
+        mcp_direct_calls_gated=mcp_direct_calls_gated,
+    )

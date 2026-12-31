@@ -28,7 +28,9 @@ from utils.project_asset import (
     ProjectAssetBundle,
     ProjectAssetError,
     ProjectSourceSpec,
+    dump_binding_values,
     list_project_source_candidates,
+    parse_binding_values,
     project_source_specs,
     render_project_assets,
 )
@@ -40,7 +42,10 @@ from utils.redis_lock import (
     redis_lease_enabled,
 )
 from utils.storage_paths import PROJECTS_DIR, project_dir
-from utils.workspace_system_paths import validate_project_directory_name
+from utils.workspace_system_paths import (
+    sanitize_project_directory_name,
+    validate_project_directory_name,
+)
 
 from ..daos.project_dao import ProjectDao
 
@@ -588,6 +593,18 @@ def _normalize_plugin_names(plugin_names: list[str] | None) -> list[str]:
     return normalized
 
 
+def _normalize_binding_value(raw: Any) -> str:
+    """绑定值归一：接受字符串或字符串数组，统一编码成 JSON 数组字符串。
+
+    存储口径统一为数组（单值也是数组），编码与读取共用 ``utils.project_asset``，
+    两侧 app 不各写一份。
+    """
+    if isinstance(raw, (list, tuple, set)):
+        return dump_binding_values(raw)
+    text = str(raw or "").strip()
+    return dump_binding_values([text]) if text else ""
+
+
 def _normalize_bindings(raw: Any) -> dict[str, str]:
     """项目来源绑定：最多一个键，且键必须由业务端口声明过。
 
@@ -597,9 +614,8 @@ def _normalize_bindings(raw: Any) -> dict[str, str]:
         return {}
     if not isinstance(raw, dict):
         raise ProjectValidationError("bindings 必须是键值对象")
-    bindings = {
-        str(key).strip(): str(value).strip() for key, value in raw.items() if str(key).strip() and str(value).strip()
-    }
+    bindings = {str(key).strip(): _normalize_binding_value(value) for key, value in raw.items() if str(key).strip()}
+    bindings = {key: value for key, value in bindings.items() if value}
     if not bindings:
         return {}
     if len(bindings) > 1:
@@ -917,9 +933,15 @@ async def _render_project_assets(
 
 
 def _project_directory_from_bundle(bundle: ProjectAssetBundle) -> str:
-    """来源型项目的物理目录由端口给定，内核只做目录名合法性校验。"""
+    """来源型项目的物理目录由端口给定，内核做目录名规范化与合法性校验。
+
+    端口返回空目录名表示来源名不能作为目录名（例如来源非独占、可被多个项目共用），
+    此时回落成项目名，与目录型项目的定名规则一致。
+    """
+    if not str(bundle.directory_name or "").strip():
+        return ""
     try:
-        return validate_project_directory_name(bundle.directory_name)
+        return sanitize_project_directory_name(bundle.directory_name)
     except ValueError as exc:
         raise ProjectValidationError(f"来源名不能作为项目目录: {exc}") from exc
 
@@ -933,14 +955,18 @@ async def _ensure_source_available(
     """独占来源的值在未删除项目内唯一；非独占来源或空值直接跳过。
 
     绑定存的是 JSON 文本，无法走列等值查询，这里取未删除项目的绑定行解析比对。
+    一个绑定值可以是多个来源值（如多个数据源组），独占约束按集合不相交判断：
+    任意一个来源值已经属于别的项目就拒绝，保证一个来源值仍只归属一个项目。
     """
-    if not spec.exclusive or not value:
+    requested = set(parse_binding_values(value))
+    if not spec.exclusive or not requested:
         return
     label = spec.label or spec.binding_key
     for project_id, project_name, bindings_json in await project_dao.list_active_binding_rows():
         if exclude_project_id and project_id == exclude_project_id:
             continue
-        if _parse_bindings(bindings_json).get(spec.binding_key) == value:
+        existing = set(parse_binding_values(_parse_bindings(bindings_json).get(spec.binding_key) or ""))
+        if existing & requested:
             raise ProjectValidationError(
                 f"该{label}已创建项目: {project_name}（{project_id}），一个{label}只允许一个项目"
             )
@@ -1001,8 +1027,8 @@ async def _resolve_project_source(
 async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[str, Any]:
     """创建项目；负责人仅作元信息，不自动授予成员权限。
 
-    项目来源二选一：绑定来源时创建即物化该来源的资产文件，物理目录由端口给定
-    （独占来源同一个值只允许一个项目）；否则按上传目录建立目录型项目，上传的
+    项目来源二选一：绑定来源时创建即物化该来源的资产文件，物理目录默认取项目名
+    （来源名可被多个项目共用，不再作为目录名）；否则按上传目录建立目录型项目，上传的
     一级目录直接作为项目物理目录和挂载名。
     """
     data = _normalize_project_payload(payload)
@@ -1022,6 +1048,10 @@ async def create_project(payload: Any, *, user_id: str, user_name: str) -> dict[
         user_name=user_name,
     )
     project_directory = project_directory or project_name
+    try:
+        project_directory = validate_project_directory_name(project_directory)
+    except ValueError as exc:
+        raise ProjectValidationError(f"项目目录名非法: {exc}") from exc
     async with _project_directory_lock(project_directory):
         await _ensure_project_name_available(project_name)
         if bindings:
@@ -1250,18 +1280,74 @@ async def refresh_project_assets(
     return _asset_diff_payload(current, files, diff)
 
 
-def _ensure_bindings_unchanged(project: ChatDataProject, requested: Mapping[str, str]) -> None:
-    """项目来源绑定创建后不可变更：目录型不能补绑，来源型也不能换值。
+async def _sync_assets_after_binding_change(
+    project_id: str,
+    *,
+    user_id: str,
+    user_name: str,
+) -> dict[str, Any]:
+    """绑定变更后就地同步来源资产，结果随更新响应一起返回。
 
-    绑定决定物理目录名、资产归属与运行期能力，换绑会同时破坏这三处一致性，
-    因此这是内核保证的存储契约，不由端口声明。更新请求省略绑定表示不改动；
-    显式传了不同值就拒绝，不静默忽略。
+    授权在更新入口已完成，这里不再重复校验；来源资产是平台生成物（作用域仅来源声明的
+    资产目录），直接覆盖与清理，不再二次确认。同步失败不回滚已保存的绑定，错误以可读
+    文案返回给调用方提示。
+    """
+    try:
+        payload = await refresh_project_assets(
+            project_id,
+            confirm_delete=True,
+            overwrite_conflicts=True,
+            user_id=user_id,
+            user_name=user_name,
+            allow_non_member=True,
+        )
+    except Exception as err:
+        logger.error("绑定变更后同步来源资产失败: project_id=%s error=%s", project_id, err, exc_info=True)
+        message = str(err) if isinstance(err, ProjectError) else "来源资产同步失败，请稍后在项目详情手动刷新"
+        return {"added": 0, "changed": 0, "deleted": 0, "error": message}
+    counts = payload["counts"]
+    return {"added": counts["added"], "changed": counts["changed"], "deleted": counts["deleted"]}
+
+
+def _bindings_equal(left: Mapping[str, str], right: Mapping[str, str]) -> bool:
+    """绑定相等按来源值集合比较：多选顺序变化不算改绑，不触发多余的资产同步。"""
+    if set(left) != set(right):
+        return False
+    return all(set(parse_binding_values(left[key])) == set(parse_binding_values(right[key])) for key in left)
+
+
+def _ensure_binding_key_unchanged(project: ChatDataProject, requested: Mapping[str, str]) -> None:
+    """来源键创建后不可变更：目录型不能补绑，来源型也不能换键。
+
+    绑定决定物理目录名、资产归属与运行期能力，换键会同时破坏这三处一致性；
+    同一个键内的来源值允许增删（例如给项目增减数据源组），保存时随更新接口同步资产。
+    更新请求省略绑定表示不改动。
     """
     if not requested:
         return
     current = _parse_bindings(project.bindings_json)
-    if {**current, **requested} != current:
-        raise ProjectValidationError(f"项目来源 {next(iter(requested))} 创建后不可修改，请新建项目")
+    requested_key = next(iter(requested))
+    if not current:
+        raise ProjectValidationError("目录型项目不能补绑来源，请新建项目")
+    current_key = next(iter(current))
+    if requested_key != current_key:
+        raise ProjectValidationError(f"项目来源 {requested_key} 创建后不可修改，请新建项目")
+
+
+async def _ensure_bindings_available(
+    requested: Mapping[str, str],
+    *,
+    exclude_project_id: str = "",
+) -> None:
+    """更新绑定前校验来源值独占：新增的来源值不能已属于别的项目。
+
+    来源键在 ``_normalize_bindings`` 已校验由端口声明，这里只查值。
+    """
+    if not requested:
+        return
+    specs = _source_specs_by_key()
+    for binding_key, binding_value in requested.items():
+        await _ensure_source_available(specs[binding_key], binding_value, exclude_project_id=exclude_project_id)
 
 
 def _normalize_project_update(
@@ -1288,6 +1374,8 @@ async def _persist_project_update(
     user_id: str,
     user_name: str,
 ) -> ChatDataProject | None:
+    """落项目元信息；只有显式提交绑定（同一来源键内增删值）时才改写绑定列。"""
+    bindings = data["bindings"]
     return await project_dao.update_project(
         project_id=project_id,
         project_name=data["project_name"],
@@ -1296,6 +1384,7 @@ async def _persist_project_update(
         operator_id=user_id,
         operator_name=user_name,
         now=datetime.now(),
+        bindings_json=_dump_bindings(bindings) if bindings else None,
     )
 
 
@@ -1459,7 +1548,13 @@ async def update_project(
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
     permission = await project_dao.get_permission(project_id, user_name)
     data, full_replace, file_changes, delete_paths = _normalize_project_update(payload)
-    _ensure_bindings_unchanged(project, data["bindings"])
+    # 省略或空 bindings 均表示不改动；只有显式提交了非空且不同的绑定才同步资产，
+    # 避免只改名称/描述/插件时误触发来源资产覆盖。
+    bindings_changed = bool(data["bindings"]) and not _bindings_equal(
+        _parse_bindings(project.bindings_json), data["bindings"]
+    )
+    _ensure_binding_key_unchanged(project, data["bindings"])
+    await _ensure_bindings_available(data["bindings"], exclude_project_id=project_id)
     await _ensure_project_name_available(data["project_name"], exclude_project_id=project_id)
     has_file_mutation = full_replace is not None or bool(file_changes) or bool(delete_paths)
     if has_file_mutation and not allow_non_member:
@@ -1483,7 +1578,15 @@ async def update_project(
         _raise_project_unique_error(err, project_name=data["project_name"])
     if updated is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    return await _project_to_dict(updated, permission=permission)
+    result = await _project_to_dict(updated, permission=permission)
+    if bindings_changed:
+        # 绑定变更与资产物化在同一次更新里完成，前端只提示一次，不再二次调用刷新接口
+        result["asset_sync"] = await _sync_assets_after_binding_change(
+            project_id,
+            user_id=user_id,
+            user_name=user_name,
+        )
+    return result
 
 
 async def delete_project(

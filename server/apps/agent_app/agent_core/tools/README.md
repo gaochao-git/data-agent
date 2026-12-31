@@ -7,15 +7,15 @@
 
 | 工具 | 模块 | 说明 |
 |---|---|---|
-| `file_read`/`file_write`/`file_edit`/`file_move`/`file_copy`/`file_delete`/`dir_create`/`dir_list`/`file_glob`/`file_grep` | `filesystem.py` | 会话工作区文件操作（统一由 `create_filesystem_tools` 构建） |
-| `read_image` | `read_image.py` | 图片读入视觉上下文（下一轮注入） |
+| `file_read`/`file_write`/`file_edit`/`file_transfer`/`file_delete`/`file_glob`/`file_grep`/`file_diff`/`file_mkdir`/`file_list` | `filesystem.py` | 会话工作区文件操作（统一由 `create_filesystem_tools` 构建） |
+| `file_image_read` | `file_image_read.py` | 图片读入视觉上下文（下一轮注入） |
 | `data2image` | `data2image.py` | 系统查询结果转 PNG；只读 result_path，不接受模型生成数据；X 轴仅时间、单图最多 5 条，不满足报错并要求调整 SQL |
-| `parse_document` | `parse_document.py` | 上传文件解析为 Markdown 写入工作区 |
-| `bash_run` | `bash_run.py` | 受限命令执行；**由 `ToolDefinition.enabled` 控制注册（默认关）** |
+| `file_parse` | `file_parse.py` | 上传文件解析为 Markdown 写入工作区 |
+| `bash_run_in_sandbox` | `bash_run.py` | 受限命令执行（一次性沙箱）；**仅 sandbox 后端 + `CHAT_DATA_BASH_ENABLE=true`（默认 false 禁用）时装配进模型工具面，否则隐藏；执行入口同样硬拒绝 local/未知后端** |
 | `officecli_run` | `officecli_run.py` | OfficeCLI 文档解析/编辑（argv 直 execve，非通用执行器） |
 | `present_artifacts` | `present_artifacts.py` | 展示 outputs 最终产物 |
 | `semantic_query_tool` | 业务端口（`chat_data_app/services/project_capabilities/`） | 项目已绑定数据源组时装配：`list_execution_targets` / `validate_dsl` / `execute_query` / `validate_dashboard`；未绑定或未装配实现时不出现 |
-| 本体查询 MCP | `mcp_ontology_*` | 由主进程内置 MCP（`/mcp/ontology`）提供：`mcp_ontology_list_datasources`、`mcp_ontology_list_targets`、`mcp_ontology_query_dsl`、`mcp_ontology_query_sql`、`mcp_ontology_object_detail`、`mcp_ontology_help`。工具要求插件技能 `ontology-query` |
+| 本体查询 MCP | `mcp_ontology_*` | 由主进程内置 MCP（`/ontology/{ontology_name}/mcp`）提供：`mcp_ontology_datasource`（不传参只列数据源组、不加载成员；传 `datasource_id` 才返回该组成员与业务规则）、`mcp_ontology_catalog`（`operation` 选 `list_object_types` / `describe_object_type` / `list_relations`）、`mcp_ontology_query_dsl`、`mcp_ontology_query_sql`、`mcp_ontology_object_detail`、`mcp_ontology_help`。工具要求插件技能 `ontology-query` |
 | `ask_user_question` | `ask_user_question.py` | 向用户追问 |
 | `calculator`/`current_time` | 同名模块 | 基础工具 |
 
@@ -36,7 +36,8 @@
 
 - `ToolBuildGroup`（`TOOL_BUILD_GROUPS`）只描述构建组：哪些工具共享一次构建、如何构建；
 - `ToolDefinition`（`TOOL_DEFINITIONS`）逐工具声明审批、风险、展示名、技能前置、
-  交互需求和启停，构建组不再携带 `approval` / `risk` / `risk_overrides`；
+  交互需求、静态启停 `enabled` 和按装配上下文动态判断的 `availability`，构建组不再携带
+  `approval` / `risk` / `risk_overrides`；两者任一不满足时工具不进入模型工具面；
 - 项目专属工具（`provides_from_port=True` 的槽位）不在内核写死工具名：业务端口经
   `ProjectToolPort.tool_specs()` 声明 `name` / `approval` / `risk` / `display_name` /
   `enabled` / `requires_user_interaction`，注册表的 `tool_declaration` /

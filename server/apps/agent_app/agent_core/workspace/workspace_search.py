@@ -1,36 +1,13 @@
-"""Sandbox text search via rg and Files API glob."""
+"""rg text search and JSON output parsing (local backend)."""
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import shlex
 from collections import deque
 from typing import Any
 
-from utils.logger import get_logger
-
-from .workspace_sandbox_api import (
-    SandboxExecutionSessionRef,
-    _resolve_sandbox_real_path,
-    require_sandbox_session,
-    run_command_in_sandbox,
-)
-from .workspace_sandbox_paths import sandbox_path_to_visible
-from .workspace_sync import _recover_pending_persistence
 from .workspace_text_budget import MAX_FILE_READ_LINE_CHARS
-
-logger = get_logger(__name__)
-
-_TEXT_GREP_MAX_FILE_BYTES = 2 * 1024 * 1024
-
-
-def _matches_sandbox_glob(relative_path: str, pattern: str) -> bool:
-    """Match root files for **/ patterns like pathlib's recursive glob does."""
-    normalized = str(pattern or "**/*")
-    return fnmatch.fnmatchcase(relative_path, normalized) or (
-        normalized.startswith("**/") and fnmatch.fnmatchcase(relative_path, normalized[3:])
-    )
 
 
 def build_rg_args(
@@ -50,8 +27,9 @@ def build_rg_args(
     交给 ripgrep 正则引擎（Rust regex 线性时间，无经典 ReDoS 风险）。
     --json: structured JSON Lines output for robust parsing.
     --hidden: include hidden dirs such as ``.system`` in the search.
+    --no-ignore: 不读取 .gitignore/.ignore/.rgignore，与 file_glob 同口径全量搜索。
     """
-    parts = ["rg", "--json", "--hidden"]
+    parts = ["rg", "--json", "--hidden", "--no-ignore"]
     if not use_regex:
         parts.append("-F")
     if ignore_case:
@@ -265,11 +243,13 @@ def parse_rg_output(
     has_more = False
     accumulator = _RgContextAccumulator(context_lines)
     for line in stdout.splitlines():
-        if len(matches) >= max_results:
-            has_more = True
-            break
         parsed = _parse_rg_entry(line, normalized_target, prefix, prefix_len)
         if parsed is not None:
+            # 先确认这一行确实是命中再判断上限：rg 的 end/summary 事件和
+            # 已收下命中的 after 上下文行不是新命中，不能把它们当成超限。
+            if len(matches) >= max_results:
+                has_more = True
+                break
             before = accumulator.take_before()
             cost = _rg_match_cost(parsed[2], before, has_prior_matches=bool(matches))
             if body_chars + cost > max_chars:
@@ -331,97 +311,3 @@ def parse_rg_files_or_counts(
         else:
             result.append({"file": file_rel})
     return result, has_more
-
-
-async def sandbox_grep_text(
-    *,
-    session_ref: SandboxExecutionSessionRef,
-    path: str,
-    patterns: list[str],
-    glob: str,
-    max_results: int,
-    max_chars: int,
-    use_regex: bool = False,
-    ignore_case: bool = False,
-    context_lines: int = 0,
-    output_mode: str = "content",
-) -> dict[str, Any]:
-    """Search text in sandbox files via rg (literal by default, optional regex/context/modes)."""
-    session = require_sandbox_session(session_ref)
-    async with session.operation_lock:
-        await _recover_pending_persistence(session)
-        target = await _resolve_sandbox_real_path(session=session, file_path=path)
-
-        command = build_rg_command_str(
-            target,
-            patterns,
-            glob=glob,
-            use_regex=use_regex,
-            ignore_case=ignore_case,
-            context_lines=context_lines,
-            output_mode=output_mode,
-        )
-        exit_code, stdout, stderr = await run_command_in_sandbox(
-            session=session,
-            command=f"bash -lc {shlex.quote(command)}",
-            timeout_seconds=30,
-        )
-        if exit_code == 127 or "command not found" in (stderr or "").lower():
-            raise RuntimeError(
-                "file_grep 需要 ripgrep (rg)，沙箱环境未安装。请在沙箱镜像中安装 ripgrep: apt-get install ripgrep"
-            )
-        if exit_code > 1:
-            raise RuntimeError(f"rg 执行失败 (exit={exit_code}): {stderr}")
-
-        stripped_target = target.rstrip("/")
-        if output_mode in ("files_with_matches", "count"):
-            entries, has_more = parse_rg_files_or_counts(
-                stdout,
-                target,
-                max_results=max_results,
-                mode=output_mode,
-            )
-            entries = [
-                {
-                    "path": sandbox_path_to_visible(f"{stripped_target}/{e['file']}" if e["file"] else stripped_target),
-                    **({"match_count": e["match_count"]} if "match_count" in e else {}),
-                }
-                for e in entries
-            ]
-            payload = {"entries": entries, "has_more": has_more, "skipped_binary": 0, "skipped_large": 0}
-            logger.info(
-                "OpenSandbox file_grep(%s) 完成: sandbox_id=%s path=%s entries=%s has_more=%s",
-                output_mode,
-                session.sandbox_id,
-                target,
-                len(entries),
-                payload["has_more"],
-            )
-            return payload
-
-        raw_matches, has_more = parse_rg_output(
-            stdout,
-            target,
-            max_results=max_results,
-            max_chars=max_chars,
-            context_lines=context_lines,
-        )
-        matches = [
-            {
-                "path": sandbox_path_to_visible(f"{stripped_target}/{m['file']}" if m["file"] else stripped_target),
-                "line_number": m["line_number"],
-                "line": m["content"],
-                **({"before": m["before"]} if m.get("before") else {}),
-                **({"after": m["after"]} if m.get("after") else {}),
-            }
-            for m in raw_matches
-        ]
-        payload = {"matches": matches, "has_more": has_more, "skipped_binary": 0, "skipped_large": 0}
-        logger.info(
-            "OpenSandbox file_grep 完成: sandbox_id=%s path=%s matches=%s has_more=%s",
-            session.sandbox_id,
-            target,
-            len(matches),
-            payload["has_more"],
-        )
-        return payload

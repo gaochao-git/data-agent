@@ -69,6 +69,15 @@ class _Dao:
     async def get_source_binding_async(self, _object_type_id: int):
         return None
 
+    async def list_datasource_group_ids_by_ontology_async(
+        self,
+        _ontology_id: int,
+        *,
+        active_only: bool = True,
+        exclude_object_type_id: int = 0,
+    ):
+        return []
+
     async def list_source_binding_conflicts_async(
         self,
         datasource_group_id: str,
@@ -266,6 +275,35 @@ def test_certified_binding_requires_identifier_columns(monkeypatch):
                 },
             )
         )
+
+
+def test_require_certifiable_rejects_legacy_cross_group_ontology(monkeypatch):
+    """发布态校验同样拦截历史跨数据源组，不允许带进 certified 物化范围。"""
+
+    class _CrossGroupDao(_Dao):
+        async def get_source_binding_async(self, _object_type_id: int):
+            return {
+                "datasource_group_id": "group-2",
+                "physical_table": "orders",
+                "source_kind": "table",
+                "column_mappings": {"order_id": "order_id", "amount": "amount"},
+            }
+
+        async def list_datasource_group_ids_by_ontology_async(
+            self,
+            _ontology_id: int,
+            *,
+            active_only: bool = True,
+            exclude_object_type_id: int = 0,
+        ):
+            assert active_only is False
+            assert exclude_object_type_id == 7
+            return ["group-1", "group-2"]
+
+    _install_table(monkeypatch, _table())
+
+    with pytest.raises(OntologyInvalidError, match="本体现有多个历史数据源组"):
+        asyncio.run(OntologyService(dao=_CrossGroupDao())._require_certifiable("Order"))
 
 
 def test_list_object_types_attaches_source_binding_in_one_batch():

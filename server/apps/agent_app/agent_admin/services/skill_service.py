@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from apps.agent_app.agent_admin.daos.skill_dao import SkillDao
 from apps.agent_app.agent_core.contracts.project_capability import project_skill_sources_async
-from apps.agent_app.agent_core.contracts.skill_source import get_skill_source
+from apps.agent_app.agent_core.contracts.skill_source import SkillSourcePort, get_skill_source
 from apps.agent_app.agent_core.contracts.workspace_preview import get_workspace_preview_source
 from apps.agent_app.agent_core.skills import (
     SkillMetadata,
@@ -201,6 +201,56 @@ async def _append_runtime_user_skill_source(
     )
     if version_dir.is_dir() and not version_dir.is_symlink():
         out.append((str(row.get("skill_name") or ""), version_dir))
+
+
+async def _load_system_runtime_skill_sources() -> list[tuple[str, Path]]:
+    system_root = system_skills_root()
+    system_metadata = await asyncio.to_thread(load_metadata)
+    sources: list[tuple[str, Path]] = []
+    for name in system_metadata:
+        skill_dir = system_root / name
+        if skill_dir.is_dir() and not skill_dir.is_symlink():
+            sources.append((name, skill_dir))
+    return sources
+
+
+def _runtime_plugin_skill_sources(
+    source: SkillSourcePort | None,
+    username: str,
+    plugin_names: tuple[str, ...] | None,
+) -> list[tuple[str, Path]]:
+    if source is None:
+        return []
+    if plugin_names is None:
+        return source.enabled_plugin_skill_sources(username)
+    return source.enabled_plugin_skill_sources(username, plugin_names)
+
+
+def _append_unique_runtime_skill_sources(
+    out: list[tuple[str, Path]],
+    existing_names: set[str],
+    sources: list[tuple[str, Path]],
+    *,
+    duplicate_warning: str,
+) -> None:
+    for name, skill_dir in sources:
+        if name in existing_names:
+            logger.warning(duplicate_warning, name)
+            continue
+        existing_names.add(name)
+        out.append((name, skill_dir))
+
+
+async def _append_db_runtime_skill_sources(
+    out: list[tuple[str, Path]],
+    rows: list[dict[str, Any]],
+    dao: SkillDao,
+) -> None:
+    for row in rows:
+        try:
+            await _append_runtime_user_skill_source(out, row, dao)
+        except Exception as err:
+            logger.warning("跳过无法纳入快照的用户技能 %s: %s", row.get("skill_name"), err)
 
 
 def _safe_copy_skill_dir(source_dir: Path, version_dir: Path) -> None:
@@ -829,48 +879,30 @@ class SkillService:
         source = get_skill_source()
         if source is not None:
             await source.refresh_plugin_state()
-        out: list[tuple[str, Path]] = []
-        system_root = system_skills_root()
-        system_metadata = await asyncio.to_thread(load_metadata)
-        for name in system_metadata:
-            skill_dir = system_root / name
-            if skill_dir.is_dir() and not skill_dir.is_symlink():
-                out.append((name, skill_dir))
-        # 插件技能：与系统/用户技能同名时跳过（快照是扁平 /mnt/skills/<name>，不允许重名）。
+        out = await _load_system_runtime_skill_sources()
         existing_names = {name for name, _dir in out}
         # 项目专属技能：由业务端口按项目绑定决定，未绑定业务资源的项目返回空。
         # 放在插件技能之前：项目级配置优先于插件级配置，同名时以项目版本为准。
-        for name, skill_dir in await project_skill_sources_async(
-            user_id=user_id,
-            project_id=project_id,
-            bindings=project_bindings,
-        ):
-            if name in existing_names:
-                logger.warning("项目专属技能与系统技能同名，跳过快照纳入: %s", name)
-                continue
-            existing_names.add(name)
-            out.append((name, skill_dir))
-        if source is None:
-            plugin_sources = []
-        elif plugin_names is None:
-            plugin_sources = source.enabled_plugin_skill_sources(username)
-        else:
-            plugin_sources = source.enabled_plugin_skill_sources(username, plugin_names)
-        for name, skill_dir in plugin_sources:
-            if name in existing_names:
-                logger.warning("插件技能与现有技能同名，跳过快照纳入: %s", name)
-                continue
-            existing_names.add(name)
-            out.append((name, skill_dir))
+        _append_unique_runtime_skill_sources(
+            out,
+            existing_names,
+            await project_skill_sources_async(
+                user_id=user_id,
+                project_id=project_id,
+                bindings=project_bindings,
+            ),
+            duplicate_warning="项目专属技能与系统技能同名，跳过快照纳入: %s",
+        )
+        # 插件技能：与系统/用户技能同名时跳过（快照是扁平 /mnt/skills/<name>，不允许重名）。
+        _append_unique_runtime_skill_sources(
+            out,
+            existing_names,
+            _runtime_plugin_skill_sources(source, username, plugin_names),
+            duplicate_warning="插件技能与现有技能同名，跳过快照纳入: %s",
+        )
         db_rows = await self._safe_db_skills_async(user_id=user_id) or []
-        for row in db_rows:
-            # 单个用户技能路径异常（如历史绝对路径、跨 CHAT_DATA_HOME 残留）不应中断
-            # 整个快照构建，跳过该技能即可，系统技能与其他正常技能仍纳入快照。
-            try:
-                await _append_runtime_user_skill_source(out, row, self.dao)
-            except Exception as err:
-                logger.warning("跳过无法纳入快照的用户技能 %s: %s", row.get("skill_name"), err)
-                continue
+        # 单个用户技能路径异常不应中断整个快照构建，跳过该技能即可。
+        await _append_db_runtime_skill_sources(out, db_rows, self.dao)
         return out
 
     async def _get_system_skill_metadata_async(self, name: str) -> dict[str, Any] | None:

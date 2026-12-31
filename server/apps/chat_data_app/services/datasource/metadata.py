@@ -48,6 +48,16 @@ META_SCHEMA_MAX_CONCURRENCY = read_positive_int_env("CHAT_DATA_META_SCHEMA_MAX_C
 HTTP_AUTH_TOKEN = get_http_auth_token()
 
 
+def _close_hive_connection(conn: Any) -> None:
+    """关闭 Hive 连接；清理异常不得覆盖元数据读取结果或原始错误。"""
+    if conn is None:
+        return
+    try:
+        conn.close()
+    except Exception as exc:
+        logger.warning("[Hive] 关闭连接失败，已忽略: %s: %s", exc.__class__.__name__, exc)
+
+
 @dataclass
 class _HiveParseState:
     columns: list[dict[str, Any]] = field(default_factory=list)
@@ -317,7 +327,7 @@ class HiveSyncService:
             return [row[0] for row in cursor.fetchall()]
         finally:
             if should_close:
-                conn.close()
+                _close_hive_connection(conn)
 
     @staticmethod
     def _hive_section_marker(col_name: str) -> str | None:
@@ -424,7 +434,7 @@ class HiveSyncService:
             raise RuntimeError(f"获取表 {table_name} 元数据失败") from exc
         finally:
             if should_close:
-                conn.close()
+                _close_hive_connection(conn)
 
     def _get_full_schema(
         self,
@@ -452,7 +462,7 @@ class HiveSyncService:
                     "indexes": [],
                 }
             finally:
-                conn.close()
+                _close_hive_connection(conn)
 
         tables: list[dict[str, Any]] = []
         failed_tables: list[str] = []

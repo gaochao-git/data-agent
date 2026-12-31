@@ -1,15 +1,16 @@
-"""MCP 工具两级加载单测：BM25 检索目录、``mcp_tool_search`` 工具与发现中间件。
+"""MCP 工具两级加载单测：按名加载目录、``mcp_tool_load`` 工具与加载中间件。
 
-- ``catalog``：指纹同步失效、BM25 检索相关性、server 清单描述；
-- ``service/tool``：检索结果 JSON 契约（发现中间件按此解析）与无命中提示；
-- ``middleware``：检索模式下按"始终挂载 + 已发现"过滤模型请求工具，
-  检索结果并入 ``discovered_tool_names``。
+- ``catalog``：指纹同步失效、按完整工具名查条目；
+- ``service/tool``：加载结果 JSON 契约（加载中间件按此解析）与无命中提示；
+- ``middleware``：按需加载模式下模型请求只保留内置工具与 MCP 网关，
+  加载结果并入 ``loaded_tool_names`` 作为 ``mcp_tool_call`` 门禁。
 """
 
 import json
 import os
 import sys
 from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -21,19 +22,21 @@ from langchain_core.tools import StructuredTool, ToolException  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from apps.agent_app.agent_core.agent_state import merge_discovered_tool_names  # noqa: E402
+from apps.agent_app.agent_core.agent_state import merge_loaded_tool_names  # noqa: E402
+from apps.agent_app.agent_core.mcp.access import MCPAccessView  # noqa: E402
 from apps.agent_app.agent_core.mcp.catalog import (  # noqa: E402
-    MCP_TOOL_SEARCH_TOOL_NAME,
+    MCP_TOOL_LOAD_TOOL_NAME,
     MCPCatalog,
-    MCPToolSearchService,
+    MCPToolLoadService,
     ToolCatalogEntry,
+    create_mcp_control_tools,
     create_mcp_tool_call_tool,
-    create_mcp_tool_search_tool,
+    create_mcp_tool_load_tool,
     warn_long_mcp_descriptions,  # noqa: F401  # 测试按模块属性引用 warn_long_mcp_descriptions，属有意重导出
 )
 from apps.agent_app.agent_core.mcp.manager import MCPToolInfo  # noqa: E402
-from apps.agent_app.agent_core.middleware.mcp_tool_discovery import (  # noqa: E402
-    MCPToolDiscoveryMiddleware,
+from apps.agent_app.agent_core.middleware.mcp_tool_load import (  # noqa: E402
+    MCPToolLoadMiddleware,
 )
 
 
@@ -64,10 +67,6 @@ def LOG_GREP():
         "在服务器日志文件中按关键词检索错误记录",
         {"type": "object", "properties": {"keyword": {"type": "string", "description": "检索关键词"}}},
     )
-
-
-def DB_SLOW():
-    return _info("db", "slow_query", "列出数据库最近出现的慢查询语句")
 
 
 class FakeManager:
@@ -115,48 +114,6 @@ def test_catalog_sync_rebuilds_only_on_fingerprint_change():
     assert catalog.sync([changed, LOG_GREP()]) is True
 
 
-def test_catalog_search_ranks_relevant_tool_first():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
-    hits = [entry.name for entry in catalog.search("CPU 内存 状态")]
-    assert hits and hits[0] == "mcp_ssh_system_overview"
-    hits = [entry.name for entry in catalog.search("日志 错误 检索")]
-    assert hits and hits[0] == "mcp_fault_log_grep"
-
-
-def test_catalog_search_param_docs_participate_in_retrieval():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW(), LOG_GREP()])
-    hits = [entry.name for entry in catalog.search("目标主机地址")]
-    assert hits and hits[0] == "mcp_ssh_system_overview"
-
-
-def test_catalog_search_empty_query_and_no_match_return_empty():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW()])
-    assert catalog.search("   ") == []
-    assert catalog.search("qazxsw_edc") == []
-
-
-def test_catalog_search_respects_limit_and_excluded_names():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
-    hits = catalog.search("查询 语句 检索 状态", limit=2)
-    assert len(hits) <= 2
-    excluded = frozenset({entry.name for entry in catalog.search("查询", limit=1)})
-    assert all(entry.name not in excluded for entry in catalog.search("查询", excluded_names=excluded))
-
-
-def test_catalog_describe_servers_counts_tools():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
-    assert catalog.describe_servers() == [
-        {"server_id": "db", "tool_count": 1},
-        {"server_id": "fault", "tool_count": 1},
-        {"server_id": "ssh", "tool_count": 1},
-    ]
-
-
 def test_catalog_entry_lookup():
     catalog = MCPCatalog()
     catalog.sync([SSH_OVERVIEW()])
@@ -166,15 +123,12 @@ def test_catalog_entry_lookup():
     assert catalog.entry("missing") is None
 
 
-def test_catalog_label_participates_in_retrieval_and_summary():
-    """tools.<name>.label 展示名既进 BM25 检索域，也随检索摘要下发给模型。"""
+def test_catalog_label_is_exposed_in_summary():
+    """tools.<name>.label 展示名随加载摘要下发给模型。"""
     labeled = _info("ssh", "system_overview", "查看系统整体运行状态", label="系统概览巡检")
     other = LOG_GREP()
     catalog = MCPCatalog()
     catalog.sync([labeled, other])
-    # 仅按中文展示名检索也能命中（描述里没有"巡检"二字）
-    hits = [entry.name for entry in catalog.search("概览 巡检")]
-    assert hits and hits[0] == "mcp_ssh_system_overview"
     entry = catalog.entry("mcp_ssh_system_overview")
     assert entry.label == "系统概览巡检"
     assert entry.summary()["display_name"] == "系统概览巡检"
@@ -183,21 +137,21 @@ def test_catalog_label_participates_in_retrieval_and_summary():
 
 
 @pytest.mark.asyncio
-async def test_service_search_text_summary_includes_display_name():
-    service = MCPToolSearchService(FakeManager([_info("ssh", "system_overview", "查看系统状态", label="系统概览")]))
-    payload = json.loads(await service.search_text("系统 状态"))
+async def test_service_lookup_summary_includes_display_name():
+    service = MCPToolLoadService(FakeManager([_info("ssh", "system_overview", "查看系统状态", label="系统概览")]))
+    payload = json.loads(await service.lookup_text(["mcp_ssh_system_overview"]))
     assert payload["results"][0]["display_name"] == "系统概览"
 
 
 @pytest.mark.asyncio
-async def test_service_catalog_is_scoped_to_project_plugin_servers():
-    service = MCPToolSearchService(
+async def test_service_lookup_is_scoped_to_project_plugin_servers():
+    service = MCPToolLoadService(
         FakeManager([SSH_OVERVIEW(), LOG_GREP()]),
         server_ids=frozenset({"ssh"}),
     )
-    payload = json.loads(await service.search_text("日志 错误"))
+    payload = json.loads(await service.lookup_text(["mcp_fault_log_grep"]))
     assert payload["count"] == 0
-    assert payload["servers"] == [{"server_id": "ssh", "tool_count": 1}]
+    assert payload["missing"] == ["mcp_fault_log_grep"]
 
 
 def test_catalog_sync_rebuilds_on_label_change():
@@ -207,28 +161,28 @@ def test_catalog_sync_rebuilds_on_label_change():
     assert catalog.sync([_info("ssh", "system_overview", "查看系统状态", label="系统概览")]) is True
 
 
-# ============ MCPToolSearchService / 工具 ============
+# ============ MCPToolLoadService / 工具 ============
 
 
 @pytest.mark.asyncio
-async def test_service_search_text_hit_contract():
+async def test_service_lookup_contract_and_catalog_fingerprint_reuse():
     manager = FakeManager([SSH_OVERVIEW(), LOG_GREP()])
-    service = MCPToolSearchService(manager)
-    payload = json.loads(await service.search_text("CPU 状态"))
+    service = MCPToolLoadService(manager)
+    payload = json.loads(await service.lookup_text(["mcp_ssh_system_overview"]))
     assert payload["count"] == 1
     assert payload["results"][0]["name"] == "mcp_ssh_system_overview"
     assert payload["results"][0]["server_id"] == "ssh"
     assert "guidance" in payload
-    # 二次检索同一清单：目录指纹未变，不重建索引
+    # 二次加载同一清单：目录指纹未变
     fingerprint_before = service.catalog.fingerprint
-    await service.search_text("日志 错误")
+    await service.lookup_text(["mcp_fault_log_grep"])
     assert service.catalog.fingerprint == fingerprint_before
 
 
 @pytest.mark.asyncio
 async def test_service_enumeration_uses_bound_username():
     manager = FakeManager([SSH_OVERVIEW()])
-    service = MCPToolSearchService(
+    service = MCPToolLoadService(
         manager,
         username="张三",
         user_id="10001",
@@ -236,7 +190,7 @@ async def test_service_enumeration_uses_bound_username():
         conversation_id="conv_a",
     )
 
-    await service.search_text("CPU")
+    await service.lookup_text(["mcp_ssh_system_overview"])
 
     assert manager.list_calls_detail == [
         {
@@ -250,18 +204,8 @@ async def test_service_enumeration_uses_bound_username():
 
 
 @pytest.mark.asyncio
-async def test_service_search_text_no_hit_lists_servers():
-    # 中文按单字切分，查询词必须与目录文档完全无公共 token 才算无命中
-    service = MCPToolSearchService(FakeManager([SSH_OVERVIEW()]))
-    payload = json.loads(await service.search_text("qzxwv99_notexist"))
-    assert payload["count"] == 0
-    assert {"server_id": "ssh", "tool_count": 1} in payload["servers"]
-    assert "guidance" in payload
-
-
-@pytest.mark.asyncio
 async def test_service_lookup_text_returns_exact_schema():
-    service = MCPToolSearchService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
+    service = MCPToolLoadService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
     payload = json.loads(await service.lookup_text(["mcp_ssh_system_overview", "mcp_missing_tool"]))
     assert payload["count"] == 1
     assert payload["results"][0]["name"] == "mcp_ssh_system_overview"
@@ -270,17 +214,75 @@ async def test_service_lookup_text_returns_exact_schema():
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_search_tool_invocation():
-    service = MCPToolSearchService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
-    tool = create_mcp_tool_search_tool(service)
-    assert tool.name == MCP_TOOL_SEARCH_TOOL_NAME
+async def test_mcp_tool_load_tool_invocation():
+    service = MCPToolLoadService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
+    tool = create_mcp_tool_load_tool(service)
+    assert tool.name == MCP_TOOL_LOAD_TOOL_NAME
     schema = tool.args_schema.model_json_schema()
-    assert set(schema["properties"]) == {"query", "search", "limit", "intent"}
+    assert set(schema["properties"]) == {"query", "intent"}
     result = await tool.coroutine(query="mcp_ssh_system_overview|mcp_fault_log_grep", intent="加载两个工具 schema")
     payload = json.loads(result)
     assert payload["count"] == 2
-    fuzzy = json.loads(await tool.coroutine(search="CPU|状态", intent="检索系统状态工具"))
-    assert fuzzy["count"] == 1
+    assert [item["name"] for item in payload["results"]] == [
+        "mcp_ssh_system_overview",
+        "mcp_fault_log_grep",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_load_tool_excludes_blocked_names():
+    service = MCPToolLoadService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
+    tool = create_mcp_tool_load_tool(service, excluded_names={"mcp_ssh_system_overview"})
+
+    exact = json.loads(await tool.coroutine(query="mcp_ssh_system_overview"))
+    assert exact["count"] == 0
+    assert exact["missing"] == ["mcp_ssh_system_overview"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_load_tool_uses_assembly_allowed_names_snapshot():
+    manager = FakeManager([SSH_OVERVIEW()])
+    service = MCPToolLoadService(manager)
+    tools_by_name = {SSH_OVERVIEW().name: SimpleNamespace(name=SSH_OVERVIEW().name)}
+    load_tool = create_mcp_control_tools(tools_by_name=tools_by_name, load_service=service)[0]
+
+    # 运行中目录刷新新增一个工具；装配时冻结的允许集不包含它。
+    manager._tools = [SSH_OVERVIEW(), LOG_GREP()]
+    payload = json.loads(await load_tool.coroutine(query="mcp_ssh_system_overview|mcp_fault_log_grep"))
+
+    assert [item["name"] for item in payload["results"]] == ["mcp_ssh_system_overview"]
+    assert payload["missing"] == ["mcp_fault_log_grep"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_load_tools_keep_distinct_allowed_sets_when_sharing_service():
+    ssh = SSH_OVERVIEW()
+    log = LOG_GREP()
+    service = MCPToolLoadService(FakeManager([ssh, log]))
+    main_load = create_mcp_control_tools(tools_by_name={ssh.name: ssh, log.name: log}, load_service=service)[0]
+    general_load = create_mcp_control_tools(tools_by_name={ssh.name: ssh}, load_service=service)[0]
+    query = f"{ssh.name}|{log.name}"
+
+    general_payload = json.loads(await general_load.coroutine(query=query))
+    assert [item["name"] for item in general_payload["results"]] == [ssh.name]
+    assert general_payload["missing"] == [log.name]
+
+    main_payload = json.loads(await main_load.coroutine(query=query))
+    assert [item["name"] for item in main_payload["results"]] == [ssh.name, log.name]
+
+
+@pytest.mark.asyncio
+async def test_service_lookup_allowed_names_rejects_tools_outside_gateway():
+    service = MCPToolLoadService(FakeManager([SSH_OVERVIEW(), LOG_GREP()]))
+    payload = json.loads(
+        await service.lookup_text(
+            ["mcp_ssh_system_overview", "mcp_fault_log_grep"],
+            allowed_names={"mcp_ssh_system_overview"},
+        )
+    )
+
+    assert [item["name"] for item in payload["results"]] == ["mcp_ssh_system_overview"]
+    assert payload["missing"] == ["mcp_fault_log_grep"]
 
 
 def test_warn_long_mcp_descriptions_logs_warning(monkeypatch):
@@ -298,7 +300,7 @@ def test_warn_long_mcp_descriptions_logs_warning(monkeypatch):
     assert warned and "verbose" in warned[0]
 
 
-# ============ MCPToolDiscoveryMiddleware ============
+# ============ MCPToolLoadMiddleware ============
 
 
 class FakeRequest:
@@ -319,7 +321,7 @@ class _Args(BaseModel):
     query: str = ""
 
 
-def _named_tool(name: str):
+def _named_tool(name: str, *, origin: str | None = None):
     from langchain_core.tools import StructuredTool
 
     # 仅用于 catalog 解析路径，协程钩子不会被实际 await
@@ -328,22 +330,27 @@ def _named_tool(name: str):
         description=name,
         args_schema=_Args,
         coroutine=cast("Callable[..., Awaitable[Any]]", lambda **kw: None),
+        metadata={"origin": origin} if origin else None,
     )
 
 
 def _request_tools():
     return [
         _named_tool("file_read"),
-        _named_tool("mcp_ssh_system_overview"),
-        _named_tool("mcp_fault_log_grep"),
-        _named_tool("mcp_db_slow_query"),
+        _named_tool("mcp_ssh_system_overview", origin="mcp"),
+        _named_tool("mcp_fault_log_grep", origin="mcp"),
+        _named_tool("mcp_db_slow_query", origin="mcp"),
     ]
 
 
+def _middleware_with_view(tools):
+    return MCPToolLoadMiddleware(load_active=True, access_view=MCPAccessView.from_tools(tools))
+
+
 @pytest.mark.asyncio
-async def test_middleware_filters_tools_by_discovered_and_always_mounted():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
-    state = {"mcp_run_discovered_tool_names": ["mcp_ssh_system_overview"]}
+async def test_middleware_filters_entity_tools_even_when_loaded():
+    middleware = _middleware_with_view(_request_tools())
+    state = {"mcp_run_loaded_tool_names": ["mcp_ssh_system_overview"]}
     request = FakeRequest(_request_tools(), state=state)
     result = await middleware.awrap_model_call(request, lambda req: _async_identity(req))
     assert request.overrides is not None
@@ -354,7 +361,7 @@ async def test_middleware_filters_tools_by_discovered_and_always_mounted():
 
 @pytest.mark.asyncio
 async def test_middleware_does_not_use_previous_run_history():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = _middleware_with_view(_request_tools())
     history_message = ToolMessage(
         content=json.dumps(
             {
@@ -362,7 +369,7 @@ async def test_middleware_does_not_use_previous_run_history():
                 "results": [{"name": "mcp_db_slow_query", "server_id": "db"}],
             }
         ),
-        name=MCP_TOOL_SEARCH_TOOL_NAME,
+        name=MCP_TOOL_LOAD_TOOL_NAME,
         tool_call_id="call-1",
     )
     request = FakeRequest(_request_tools(), state={}, messages=[history_message])
@@ -374,19 +381,19 @@ async def test_middleware_does_not_use_previous_run_history():
 @pytest.mark.asyncio
 async def test_middleware_inactive_or_without_mcp_passes_through():
     request = FakeRequest(_request_tools())
-    inactive = MCPToolDiscoveryMiddleware(search_active=False)
+    inactive = MCPToolLoadMiddleware(load_active=False)
     assert await inactive.awrap_model_call(request, _async_identity) is request
     assert request.overrides is None
     # 无 MCP 工具时不过滤
     builtin_only = FakeRequest([_named_tool("file_read")])
-    active = MCPToolDiscoveryMiddleware(search_active=True)
+    active = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_a"})
     assert await active.awrap_model_call(builtin_only, _async_identity) is builtin_only
     assert builtin_only.overrides is None
 
 
 @pytest.mark.asyncio
 async def test_middleware_no_override_when_all_tools_exposed():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+    middleware = _middleware_with_view(_request_tools())
     request = FakeRequest(_request_tools())
     await middleware.awrap_model_call(request, _async_identity)
     assert request.overrides is not None
@@ -394,8 +401,11 @@ async def test_middleware_no_override_when_all_tools_exposed():
 
 
 @pytest.mark.asyncio
-async def test_middleware_captures_discovered_names_from_search_result():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+async def test_middleware_captures_loaded_names_from_load_result():
+    middleware = MCPToolLoadMiddleware(
+        load_active=True,
+        allowed_names={"mcp_ssh_system_overview", "mcp_fault_log_grep"},
+    )
     tool_message = ToolMessage(
         content=json.dumps(
             {
@@ -406,7 +416,7 @@ async def test_middleware_captures_discovered_names_from_search_result():
                 ],
             }
         ),
-        name=MCP_TOOL_SEARCH_TOOL_NAME,
+        name=MCP_TOOL_LOAD_TOOL_NAME,
         tool_call_id="call-1",
     )
 
@@ -414,17 +424,17 @@ async def test_middleware_captures_discovered_names_from_search_result():
         return tool_message
 
     class ToolRequest:
-        tool_call = {"name": MCP_TOOL_SEARCH_TOOL_NAME, "args": {"query": "x"}}
+        tool_call = {"name": MCP_TOOL_LOAD_TOOL_NAME, "args": {"query": "x"}}
 
     result = await middleware.awrap_tool_call(ToolRequest(), handler)
     assert isinstance(result, Command)
-    assert result.update["discovered_tool_names"] == ["mcp_ssh_system_overview", "mcp_fault_log_grep"]
+    assert result.update["loaded_tool_names"] == ["mcp_ssh_system_overview", "mcp_fault_log_grep"]
     assert result.update["messages"] == [tool_message]
 
 
 @pytest.mark.asyncio
-async def test_middleware_passes_through_non_search_and_unparsable_results():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
+async def test_middleware_passes_through_non_load_and_unparsable_results():
+    middleware = MCPToolLoadMiddleware(load_active=True, allowed_names={"mcp_a"})
 
     class ToolRequest:
         tool_call = {"name": "file_read", "args": {}}
@@ -434,20 +444,20 @@ async def test_middleware_passes_through_non_search_and_unparsable_results():
 
     assert await middleware.awrap_tool_call(ToolRequest(), handler) == await handler(ToolRequest())
 
-    class SearchRequest:
-        tool_call = {"name": MCP_TOOL_SEARCH_TOOL_NAME, "args": {}}
+    class LoadRequest:
+        tool_call = {"name": MCP_TOOL_LOAD_TOOL_NAME, "args": {}}
 
-    unparsable = ToolMessage(content="不是 JSON", name=MCP_TOOL_SEARCH_TOOL_NAME, tool_call_id="c2")
+    unparsable = ToolMessage(content="不是 JSON", name=MCP_TOOL_LOAD_TOOL_NAME, tool_call_id="c2")
 
     async def broken_handler(_request):
         return unparsable
 
-    assert await middleware.awrap_tool_call(SearchRequest(), broken_handler) is unparsable
+    assert await middleware.awrap_tool_call(LoadRequest(), broken_handler) is unparsable
 
 
 def test_middleware_sync_model_call_filters():
-    middleware = MCPToolDiscoveryMiddleware(search_active=True)
-    state = {"mcp_run_discovered_tool_names": ["mcp_db_slow_query"]}
+    middleware = _middleware_with_view(_request_tools())
+    state = {"mcp_run_loaded_tool_names": ["mcp_db_slow_query"]}
     request = FakeRequest(_request_tools(), state=state)
     middleware.wrap_model_call(request, lambda req: req)
     assert request.overrides is not None
@@ -455,19 +465,12 @@ def test_middleware_sync_model_call_filters():
     assert exposed == ["file_read"]
 
 
-def test_merge_discovered_tool_names_dedupes_and_preserves_order():
-    assert merge_discovered_tool_names(["b", "a"], ["a", " c ", "", "b"]) == ["b", "a", "c"]
+def test_merge_loaded_tool_names_dedupes_and_preserves_order():
+    assert merge_loaded_tool_names(["b", "a"], ["a", " c ", "", "b"]) == ["b", "a", "c"]
 
 
 async def _async_identity(value):
     return value
-
-
-def test_catalog_select_query_loads_exact_names_in_order():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW(), LOG_GREP(), DB_SLOW()])
-    hits = [entry.name for entry in catalog.search("select:mcp_db_slow_query,mcp_ssh_system_overview")]
-    assert hits == ["mcp_db_slow_query", "mcp_ssh_system_overview"]
 
 
 def test_mcp_tool_reminder_lists_names_without_always_mounted():
@@ -489,15 +492,19 @@ def test_mcp_tool_reminder_lists_names_without_always_mounted():
     assert "<system-reminder>" in reminder
 
 
-def test_catalog_search_accepts_exact_name():
-    catalog = MCPCatalog()
-    catalog.sync([SSH_OVERVIEW(), LOG_GREP()])
-    hits = catalog.search("mcp_ssh_system_overview")
-    assert [entry.name for entry in hits] == ["mcp_ssh_system_overview"]
+def test_mcp_tool_reminder_lists_all_names_without_truncation():
+    from apps.agent_app.agent_core.data_agent import _mcp_tool_reminder
+
+    tools = [SimpleNamespace(name=f"mcp_bulk_tool_{index:02d}") for index in range(60)]
+    reminder = _mcp_tool_reminder(tools)
+
+    listed = [line for line in reminder.splitlines() if line.startswith("- ")]
+    assert listed == [f"- mcp_bulk_tool_{index:02d}" for index in range(60)]
+    assert "其余" not in reminder
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_call_proxy_requires_searched_state_and_propagates_errors():
+async def test_mcp_tool_call_proxy_requires_loaded_state_and_propagates_errors():
     async def _target(query: str) -> str:
         return f"ok={query}"
 
@@ -509,13 +516,13 @@ async def test_mcp_tool_call_proxy_requires_searched_state_and_propagates_errors
     )
     proxy = create_mcp_tool_call_tool({target.name: target})
 
-    with pytest.raises(ToolException, match="尚未搜索"):
+    with pytest.raises(ToolException, match="尚未加载"):
         await proxy.coroutine(name=target.name, input={"query": "/"}, state={})
 
     result = await proxy.coroutine(
         name=target.name,
         input={"query": "/"},
-        state={"discovered_tool_names": [target.name]},
+        state={"loaded_tool_names": [target.name]},
     )
     assert result == "ok=/"
 

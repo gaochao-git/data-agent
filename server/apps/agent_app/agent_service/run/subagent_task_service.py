@@ -76,6 +76,7 @@ from apps.agent_app.agent_service.run.subagent_recovery import (
     defer_or_expire_missing_runner,
     execution_attempt,
     recovery_candidate,
+    recovery_context_snapshot,
     recovery_count,
     recovery_runtime,
 )
@@ -801,6 +802,7 @@ class SubagentTaskService:
         *,
         state: dict[str, Any],
         tool_call_id: str | None,
+        context: dict[str, Any] | None = None,
     ) -> SubagentTaskRecord | None:
         """在启动前持久化最小恢复上下文，pending 任务不依赖原进程内存重建。"""
         async with get_session() as session:
@@ -809,7 +811,11 @@ class SubagentTaskService:
             if row is None or row.owner_token != owner_token or row.record_status != TASK_STATUS_PENDING:
                 return None
             meta = load_task_meta(row.record_meta)
-            meta["recovery_runtime"] = {"state": state, "tool_call_id": tool_call_id or ""}
+            recovery_runtime_payload: dict[str, Any] = {"state": state, "tool_call_id": tool_call_id or ""}
+            recovery_context = recovery_context_snapshot(context)
+            if recovery_context:
+                recovery_runtime_payload["context"] = recovery_context
+            meta["recovery_runtime"] = recovery_runtime_payload
             meta["execution_attempt"] = 1
             meta["recovery_count"] = 0
             row.record_meta = _task_meta_text(meta)

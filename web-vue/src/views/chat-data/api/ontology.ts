@@ -191,7 +191,7 @@ export function getAdminOntologyObjectTypes(params?: {
 /** 后台：对象实例分页列表（标题键/主键搜索） */
 export function listAdminOntologyObjects(
   objectType: string,
-  params: { keyword?: string; limit?: number; offset?: number } = {}
+  params: { keyword?: string; limit?: number; offset?: number; ontology_id?: number } = {}
 ): Promise<ApiResponse<OntologyObjectListResult>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectType)}/objects`,
@@ -212,6 +212,7 @@ export function searchAdminOntologyObjects(
     member_datasource_ids?: string[]
     semantic_config_id?: string
     include_derived_properties?: string[]
+    ontology_id?: number
   } = {}
 ): Promise<ApiResponse<OntologyObjectSearchResult>> {
   return request({
@@ -226,7 +227,8 @@ export function readAdminOntologyObject(
   objectTypeName: string,
   objectKey: string,
   memberDatasourceIds: string[] = [],
-  semanticConfigId?: string
+  semanticConfigId?: string,
+  ontologyId?: number | null
 ): Promise<ApiResponse<OntologyObjectInstance>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/objects/read`,
@@ -234,7 +236,8 @@ export function readAdminOntologyObject(
     params: {
       object_key: objectKey,
       ...(memberDatasourceIds[0] ? { member_datasource_id: memberDatasourceIds[0] } : {}),
-      ...(semanticConfigId ? { semantic_config_id: semanticConfigId } : {})
+      ...(semanticConfigId ? { semantic_config_id: semanticConfigId } : {}),
+      ...(ontologyId != null ? { ontology_id: ontologyId } : {})
     }
   })
 }
@@ -287,17 +290,16 @@ export function deleteAdminOntologyObjectType(
 export function changeAdminOntologyObjectTypeStatus(
   objectTypeName: string,
   data: {
+    ontology_id?: number | null
     status: OntologyObjectTypeStatus
     successor_object_type_name?: string
     confirm_destructive?: boolean
-  },
-  ontologyId?: number | null
+  }
 ): Promise<ApiResponse<OntologyObjectTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/status`,
     method: 'post',
-    data,
-    params: ontologyId ? { ontology_id: ontologyId } : {}
+    data
   })
 }
 
@@ -305,14 +307,15 @@ export function changeAdminOntologyObjectTypeStatus(
  * `sourceOntologyId` 用于跨本体同名时定位当前行，缺省由后端按名字解析（多义时拒绝）。 */
 export function changeAdminOntologyObjectTypeOntology(
   objectTypeName: string,
-  ontologyId: number | null,
-  sourceOntologyId?: number | null
+  data: {
+    ontology_id: number | null
+    source_ontology_id?: number | null
+  }
 ): Promise<ApiResponse<OntologyObjectTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/ontology`,
     method: 'post',
-    data: { ontology_id: ontologyId },
-    params: sourceOntologyId ? { ontology_id: sourceOntologyId } : {}
+    data
   })
 }
 
@@ -376,27 +379,26 @@ export function deleteAdminOntologyRelationType(
 /** 后台：本体关系状态手动迁移（上限=两侧对象状态的较低者；deprecated 仅随对象级联不可手动迁移） */
 export function changeAdminOntologyRelationTypeStatus(
   relationTypeName: string,
-  data: { status: Exclude<OntologyObjectTypeStatus, 'deprecated'> },
-  ontologyId?: number | null
+  data: {
+    ontology_id?: number | null
+    status: Exclude<OntologyObjectTypeStatus, 'deprecated'>
+  }
 ): Promise<ApiResponse<OntologyRelationTypeItem>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/relation-types/${encodeURIComponent(relationTypeName)}/status`,
     method: 'post',
-    data,
-    params: ontologyId ? { ontology_id: ontologyId } : {}
+    data
   })
 }
 
 /** 后台：对象类型直接绑定数据源组物理表或 View */
 export function setAdminOntologySourceBinding(
   objectTypeName: string,
-  data: OntologySourceBinding,
-  ontologyId?: number | null
+  data: OntologySourceBinding & { ontology_id?: number | null }
 ): Promise<ApiResponse<OntologySourceBinding>> {
   return request({
     url: `${CHATDATA_API_PREFIX}/admin/meta/ontology/object-types/${encodeURIComponent(objectTypeName)}/source-binding`,
     method: 'put',
-    data,
-    params: ontologyId ? { ontology_id: ontologyId } : {}
+    data
   })
 }

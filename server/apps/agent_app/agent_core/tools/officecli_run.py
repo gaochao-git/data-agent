@@ -1,4 +1,4 @@
-"""ChatData officecli_run tool: run OfficeCLI via exec, without bash_run."""
+"""ChatData officecli_run tool: run OfficeCLI via exec, without bash_run_in_sandbox."""
 
 from __future__ import annotations
 
@@ -51,20 +51,20 @@ def _validate_args(args: list[str]) -> list[str]:
 def _guard_uploads_readonly(command: OfficeCliCommand, cwd: str | None) -> None:
     """修改/写入类子命令不允许落在 uploads 只读区，否则抛 ValueError。
 
-    读源允许；拦截后提示用 file_copy 复制到 workspace，避免 agent 直接改用户原始上传文件。
+    读源允许；拦截后提示用 file_transfer(operation="copy") 复制到 workspace，避免 agent 直接改用户原始上传文件。
     """
     if not (command.mutates or command.write_indices):
         return
     effective_cwd = str(cwd or "/mnt/user-data/workspace").strip()
     if command.mutates and _under_uploads(effective_cwd):
         raise ValueError(
-            "uploads 目录为只读，不允许写入或修改。请先用 file_copy 将文件复制到 /mnt/user-data/workspace 后再操作。"
+            'uploads 目录为只读，不允许写入或修改。请先用 file_transfer(operation="copy") 将文件复制到 /mnt/user-data/workspace 后再操作。'
         )
     for index, path in command_path_values(command, effective_cwd):
         if index in command.write_indices and _under_uploads(path):
             raise ValueError(
                 f"uploads 目录为只读，不允许写入或修改该路径: {path}。"
-                "请先用 file_copy 将文件复制到 /mnt/user-data/workspace 后再操作。"
+                '请先用 file_transfer(operation="copy") 将文件复制到 /mnt/user-data/workspace 后再操作。'
             )
 
 
@@ -76,7 +76,7 @@ async def run_officecli_command(
     workspace_runtime: ConversationWorkspaceRuntime,
     save_stdout_to: str = "",
 ) -> dict:
-    """在会话工作区以 exec 方式运行 OfficeCLI，返回与 bash_run 对齐的结果结构。
+    """在会话工作区以 exec 方式运行 OfficeCLI，返回与 bash_run_in_sandbox 对齐的结果结构。
 
     save_stdout_to 非空且命令成功时，把未截断的完整 stdout 原样写入 workspace 下该路径
     （整体覆盖），供 view text/annotated 等 stdout-only 输出落盘（它们的 -o 会被
@@ -147,10 +147,10 @@ def create_officecli_run_tool(workspace_runtime: ConversationWorkspaceRuntime) -
         save_stdout_to: str = "",
         intent: str = "",
     ) -> str:
-        """在会话工作区运行 OfficeCLI 编辑/查询 Office 文件（docx/xlsx/pptx），通过 exec 直接执行，不依赖 bash_run。
+        """在会话工作区运行 OfficeCLI 编辑/查询 Office 文件（docx/xlsx/pptx），通过 exec 直接执行，不依赖 bash_run_in_sandbox。
 
         - DOM 选择器（如 /slide[1]、/Sheet1/A1、/body/p[1]）是文档内部定位，不是文件路径。
-        - 修改上传文件先 file_copy 到 workspace。
+        - 修改上传文件先 file_transfer(operation="copy") 到 workspace。
         - view 的 text/annotated 模式只输出到 stdout，-o 对它们无效；要落盘成文件请用 save_stdout_to。
         - 完整用法、编辑工作流与样式示例见 officecli 技能（SKILL.md），文档交付前必读。
 

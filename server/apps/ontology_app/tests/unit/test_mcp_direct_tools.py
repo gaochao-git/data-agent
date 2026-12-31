@@ -16,14 +16,20 @@ from fastapi import FastAPI
 from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from starlette.routing import Mount
+from starlette.routing import Match, Mount
 
 from apps.ontology_app.mcp import auth as auth_module
 from apps.ontology_app.mcp import caller as caller_module
 from apps.ontology_app.mcp import tools as tools_module
 from apps.ontology_app.mcp.auth import JwtAccessTokenVerifier, build_bearer_auth
 from apps.ontology_app.mcp.caller import CallerContext, read_caller_context
-from apps.ontology_app.mcp.mount import MCP_MOUNTS, mcp_lifespan, mount_mcp_servers
+from apps.ontology_app.mcp.mount import (
+    MCP_APPS,
+    MCP_MOUNTS,
+    is_mcp_request_path,
+    mcp_lifespan,
+    mount_mcp_servers,
+)
 from apps.ontology_app.mcp.result import query_result
 from apps.ontology_app.services.ontology.query_actions import OntologyQueryOutcome
 from apps.ontology_app.services.query import access as query_access_module
@@ -32,6 +38,24 @@ from utils.query_contract import QueryActionContext
 
 def _action_context() -> QueryActionContext:
     return QueryActionContext(datasource_id="ds_1", user_id="u1", operator_name="测试用户")
+
+
+def _scoped_ctx(ontology_name: str = "sales") -> Any:
+    request = SimpleNamespace(path_params={"ontology_name": ontology_name})
+    return SimpleNamespace(request_context=SimpleNamespace(meta={}, request=request))
+
+
+def _patch_ontology_scope(
+    monkeypatch: pytest.MonkeyPatch, *, ontology_id: int = 7, group_ids: list[str] | None = None
+) -> None:
+    async def _get_ontology(name: str):
+        return {"id": ontology_id, "ontology_name": name, "display_name": "销售本体"}
+
+    async def _group_ids(name: str):
+        return list(group_ids or ["ds_1"])
+
+    monkeypatch.setattr(tools_module.ontology_service, "get_ontology_async", _get_ontology)
+    monkeypatch.setattr(tools_module.ontology_service, "list_ontology_datasource_group_ids_async", _group_ids)
 
 
 def _targets(*member_ids: str) -> list[dict[str, str]]:
@@ -50,7 +74,23 @@ def test_mount_paths_use_one_main_app() -> None:
     mount_mcp_servers(app)
     mounted = {route.path for route in app.routes if isinstance(route, Mount)}
     assert set(MCP_MOUNTS.values()) <= mounted
-    assert mounted == {"/mcp/ontology"}
+    assert mounted == {"/ontology"}
+
+
+def test_is_mcp_request_path_covers_mount_prefix() -> None:
+    # GZip 跳过判定必须跟着挂载前缀走，否则 MCP 流式响应会被压缩缓冲
+    assert is_mcp_request_path("/ontology/sales/mcp")
+    assert not is_mcp_request_path("/api/chatdata/ontology/object-types")
+    assert not is_mcp_request_path("/ontology")
+
+
+def test_ontology_mcp_route_captures_ontology_name() -> None:
+    app = MCP_APPS["ontology"]
+    scope = {"type": "http", "path": "/sales/mcp", "method": "POST", "headers": []}
+    matches = [route.matches(scope) for route in app.routes]
+    full = [child for match, child in matches if match is Match.FULL]
+    assert full
+    assert full[0]["path_params"] == {"ontology_name": "sales"}
 
 
 def test_require_datasource_access_validates_user_permission(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -73,27 +113,127 @@ def test_require_datasource_access_validates_user_permission(monkeypatch: pytest
         asyncio.run(tools_module._require_datasource_access(ctx, ""))
 
 
-def test_list_datasources_returns_authorized_groups(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _Manager:
+def _patch_datasource_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    groups: list[dict[str, str]] | None = None,
+) -> None:
+    """数据源工具的两侧来源：组清单走 tools 管理器，成员/权限走查询访问管理器。"""
+
+    class _GroupManager:
         async def get_authorized_datasources_async(self, *, include_tables, user_id, username):
             assert include_tables is False
             assert user_id == "u1"
-            return [
-                {"group_id": "ds_1", "group_name": "语义库", "source_type": "mysql"},
-                {"group_id": "", "group_name": "无 ID", "source_type": "hive"},
-            ]
+            return list(groups or [])
 
-    monkeypatch.setattr(tools_module, "get_datasource_manager", lambda: _Manager())
+    class _AccessManager:
+        async def can_access_datasource_async(self, datasource_id, *, user_id, username):
+            return any(item.get("group_id") == datasource_id for item in groups or [])
+
+        async def list_authorized_execution_targets_async(self, datasource_id, *, user_id, username):
+            return _targets("m1", "m2")
+
+        async def get_datasource_meta_async(self, datasource_id):
+            return {"source_type": "mysql", "query_context": "只看本季度"}
+
+    monkeypatch.setattr(tools_module, "get_datasource_manager", lambda: _GroupManager())
+    monkeypatch.setattr(query_access_module, "get_datasource_manager", lambda: _AccessManager())
     monkeypatch.setattr(
         tools_module,
         "read_caller_context",
         lambda ctx: CallerContext(user_id="u1", user_name="测试用户"),
     )
-    ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}))
-    payload = json.loads(asyncio.run(tools_module.list_datasources(ctx)))
+
+
+def test_datasource_tool_returns_groups_without_members(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_datasource_tool(
+        monkeypatch,
+        groups=[
+            {"group_id": "ds_1", "group_name": "语义库", "source_type": "mysql"},
+            {"group_id": "", "group_name": "无 ID", "source_type": "hive"},
+        ],
+    )
+    _patch_ontology_scope(monkeypatch)
+
+    payload = json.loads(asyncio.run(tools_module.ontology_datasource(_scoped_ctx())))
+
     assert payload["count"] == 1
-    assert payload["datasources"][0]["datasource_id"] == "ds_1"
-    assert payload["datasources"][0]["dialect"] == "MySQL"
+    assert payload["ontology"]["ontology_name"] == "sales"
+    entry = payload["datasources"][0]
+    assert entry["datasource_id"] == "ds_1"
+    assert entry["dialect"] == "MySQL"
+    assert "execution_targets" not in entry
+    assert "query_context" not in entry
+    assert "count" not in entry
+    assert "mcp_ontology_datasource(datasource_id=...)" in payload["usage"]
+
+
+def test_datasource_group_list_does_not_query_members(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _unexpected_member_lookup():
+        raise AssertionError("列出数据源组时不应查询成员或业务规则")
+
+    _patch_datasource_tool(
+        monkeypatch,
+        groups=[{"group_id": "ds_1", "group_name": "组一", "source_type": "mysql"}],
+    )
+    _patch_ontology_scope(monkeypatch)
+    monkeypatch.setattr(query_access_module, "get_datasource_manager", _unexpected_member_lookup)
+
+    payload = json.loads(asyncio.run(tools_module.ontology_datasource(_scoped_ctx())))
+
+    assert payload["count"] == 1
+
+
+def test_datasource_tool_returns_members_for_requested_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_datasource_tool(
+        monkeypatch,
+        groups=[
+            {"group_id": "ds_1", "group_name": "组一", "source_type": "mysql"},
+            {"group_id": "ds_2", "group_name": "组二", "source_type": "hive"},
+        ],
+    )
+    _patch_ontology_scope(monkeypatch, group_ids=["ds_1", "ds_2"])
+
+    payload = json.loads(asyncio.run(tools_module.ontology_datasource(_scoped_ctx(), "ds_2")))
+
+    assert [item["datasource_id"] for item in payload["datasources"]] == ["ds_2"]
+    entry = payload["datasources"][0]
+    assert [item["member_datasource_id"] for item in entry["execution_targets"]] == ["m1", "m2"]
+    assert entry["query_context"] == "只看本季度"
+
+
+def test_datasource_tool_rejects_group_outside_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_datasource_tool(
+        monkeypatch,
+        groups=[
+            {"group_id": "ds_1", "group_name": "组一", "source_type": "mysql"},
+            {"group_id": "ds_9", "group_name": "别组", "source_type": "mysql"},
+        ],
+    )
+    _patch_ontology_scope(monkeypatch, group_ids=["ds_1"])
+
+    payload = json.loads(asyncio.run(tools_module.ontology_datasource(_scoped_ctx())))
+    assert [item["datasource_id"] for item in payload["datasources"]] == ["ds_1"]
+    with pytest.raises(ToolError, match="不属于当前本体或当前用户不可访问"):
+        asyncio.run(tools_module.ontology_datasource(_scoped_ctx(), "ds_9"))
+
+
+def test_ontology_tools_reject_missing_ontology_at_scoped_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        tools_module,
+        "read_caller_context",
+        lambda ctx: CallerContext(user_id="u1", user_name="测试用户"),
+    )
+    ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}, request=SimpleNamespace(path_params={})))
+    with pytest.raises(ToolError, match="缺少本体上下文"):
+        asyncio.run(tools_module.ontology_datasource(ctx))
+
+    async def _missing_ontology(name: str):
+        return None
+
+    monkeypatch.setattr(tools_module.ontology_service, "get_ontology_async", _missing_ontology)
+    with pytest.raises(ToolError, match="本体不存在"):
+        asyncio.run(tools_module.ontology_datasource(_scoped_ctx("missing")))
 
 
 def test_authorized_member_ids_accepts_and_rejects(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -429,7 +569,7 @@ def test_ontology_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(tools_module, "dispatch_ontology_query", _fake_dispatch)
 
-    async def _access(ctx, datasource_id):
+    async def _access(ctx, datasource_id, **kwargs):
         return _action_context()
 
     monkeypatch.setattr(tools_module, "_require_datasource_access", _access)
@@ -438,7 +578,8 @@ def test_ontology_query_dsl_calls_service_directly(monkeypatch: pytest.MonkeyPat
         "read_caller_context",
         lambda ctx: CallerContext(user_id="u1", user_name="测试用户", datasource_id="ds_1"),
     )
-    ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}))
+    _patch_ontology_scope(monkeypatch)
+    ctx: Any = _scoped_ctx()
     result = asyncio.run(tools_module.ontology_query_dsl(ctx, "ds_1", "sales_order", {"filters": []}))
     assert len(calls) == 1
     assert calls[0]["operation"] == "object_dsl"
@@ -454,12 +595,13 @@ def test_ontology_query_sql_uses_public_execution_port(monkeypatch: pytest.Monke
         calls.append({"sql": sql, "member_datasource_ids": member_datasource_ids, "context": context})
         return SimpleNamespace(payload={"status": "succeeded", "results": []}, query_mode="sql")
 
-    async def _access(ctx, datasource_id):
+    async def _access(ctx, datasource_id, **kwargs):
         return _action_context()
 
     monkeypatch.setattr(tools_module, "_require_datasource_access", _access)
     monkeypatch.setattr(tools_module, "execute_readonly_sql", _fake_execute)
-    ctx: Any = SimpleNamespace(request_context=SimpleNamespace(meta={}))
+    _patch_ontology_scope(monkeypatch)
+    ctx: Any = _scoped_ctx()
     result = asyncio.run(tools_module.ontology_query_sql(ctx, "ds_1", "SELECT 1", None))
     assert calls == [
         {

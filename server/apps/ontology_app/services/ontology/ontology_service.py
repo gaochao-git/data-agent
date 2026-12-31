@@ -53,6 +53,11 @@ _REVIVED_OBJECT_RESET = {
 
 ONTOLOGY_MCP_SERVER_BASE_URL_ENV = "ONTOLOGY_MCP_SERVER_BASE_URL"
 
+# 本体 MCP 路径的唯一事实源：挂载（mcp/mount.py）与管理端展示地址都从这里取，
+# 避免两端各写一份路径字面值后漂移。
+ONTOLOGY_MCP_MOUNT_PREFIX = "/ontology"
+ONTOLOGY_MCP_ROUTE_TEMPLATE = "/{ontology_name}/mcp"
+
 
 def build_ontology_mcp_server_url(ontology_name: str) -> str:
     """组装管理端展示的本体 MCP Server 地址：{base}/ontology/{本体API名}/mcp。"""
@@ -60,7 +65,8 @@ def build_ontology_mcp_server_url(ontology_name: str) -> str:
     name = str(ontology_name or "").strip()
     if not base_url or not name:
         return ""
-    return f"{base_url}/ontology/{quote(name, safe='')}/mcp"
+    route = ONTOLOGY_MCP_ROUTE_TEMPLATE.replace("{ontology_name}", quote(name, safe=""))
+    return f"{base_url}{ONTOLOGY_MCP_MOUNT_PREFIX}{route}"
 
 
 def _transactional(method: Callable[..., Any]) -> Callable[..., Any]:
@@ -219,6 +225,34 @@ class OntologyService:
             {**item, "mcp_server_url": build_ontology_mcp_server_url(str(item.get("ontology_name") or ""))}
             for item in items
         ]
+
+    async def get_ontology_async(self, ontology_name: str) -> dict[str, Any] | None:
+        """按本体 API 名读取活跃本体（含管理端展示用 MCP 地址）。"""
+        name = _text(ontology_name)
+        if not name:
+            return None
+        row = await self._dao.get_ontology_row_async(name)
+        if row is None:
+            return None
+        return {**row, "mcp_server_url": build_ontology_mcp_server_url(str(row.get("ontology_name") or ""))}
+
+    async def list_ontology_datasource_group_ids_async(
+        self,
+        ontology_name: str,
+        *,
+        active_only: bool = True,
+        exclude_object_type_id: int = 0,
+    ) -> list[str]:
+        """从本体下对象类型的物理源绑定反推数据源组；本体不存在时明确报错。"""
+        name = _text(ontology_name)
+        ontology = await self._dao.get_ontology_row_async(name) if name else None
+        if ontology is None:
+            raise OntologyNotFoundError(f"本体不存在: {name or ontology_name}")
+        return await self._dao.list_datasource_group_ids_by_ontology_async(
+            int(ontology["id"]),
+            active_only=active_only,
+            exclude_object_type_id=exclude_object_type_id,
+        )
 
     @_transactional
     async def upsert_ontology_async(
@@ -456,6 +490,40 @@ class OntologyService:
             "同一本体内的同一张物理表或 View 只能支撑一个对象类型（不同本体互不影响）"
         )
 
+    async def _ensure_ontology_single_datasource_group_async(
+        self,
+        ontology_id: int | None,
+        datasource_group_id: str,
+        object_type_id: int,
+        *,
+        allow_legacy_unchanged: bool = True,
+        error_cls: type[Exception] = OntologyInvalidError,
+    ) -> None:
+        """同一本体的对象类型只能使用一个数据源组；组范围从既有 source binding 反推。
+
+        历史数据可能已经跨组：允许未改绑的旧对象继续编辑，避免存量配置无法保存；
+        新增对象或改绑到其他组时按单一组规则拦截。
+        """
+        if ontology_id is None:
+            return
+        group_id = _text(datasource_group_id)
+        other_groups = await self._dao.list_datasource_group_ids_by_ontology_async(
+            int(ontology_id),
+            active_only=False,
+            exclude_object_type_id=int(object_type_id),
+        )
+        if not other_groups or set(other_groups) == {group_id}:
+            return
+        if allow_legacy_unchanged:
+            existing = await self._dao.get_source_binding_async(int(object_type_id))
+            if existing and _text(existing.get("datasource_group_id")) == group_id:
+                return
+        if len(other_groups) == 1:
+            message = f"本体已使用数据源组 {other_groups[0]}，同一本体只能使用一个数据源组，不能绑定 {group_id}"
+        else:
+            message = f"本体现有多个历史数据源组（{'、'.join(other_groups)}），请先统一后再绑定 {group_id}"
+        raise error_cls(message)
+
     @staticmethod
     def _validate_source_binding_columns(
         detail: dict[str, Any],
@@ -520,6 +588,11 @@ class OntologyService:
             raise OntologyInvalidError(
                 f"source_kind 与数据源元数据不一致: 请求 {source_kind or '空'}，实际 {metadata_kind}"
             )
+        await self._ensure_ontology_single_datasource_group_async(
+            detail.get("ontology_id"),
+            group_id,
+            int(detail["id"]),
+        )
         await self._ensure_source_table_not_reused_async(
             group_id, physical_table, int(detail["id"]), detail.get("ontology_id")
         )
@@ -948,6 +1021,13 @@ class OntologyService:
         binding = await self._dao.get_source_binding_async(object_type_id)
         if not isinstance(binding, dict):
             return
+        await self._ensure_ontology_single_datasource_group_async(
+            ontology_id,
+            _text(binding.get("datasource_group_id")),
+            object_type_id,
+            allow_legacy_unchanged=False,
+            error_cls=OntologyStateInvalidError,
+        )
         conflicts = await self._dao.list_source_binding_conflicts_async(
             _text(binding.get("datasource_group_id")),
             _text(binding.get("physical_table")),
@@ -1023,6 +1103,15 @@ class OntologyService:
         if missing:
             raise OntologyInvalidError(f"认证前数据源绑定必须覆盖全部标识属性，缺少: {', '.join(missing)}")
         group_id = _text(source_binding.get("datasource_group_id"))
+        # 发布态再校一次单数据源组：绑定保存时拦截的是新增/改绑，历史跨组数据不应被
+        # 带进 certified 物化范围（allow_legacy_unchanged=False 表示不豁免存量对象）。
+        await self._ensure_ontology_single_datasource_group_async(
+            detail.get("ontology_id") or ontology_id,
+            group_id,
+            int(detail.get("id") or 0),
+            allow_legacy_unchanged=False,
+            error_cls=OntologyInvalidError,
+        )
         physical_table = _text(source_binding.get("physical_table"))
         table = await get_group_table_async(group_id, physical_table)
         if table is None:

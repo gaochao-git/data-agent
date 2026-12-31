@@ -32,15 +32,15 @@ from utils.builtin_skills import OFFICE_SKILL
 
 from ..contracts.project_capability import build_project_tools, project_tool_specs
 from .ask_user_question import ask_user_question_tool
-from .bash_run import create_bash_run_tool
+from .bash_run import bash_run_available, create_bash_run_tool
 from .calculator import calculator_tool
 from .current_time import get_current_time_tool
 from .data2image import create_data2image_tool
+from .file_image_read import create_file_image_read_tool
+from .file_parse import create_file_parse_tool
 from .filesystem import create_filesystem_tools
 from .officecli_run import create_officecli_run_tool
-from .parse_document import create_parse_document_tool
 from .present_artifacts import create_present_artifacts_tool
-from .read_image import create_read_image_tool
 from .skill import create_skill_tool
 
 if TYPE_CHECKING:
@@ -88,27 +88,25 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
             "file_read",
             "file_edit",
             "file_write",
-            "file_move",
-            "file_copy",
+            "file_transfer",
             "file_delete",
             "file_glob",
             "file_grep",
             "file_diff",
-            "dir_create",
-            "dir_list",
-            "dir_delete",
+            "file_mkdir",
+            "file_list",
         ),
         build=lambda ctx: create_filesystem_tools(ctx.workspace_runtime),
         note="会话工作区文件读写、检索与目录操作",
     ),
     ToolBuildGroup(
-        provides=("parse_document",),
-        build=lambda ctx: create_parse_document_tool(ctx.workspace_runtime),
+        provides=("file_parse",),
+        build=lambda ctx: create_file_parse_tool(ctx.workspace_runtime),
         note="解析 Office/PDF 等文档到工作区",
     ),
     ToolBuildGroup(
-        provides=("read_image",),
-        build=lambda ctx: create_read_image_tool(ctx.workspace_runtime),
+        provides=("file_image_read",),
+        build=lambda ctx: create_file_image_read_tool(ctx.workspace_runtime),
         note="读取工作区图片供多模态模型查看",
     ),
     ToolBuildGroup(
@@ -153,9 +151,9 @@ TOOL_BUILD_GROUPS: tuple[ToolBuildGroup, ...] = (
         note="OfficeCLI 编辑/查询 Office 文件",
     ),
     ToolBuildGroup(
-        provides=("bash_run",),
+        provides=("bash_run_in_sandbox",),
         build=lambda ctx: [create_bash_run_tool(ctx.workspace_runtime)],
-        note="受 ToolDefinition.enabled 控制的执行工具；bash_run.BASH_RUN_DISABLED 代码级总闸生效时即使注册也拒绝执行",
+        note="沙箱执行工具；仅 sandbox 后端且开启 CHAT_DATA_BASH_ENABLE 时装配，否则从模型工具面隐藏",
     ),
 )
 
@@ -164,7 +162,7 @@ MIDDLEWARE_INJECTED_APPROVAL_TOOLS = frozenset(
     {
         "write_todos",
         "subagent",
-        "mcp_tool_search",
+        "mcp_tool_load",
         "mcp_tool_call",
     }
 )
@@ -179,8 +177,14 @@ class ToolDefinition:
     display_name: str = ""
     required_skills: tuple[str, ...] = ()
     requires_user_interaction: bool = False
-    # 唯一启停开关：False 时装配阶段不构建该工具，不再依赖环境变量。
+    # 静态启停开关：False 时装配阶段不构建该工具，不再依赖环境变量。
     enabled: bool = True
+    # 动态可用性判断（按当前运行上下文，如环境变量/会话后端）；返回 False 时不进入模型工具面。
+    availability: Callable[[ToolBuildContext], bool] | None = None
+
+
+def _bash_run_availability(context: ToolBuildContext) -> bool:
+    return bash_run_available(context.workspace_runtime)
 
 
 # 每个工具一条声明：构建可以按 ToolBuildGroup 分组，策略必须逐工具独立。
@@ -188,17 +192,15 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "file_read": ToolDefinition(approval="allow", risk="low", display_name="读取文件"),
     "file_edit": ToolDefinition(approval="allow", risk="medium", display_name="修改文件"),
     "file_write": ToolDefinition(approval="allow", risk="medium", display_name="写入文件"),
-    "file_move": ToolDefinition(approval="allow", risk="medium", display_name="移动文件"),
-    "file_copy": ToolDefinition(approval="allow", risk="medium", display_name="复制文件"),
-    "file_delete": ToolDefinition(approval="allow", risk="high", display_name="删除文件"),
+    "file_transfer": ToolDefinition(approval="allow", risk="medium", display_name="移动/复制文件"),
+    "file_delete": ToolDefinition(approval="allow", risk="high", display_name="删除文件或目录"),
     "file_glob": ToolDefinition(approval="allow", risk="low", display_name="查找文件"),
     "file_grep": ToolDefinition(approval="allow", risk="low", display_name="搜索文本"),
     "file_diff": ToolDefinition(approval="allow", risk="low", display_name="对比文件"),
-    "dir_create": ToolDefinition(approval="allow", risk="medium", display_name="创建目录"),
-    "dir_list": ToolDefinition(approval="allow", risk="low", display_name="列出目录"),
-    "dir_delete": ToolDefinition(approval="allow", risk="high", display_name="删除目录"),
-    "parse_document": ToolDefinition(approval="allow", risk="low", display_name="解析文档"),
-    "read_image": ToolDefinition(approval="allow", risk="low", display_name="读取图片"),
+    "file_mkdir": ToolDefinition(approval="allow", risk="medium", display_name="创建目录"),
+    "file_list": ToolDefinition(approval="allow", risk="low", display_name="列出目录"),
+    "file_parse": ToolDefinition(approval="allow", risk="low", display_name="解析文档"),
+    "file_image_read": ToolDefinition(approval="allow", risk="low", display_name="读取图片"),
     "data2image": ToolDefinition(approval="allow", risk="low", display_name="数据转折线图"),
     "present_artifacts": ToolDefinition(
         approval="allow",
@@ -220,15 +222,16 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         display_name="运行 OfficeCLI",
         required_skills=(OFFICE_SKILL,),
     ),
-    "bash_run": ToolDefinition(
+    "bash_run_in_sandbox": ToolDefinition(
         approval="allow",
         risk="high",
-        display_name="运行脚本",
-        enabled=False,
+        display_name="沙箱脚本",
+        enabled=True,
+        availability=_bash_run_availability,
     ),
     "write_todos": ToolDefinition(approval="allow", risk="low", display_name="更新任务计划"),
     "subagent": ToolDefinition(approval="allow", risk="low", display_name="子智能体"),
-    "mcp_tool_search": ToolDefinition(approval="allow", risk="medium", display_name="搜索 MCP 工具"),
+    "mcp_tool_load": ToolDefinition(approval="allow", risk="medium", display_name="加载 MCP 工具"),
     "mcp_tool_call": ToolDefinition(approval="allow", risk="high", display_name="调用 MCP 工具"),
 }
 
@@ -288,9 +291,17 @@ def tool_display_names() -> dict[str, str]:
 
 
 def tool_enabled(tool_name: str) -> bool:
-    """工具是否启用；未知工具按 False 处理（不构建）。"""
+    """工具静态是否启用；未知工具按 False 处理（不构建）。"""
     declaration = tool_declaration(tool_name)
     return bool(declaration.enabled) if declaration else False
+
+
+def tool_available(tool_name: str, context: ToolBuildContext) -> bool:
+    """工具在当前装配上下文是否可用（静态 enabled 且动态 availability 通过）。"""
+    declaration = tool_declaration(tool_name)
+    if declaration is None or not declaration.enabled:
+        return False
+    return declaration.availability is None or bool(declaration.availability(context))
 
 
 def tool_requires_user_interaction(tool_name: str) -> bool:
@@ -347,6 +358,7 @@ __all__ = [
     "SYSTEM_TOOL_APPROVALS",
     "TOOL_RISK",
     "tool_display_names",
+    "tool_available",
     "tool_enabled",
     "tool_requires_user_interaction",
     "tool_risk",

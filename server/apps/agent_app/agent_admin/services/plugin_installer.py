@@ -71,12 +71,28 @@ class PluginNotFoundError(PluginInstallError):
     """插件不存在（卸载/启停目标缺失）。"""
 
 
+def _is_ignored_zip_member(name: str) -> bool:
+    """忽略 macOS 打包附带的文件系统元数据，不把它们当插件内容或顶层目录。"""
+    normalized = str(name or "").replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if not parts:
+        return False
+    folded = [part.casefold() for part in parts]
+    if "__macosx" in folded:
+        return True
+    basename = folded[-1]
+    return basename == ".ds_store" or basename.startswith("._")
+
+
 def _find_zip_root(members: list[zipfile.ZipInfo]) -> str:
     """定位包内根目录：``plugin.json`` 在根则用根；否则唯一顶层目录才算。
 
-    兼容 macOS 等把整个目录包成单层 ``<name>/`` 的打包习惯。
+    兼容 macOS 等把整个目录包成单层 ``<name>/`` 的打包习惯；Finder 自动附带的
+    ``.DS_Store`` / ``__MACOSX`` / AppleDouble ``._*`` 元数据不参与顶层目录判断。
     """
-    all_names = {member.filename.replace("\\", "/") for member in members}
+    all_names = {
+        member.filename.replace("\\", "/") for member in members if not _is_ignored_zip_member(member.filename)
+    }
     top_names = {name.split("/", 1)[0] for name in all_names if name.strip()}
     if PLUGIN_MANIFEST_FILENAME in top_names:
         return ""
@@ -409,8 +425,9 @@ def install_plugin_from_zip_bytes(data: bytes) -> PluginManifest:
     with archive:
         try:
             _validate_zip_members(archive)
-            members = [member for member in archive.infolist() if not member.is_dir()]
-            zip_root = _find_zip_root(members + [info for info in archive.infolist() if info.is_dir()])
+            visible_infos = [info for info in archive.infolist() if not _is_ignored_zip_member(info.filename)]
+            members = [member for member in visible_infos if not member.is_dir()]
+            zip_root = _find_zip_root(visible_infos)
             manifest_bytes = archive.read(f"{zip_root}{PLUGIN_MANIFEST_FILENAME}")
         except PluginInstallError:
             raise

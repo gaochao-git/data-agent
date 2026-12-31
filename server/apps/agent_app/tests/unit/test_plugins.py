@@ -278,6 +278,30 @@ def test_install_plugin_wrapped_in_single_top_dir():
     assert (plugin_loader.plugins_root() / "ops-readonly" / "plugin.json").is_file()
 
 
+def test_install_plugin_ignores_macos_packaging_metadata():
+    """macOS 的 .DS_Store/__MACOSX/AppleDouble 文件不影响根定位，也不应落盘。"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(".DS_Store", b"\x00")
+        archive.writestr("__MACOSX/ops-readonly/._plugin.json", b"\x00")
+        archive.writestr("ops-readonly/plugin.json", json.dumps(VALID_MANIFEST, ensure_ascii=False))
+        archive.writestr("ops-readonly/.DS_Store", b"\x00")
+        archive.writestr(
+            "ops-readonly/skills/fault-analysis/SKILL.md",
+            "---\nname: fault-analysis\n---\n# fault-analysis",
+        )
+        archive.writestr("ops-readonly/skills/fault-analysis/.DS_Store", b"\x00")
+        archive.writestr("ops-readonly/skills/fault-analysis/references/._query.md", b"\x00")
+
+    install_plugin_from_zip_bytes(buffer.getvalue())
+
+    target = plugin_loader.plugins_root() / "ops-readonly"
+    assert (target / "plugin.json").is_file()
+    assert not (target / ".DS_Store").exists()
+    assert not (target / "skills" / "fault-analysis" / ".DS_Store").exists()
+    assert not (target / "skills" / "fault-analysis" / "references" / "._query.md").exists()
+
+
 def test_install_plugin_rejects_duplicate():
     install_plugin_from_zip_bytes(_build_zip(VALID_MANIFEST))
     with pytest.raises(PluginInstallError, match="已存在"):

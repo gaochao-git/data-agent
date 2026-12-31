@@ -1,9 +1,7 @@
-"""覆盖率补测：``workspace/runtime_skill_snapshot.py`` 与 ``workspace/workspace_ops.py``。
+"""覆盖率补测：``workspace/runtime_skill_snapshot.py``。
 
-快照侧覆盖：快照中缺少 SKILL.md 的技能被跳过、指纹标记结构非法降级为 None、
+覆盖：快照中缺少 SKILL.md 的技能被跳过、指纹标记结构非法降级为 None、
 ``_on_rm_error`` 处理目录、固定 uuid 时清理同名 building 临时目录。
-沙箱侧覆盖：探测目标抛出非「不存在」异常时向上传播、内部语义模型写入/删除的
-二次路径校验（仅能通过 monkeypatch 边界层触发）。
 """
 
 from __future__ import annotations
@@ -18,11 +16,6 @@ import pytest
 
 from apps.agent_app.agent_core.contracts import skill_source
 from apps.agent_app.agent_core.workspace import runtime_skill_snapshot as snapshot_module
-from apps.agent_app.agent_core.workspace import workspace_ops as we_ops
-from apps.agent_app.agent_core.workspace.workspace_sandbox_api import (
-    SandboxExecutionSession,
-    SandboxExecutionSessionRef,
-)
 
 # --------------------------------------------------------------------------- #
 # runtime_skill_snapshot
@@ -105,68 +98,3 @@ def test_build_snapshot_removes_preexisting_tmp_dir(tmp_path, monkeypatch):
     assert built == target
     assert not stale_tmp.exists()
     assert (target / "skill-a" / "SKILL.md").is_file()
-
-
-# --------------------------------------------------------------------------- #
-# workspace_ops（沙箱 Files API 边界）
-# --------------------------------------------------------------------------- #
-
-
-class _NoopSandbox:
-    """仅满足 require_sandbox_session 的最小 sandbox 占位。"""
-
-
-def _session_ref(tmp_path: Path) -> SandboxExecutionSessionRef:
-    session = SandboxExecutionSession(
-        sandbox=_NoopSandbox(),
-        sandbox_id="sbx_cov",
-        workspace_root=str(tmp_path),
-    )
-    ref = SandboxExecutionSessionRef()
-    ref.current = session
-    return ref
-
-
-@pytest.fixture()
-def noop_persistence(monkeypatch):
-    async def _noop(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(we_ops, "_recover_pending_persistence", _noop)
-    monkeypatch.setattr(we_ops, "sync_sandbox_working_trees", _noop)
-
-
-def test_sandbox_create_dir_propagates_unexpected_probe_error(tmp_path, monkeypatch, noop_persistence):
-    async def _target(**_kwargs):
-        return "/mnt/user-data/workspace/newdir"
-
-    async def _probe(**_kwargs):
-        raise PermissionError("remote permission denied")
-
-    monkeypatch.setattr(we_ops, "_sandbox_mutable_path", _target)
-    monkeypatch.setattr(we_ops, "_sandbox_path_kind", _probe)
-
-    with pytest.raises(PermissionError, match="permission denied"):
-        asyncio.run(we_ops.sandbox_create_dir(session_ref=_session_ref(tmp_path), path="/workspace/newdir"))
-
-
-def test_sandbox_move_path_propagates_unexpected_probe_error(tmp_path, monkeypatch, noop_persistence):
-    async def _target(*, session, file_path):
-        return file_path
-
-    async def _probe(*, session, path, entry=None):
-        if path.endswith("/dest.txt"):
-            raise TimeoutError("remote timeout")
-        return "file"
-
-    monkeypatch.setattr(we_ops, "_sandbox_mutable_path", _target)
-    monkeypatch.setattr(we_ops, "_sandbox_path_kind", _probe)
-
-    with pytest.raises(TimeoutError, match="remote timeout"):
-        asyncio.run(
-            we_ops.sandbox_move_path(
-                session_ref=_session_ref(tmp_path),
-                source_path="/mnt/user-data/workspace/src.txt",
-                destination_path="/mnt/user-data/workspace/dest.txt",
-            )
-        )

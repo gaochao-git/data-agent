@@ -29,12 +29,15 @@ from apps.agent_app.agent_core.workspace.officecli_adapter import (
 from apps.agent_app.agent_core.workspace.runtime import (
     ConversationWorkspaceRuntime,
     WorkspacePathMapping,
-    _absolute_command_path_tokens,
     _ensure_workspace_root_in_chat_data_home,
     _render_local_office_html,
     is_system_result_workspace_path,
     resolve_workspace_path,
     to_visible_path,
+)
+from apps.agent_app.agent_core.workspace.workspace_change_tracking import (
+    capture_mutable_manifest,
+    diff_mutable_manifests,
 )
 from apps.agent_app.agent_core.workspace.workspace_project_mount import current_project_mount
 from apps.agent_app.agent_core.workspace.workspace_search import (
@@ -42,11 +45,10 @@ from apps.agent_app.agent_core.workspace.workspace_search import (
     parse_rg_files_or_counts,
     parse_rg_output,
 )
-from apps.agent_app.agent_core.workspace.workspace_sync import (
-    capture_mutable_manifest,
-    diff_mutable_manifests,
+from apps.agent_app.agent_core.workspace.workspace_text_budget import (
+    MAX_FILE_READ_LINE_CHARS,
+    allocate_file_read_line_budgets,
 )
-from apps.agent_app.agent_core.workspace.workspace_text_budget import allocate_file_read_line_budgets
 from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT, resolve_skill_snapshot_path
 
@@ -54,7 +56,6 @@ logger = get_logger(__name__)
 
 _TEXT_READ_CHUNK_CHARS = 64 * 1024
 _TEXT_LINE_SEPARATOR_RE = re.compile(r"\n")
-_TEXT_GREP_MAX_FILE_BYTES = 2 * 1024 * 1024
 
 
 def _iter_text_line_fragments(file_obj: Any) -> Iterator[tuple[str, bool]]:
@@ -189,6 +190,7 @@ def _read_text_page_from_path(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     if not target.exists():
         return {"exists": False, "path": visible_path}
@@ -219,6 +221,7 @@ def _read_text_page_from_path(
     budgets = allocate_file_read_line_budgets(
         [item["original_chars"] for item in selected_lines],
         max_chars,
+        max_line_chars=max_line_chars,
     )
     selected_lines = selected_lines[: len(budgets)]
     if not selected_lines:
@@ -263,6 +266,7 @@ def _read_local_text_file(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     target = resolve_workspace_path(workspace_root, file_path)
     return _read_text_page_from_path(
@@ -271,6 +275,7 @@ def _read_local_text_file(
         offset=offset,
         limit=limit,
         max_chars=max_chars,
+        max_line_chars=max_line_chars,
     )
 
 
@@ -280,6 +285,7 @@ def _read_local_runtime_skill_file(
     offset: int,
     limit: int,
     max_chars: int,
+    max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
 ) -> dict[str, Any]:
     return _read_text_page_from_path(
         target,
@@ -287,6 +293,7 @@ def _read_local_runtime_skill_file(
         offset=offset,
         limit=limit,
         max_chars=max_chars,
+        max_line_chars=max_line_chars,
     )
 
 
@@ -445,7 +452,7 @@ def _resolve_list_target(
     runtime: ConversationWorkspaceRuntime,
     raw: str,
 ) -> tuple[Path, str, bool]:
-    """把 dir_list 入参解析为 (实际路径, 技能可见根, 是否技能路径)。"""
+    """把 file_list 入参解析为 (实际路径, 技能可见根, 是否技能路径)。"""
     if raw.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
         target, visible_root = _resolve_local_skill_path(runtime, raw)
         return target, visible_root, True
@@ -589,6 +596,7 @@ def _resolve_local_mutable_path(
     mutable_roots = {
         resolve_workspace_path(workspace_root, "/mnt/user-data/workspace"),
         resolve_workspace_path(workspace_root, "/mnt/user-data/outputs"),
+        resolve_workspace_path(workspace_root, "/mnt/user-data/memory"),
     }
     if allow_uploads:
         mutable_roots.add(resolve_workspace_path(workspace_root, "/mnt/user-data/uploads"))
@@ -609,7 +617,7 @@ def _delete_local_path(
     workspace_root: str,
     path: str,
     recursive: bool,
-    expected_type: Literal["file", "dir"],
+    expected_type: Literal["file", "dir"] | None = None,
     *,
     allow_uploads: bool = False,
 ) -> dict[str, Any]:
@@ -624,9 +632,11 @@ def _delete_local_path(
         raise FileNotFoundError(f"路径不存在: {path}")
     is_dir = target.is_dir()
     actual_type = "dir" if is_dir else "file"
-    if actual_type != expected_type:
+    if expected_type is not None and actual_type != expected_type:
         raise ValueError(f"目标是{actual_type}，不能作为{expected_type}删除")
     if is_dir:
+        if not recursive and any(target.iterdir()):
+            raise ValueError(f"目录非空，请设置 recursive=true 后再删除: {path}")
         if recursive:
             shutil.rmtree(target)
         else:
@@ -688,7 +698,7 @@ def _copy_local_resolved_path(
     if not source.exists():
         raise FileNotFoundError(f"源路径不存在: {source_visible_path}")
     if not source.is_file():
-        raise ValueError(f"file_copy 只支持复制单个文件: {source_visible_path}")
+        raise ValueError(f"file_transfer(operation='copy') 只支持复制单个文件: {source_visible_path}")
     destination = _resolve_local_mutable_path(workspace_root, destination_path)
     if destination.exists() or destination.is_symlink():
         raise ValueError(f"目标路径已存在: {destination_path}")
@@ -937,16 +947,17 @@ class LocalWorkspaceBackend:
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]:
         raw_path = str(file_path or "").strip()
         if raw_path.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
             target, visible_path = await runtime.resolve_readonly_skill_path_async(file_path)
             return await asyncio.to_thread(
-                _read_local_runtime_skill_file, target, visible_path, offset, limit, max_chars
+                _read_local_runtime_skill_file, target, visible_path, offset, limit, max_chars, max_line_chars
             )
         _ensure_workspace_root_in_chat_data_home(runtime.workspace_root)
         return await asyncio.to_thread(
-            _read_local_text_file, runtime.workspace_root, file_path, offset, limit, max_chars
+            _read_local_text_file, runtime.workspace_root, file_path, offset, limit, max_chars, max_line_chars
         )
 
     async def write_text_file(
@@ -1040,7 +1051,7 @@ class LocalWorkspaceBackend:
         *,
         path: str,
         recursive: bool,
-        expected_type: Literal["file", "dir"],
+        expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]:
         return await asyncio.to_thread(
             _delete_local_path,
@@ -1136,28 +1147,6 @@ class LocalWorkspaceBackend:
             output_mode,
         )
 
-    async def validate_bash_paths(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        command: str,
-    ) -> None:
-        project = current_project_mount(runtime.workspace_root)
-        project_virtual = project.virtual_root if project is not None else ""
-        for token in _absolute_command_path_tokens(command):
-            if token.startswith(f"{SKILLS_VIRTUAL_ROOT}/"):
-                try:
-                    await runtime.resolve_readonly_skill_path_async(token)
-                except ValueError as exc:
-                    raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
-                continue
-            if project_virtual and (token == project_virtual or token.startswith(f"{project_virtual}/")):
-                raise ValueError("项目文件目录是只读映射，bash_run 不允许访问；请用 file_read / file_grep 读取")
-            try:
-                resolve_workspace_path(runtime.workspace_root, token)
-            except ValueError as exc:
-                raise ValueError("bash_run 只允许访问当前会话目录或当前用户有权访问的技能路径: " + token) from exc
-
     async def run_bash(
         self,
         runtime: ConversationWorkspaceRuntime,
@@ -1173,10 +1162,6 @@ class LocalWorkspaceBackend:
             # to_visible_path（它只认识 /mnt/user-data 根）。
             visible_cwd = raw_cwd
         else:
-            project = current_project_mount(runtime.workspace_root)
-            project_virtual = project.virtual_root if project is not None else ""
-            if project_virtual and (raw_cwd == project_virtual or raw_cwd.startswith(f"{project_virtual}/")):
-                raise ValueError("bash_run 不允许将工作目录设置为项目只读映射；请使用文件工具读取")
             local_cwd = resolve_workspace_path(runtime.workspace_root, raw_cwd)
             visible_cwd = to_visible_path(runtime.workspace_root, local_cwd)
         path_mapping = WorkspacePathMapping(
@@ -1271,10 +1256,10 @@ class LocalWorkspaceBackend:
     ) -> dict[str, Any]:
         """本地后端：用宿主机 ``officecli`` 二进制以 argv 数组直接 execve，不经过 shell。
 
-        路径按 bash 的越界校验（已排除 OfficeCLI DOM 选择器）后，**逐个 argv 元素**做
-        虚拟→物理翻译。不能走"拼串翻译再 shlex.split 还原"：物理根一旦含空格
+        路径值（已排除 OfficeCLI DOM 选择器）逐个经 ``resolve_workspace_path`` 校验后，
+        **逐个 argv 元素**做虚拟→物理翻译。不能走"拼串翻译再 shlex.split 还原"：物理根一旦含空格
         （如 ``/Users/gao chao/...``），还原时参数会被劈成多个 token。
-        环境变量按 bash_run 同样的白名单裁剪，避免把服务进程的数据库口令等配置带给子进程。
+        环境变量按 bash_run_in_sandbox 同样的白名单裁剪，避免把服务进程的数据库口令等配置带给子进程。
         """
         officecli_bin = shutil.which("officecli")
         if not officecli_bin:
@@ -1330,7 +1315,9 @@ class LocalWorkspaceBackend:
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
             result = {
-                "backend": self.name,
+                # officecli 始终在应用进程宿主执行；即使 runtime 使用 sandbox 后端，
+                # 这里也如实报告 local（sandbox 只用于 bash_run_in_sandbox）。
+                "backend": "local",
                 "sandbox_id": "",
                 "cwd": to_visible_path(runtime.workspace_root, local_cwd),
                 "args": args,
@@ -1342,7 +1329,7 @@ class LocalWorkspaceBackend:
         except TimeoutError:
             await self._terminate_process_group(process)
             result = {
-                "backend": self.name,
+                "backend": "local",
                 "sandbox_id": "",
                 "cwd": to_visible_path(runtime.workspace_root, local_cwd),
                 "args": args,

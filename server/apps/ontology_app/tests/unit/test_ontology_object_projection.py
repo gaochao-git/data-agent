@@ -188,6 +188,12 @@ def test_build_object_search_query_rejects_unmapped_filter_and_sort():
         build_object_search_query(_detail(), _config(), sorts=[{"property": "missing", "direction": "asc"}])
 
 
+def test_build_object_search_query_rejects_sort_without_property():
+    """投影层排序键固定是 property；缺失时给出明确错误而不是「属性未映射: ?」。"""
+    with pytest.raises(ObjectProjectionError, match="排序项缺少属性名"):
+        build_object_search_query(_detail(), _config(), sorts=[{"field": "amount", "direction": "desc"}])
+
+
 def test_build_object_search_query_rejects_long_keyword_and_bad_operator():
     with pytest.raises(ObjectProjectionError, match="200"):
         build_object_search_query(_detail(), _config(), keyword="x" * 201)
@@ -451,7 +457,7 @@ def test_relation_metric_compiles_to_preaggregate_join_and_outer_sum(monkeypatch
     }
     config = {"dimensions": [{"name": "customer_id", "table": "customers", "column": "customer_id"}]}
 
-    async def fake_relation(_derivation, _cache=None):
+    async def fake_relation(_derivation, _cache=None, **_kwargs):
         return {"relation_type_name": "order_belongs_to_customer"}
 
     def fake_side(_derivation, _relation, _current_id):
@@ -561,7 +567,7 @@ def test_backing_relation_metric_compiles_to_deduped_preaggregate_join(monkeypat
         },
     }
 
-    async def fake_relation(_derivation, _cache=None):
+    async def fake_relation(_derivation, _cache=None, **_kwargs):
         return relation
 
     async def fake_backing_context(*_args, **_kwargs):
@@ -852,6 +858,7 @@ def test_read_links_propagates_required_datasource_group(monkeypatch):
                 user_id="u1",
                 username="用户1",
                 datasource_group_id="group-1",
+                ontology_id=42,
             ),
         )
     )
@@ -863,6 +870,58 @@ def test_read_links_propagates_required_datasource_group(monkeypatch):
     assert captured["access"].user_id == "u1"
     assert captured["access"].username == "用户1"
     assert captured["access"].datasource_group_id == "group-1"
+    assert captured["access"].ontology_id == 42
+
+
+def test_read_object_projection_keeps_ontology_scope_for_links(monkeypatch):
+    from apps.ontology_app.services.ontology import object_projection
+
+    async def fake_detail(_object_type_name, access=None):
+        return {
+            "id": 1,
+            "object_type_name": "Order",
+            "ontology_id": 42,
+            "properties": [],
+        }
+
+    async def fake_projection_context(_detail, **_kwargs):
+        return {}, {}, [{"member_datasource_id": "m1"}], "group-1"
+
+    async def fake_query_rows(*_args, **_kwargs):
+        return [{"order_id": "A001"}]
+
+    async def fake_derived(*_args, **_kwargs):
+        return {}
+
+    captured: dict = {}
+
+    async def fake_read_links(_detail, _row, **kwargs):
+        captured.update(kwargs)
+        return {}, {}
+
+    monkeypatch.setattr(object_projection, "_get_object_type_for_read", fake_detail)
+    monkeypatch.setattr(object_projection, "_projection_context", fake_projection_context)
+    monkeypatch.setattr(object_projection, "_expression_derived_expressions", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(
+        object_projection,
+        "build_object_query",
+        lambda *_args, **_kwargs: {"sql": "SELECT 1", "limit": 1},
+    )
+    monkeypatch.setattr(object_projection, "_query_rows", fake_query_rows)
+    monkeypatch.setattr(object_projection, "_derived_property_values", fake_derived)
+    monkeypatch.setattr(object_projection, "_read_links", fake_read_links)
+    monkeypatch.setattr(object_projection, "_assemble_object", lambda *_args, **_kwargs: {"object_key": "Order:A001"})
+
+    result = asyncio.run(
+        object_projection.read_object_projection(
+            "Order",
+            "A001",
+            access=OntologyAccessContext(user_id="u1", username="用户1", ontology_id=42),
+        )
+    )
+
+    assert result["object_key"] == "Order:A001"
+    assert captured["access"].ontology_id == 42
 
 
 def test_read_links_includes_backing_relation(monkeypatch):
@@ -1535,7 +1594,7 @@ def test_projection_mapping_and_guard_branches():
 def test_resolve_derived_filter_sort_builds_join(monkeypatch):
     from apps.ontology_app.services.ontology import object_projection
 
-    async def relation(_derivation):
+    async def relation(_derivation, **_kwargs):
         return {"relation_type_name": "order_belongs_to_customer"}
 
     def side(_derivation, _relation, _current_id):
@@ -1599,7 +1658,7 @@ def test_resolve_derived_filter_sort_edge_paths(monkeypatch):
         )
     ) == ([], {})
 
-    async def relation(_derivation):
+    async def relation(_derivation, **_kwargs):
         return {"relation_type_name": "customer_has_orders"}
 
     def side(_derivation, _relation, _current_id):

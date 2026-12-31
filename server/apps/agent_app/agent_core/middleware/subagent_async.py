@@ -290,6 +290,7 @@ async def _launch_task_runner_with_recovery(
             record.owner_token or "",
             state=state,
             tool_call_id=str(getattr(runtime, "tool_call_id", "") or ""),
+            context=dict(getattr(runtime, "context", None) or {}),
         )
     except Exception as exc:
         logger.error("[tools] 后台任务恢复上下文保存失败: task_id=%s", record.task_id, exc_info=True)

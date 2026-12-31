@@ -26,6 +26,37 @@ export interface DisplayQueryResult {
   total_count: number
 }
 
+/** SQL 查询页失败结果转 QueryResultPanel JSON 时，必须保留错误来源。 */
+export interface SqlEditorResultDataInput {
+  status?: string
+  columns?: string[]
+  data?: Record<string, unknown>[]
+  total_count?: number
+  execution_time_ms?: number
+  error?: string
+  error_source?: string | null
+  cache_hit?: boolean
+  cache_age_seconds?: number | null
+  cache_expires_in_seconds?: number | null
+  memberDatasourceId?: string
+  memberName?: string
+}
+
+export const buildSqlEditorResultData = (result: SqlEditorResultDataInput): string => JSON.stringify({
+  status: result.status || (result.error ? 'failed' : 'succeeded'),
+  columns: result.columns || [],
+  data: result.data || [],
+  total_count: result.total_count || 0,
+  execution_time_ms: result.execution_time_ms,
+  error: result.error,
+  error_source: result.error_source,
+  cache_hit: result.cache_hit,
+  cache_age_seconds: result.cache_age_seconds,
+  cache_expires_in_seconds: result.cache_expires_in_seconds,
+  member_datasource_id: result.memberDatasourceId,
+  member_name: result.memberName,
+})
+
 export const QUERY_MEMBER_NAME_COLUMN = '执行对象'
 export const QUERY_MEMBER_ID_COLUMN = '__member_datasource_id'
 

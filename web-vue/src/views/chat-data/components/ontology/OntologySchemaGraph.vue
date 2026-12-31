@@ -168,7 +168,7 @@ const load = async () => {
   try {
     const [objectRes, relationRes] = await Promise.all([
       getAdminOntologyObjectTypes(props.ontologyId != null ? { ontology_id: props.ontologyId } : {}),
-      getAdminOntologyRelationTypes({})
+      getAdminOntologyRelationTypes(props.ontologyId != null ? { ontology_id: props.ontologyId } : {})
     ])
     if (sequence !== loadSequence) return
     if (objectRes.status === 'success' && relationRes.status === 'success') {

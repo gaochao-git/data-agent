@@ -144,6 +144,19 @@ def test_tool_name_rejects_hyphen():
     assert "tool_name_not_complete" in report.error_codes()
 
 
+def test_tool_name_rejects_mcp_gateway_reserved_names():
+    report = validate_mcp_server_tools(
+        "srv",
+        [
+            {"name": "mcp_tool_load", "input_schema": {}},
+            {"name": "mcp_tool_call", "input_schema": {}},
+        ],
+    )
+    codes = report.error_codes()
+    assert codes.count("tool_name_reserved") == 2
+    assert not report.ok
+
+
 def test_tool_schema_not_object():
     report = validate_mcp_server_tools("srv", [{"name": "a", "input_schema": "nope"}])
     assert "tool_schema_invalid" in report.error_codes()

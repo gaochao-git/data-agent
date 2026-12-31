@@ -40,11 +40,11 @@ def replace_approval_decisions(
     return {str(key): str(value) for key, value in (new or {}).items() if str(key or "").strip()}
 
 
-def merge_discovered_tool_names(
+def merge_loaded_tool_names(
     existing: list[str] | None,
     new: list[str] | None,
 ) -> list[str]:
-    """追加按需发现的 MCP 工具名，保持首次发现顺序并去重。"""
+    """追加按需加载的 MCP 工具名，保持首次加载顺序并去重。"""
     return merge_string_names(existing, new)
 
 
@@ -115,8 +115,29 @@ def delta_messages_reducer(
     return list(result)
 
 
-class ChatDataAgentState(AgentState, total=False):
-    """唯一 ChatData Agent 状态。
+class ChatDataSharedState(TypedDict, total=False):
+    """主图与子图共享的业务状态字段。
+
+    只抽业务字段与 reducer，不包含 ``messages`` 通道：主图使用 DeltaChannel，
+    子图保留 ``AgentState`` 默认消息通道和独立 checkpointer。
+    """
+
+    conversation_id: str | None
+    token_usage: dict[str, Any] | None
+    context_compression: dict[str, Any] | None
+    context_summary: str | None
+    context_compression_events: Annotated[list[dict[str, Any]], merge_context_compression_events]
+    # 已加载 MCP 工具：mcp_tool_load 成功结果写入；mcp_tool_call 门禁只认该字段。
+    loaded_tool_names: Annotated[list[str], merge_loaded_tool_names]
+    # 已加载技能：load_skill 成功路径写入；压缩/跨机器不丢，门禁只认该字段。
+    loaded_skills: Annotated[list[str], merge_loaded_skill_names]
+    # 本轮审批决策：after_model 批量中断后写入，wrap_tool_call 执行前消费。
+    approval_decisions: Annotated[dict[str, str], replace_approval_decisions]
+    workspace: ConversationWorkspaceContext
+
+
+class ChatDataAgentState(AgentState, ChatDataSharedState, total=False):
+    """主图 ChatData Agent 状态。
 
     messages 覆盖为 DeltaChannel（beta）：checkpoint 每步只写增量、每 25 步
     落一次全量快照，避免长会话全量快照 O(N²) 膨胀。add_messages 满足
@@ -142,14 +163,3 @@ class ChatDataAgentState(AgentState, total=False):
             DeltaChannel(reducer=delta_messages_reducer, snapshot_frequency=25),
         ]
     ]
-    conversation_id: str | None
-    token_usage: dict[str, Any] | None
-    context_compression: dict[str, Any] | None
-    context_summary: str | None
-    context_compression_events: Annotated[list[dict[str, Any]], merge_context_compression_events]
-    discovered_tool_names: Annotated[list[str], merge_discovered_tool_names]
-    # 已加载技能：load_skill 成功路径写入；压缩/跨机器不丢，门禁只认该字段。
-    loaded_skills: Annotated[list[str], merge_loaded_skill_names]
-    # 本轮审批决策：after_model 批量中断后写入，wrap_tool_call 执行前消费。
-    approval_decisions: Annotated[dict[str, str], replace_approval_decisions]
-    workspace: ConversationWorkspaceContext

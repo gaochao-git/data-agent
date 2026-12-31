@@ -64,4 +64,15 @@ describe('PresentedFileArtifacts', () => {
     expect(wrapper.emitted('preview')?.[0]).toEqual([artifacts[0]])
     expect(wrapper.emitted('download')?.[0]).toEqual([artifacts[0]])
   })
+
+  it('展示图片产物并透传预览事件', async () => {
+    const artifacts = [{ path: 'outputs/chart.png', name: 'chart.png', artifactType: 'image' as const }]
+    const wrapper = mount(PresentedFileArtifacts, { props: { artifacts } })
+
+    expect(wrapper.text()).toContain('图片')
+    expect(wrapper.text()).toContain('chart.png')
+
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.emitted('preview')?.[0]).toEqual([artifacts[0]])
+  })
 })

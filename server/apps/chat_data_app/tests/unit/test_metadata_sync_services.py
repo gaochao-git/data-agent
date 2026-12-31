@@ -196,6 +196,27 @@ def test_hive_sync_parses_tables_metadata_and_schema():
     assert schema[0]["table_type"] == "table"
 
 
+def test_hive_sync_ignores_close_failure(monkeypatch):
+    class _Cursor:
+        def execute(self, _sql):
+            return None
+
+        def fetchall(self):
+            return [("orders",)]
+
+    class _Connection:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            raise UnicodeDecodeError("utf-8", b"\xf9", 0, 1, "invalid start byte")
+
+    service = HiveSyncService("localhost")
+    monkeypatch.setattr(service, "_get_connection", lambda: _Connection())
+
+    assert service._get_tables() == ["orders"]
+
+
 def test_hive_sync_metadata_parser_skips_hash_and_comment_rows():
     rows_by_sql = {
         "DESCRIBE FORMATTED `orders`": [

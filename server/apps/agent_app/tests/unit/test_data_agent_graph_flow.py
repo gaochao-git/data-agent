@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 from types import SimpleNamespace
@@ -53,7 +54,7 @@ def test_chat_data_agent_state_exposes_workspace_context_only():
     assert "conversation_datasource_id" not in annotations
 
 
-def test_assemble_tools_skips_disabled_bash(tmp_path):
+def test_assemble_tools_hides_bash_when_unsupported_by_default(tmp_path):
     runtime, options = _runtime(tmp_path)
 
     tool_names = [
@@ -69,17 +70,15 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
         "file_read",
         "file_edit",
         "file_write",
-        "file_move",
-        "file_copy",
+        "file_transfer",
         "file_delete",
         "file_glob",
         "file_grep",
         "file_diff",
-        "dir_create",
-        "dir_list",
-        "dir_delete",
-        "parse_document",
-        "read_image",
+        "file_mkdir",
+        "file_list",
+        "file_parse",
+        "file_image_read",
         "data2image",
         "present_artifacts",
         "get_current_time",
@@ -88,7 +87,6 @@ def test_assemble_tools_skips_disabled_bash(tmp_path):
         "ask_user_question",
         "officecli_run",
     ]
-    assert "bash_run" not in tool_names
 
 
 def test_create_default_agent_uses_standard_middleware_without_model_fallback(monkeypatch, tmp_path):
@@ -211,6 +209,68 @@ def test_create_default_agent_registers_subagent_middleware_when_enabled(monkeyp
     assert names.index("SubagentMiddleware") == names.index("TodoListMiddleware") - 1
 
 
+def test_create_default_agent_context_budget_uses_model_visible_tools(monkeypatch, tmp_path):
+    runtime, options = _runtime(tmp_path)
+    builtin = SimpleNamespace(name="file_read")
+    entity = SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"})
+    load_tool = SimpleNamespace(name="mcp_tool_load")
+    call_tool = SimpleNamespace(name="mcp_tool_call")
+    assembled = data_agent._AssembledTools(
+        builtin_tools=[builtin],
+        mcp_tools=[entity],
+        tools=[builtin, entity, load_tool, call_tool],
+        approval_policies={},
+        load_service=object(),
+    )
+    captured: dict = {}
+
+    class FakeContextRuntime:
+        @classmethod
+        def create(cls, **kwargs):
+            captured["context"] = kwargs
+            return SimpleNamespace(
+                tools=tuple(kwargs["tools"]),
+                system_prompt=kwargs["system_prompt"],
+                model_id=kwargs["model_id"],
+                request_budget=SimpleNamespace(validate_static_input=lambda: captured.setdefault("validated", True)),
+            )
+
+    monkeypatch.setattr(data_agent, "_assemble_tools", lambda _inputs: assembled)
+    monkeypatch.setattr(data_agent, "ContextRuntime", FakeContextRuntime)
+    monkeypatch.setattr(data_agent, "_assemble_model", lambda _inputs: object())
+    monkeypatch.setattr(
+        data_agent,
+        "create_agent",
+        lambda **kwargs: captured.setdefault("agent_kwargs", kwargs) or SimpleNamespace(name="agent"),
+    )
+
+    data_agent.create_default_agent(
+        options,
+        agent_id="chat_data",
+        workspace_runtime=runtime,
+        identity_context=IdentityContext(user_id="u1"),
+        business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+        model_invocation=ModelInvocationConfig(system_prompt="system"),
+    )
+
+    assert [tool.name for tool in captured["context"]["tools"]] == [
+        "file_read",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+    assert captured["validated"] is True
+    assert [tool.name for tool in captured["agent_kwargs"]["tools"]] == [
+        "file_read",
+        "mcp_crm_lookup",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+    mcp_middleware = next(
+        item for item in captured["agent_kwargs"]["middleware"] if getattr(item, "name", "") == "MCPToolLoadMiddleware"
+    )
+    assert mcp_middleware._allowed_names == {"mcp_crm_lookup"}
+
+
 def test_build_subagent_middleware_disabled_by_default(tmp_path):
     from apps.agent_app.agent_core.data_agent import build_subagent_middleware
 
@@ -235,7 +295,7 @@ def test_build_subagent_middleware_explore_excludes_write_tools(monkeypatch, tmp
         SimpleNamespace(name="file_grep"),
         SimpleNamespace(name="file_write"),
         SimpleNamespace(name="file_edit"),
-        SimpleNamespace(name="bash_run"),
+        SimpleNamespace(name="bash_run_in_sandbox"),
         SimpleNamespace(name="officecli_run"),
         SimpleNamespace(name="ask_user_question"),
         SimpleNamespace(name="present_artifacts"),
@@ -258,11 +318,11 @@ def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, t
 
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
-    options = AgentRuntimeOptions(workspace_backend="local", general_subagent_enabled=True)
+    options = AgentRuntimeOptions(workspace_backend="sandbox", general_subagent_enabled=True)
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="file_write"),
-        SimpleNamespace(name="bash_run"),
+        SimpleNamespace(name="bash_run_in_sandbox"),
         SimpleNamespace(name="subagent"),
         SimpleNamespace(name="officecli_run"),
         SimpleNamespace(name="ask_user_question"),
@@ -275,8 +335,13 @@ def test_build_subagent_middleware_general_keeps_read_write_tools(monkeypatch, t
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["general"]
     spec = middleware.specs[0]
-    # general 保留读写与办公执行工具；bash、嵌套派发、人工应答与产物呈现全部扣除
-    assert [tool.name for tool in spec.tools] == ["file_read", "file_write", "officecli_run"]
+    # general 继承主图可用工具（包括 bash）；嵌套派发、人工应答与产物呈现仍扣除
+    assert [tool.name for tool in spec.tools] == [
+        "file_read",
+        "file_write",
+        "bash_run_in_sandbox",
+        "officecli_run",
+    ]
     assert spec.model is model
 
 
@@ -289,21 +354,39 @@ def test_build_subagent_middleware_general_inherits_dynamic_tools(monkeypatch, t
     options = AgentRuntimeOptions(workspace_backend="local", general_subagent_enabled=True)
     tools = [
         SimpleNamespace(name="file_read"),
-        SimpleNamespace(name="mcp_crm_lookup"),
-        SimpleNamespace(name="mcp_tool_search"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
+        SimpleNamespace(name="mcp_tool_load"),
         SimpleNamespace(name="mcp_tool_call"),
         SimpleNamespace(name="write_todos"),
     ]
 
-    middleware = build_subagent_middleware(options, tools, model=object())
+    middleware = build_subagent_middleware(
+        options,
+        tools,
+        model=object(),
+        mcp_load_service=object(),
+        mcp_tools=[SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"})],
+    )
 
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["general"]
-    # 动态 MCP 实体工具默认继承；检索网关依赖主图发现中间件，不能进入子图。
-    assert [tool.name for tool in middleware.specs[0].tools] == ["file_read", "mcp_crm_lookup"]
+    general_spec = middleware.specs[0]
+    # 按需加载模式下 dynamic MCP 实体工具与网关一起继承；子图另挂 MCP 加载中间件。
+    assert [tool.name for tool in general_spec.tools] == [
+        "file_read",
+        "mcp_crm_lookup",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+    assert general_spec.mcp_load_active is True
+    assert general_spec.mcp_access is not None
+    assert general_spec.mcp_access.entity_names == frozenset({"mcp_crm_lookup"})
+    assert "mcp_tool_load" in general_spec.system_prompt
 
 
 def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_path):
+    from langchain_core.tools import ToolException
+
     from apps.agent_app.agent_core.data_agent import build_subagent_middleware
     from apps.agent_app.agent_core.middleware import subagents as subagents_module
 
@@ -312,19 +395,52 @@ def test_build_subagent_middleware_general_excludes_ask_tools(monkeypatch, tmp_p
     options = AgentRuntimeOptions(workspace_backend="local", general_subagent_enabled=True)
     tools = [
         SimpleNamespace(name="file_read"),
-        SimpleNamespace(name="mcp_secret_write"),
+        SimpleNamespace(name="mcp_secret_write", metadata={"origin": "mcp"}),
+        SimpleNamespace(name="mcp_public_read", metadata={"origin": "mcp"}),
     ]
+    load_service = SimpleNamespace()
+
+    async def lookup_text(names, *, excluded_names=frozenset(), allowed_names=None):
+        load_service.excluded = excluded_names
+        load_service.allowed_names = allowed_names
+        return '{"count": 0, "results": []}'
+
+    load_service.lookup_text = lookup_text
 
     middleware = build_subagent_middleware(
         options,
         tools,
         model=object(),
-        approval_policies={"file_read": "allow", "mcp_secret_write": "ask"},
+        approval_policies={"file_read": "allow", "mcp_secret_write": "ask", "mcp_public_read": "allow"},
+        mcp_load_service=load_service,
+        mcp_tools=tools[1:],
     )
 
     assert middleware is not None
     # 默认继承也必须服从审批边界：ask 档 MCP 工具在子图不可交互，直接剔除。
-    assert [tool.name for tool in middleware.specs[0].tools] == ["file_read"]
+    general = middleware.specs[0]
+    assert [tool.name for tool in general.tools] == [
+        "file_read",
+        "mcp_public_read",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+    assert "mcp_secret_write" not in general.system_prompt
+
+    load_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_load")
+    asyncio.run(load_tool.coroutine(query="mcp_secret_write"))
+    assert load_service.excluded == {"mcp_secret_write"}
+    assert load_service.allowed_names == {"mcp_public_read"}
+
+    call_tool = next(tool for tool in general.tools if tool.name == "mcp_tool_call")
+    with pytest.raises(ToolException, match="未找到 MCP 工具"):
+        asyncio.run(
+            call_tool.coroutine(
+                name="mcp_secret_write",
+                input={},
+                state={"loaded_tool_names": ["mcp_secret_write"]},
+            )
+        )
 
 
 def test_subagent_type_descriptions_explain_mcp_boundary():
@@ -346,7 +462,8 @@ def test_subagent_type_descriptions_explain_mcp_boundary():
     assert "依赖 MCP 数据或需要落盘产出的派 general" in prompt
     assert "只做只读事实核对派 explore" in prompt
     assert "需要 general 子智能体" in EXPLORE_SUBAGENT_PROMPT
-    assert "你会继承这些工具" in GENERAL_SUBAGENT_PROMPT
+    assert "mcp_tool_load" in GENERAL_SUBAGENT_PROMPT
+    assert "mcp_tool_call" in GENERAL_SUBAGENT_PROMPT
 
 
 def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
@@ -356,14 +473,14 @@ def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
     monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
     options = AgentRuntimeOptions(
-        workspace_backend="local",
+        workspace_backend="sandbox",
         explore_subagent_enabled=True,
         general_subagent_enabled=True,
     )
     tools = [
         SimpleNamespace(name="file_read"),
         SimpleNamespace(name="file_write"),
-        SimpleNamespace(name="bash_run"),
+        SimpleNamespace(name="bash_run_in_sandbox"),
     ]
     model = object()
 
@@ -371,17 +488,46 @@ def test_build_subagent_middleware_supports_all_specs(monkeypatch, tmp_path):
 
     assert middleware is not None
     assert _subagent_spec_names(middleware) == ["explore", "general"]
-    # 同一工具列表按各自白名单独立过滤：explore 不含写工具，general 可读写工作区，
+    # 同一工具列表按各自白名单独立过滤：explore 不含写工具，general 可读写并继承 bash；
     explore_tools = [tool.name for tool in middleware.specs[0].tools]
     general_tools = [tool.name for tool in middleware.specs[1].tools]
     assert explore_tools == ["file_read"]
-    assert general_tools == ["file_read", "file_write"]
+    assert general_tools == ["file_read", "file_write", "bash_run_in_sandbox"]
     # 即使主图工具列表里带了 subagent，也不能透传给子图——否则会形成无限嵌套派发。
     assert "subagent" not in explore_tools
     assert "subagent" not in general_tools
     # subagent 工具描述中列出全部类型
     assert "explore" in middleware.tools[0].description
     assert "general" in middleware.tools[0].description
+
+
+def test_general_subagent_inherits_bash_when_main_tools_include_it(monkeypatch, tmp_path):
+    from apps.agent_app.agent_core.data_agent import build_subagent_middleware
+    from apps.agent_app.agent_core.middleware import subagents as subagents_module
+    from apps.agent_app.agent_core.tools import bash_run as bash_run_module
+
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
+    monkeypatch.setattr(subagents_module, "_compile_subagent", lambda spec, run_controls=None: SimpleNamespace())
+    runtime = ConversationWorkspaceRuntime(
+        workspace_root=str(tmp_path),
+        user_id="u1",
+        backend="sandbox",
+    )
+    options = AgentRuntimeOptions(workspace_backend="sandbox", general_subagent_enabled=True)
+    tools = assemble_tools(
+        options,
+        runtime,
+        identity_context=IdentityContext(user_id="u1", operator_name="测试用户"),
+        business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+    )
+    assert "bash_run_in_sandbox" in [tool.name for tool in tools]
+
+    middleware = build_subagent_middleware(options, tools, model=object())
+
+    assert middleware is not None
+    general_tools = [tool.name for tool in middleware.specs[0].tools]
+    assert "bash_run_in_sandbox" in general_tools
 
 
 @pytest.mark.asyncio
@@ -487,10 +633,10 @@ def test_create_default_agent_forwards_runtime_options_and_checkpointer(monkeypa
     assert captured["kwargs"]["checkpointer"] == "checkpoint"
 
 
-def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_path):
+def test_create_default_agent_registers_mcp_load_and_proxy(monkeypatch, tmp_path):
     captured = {}
     runtime, options = _runtime(tmp_path)
-    fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo")
+    fake_tool = SimpleNamespace(name="mcp_demo_tool", description="demo", metadata={"origin": "mcp"})
 
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
@@ -499,7 +645,7 @@ def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_pa
         lambda _spec, **_kwargs: [fake_tool],
     )
     monkeypatch.setattr(data_agent, "count_tools_tokens", lambda _tools: 100)
-    monkeypatch.setattr(data_agent, "_resolve_mcp_tool_search_service", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(data_agent, "_resolve_mcp_tool_load_service", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: object())
 
     def fake_create_agent(**kwargs):
@@ -517,11 +663,39 @@ def test_create_default_agent_registers_mcp_search_and_proxy(monkeypatch, tmp_pa
     )
 
     tool_names = [tool.name for tool in captured["tools"]]
-    assert "mcp_tool_search" in tool_names
+    assert "mcp_tool_load" in tool_names
     assert "mcp_tool_call" in tool_names
     assert "mcp_demo_tool" in tool_names
     assert "mcp_demo_tool" in captured["system_prompt"]
     assert agent.name == "agent"
+
+
+def test_create_default_agent_rejects_mcp_tool_without_origin(monkeypatch, tmp_path):
+    runtime, options = _runtime(tmp_path)
+    monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        data_agent,
+        "_load_spec_mcp_tools",
+        lambda _spec, **_kwargs: [SimpleNamespace(name="mcp_missing_marker")],
+    )
+
+    with pytest.raises(RuntimeError, match="origin=mcp"):
+        data_agent.create_default_agent(
+            options,
+            agent_id="chat_data",
+            workspace_runtime=runtime,
+            identity_context=IdentityContext(user_id="u1"),
+            business_context=BusinessContext(values={"datasource_id": "ds_a"}),
+            model_invocation=ModelInvocationConfig(system_prompt="system"),
+        )
+
+
+def test_validate_mcp_tool_origins_requires_explicit_marker():
+    with pytest.raises(RuntimeError, match="缺少 origin=mcp"):
+        data_agent._validate_mcp_tool_origins([SimpleNamespace(name="mcp_x", metadata={})])
+
+    data_agent._validate_mcp_tool_origins([SimpleNamespace(name="mcp_x", metadata={"origin": "mcp"})])
+    data_agent._validate_mcp_tool_origins([])
 
 
 def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, tmp_path):
@@ -529,7 +703,11 @@ def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, t
 
     captured: dict = {}
     runtime, options = _runtime(tmp_path)
-    tools = [SimpleNamespace(name="file_read"), SimpleNamespace(name="file_delete"), SimpleNamespace(name="file_move")]
+    tools = [
+        SimpleNamespace(name="file_read"),
+        SimpleNamespace(name="file_delete"),
+        SimpleNamespace(name="file_transfer"),
+    ]
 
     monkeypatch.setattr(data_agent, "assemble_tools", lambda *_args, **_kwargs: list(tools))
     monkeypatch.setattr(data_agent, "create_streaming_chat_model", lambda **_kwargs: SimpleNamespace())
@@ -548,7 +726,7 @@ def test_create_default_agent_unattended_keeps_allow_system_tools(monkeypatch, t
     names = [getattr(tool, "name", "") for tool in captured["tools"]]
     assert "file_read" in names
     assert "file_delete" in names
-    assert "file_move" in names
+    assert "file_transfer" in names
 
 
 def test_describe_agent_assembly_exposes_resolved_tools_and_middleware(monkeypatch, tmp_path):
@@ -571,3 +749,5 @@ def test_describe_agent_assembly_exposes_resolved_tools_and_middleware(monkeypat
     assert description["system_prompt_chars"] > 0
     assert "ContextUsageMiddleware" not in description["middleware"]
     assert description["context"]["context_window"] > 0
+    catalog = {item["name"]: item for item in description["tool_catalog"]}
+    assert catalog["bash_run_in_sandbox"]["available"] is False

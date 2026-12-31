@@ -103,8 +103,8 @@ def test_resolver_can_skip_upload_decryption_for_listing(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_parse_document_accepts_materialized_upload(tmp_path):
-    from apps.agent_app.agent_core.tools.parse_document import create_parse_document_tool
+async def test_file_parse_accepts_materialized_upload(tmp_path):
+    from apps.agent_app.agent_core.tools.file_parse import create_file_parse_tool
     from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 
     (tmp_path / "workspace").mkdir()
@@ -112,7 +112,7 @@ async def test_parse_document_accepts_materialized_upload(tmp_path):
     source = tmp_path / "uploads" / "note.txt"
     crypto.encrypt_stream([b"hello encrypted"], source)
     runtime = ConversationWorkspaceRuntime(workspace_root=str(tmp_path), user_id="u1", backend="local")
-    tool = create_parse_document_tool(runtime)[0]
+    tool = create_file_parse_tool(runtime)[0]
     result = await tool.ainvoke(
         {
             "source_path": "/mnt/user-data/uploads/note.txt",

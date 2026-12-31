@@ -725,9 +725,17 @@ def _validate_completion_request(conversation_id: str, request: StartRunRequest)
 
 
 async def _conversation_project_permission_response(
-    conversation_id: str, user_id: str, user_name: str
+    conversation_id: str,
+    user_id: str,
+    user_name: str,
+    *,
+    reject_unavailable_context: bool = False,
 ) -> JSONResponse | None:
-    """项目型历史会话：权限被回收后仍可查看历史，但不能开新运行。"""
+    """项目型历史会话：权限被回收后仍可查看历史，但不能开新运行。
+
+    ``reject_unavailable_context`` 用于 chat_data 的归档只读口径：绑定值不是
+    当前可用的项目（旧数据源组、失效项目、未知上下文）也返回 403。
+    """
     binding_id = await conversation.get_datasource_id(conversation_id, user_id)
     if not binding_id:
         return None
@@ -735,6 +743,13 @@ async def _conversation_project_permission_response(
         await project_service.get_runtime_context(binding_id, user_name=user_name)
     except project_service.ProjectNotFoundError:
         # 兼容仍以 datasource_id 承载的数据源组会话。
+        if reject_unavailable_context:
+            return business_response(
+                msg="该历史会话已归档，仅可查看，不能继续对话",
+                code=ErrorCode.CHATDATA_PERMISSION_DENIED,
+                status="error",
+                http_status_code=http_status.HTTP_403_FORBIDDEN,
+            )
         return None
     except project_service.ProjectPermissionError:
         return business_response(
@@ -773,7 +788,10 @@ async def create_run(conversation_id: str, request: StartRunRequest, req: Reques
             return business_response(msg="对话不存在", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
 
         project_permission_response = await _conversation_project_permission_response(
-            conversation_id, user_id, username
+            conversation_id,
+            user_id,
+            username,
+            reject_unavailable_context=request.agent_id == get_default_agent_id(),
         )
         if project_permission_response is not None:
             return project_permission_response
@@ -959,6 +977,14 @@ async def create_run_input(
                 status="error",
                 http_status_code=http_status.HTTP_404_NOT_FOUND,
             )
+        project_permission_response = await _conversation_project_permission_response(
+            conversation_id,
+            user_id,
+            username,
+            reject_unavailable_context=True,
+        )
+        if project_permission_response is not None:
+            return project_permission_response
         if await agent_inbox_service.get_run_view(conversation_id, user_id, run_id) is None:
             return business_response(
                 msg="运行不存在",
@@ -1200,6 +1226,15 @@ async def answer_question(
 ) -> JSONResponse:
     """原子领取待回答问题并恢复原运行（返回 run 对象，客户端继续订阅事件流）。"""
     try:
+        user_id, username = _get_current_user_identity(req)
+        project_permission_response = await _conversation_project_permission_response(
+            conversation_id,
+            user_id,
+            username,
+            reject_unavailable_context=True,
+        )
+        if project_permission_response is not None:
+            return project_permission_response
         return await _submit_question_answer(
             conversation_id,
             run_id,

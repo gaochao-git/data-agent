@@ -98,11 +98,11 @@ describe('UserQuestionCard batch approval', () => {
       {
         call_id: 'c1', tool_name: 'file_delete', label: '删除文件 test_1.txt',
         intent: '删除第一个测试文件',
-        args_summary: { file_path: '/mnt/user-data/workspace/test_1.txt' },
+        args_summary: { path: '/mnt/user-data/workspace/test_1.txt' },
       },
       {
-        call_id: 'c2', tool_name: 'dir_delete', label: '删除目录 tmp',
-        args_summary: { dir_path: '/mnt/user-data/workspace/tmp' },
+        call_id: 'c2', tool_name: 'file_delete', label: '删除目录 tmp',
+        args_summary: { path: '/mnt/user-data/workspace/tmp' },
       },
     ],
     questions: [
@@ -153,11 +153,11 @@ describe('UserQuestionCard batch approval', () => {
           approval_items: [
             {
               call_id: 'c1', tool_name: 'file_delete', label: 'file_delete',
-              args_summary: { file_path: '/mnt/user-data/workspace/a.txt' },
+              args_summary: { path: '/mnt/user-data/workspace/a.txt' },
             },
             {
-              call_id: 'c2', tool_name: 'dir_delete', label: 'dir_delete',
-              args_summary: { dir_path: '/mnt/user-data/workspace/tmp' },
+              call_id: 'c2', tool_name: 'file_delete', label: 'file_delete',
+              args_summary: { path: '/mnt/user-data/workspace/tmp' },
             },
           ],
         },
@@ -165,8 +165,8 @@ describe('UserQuestionCard batch approval', () => {
     })
 
     expect(wrapper.text()).toContain('删除文件')
-    expect(wrapper.text()).toContain('删除目录')
-    expect(wrapper.text()).toContain('file_path: workspace/a.txt')
+    expect(wrapper.text()).toContain('删除文件或目录')
+    expect(wrapper.text()).toContain('path: workspace/a.txt')
     expect(wrapper.text()).not.toContain('/mnt/user-data')
   })
 })
@@ -185,7 +185,7 @@ describe('UserQuestionCard approval timestamp', () => {
             { id: 'approval', question: '是否允许执行「删除文件」？', options: [{ label: '允许' }, { label: '拒绝' }], multi_select: false },
           ],
           approval_items: [
-            { call_id: 'c1', tool_name: 'file_delete', label: '删除文件', args_summary: { file_path: 'workspace/a.md' } },
+            { call_id: 'c1', tool_name: 'file_delete', label: '删除文件', args_summary: { path: 'workspace/a.md' } },
           ],
         },
       },
@@ -207,7 +207,7 @@ describe('UserQuestionCard batch approval initial state', () => {
       ],
       approval_items: [
         { call_id: 'c1', tool_name: 'file_delete', label: 'file_delete', args_summary: { path: 'a.txt' } },
-        { call_id: 'c2', tool_name: 'dir_delete', label: 'dir_delete', args_summary: { path: 'tmp' } },
+        { call_id: 'c2', tool_name: 'file_delete', label: 'file_delete', args_summary: { path: 'tmp' } },
       ],
     }
     const wrapper = mount(UserQuestionCard, { props: { question } })
@@ -231,7 +231,7 @@ describe('UserQuestionCard single approval args', () => {
             tool_name: 'file_delete',
             label: 'file_delete',
             intent: '删除测试文件',
-            args_summary: { file_path: '/mnt/user-data/workspace/test.txt' },
+            args_summary: { path: '/mnt/user-data/workspace/test.txt' },
           }],
           questions: [{
             id: 'approval',
@@ -245,10 +245,10 @@ describe('UserQuestionCard single approval args', () => {
 
     // 审批卡与工具卡同口径：剥掉沙箱前缀，工具名走中文显示名
     expect(wrapper.text()).toContain('删除测试文件')
-    expect(wrapper.text()).toContain('file_path: workspace/test.txt')
-    expect(wrapper.find('.approval-args-line').attributes('title')).toContain('"file_path": "workspace/test.txt"')
+    expect(wrapper.text()).toContain('path: workspace/test.txt')
+    expect(wrapper.find('.approval-args-line').attributes('title')).toContain('"path": "workspace/test.txt"')
     expect(wrapper.text()).not.toContain('/mnt/user-data')
-    expect(wrapper.text()).toContain('是否允许执行「删除文件」？')
+    expect(wrapper.text()).toContain('是否允许执行「删除文件或目录」？')
     // 审批不接受自由文本：输入框与「跳过」会让人误以为能放行/只是跳过，实际都落成拒绝
     expect(wrapper.find('textarea').exists()).toBe(false)
     expect(wrapper.findAll('button').some(button => button.text().trim() === '跳过本题')).toBe(false)
@@ -280,7 +280,6 @@ describe('UserQuestionCard batch approval legacy payload', () => {
     expect(wrapper.findAll('button').filter(button => button.text().trim() === '本会话内始终允许')).toHaveLength(0)
   })
 })
-
 
 
 

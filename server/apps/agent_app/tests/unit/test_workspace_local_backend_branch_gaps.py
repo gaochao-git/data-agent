@@ -1,7 +1,7 @@
 """workspace_local_backend.py 覆盖率补充测试。
 
 覆盖文本分页读取、写入/替换/删除/移动/拷贝、工具结果与产物载荷、
-目录遍历边界、技能路径委派、bash 路径校验与 officecli 超时收口。
+目录遍历边界、技能路径委派、bash cwd 校验与 officecli 超时收口。
 全部使用 tmp_path 与 monkeypatch，不依赖真实 officecli/数据库。
 """
 
@@ -565,22 +565,7 @@ async def test_backend_list_search_copy_and_grep_non_skill_paths(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_validate_bash_paths_allows_workspace_and_skill_rejects_others(tmp_path):
-    runtime, _root = _runtime_with_skill(tmp_path)
-    backend = runtime.backend
-
-    await backend.validate_bash_paths(
-        runtime,
-        command="cat /mnt/user-data/workspace/x.txt /mnt/skills/demo-skill/SKILL.md",
-    )
-    with pytest.raises(ValueError, match="只允许访问当前会话目录"):
-        await backend.validate_bash_paths(runtime, command="cat /etc/passwd")
-    with pytest.raises(ValueError, match="只允许访问当前会话目录"):
-        await backend.validate_bash_paths(runtime, command="cat /mnt/skills/unknown/SKILL.md")
-
-
-@pytest.mark.asyncio
-async def test_validate_bash_paths_rejects_project_mount_and_run_bash_cwd(tmp_path):
+async def test_bash_cwd_allows_project_mount(tmp_path):
     runtime, root = _runtime(tmp_path)
     source = tmp_path / "projects" / "proj-a"
     source.mkdir(parents=True)
@@ -588,10 +573,15 @@ async def test_validate_bash_paths_rejects_project_mount_and_run_bash_cwd(tmp_pa
     prepare_project_mount(root, source, "proj-a")
     project_virtual = "/mnt/user-data/workspace/.system/proj-a"
 
-    with pytest.raises(ValueError, match="只读映射"):
-        await runtime.backend.validate_bash_paths(runtime, command=f"cat {project_virtual}/AGENTS.md")
-    with pytest.raises(ValueError, match="不允许将工作目录设置为项目只读映射"):
-        await runtime.run_bash(command="pwd", cwd=project_virtual, timeout_seconds=5)
+    result = await runtime.run_bash(
+        command=f"cat {project_virtual}/AGENTS.md",
+        cwd=project_virtual,
+        timeout_seconds=5,
+    )
+    assert result["cwd"] == project_virtual
+    assert result["exit_code"] == 0
+    assert result["stdout"].strip() == "rules"
+    assert str(source) not in result["stdout"]
 
 
 @pytest.mark.asyncio

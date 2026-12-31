@@ -18,7 +18,8 @@
 
 `context/runtime.py` 提供一个 agent 运行内的统一上下文对象：
 
-- 一次性解析模型预算并记录 system prompt + tools 的静态 token；
+- 一次性解析模型预算并记录 system prompt + 模型实际可见 tools 的静态 token
+  （按需加载模式下隐藏的 MCP 实体工具不计入）；
 - 提供 `prepare_messages()` 统一剥离 legacy 摘要、合并运行态摘要、前插隐藏消息；
 - 主图与子图分别创建自己的 runtime，压缩/计量中间件共享同一个 `ContextRequestBudget`。
 

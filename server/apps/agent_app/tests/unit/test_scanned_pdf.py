@@ -1,4 +1,4 @@
-"""扫描版 PDF 检测/渲染/视觉转写测试（parse_document 的 PDF 无文本层兜底链路）。"""
+"""扫描版 PDF 检测/渲染/视觉转写测试（file_parse 的 PDF 无文本层兜底链路）。"""
 
 from __future__ import annotations
 

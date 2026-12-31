@@ -23,7 +23,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, field
-from typing import Annotated, Any, NoReturn
+from typing import Any, NoReturn
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelCallResult, ModelRequest
@@ -46,9 +46,7 @@ from utils.runtime_settings import get_runtime_setting
 
 from ..agent_state import (
     ChatDataRunContext,
-    merge_context_compression_events,
-    merge_loaded_skill_names,
-    replace_approval_decisions,
+    ChatDataSharedState,
 )
 from ..approval_policy import ask_tool_names, resolve_approval_policies
 from ..context.context_budget import (
@@ -79,9 +77,11 @@ from ..contracts.subagent_task import (
     get_subagent_task_service,
     is_write_capable_subagent,
 )
+from ..mcp.access import MCPAccessView
 from .context_compression import create_context_compression_middleware
 from .context_usage import create_context_usage_middleware
-from .sandbox_renewal import create_sandbox_renewal_middleware
+from .image_injection import create_image_injection_middleware
+from .mcp_tool_load import MCPToolLoadMiddleware
 from .subagent_assembly import assemble_subagent_middleware
 from .subagent_async import (
     _append_partial_report,
@@ -101,6 +101,7 @@ from .subagent_control import create_subagent_control_middleware
 from .subagent_history import (
     deserialize_subagent_messages,
     serialize_subagent_messages,
+    snapshot_loaded_state,
 )
 from .subagent_history import (
     legacy_session_history as _legacy_session_history,
@@ -229,27 +230,14 @@ action 决定本次调用，其余参数平铺在顶层，只填该 action 对�
 {"intent":"查看任务","action":"list"}"""
 
 
-class ChatDataSubAgentState(AgentState, total=False):
-    """子智能体状态：messages + 白名单透传的业务上下文 + 子图自有压缩账本。
+class ChatDataSubAgentState(AgentState, ChatDataSharedState, total=False):
+    """子智能体状态：共享业务字段 + 子图控制身份。
 
-    压缩三键与主图 ``ChatDataAgentState`` 同名同型：子图挂载
-    ``ContextCompressionMiddleware`` 后由它写入（摘要 + 压缩报告 + 事件账本），
-    生命周期完全属于本次派发，与主图账本互不影响——主图侧仍不透传这些键
-    （见 ``SUBAGENT_STATE_PASSTHROUGH_KEYS``），回传也只带最终结论。
+    公共业务字段（压缩三键、loaded_*、token_usage、approval_decisions 等）
+    由 ``ChatDataSharedState`` 声明；messages 通道仍由 ``AgentState`` 提供，
+    保留子图默认 reducer 与独立 checkpointer。
     """
 
-    conversation_id: str | None
-    workspace: dict[str, Any]
-    context_summary: str | None
-    context_compression: dict[str, Any] | None
-    context_compression_events: Annotated[list[dict[str, Any]], merge_context_compression_events]
-    loaded_skills: Annotated[list[str], merge_loaded_skill_names]
-    # 子图自有记账：state 只写紧凑统计，完整 breakdown 走 custom token_usage
-    # 事件由调用方捕获。必须在此声明 channel，否则 Command(update=...) 会被
-    # LangGraph 丢弃；明细不能写进这里，否则每个 checkpoint 都会重复保存正文。
-    token_usage: dict[str, Any] | None
-    # 审批决策：与主图同构，供子图内 ToolApprovalMiddleware 消费。
-    approval_decisions: Annotated[dict[str, str], replace_approval_decisions]
     # 后台任务控制身份：仅用于中间件读取账本，不进入模型上下文。
     subagent_task_id: str | None
     subagent_owner_token: str | None
@@ -268,10 +256,17 @@ class SubagentSpec:
     # 与主智能体保持一致继承：子图 system prompt 由此注入目录段，正文仍按需
     # file_read /mnt/skills/<name>/SKILL.md；空串或空目录时不注入。
     available_skills_xml: str = ""
+    # 与 available_skills_xml 同源的结构化技能名；历史加载门禁优先消费，
+    # 缺省 None 时才回退解析旧 XML（兼容旧 spec/测试）。
+    available_skill_names: frozenset[str] | None = None
     # 主智能体同一会话的记忆条目文本（conversation_memory_service.render_session_memory_block
     # 产物，已逐条转义）。子智能体看不到主对话历史，注入记忆帮助它沿用已确认的
     # 口径与偏好；子任务只引用不写入，注入为只读段，空串时不注入。
     memory_block: str = ""
+    # 本子图是否处于 MCP 按需加载模式（只见 mcp_tool_load / mcp_tool_call，目标实体工具通过代理调用）。
+    mcp_load_active: bool = False
+    # 装配期冻结的 MCP 实体工具视图；缺省时按 tools 现场推导（兼容旧 spec/测试）。
+    mcp_access: MCPAccessView | None = None
     # 上下文预算口径来源：与主图同一 model_id，取同一 ContextBudget 的压缩触发
     # 阈值与上下文窗口，用于子图压缩和前端用量展示。
     model_id: str | None = None
@@ -279,8 +274,6 @@ class SubagentSpec:
     # 主图同源）；在 dataclass 默认值里直接写死常量会在 import 时固化取值，
     # 运行时改配置表 / env / monkeypatch 都不生效。
     recursion_limit: int | None = None
-    # 仅 sandbox 模式：模型调用前后续期同一个沙箱（子智能体与主智能体共用工作区）。
-    sandbox_renewal: Any = None
     # 编译期创建、压缩/用量展示共享的同一份请求预算；运行期由
     # ``_compile_subagent`` 写入（frozen dataclass 内部构建缓存，不参与身份），
     # 避免三处重复解析模型预算与静态 token。
@@ -330,6 +323,14 @@ def _subagent_system_prompt(spec: SubagentSpec) -> str:
     return prompt
 
 
+def _subagent_tool_visibility(spec: SubagentSpec, tools: list) -> tuple[list, MCPAccessView]:
+    """按子图 MCP 模式返回模型可见工具，并给出编译/预算共用的访问视图。"""
+    access_view = spec.mcp_access or MCPAccessView.from_tools(tools)
+    if not spec.mcp_load_active:
+        return tools, access_view
+    return access_view.visible_tools(tools), access_view
+
+
 def _subagent_budget_meta(
     spec: SubagentSpec,
     tools: list,
@@ -352,9 +353,8 @@ def _subagent_budget_meta(
         static_tokens = context_request_budget.static_input_tokens
     else:
         budget = get_model_context_budget(spec.model_id)
-        static_tokens = estimate_text_tokens(system_prompt or spec.system_prompt) + count_tools_tokens(
-            list(tools or [])
-        )
+        visible_tools, _ = _subagent_tool_visibility(spec, list(tools or []))
+        static_tokens = estimate_text_tokens(system_prompt or spec.system_prompt) + count_tools_tokens(visible_tools)
     threshold_tokens = max(int(budget.compression_trigger_tokens), 1)
     return {
         "static_tokens": static_tokens,
@@ -392,16 +392,17 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
     而不是只靠心跳的协作式取消。
     """
     tools = list(spec.tools or [])
+    visible_tools, mcp_access = _subagent_tool_visibility(spec, tools)
     # 技能目录与主智能体一致继承：增强后的 system prompt（含 <available_skills> 段）
     # 是压缩中间件、用量展示与 create_agent 三处的同一份口径。
     effective_system_prompt = _subagent_system_prompt(spec)
     # 同一份请求预算供压缩与用量展示共用；静态 token 只按子图
-    # 增强后的 system prompt + 实际工具集算一次。
-    subagent_static_tokens = estimate_text_tokens(effective_system_prompt) + count_tools_tokens(tools)
+    # 增强后的 system prompt + 模型实际可见工具集算一次（隐藏的 MCP 实体不计入）。
+    subagent_static_tokens = estimate_text_tokens(effective_system_prompt) + count_tools_tokens(visible_tools)
     subagent_runtime = ContextRuntime.create(
         model_id=spec.model_id,
         system_prompt=effective_system_prompt,
-        tools=tools,
+        tools=visible_tools,
         static_input_tokens=subagent_static_tokens,
     )
     object.__setattr__(spec, "_context_request_budget", subagent_runtime.request_budget)
@@ -409,7 +410,7 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
     # 通过 custom token_usage 事件由调用方按 run 捕获，避免 checkpoint 膨胀。
     context_usage_middleware = create_context_usage_middleware(
         context_runtime=subagent_runtime,
-        tools=tools,
+        tools=visible_tools,
         state_schema=ChatDataSubAgentState,
         name="SubagentContextUsageMiddleware",
     )
@@ -428,9 +429,6 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
             # 审批只在后台任务启用（有独立 checkpointer 才能中断/恢复）；
             # 前台同步派发保持原有行为，不引入无法恢复的悬挂中断。
             approval_middleware = create_tool_approval_middleware(tools, approval_policies=approval_policies)
-    sandbox_renewal_middleware = (
-        create_sandbox_renewal_middleware(spec.sandbox_renewal) if spec.sandbox_renewal is not None else None
-    )
     execution_fence_middleware = (
         create_tool_execution_fence_middleware(
             run_id=run_controls.run_id,
@@ -446,7 +444,7 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         # 压到 30%，模型该调工具照常调（不改工具面），压缩后可继续执行。
         context_compression_middleware=create_context_compression_middleware(
             system_prompt=effective_system_prompt,
-            tools=tools,
+            tools=visible_tools,
             model_id=spec.model_id,
             context_runtime=subagent_runtime,
             state_schema=ChatDataSubAgentState,
@@ -454,10 +452,23 @@ def _compile_subagent(spec: SubagentSpec, run_controls: Any = None, *, control_e
         # 与主图同源的上下文计量：完整 breakdown 只走 custom 流供子图捕获，
         # 不落 checkpoint，也不会直接透传到主对话。
         context_usage_middleware=context_usage_middleware,
+        # 与主图同源：视觉注入必须在压缩/预算外层，图片 token 才会被正确计入。
+        image_injection_middleware=create_image_injection_middleware(
+            spec.model_id,
+            state_schema=ChatDataSubAgentState,
+        ),
         control_middleware=control_middleware,
         approval_middleware=approval_middleware,
-        sandbox_renewal_middleware=sandbox_renewal_middleware,
         execution_fence_middleware=execution_fence_middleware,
+        mcp_tool_load_middleware=(
+            MCPToolLoadMiddleware(
+                load_active=True,
+                access_view=mcp_access,
+                allowed_names=mcp_access.entity_names,
+            )
+            if spec.mcp_load_active
+            else None
+        ),
     )
     return create_agent(
         spec.model,
@@ -682,6 +693,7 @@ async def _resolve_task_graph_input(
         execution.history,
         task_id=execution.background_task_id,
         owner_token=execution.background_owner_token,
+        spec=spec,
     ), None
 
 
@@ -1165,7 +1177,7 @@ def _session_history_payload(
             HumanMessage(content=record.description),
             *list(partial_state.get("messages") or []),
         ]
-    return serialize_subagent_messages(list(final_messages))
+    return serialize_subagent_messages(list(final_messages), loaded_state=snapshot_loaded_state(captured, history))
 
 
 def _capture_partial_background_result(state_sink: dict[str, Any]) -> tuple[str, dict[str, Any]]:

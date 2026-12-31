@@ -33,7 +33,7 @@ describe('StreamingStatus', () => {
     expect(wrapper.find('[data-streaming-speed] .fa-bolt').exists()).toBe(true)
 
     expect(wrapper.find('[data-streaming-steps]').attributes('title')).toBe('执行步骤 24 / 1000 步')
-    expect(wrapper.find('[data-streaming-steps] .fa-diagram-project').exists()).toBe(true)
+    expect(wrapper.find('[data-streaming-steps] .fa-list-ol').exists()).toBe(true)
 
     expect(wrapper.find('[data-streaming-duration]').attributes('title')).toBe('用时 5 分 24 秒')
     expect(wrapper.find('[data-streaming-duration] .fa-clock').exists()).toBe(true)

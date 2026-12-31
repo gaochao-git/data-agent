@@ -1,7 +1,8 @@
-"""bash_run 工具测试——覆盖命令校验分支、超时钳制与工具包装的成功/异常路径。"""
+"""bash_run_in_sandbox 工具测试——覆盖命令校验分支、超时钳制与工具包装的成功/异常路径。"""
 
 from __future__ import annotations
 
+import importlib
 import json
 
 import pytest
@@ -16,14 +17,13 @@ from apps.agent_app.agent_core.tools.bash_run import (
 
 
 class _FakeRuntime:
-    """只实现 bash_run 依赖的两个运行时方法，避免起真实子进程。"""
+    """只实现 bash_run_in_sandbox 依赖的运行时接口，避免起真实子进程。"""
+
+    backend_name = "sandbox"
 
     def __init__(self, execution: dict):
         self._execution = execution
         self.calls: list[tuple] = []
-
-    async def validate_bash_paths(self, *, command: str) -> None:
-        self.calls.append(("validate", command))
 
     async def run_bash(self, *, command: str, cwd, timeout_seconds: int) -> dict:
         self.calls.append(("run", command, cwd, timeout_seconds))
@@ -32,9 +32,9 @@ class _FakeRuntime:
 
 @pytest.fixture(autouse=True)
 def _disable_bash_kill_switch(monkeypatch):
-    """bash_run 的代码级总闸（BASH_RUN_DISABLED=True）默认拒绝一切执行；
+    """bash_run_in_sandbox 的总闸（CHAT_DATA_BASH_ENABLE 默认 false 禁用）默认拒绝一切执行；
     本文件的机制类测试统一绕过总闸，总闸自身行为由末尾的专门用例覆盖。"""
-    monkeypatch.setattr(bash_run_module, "BASH_RUN_DISABLED", False)
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
 
 
 def _execution(**overrides) -> dict:
@@ -101,6 +101,7 @@ async def test_run_bash_command_success_and_timeout_clamp():
     assert result["success"] is True
     assert result["timeout_seconds"] == 1
     assert result["next_required_action"].startswith("如果命令生成了 workspace 中间产物")
+    assert result["execution_note"] == "本次命令在沙箱中执行，未在应用宿主机执行。"
 
     runtime2 = _FakeRuntime(_execution())
     result2 = await run_bash_command(command="echo hi", timeout_seconds=9999, workspace_runtime=runtime2)
@@ -141,7 +142,7 @@ async def test_bash_run_tool_success(monkeypatch):
     monkeypatch.setattr(bash_run_module, "run_bash_command", _fake_run)
     tool = create_bash_run_tool(_FakeRuntime(_execution()))
     result = await tool.ainvoke({"command": "echo hi"})
-    assert result.startswith("[bash_run]\n")
+    assert result.startswith("[bash_run_in_sandbox]\n")
     payload = json.loads(result.split("\n", 1)[1])
     assert payload["success"] is True
     assert payload["exit_code"] == 0
@@ -159,13 +160,28 @@ async def test_bash_run_tool_failure_wrapped(monkeypatch):
         await tool.ainvoke({"command": "echo hi"})
 
 
-# ============ 代码级总闸（BASH_RUN_DISABLED=True，生产默认） ============
+# ============ 环境变量总闸（CHAT_DATA_BASH_ENABLE，默认禁用） ============
+
+
+def test_bash_run_disabled_reads_env_flag(monkeypatch):
+    """总闸由 CHAT_DATA_BASH_ENABLE 控制：未配置默认禁用，显式 true 才放行，非法值启动即报错。"""
+    monkeypatch.delenv("CHAT_DATA_BASH_ENABLE", raising=False)
+    importlib.reload(bash_run_module)
+    assert bash_run_module.BASH_RUN_ENABLED is False
+
+    monkeypatch.setenv("CHAT_DATA_BASH_ENABLE", "true")
+    importlib.reload(bash_run_module)
+    assert bash_run_module.BASH_RUN_ENABLED is True
+
+    monkeypatch.setenv("CHAT_DATA_BASH_ENABLE", "maybe")
+    with pytest.raises(ValueError):
+        importlib.reload(bash_run_module)
 
 
 @pytest.mark.asyncio
 async def test_kill_switch_refuses_execution_without_touching_runtime(monkeypatch):
-    """总闸生效时直接拒绝：不做路径校验、不触达命令，返回统一的禁用结构。"""
-    monkeypatch.setattr(bash_run_module, "BASH_RUN_DISABLED", True)
+    """总闸未开启时直接拒绝：不做命令校验、不触达命令，返回统一的禁用结构。"""
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", False)
     runtime = _FakeRuntime(_execution())
 
     result = await run_bash_command(command="echo hi", workspace_runtime=runtime)
@@ -174,13 +190,14 @@ async def test_kill_switch_refuses_execution_without_touching_runtime(monkeypatc
     assert result["disabled"] is True
     assert "已在服务端禁用" in result["message"]
     assert result["exit_code"] is None
+    assert "execution_note" not in result
     assert runtime.calls == []
 
 
 @pytest.mark.asyncio
 async def test_kill_switch_takes_precedence_over_command_validation(monkeypatch):
-    """总闸优先于命令校验：禁用态下连违规命令也不进入校验分支（校验行为不泄露）。"""
-    monkeypatch.setattr(bash_run_module, "BASH_RUN_DISABLED", True)
+    """总闸未开启时优先于命令校验：禁用态下连违规命令也不进入校验分支（校验行为不泄露）。"""
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", False)
     runtime = _FakeRuntime(_execution())
 
     result = await run_bash_command(command="sudo rm -rf /", workspace_runtime=runtime)
@@ -191,17 +208,38 @@ async def test_kill_switch_takes_precedence_over_command_validation(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_bash_run_tool_reports_disabled(monkeypatch):
-    """总闸生效时工具包装层正常返回（不抛错）：模型拿到明确结论并转告用户。"""
-    monkeypatch.setattr(bash_run_module, "BASH_RUN_DISABLED", True)
+    """总闸未开启时工具包装层正常返回（不抛错）：模型拿到明确结论并转告用户。"""
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", False)
     tool = create_bash_run_tool(_FakeRuntime(_execution()))
 
     result = await tool.ainvoke({"command": "echo hi"})
 
-    assert result.startswith("[bash_run]\n")
+    assert result.startswith("[bash_run_in_sandbox]\n")
     payload = json.loads(result.split("\n", 1)[1])
     assert payload["disabled"] is True
     assert "已在服务端禁用" in payload["message"]
     assert "不要重试" in payload["next_required_action"]
+
+
+# ============ 后端绑定硬闸（仅 sandbox 后端允许执行） ============
+
+
+@pytest.mark.parametrize("backend_name", ["local", "", None])
+@pytest.mark.asyncio
+async def test_non_sandbox_backend_refuses_execution_without_touching_runtime(monkeypatch, backend_name):
+    """总闸开启但后端不是 sandbox 时仍拒绝：词法校验挡不住脚本，执行边界只认 sandbox。"""
+    monkeypatch.setattr(bash_run_module, "BASH_RUN_ENABLED", True)
+    runtime = _FakeRuntime(_execution())
+    runtime.backend_name = backend_name
+
+    result = await run_bash_command(command="echo hi", workspace_runtime=runtime)
+
+    assert result["success"] is False
+    assert result["disabled"] is True
+    assert "sandbox" in result["message"]
+    assert result["exit_code"] is None
+    assert "execution_note" not in result
+    assert runtime.calls == []
 
 
 # ---------------------------------------------------------------------------

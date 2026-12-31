@@ -104,7 +104,7 @@ SETTING_REGISTRY: dict[str, SettingSpec] = {
         minimum=1,
         maximum=200,
         effect=EFFECT_IMMEDIATE,
-        description="扫描版 PDF 视觉转写的最大页数上限（parse_document 兜底链路）",
+        description="扫描版 PDF 视觉转写的最大页数上限（file_parse 兜底链路）",
     ),
     "CHAT_DATA_WORKSPACE_MAX_MB": SettingSpec(
         key="CHAT_DATA_WORKSPACE_MAX_MB",

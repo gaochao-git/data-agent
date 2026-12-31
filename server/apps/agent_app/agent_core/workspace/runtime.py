@@ -12,16 +12,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping
+import weakref
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from apps.agent_app.agent_core.workspace.runtime_skill_snapshot import (
@@ -59,11 +60,35 @@ from .workspace_special_services import (
     workspace_office_preview_service,
     workspace_tool_result_service,
 )
+from .workspace_text_budget import MAX_FILE_READ_LINE_CHARS
 
 logger = get_logger(__name__)
 
 WORKSPACE_DIR_NAMES = ("workspace", "outputs", "uploads", "memory")
 OFFICE_PREVIEW_MAX_CHARS = 12 * 1024 * 1024
+
+# sandbox 的多个工具调用可能并发（LangGraph 同轮并行调用），但共享存储上的
+# 读改写、bash 前后指纹和 officecli 写盘都必须串行。旧实现锁在沙箱 session 上；
+# 删除 session 后改为按 workspace_root + event loop 共享一把锁。不同 loop 分开，
+# 避免测试或多个事件循环进程复用时 asyncio.Lock 绑定错误。
+_WORKSPACE_OPERATION_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _workspace_operation_lock(workspace_root: str) -> asyncio.Lock:
+    """返回当前事件循环内、按会话工作区共享的操作锁。"""
+    loop = asyncio.get_running_loop()
+    locks = _WORKSPACE_OPERATION_LOCKS.get(loop)
+    if locks is None:
+        locks = {}
+        _WORKSPACE_OPERATION_LOCKS[loop] = locks
+    key = str(Path(workspace_root).resolve())
+    lock = locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        locks[key] = lock
+    return lock
 
 
 @runtime_checkable
@@ -80,6 +105,7 @@ class WorkspaceBackend(Protocol):
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]: ...
 
     async def write_text_file(
@@ -129,7 +155,7 @@ class WorkspaceBackend(Protocol):
         *,
         path: str,
         recursive: bool,
-        expected_type: Literal["file", "dir"],
+        expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]: ...
 
     async def move_path(
@@ -176,13 +202,6 @@ class WorkspaceBackend(Protocol):
 @runtime_checkable
 class ExecutableWorkspaceBackend(WorkspaceBackend, Protocol):
     """Workspace backend extension whose commands share the file environment."""
-
-    async def validate_bash_paths(
-        self,
-        runtime: ConversationWorkspaceRuntime,
-        *,
-        command: str,
-    ) -> None: ...
 
     async def run_bash(
         self,
@@ -238,13 +257,6 @@ class ConversationWorkspaceRuntime:
     @property
     def backend_name(self) -> str:
         return self._resolved_backend.name
-
-    async def renew_sandbox_async(self) -> None:
-        """在模型调用前后续期 sandbox；local 后端无此能力时直接跳过。"""
-        renew = getattr(self._resolved_backend, "renew_sandbox_async", None)
-        if renew is None:
-            return
-        await renew()
 
     @property
     def runtime_skills_dir(self) -> Path:
@@ -325,6 +337,15 @@ class ConversationWorkspaceRuntime:
             raise ValueError("当前工作区后端不支持命令执行")
         return self.backend
 
+    @contextlib.asynccontextmanager
+    async def _serialized_operation(self) -> AsyncIterator[None]:
+        """串行化同一 sandbox 工作区的操作；local 保持原有的无锁行为。"""
+        if self.backend_name != "sandbox":
+            yield
+            return
+        async with _workspace_operation_lock(self.workspace_root):
+            yield
+
     async def read_text_file(
         self,
         *,
@@ -332,17 +353,26 @@ class ConversationWorkspaceRuntime:
         offset: int,
         limit: int,
         max_chars: int,
+        max_line_chars: int | None = MAX_FILE_READ_LINE_CHARS,
     ) -> dict[str, Any]:
-        return await self._resolved_backend.read_text_file(
-            self, file_path=file_path, offset=offset, limit=limit, max_chars=max_chars
-        )
+        async with self._serialized_operation():
+            return await self._resolved_backend.read_text_file(
+                self,
+                file_path=file_path,
+                offset=offset,
+                limit=limit,
+                max_chars=max_chars,
+                max_line_chars=max_line_chars,
+            )
 
     async def write_text_file(self, *, file_path: str, content: str, mode: str) -> dict[str, Any]:
-        return await self._resolved_backend.write_text_file(self, file_path=file_path, content=content, mode=mode)
+        async with self._serialized_operation():
+            return await self._resolved_backend.write_text_file(self, file_path=file_path, content=content, mode=mode)
 
     async def write_binary_file(self, *, file_path: str, data: bytes) -> dict[str, Any]:
         """Persist binary content (e.g. generated chart PNG) through the active backend."""
-        return await self._resolved_backend.write_binary_file(self, file_path=file_path, data=data)
+        async with self._serialized_operation():
+            return await self._resolved_backend.write_binary_file(self, file_path=file_path, data=data)
 
     async def replace_text_file(
         self,
@@ -351,64 +381,73 @@ class ConversationWorkspaceRuntime:
         old_content: str,
         new_content: str,
     ) -> dict[str, Any]:
-        return await self._resolved_backend.replace_text_file(
-            self,
-            file_path=file_path,
-            old_content=old_content,
-            new_content=new_content,
-        )
+        async with self._serialized_operation():
+            return await self._resolved_backend.replace_text_file(
+                self,
+                file_path=file_path,
+                old_content=old_content,
+                new_content=new_content,
+            )
 
     async def write_tool_result(self, *, file_path: str, content: str) -> dict[str, Any]:
         """Persist a middleware-owned hidden tool result through the active backend."""
-        return await workspace_tool_result_service.write(
-            self,
-            file_path=file_path,
-            content=content,
-        )
+        async with self._serialized_operation():
+            return await workspace_tool_result_service.write(
+                self,
+                file_path=file_path,
+                content=content,
+            )
 
     async def artifact_payload(self, *, file_path: str) -> dict[str, Any]:
-        return await workspace_artifact_service.load(self, file_path=file_path)
+        async with self._serialized_operation():
+            return await workspace_artifact_service.load(self, file_path=file_path)
 
     async def render_office_html(self, *, file_path: str, max_chars: int) -> dict[str, Any]:
-        return await workspace_office_preview_service.render_html(
-            self,
-            file_path=file_path,
-            max_chars=max_chars,
-        )
+        async with self._serialized_operation():
+            return await workspace_office_preview_service.render_html(
+                self,
+                file_path=file_path,
+                max_chars=max_chars,
+            )
 
     async def list_dir(self, *, path: str, max_depth: int) -> list[dict[str, Any]]:
-        return await self._resolved_backend.list_dir(self, path=path, max_depth=max_depth)
+        async with self._serialized_operation():
+            return await self._resolved_backend.list_dir(self, path=path, max_depth=max_depth)
 
     async def create_dir(self, *, path: str) -> dict[str, Any]:
-        return await self._resolved_backend.create_dir(self, path=path)
+        async with self._serialized_operation():
+            return await self._resolved_backend.create_dir(self, path=path)
 
     async def delete_path(
         self,
         *,
         path: str,
         recursive: bool,
-        expected_type: Literal["file", "dir"],
+        expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]:
-        return await self._resolved_backend.delete_path(
-            self,
-            path=path,
-            recursive=recursive,
-            expected_type=expected_type,
-        )
+        async with self._serialized_operation():
+            return await self._resolved_backend.delete_path(
+                self,
+                path=path,
+                recursive=recursive,
+                expected_type=expected_type,
+            )
 
     async def move_path(self, *, source_path: str, destination_path: str) -> dict[str, Any]:
-        return await self._resolved_backend.move_path(
-            self,
-            source_path=source_path,
-            destination_path=destination_path,
-        )
+        async with self._serialized_operation():
+            return await self._resolved_backend.move_path(
+                self,
+                source_path=source_path,
+                destination_path=destination_path,
+            )
 
     async def copy_path(self, *, source_path: str, destination_path: str) -> dict[str, Any]:
-        return await self._resolved_backend.copy_path(
-            self,
-            source_path=source_path,
-            destination_path=destination_path,
-        )
+        async with self._serialized_operation():
+            return await self._resolved_backend.copy_path(
+                self,
+                source_path=source_path,
+                destination_path=destination_path,
+            )
 
     async def search_files(
         self,
@@ -417,12 +456,13 @@ class ConversationWorkspaceRuntime:
         pattern: str,
         max_results: int,
     ) -> list[dict[str, Any]]:
-        return await self._resolved_backend.search_files(
-            self,
-            path=path,
-            pattern=pattern,
-            max_results=max_results,
-        )
+        async with self._serialized_operation():
+            return await self._resolved_backend.search_files(
+                self,
+                path=path,
+                pattern=pattern,
+                max_results=max_results,
+            )
 
     async def grep_text(
         self,
@@ -437,21 +477,19 @@ class ConversationWorkspaceRuntime:
         context_lines: int = 0,
         output_mode: str = "content",
     ) -> dict[str, Any]:
-        return await self._resolved_backend.grep_text(
-            self,
-            path=path,
-            patterns=patterns,
-            glob=glob,
-            max_results=max_results,
-            max_chars=max_chars,
-            use_regex=use_regex,
-            ignore_case=ignore_case,
-            context_lines=context_lines,
-            output_mode=output_mode,
-        )
-
-    async def validate_bash_paths(self, *, command: str) -> None:
-        await self._executable_backend().validate_bash_paths(self, command=command)
+        async with self._serialized_operation():
+            return await self._resolved_backend.grep_text(
+                self,
+                path=path,
+                patterns=patterns,
+                glob=glob,
+                max_results=max_results,
+                max_chars=max_chars,
+                use_regex=use_regex,
+                ignore_case=ignore_case,
+                context_lines=context_lines,
+                output_mode=output_mode,
+            )
 
     async def run_bash(
         self,
@@ -460,9 +498,10 @@ class ConversationWorkspaceRuntime:
         cwd: str | None,
         timeout_seconds: int,
     ) -> dict[str, Any]:
-        return await self._executable_backend().run_bash(
-            self, command=command, cwd=cwd, timeout_seconds=timeout_seconds
-        )
+        async with self._serialized_operation():
+            return await self._executable_backend().run_bash(
+                self, command=command, cwd=cwd, timeout_seconds=timeout_seconds
+            )
 
     async def run_officecli(
         self,
@@ -471,7 +510,10 @@ class ConversationWorkspaceRuntime:
         cwd: str | None,
         timeout_seconds: int,
     ) -> dict[str, Any]:
-        return await self._executable_backend().run_officecli(self, args=args, cwd=cwd, timeout_seconds=timeout_seconds)
+        async with self._serialized_operation():
+            return await self._executable_backend().run_officecli(
+                self, args=args, cwd=cwd, timeout_seconds=timeout_seconds
+            )
 
 
 def workspace_runtime_from_state(
@@ -678,11 +720,11 @@ def resolve_output_skill_directory(workspace_root: str, path: str) -> Path:
 
 @dataclass
 class WorkspacePathMapping:
-    """虚拟路径 ↔ 物理路径映射，本地模式命令翻译与输出遮蔽的单一入口。
+    """虚拟路径 ↔ 物理路径映射，本地命令翻译（officecli_run / local 后端 run_bash 基线）与输出遮蔽的单一入口。
 
     虚拟前缀（白名单）：
       - 工作区：``/mnt/user-data/{workspace,outputs,uploads}`` 及其裸别名
-        ``/workspace``、``/outputs``、``/uploads``（仅限 bash 命令文本翻译容错；
+        ``/workspace``、``/outputs``、``/uploads``（仅限本地命令翻译容错；
         文件工具等结构化入口只接受规范形式，非规范输入由路径策略直接拒绝）
       - 会话技能快照：``/mnt/skills/<name>/...``
 
@@ -765,12 +807,12 @@ def _render_local_office_html(
     file_path: str,
     max_chars: int,
 ) -> dict[str, Any]:
-    """在本地（local）后端用宿主机 ``officecli`` 将 Office 文件渲染为受控 HTML 预览。
+    """用宿主机 ``officecli`` 将 Office 文件渲染为受控 HTML 预览。
 
-    逻辑与沙箱 ``sandbox_render_office_html`` 对齐：仅支持 .docx/.xlsx/.pptx，
-    转出的 HTML 受 ``max_chars``（上限 ``OFFICE_PREVIEW_MAX_CHARS``）约束，超出即标记
-    ``truncated``。宿主机未安装 ``officecli`` 或转换失败时抛错，由路由层统一降级为
-    ``preview_unavailable`` / ``preview_failed``。
+    仅支持 .docx/.xlsx/.pptx，转出的 HTML 受 ``max_chars``（上限
+    ``OFFICE_PREVIEW_MAX_CHARS``）约束，超出即标记 ``truncated``。宿主机未安装
+    ``officecli`` 或转换失败时抛错，由路由层统一降级为 ``preview_unavailable`` /
+    ``preview_failed``。
     """
     target = resolve_workspace_path(workspace_root, file_path)
     if target.suffix.lower() not in {".docx", ".xlsx", ".pptx"}:
@@ -838,79 +880,6 @@ def create_workspace_backend(name: str) -> WorkspaceBackend:
         supported = ", ".join(sorted(factories))
         raise ValueError(f"不支持的工作区后端: {name}；可用后端: {supported}")
     return factory()
-
-
-def _absolute_command_path_tokens(command: str, *, tool_name: str = "bash_run") -> list[str]:
-    try:
-        tokens = shlex.split(command)
-    except ValueError as exc:
-        raise ValueError(f"command 解析失败: {exc}") from exc
-    officecli_selector_indices = _officecli_selector_token_indices(tokens)
-    invalid = []
-    paths: list[str] = []
-    for index, token in enumerate(tokens):
-        if index in officecli_selector_indices:
-            continue
-        normalized = token.lstrip("<>")
-        if ".." in PurePosixPath(normalized).parts:
-            invalid.append(token)
-        elif normalized.startswith("/"):
-            paths.append(normalized)
-    if invalid:
-        raise ValueError(f"{tool_name} 不允许路径越界: " + ", ".join(invalid[:3]))
-    return paths
-
-
-_OFFICECLI_SELECTOR_COMMANDS = {"get", "query", "set", "add", "remove"}
-
-
-def _officecli_selector_token_indices(tokens: list[str]) -> set[int]:
-    """Exclude OfficeCLI DOM selectors from host-path validation."""
-    selector_indices: set[int] = set()
-    for officecli_index, token in enumerate(tokens):
-        if Path(token).name not in {"officecli", "officecli.exe"}:
-            continue
-        verb_index = _officecli_verb_index(tokens, officecli_index)
-        if verb_index is None:
-            continue
-        selector_indices.update(_selector_indices_after_verb(tokens, verb_index))
-    return selector_indices
-
-
-def _officecli_verb_index(tokens: list[str], officecli_index: int) -> int | None:
-    """定位 officecli 可执行文件后的第一个动词（选择器类或 move/swap）。"""
-    return next(
-        (
-            index
-            for index in range(officecli_index + 1, len(tokens))
-            if tokens[index] in _OFFICECLI_SELECTOR_COMMANDS | {"move", "swap"}
-        ),
-        None,
-    )
-
-
-def _selector_indices_after_verb(tokens: list[str], verb_index: int) -> set[int]:
-    """按动词种类返回 selector token 的下标集合。"""
-    verb = tokens[verb_index]
-    if verb in _OFFICECLI_SELECTOR_COMMANDS and verb_index + 2 < len(tokens):
-        return {verb_index + 2}
-    if verb == "move":
-        return _move_selector_indices(tokens, verb_index)
-    if verb == "swap":
-        return {index for index in (verb_index + 2, verb_index + 3) if index < len(tokens)}
-    return set()
-
-
-def _move_selector_indices(tokens: list[str], verb_index: int) -> set[int]:
-    """move 动词：本体 selector + --to/--after/--before 选项的取值。"""
-    indices: set[int] = set()
-    if verb_index + 2 < len(tokens):
-        indices.add(verb_index + 2)
-    for option in ("--to", "--after", "--before"):
-        for index in range(verb_index + 3, len(tokens) - 1):
-            if tokens[index] == option:
-                indices.add(index + 1)
-    return indices
 
 
 def __getattr__(name: str) -> Any:

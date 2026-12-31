@@ -114,7 +114,7 @@ def _http_response_summary(payload: Any) -> dict[str, Any]:
     tables = result.get("tables")
     summary = {
         "code": payload.get("code"),
-        "msg": _first_not_none(payload.get("msg"), payload.get("message")),
+        "msg": _extract_remote_message(payload) or None,
         "status": _first_not_none(result.get("status"), payload.get("status")),
         "task_id": _first_not_none(
             result.get("task_id"), result.get("taskId"), payload.get("task_id"), payload.get("taskId")
@@ -147,8 +147,19 @@ async def resolve_query_timeout(source_type: str | None, timeout: int | None = N
     return await get_runtime_setting("CHAT_DATA_MYSQL_QUERY_TIMEOUT_SECONDS")
 
 
+def _is_timeout_error(err: Exception) -> bool:
+    """识别数据库连接/查询等待超时，不依赖厂商报错文案的固定大小写。"""
+    if isinstance(err, TimeoutError):
+        return True
+    class_name = f"{err.__class__.__module__}.{err.__class__.__name__}".lower()
+    if "timeout" in class_name:
+        return True
+    lower = str(err).lower()
+    return any(marker in lower for marker in ("read timeout", "readtimeout", "connect timeout", "timed out"))
+
+
 def _friendly_sql_error(engine: str, err: Exception) -> str:
-    """保留底层执行错误，避免把具体库表/字段/语法原因覆盖成泛化文案。"""
+    """保留底层执行错误；仅把超时、解码异常转为更易理解的提示。"""
     raw = str(err).strip()
     lower = raw.lower()
     normalized_raw = " ".join(raw.split())
@@ -163,6 +174,14 @@ def _friendly_sql_error(engine: str, err: Exception) -> str:
         or "killed" in lower
     ):
         return "已人工取消"
+    if _is_timeout_error(err):
+        return (
+            f"{engine} 数据源响应超时，请检查数据源网络和数据库服务状态；如查询耗时较长，请联系管理员调整连接超时配置"
+        )
+    if isinstance(err, UnicodeDecodeError) or "codec can't decode" in lower:
+        return f"{engine} 返回的数据不是合法 UTF-8 编码，请检查源表字段字符集与数据编码"
+    if isinstance(err, UnicodeEncodeError) or "codec can't encode" in lower:
+        return f"{engine} 查询参数或数据存在字符编码错误，请检查查询条件与字符集配置"
     return normalized_raw or raw or f"{engine}执行失败: {err.__class__.__name__}"
 
 
@@ -184,6 +203,16 @@ def _serialize_value(value: Any) -> Any:
 def _serialize_row(row: dict[str, Any]) -> dict[str, Any]:
     """序列化整行数据"""
     return {k: _serialize_value(v) for k, v in row.items()}
+
+
+def _close_hive_connection(conn: Any) -> None:
+    """关闭 Hive 连接；清理异常不得覆盖查询结果或原始错误。"""
+    if conn is None:
+        return
+    try:
+        conn.close()
+    except Exception as exc:
+        logger.warning("[Hive] 关闭连接失败，已忽略: %s: %s", exc.__class__.__name__, exc)
 
 
 def _extract_response_payload(payload: Any) -> dict[str, Any]:
@@ -224,15 +253,27 @@ def _extract_remote_code(payload: dict[str, Any]) -> int | None:
         return None
 
 
-def _extract_remote_message(payload: dict[str, Any], default: str = "") -> str:
-    """提取远端错误或提示信息。"""
-    if not isinstance(payload, dict):
-        return default
+def _first_nonempty_message(source: dict[str, Any]) -> str:
     for key in ("msg", "message", "error_message", "error", "detail"):
-        value = str(payload.get(key) or "").strip()
+        value = str(source.get(key) or "").strip()
         if value:
             return value
-    return default
+    return ""
+
+
+def _extract_remote_message(payload: dict[str, Any], default: str = "") -> str:
+    """提取远端错误或提示信息：顶层结论 + data 明细，重复内容只保留一份。"""
+    if not isinstance(payload, dict):
+        return default
+    top_message = _first_nonempty_message(payload)
+    detail_message = _first_nonempty_message(_extract_remote_data(payload))
+    if top_message and detail_message:
+        if top_message == detail_message or detail_message in top_message:
+            return top_message
+        if top_message in detail_message:
+            return detail_message
+        return f"{top_message}：{detail_message}"
+    return top_message or detail_message or default
 
 
 def _normalize_remote_task_status(status: Any) -> str:
@@ -801,6 +842,15 @@ class MySQLExecutor(SQLExecutor):
                 "data": [],
                 "total_count": 0,
             }
+        except UnicodeError as e:
+            logger.warning("[MySQL] 查询字符编码异常: %s", e)
+            return {
+                "status": "failed",
+                "error": _friendly_sql_error("MySQL", e),
+                "columns": [],
+                "data": [],
+                "total_count": 0,
+            }
         except ValueError as e:
             logger.warning("[MySQL] SQL 执行参数非法: %s", e)
             return {
@@ -999,6 +1049,15 @@ class HiveExecutor(SQLExecutor):
                 "execution_time_ms": execution_time_ms,
             }
         except Exception as e:
+            if isinstance(e, UnicodeError):
+                logger.warning("[Hive] 查询字符编码异常: %s", e)
+                return {
+                    "status": "failed",
+                    "error": _friendly_sql_error("Hive", e),
+                    "columns": [],
+                    "data": [],
+                    "total_count": 0,
+                }
             if isinstance(e, ValueError):
                 logger.warning("[Hive] SQL 执行参数非法: %s", e)
                 return {
@@ -1028,7 +1087,7 @@ class HiveExecutor(SQLExecutor):
             }
         finally:
             if conn:
-                conn.close()
+                _close_hive_connection(conn)
 
     async def test_connection(self) -> bool:
         """测试 Hive 连接"""
@@ -1050,7 +1109,7 @@ class HiveExecutor(SQLExecutor):
             return True
         finally:
             if conn:
-                conn.close()
+                _close_hive_connection(conn)
 
     async def close(self) -> None:
         """Hive 每次创建新连接，无需关闭池"""

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ConversationItem } from '../../types'
-import { buildConversationGroups, buildConversationGroupViews, shouldLoadMoreConversations } from '../conversationHistory'
+import {
+  buildConversationGroups,
+  buildConversationGroupViews,
+  isArchivedConversation,
+  shouldLoadMoreConversations,
+} from '../conversationHistory'
 
 const conversation = (
   id: string,
@@ -16,7 +21,7 @@ const conversation = (
 })
 
 describe('conversationHistory', () => {
-  it('groups by project name and puts legacy datasource ids and unbound conversations into ordinary', () => {
+  it('groups by project name, keeps unbound conversations in ordinary, and archives unmatched contexts', () => {
     const groups = buildConversationGroups([
       conversation('favorite', '', { project_id: 'project_normal', is_favorited: true }),
       conversation('named-pinned', 'project_pinned'),
@@ -33,13 +38,16 @@ describe('conversationHistory', () => {
       ['system:pinned', '置顶', ['favorite']],
       ['datasource:project_pinned', '置顶（项目）', ['named-pinned']],
       ['datasource:project_ordinary', '普通对话（项目）', ['named-ordinary']],
-      ['system:unclassified', '普通对话', ['legacy-datasource', 'ordinary']],
+      ['system:unclassified', '普通对话', ['ordinary']],
+      ['system:archived', '归档对话', ['legacy-datasource']],
     ])
     const ordinary = groups.find(group => group.key === 'system:unclassified')
-    expect(ordinary?.items.map(item => item.context_unavailable)).toEqual([true, false])
+    expect(ordinary?.items.map(item => item.context_unavailable)).toEqual([false])
+    expect(groups.find(group => group.key === 'system:archived')?.items.map(item => item.context_unavailable))
+      .toEqual([true])
   })
 
-  it('keeps a legacy datasource context available while grouping it as an ordinary conversation', () => {
+  it('keeps a legacy datasource context available while grouping it as an archived conversation', () => {
     const groups = buildConversationGroups(
       [conversation('legacy', 'ds_old')],
       [],
@@ -49,11 +57,12 @@ describe('conversationHistory', () => {
     )
 
     expect(groups).toHaveLength(1)
-    expect(groups[0]?.label).toBe('普通对话')
+    expect(groups[0]?.key).toBe('system:archived')
+    expect(groups[0]?.label).toBe('归档对话')
     expect(groups[0]?.items[0]?.context_unavailable).toBe(false)
   })
 
-  it('groups unavailable project ids and legacy datasource ids into ordinary conversation', () => {
+  it('groups unavailable project ids and legacy datasource ids into archived conversation', () => {
     const groups = buildConversationGroups([
       conversation('other-module', 'ds_other'),
       conversation('unavailable-a', 'deleted_a'),
@@ -64,11 +73,21 @@ describe('conversationHistory', () => {
 
     expect(groups.map(group => [group.key, group.label, group.items.map(item => item.id)])).toEqual([
       ['datasource:ds_other', '其他模块项目', ['other-module']],
-      ['system:unclassified', '普通对话', ['unavailable-a', 'unavailable-b']],
+      ['system:archived', '归档对话', ['unavailable-a', 'unavailable-b']],
     ])
-    const unavailable = groups.find(group => group.key === 'system:unclassified')
+    const unavailable = groups.find(group => group.key === 'system:archived')
     expect(unavailable?.items.map(item => item.context_unavailable)).toEqual([true, true])
     expect(groups.find(group => group.key === 'datasource:ds_other')?.items[0]?.context_unavailable).toBe(false)
+  })
+
+  it('identifies archived conversations by a non-empty binding that is not a current project', () => {
+    const projects = [{ id: 'project_a', group_name: '项目 A' }]
+
+    expect(isArchivedConversation(conversation('project', 'project_a'), projects)).toBe(false)
+    expect(isArchivedConversation(conversation('ordinary', ''), projects)).toBe(false)
+    expect(isArchivedConversation(conversation('legacy', 'ds_old'), projects)).toBe(true)
+    expect(isArchivedConversation(conversation('deleted', '', { project_id: 'deleted_project' }), projects)).toBe(true)
+    expect(isArchivedConversation(conversation('pinned', 'ds_old', { is_favorited: true }), projects)).toBe(true)
   })
 
   it('uses project id as the group identity when the conversation is project-bound', () => {
@@ -119,7 +138,7 @@ describe('conversationHistory', () => {
     ])
   })
 
-  it('merges unavailable backend groups into the ordinary conversation group', () => {
+  it('merges unavailable backend groups into the archived conversation group', () => {
     const groups = buildConversationGroupViews([
       { key: 'datasource:known', datasource_id: 'known', conversations: [conversation('known', 'known')], page: 1, page_size: 20, has_more: false },
       { key: 'datasource:deleted_a', datasource_id: 'deleted_a', conversations: [conversation('a', 'deleted_a')], page: 1, page_size: 20, has_more: true },
@@ -129,14 +148,17 @@ describe('conversationHistory', () => {
 
     expect(groups.map(group => [group.key, group.label, group.items.map(item => item.id)])).toEqual([
       ['datasource:known', '有效项目', ['known']],
-      ['system:unclassified', '普通对话', ['a', 'b', 'ordinary']],
+      ['system:unclassified', '普通对话', ['ordinary']],
+      ['system:archived', '归档对话', ['a', 'b']],
     ])
     const ordinary = groups.find(group => group.key === 'system:unclassified')
-    expect(ordinary?.has_more).toBe(true)
-    expect(ordinary?.sourceGroupKeys).toEqual([
+    expect(ordinary?.has_more).toBe(false)
+    expect(ordinary?.sourceGroupKeys).toEqual(['system:unclassified'])
+    const archived = groups.find(group => group.key === 'system:archived')
+    expect(archived?.has_more).toBe(true)
+    expect(archived?.sourceGroupKeys).toEqual([
       'datasource:deleted_a',
       'datasource:deleted_b',
-      'system:unclassified',
     ])
     const flags = Object.fromEntries(groups.flatMap(group => group.items).map(item => [item.id, item.context_unavailable]))
     expect(flags).toMatchObject({ known: false, a: true, b: true, ordinary: false })

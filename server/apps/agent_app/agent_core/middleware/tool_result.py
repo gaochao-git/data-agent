@@ -31,6 +31,7 @@ _READ_PAGINATED_TOOLS = frozenset({"file_read"})
 # load_skill 的正文就是模型要读的指令，且技能门禁不依赖内容解析；不能被外置成 result_path。
 _SKILL_CONTENT_TOOL = SKILL_TOOL_NAME
 _TERMINAL_SUCCESS_STATUSES = frozenset({"succeeded", "partial"})
+TOOL_RESULT_OFFLOADED_MARKER = "[tool_result_offloaded]"
 
 
 def _join_member_errors(results: list[dict[str, Any]]) -> str:
@@ -246,7 +247,7 @@ def _build_offloaded_tool_result_message(
 ) -> str:
     """Return offload facts only; the system prompt owns their disposition."""
     lines = [
-        "[tool_result_offloaded]",
+        TOOL_RESULT_OFFLOADED_MARKER,
         f"source_tool={tool_name}",
         f"result_path={result_path}",
         "content_in_context=false",

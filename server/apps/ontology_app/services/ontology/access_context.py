@@ -12,3 +12,5 @@ class OntologyAccessContext:
     user_id: str = ""
     username: str = ""
     datasource_group_id: str = ""
+    # 按本体 MCP 入口注入的可信范围；为空表示不限定本体。
+    ontology_id: int | None = None

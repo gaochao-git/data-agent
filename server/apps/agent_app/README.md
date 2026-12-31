@@ -34,7 +34,7 @@
 | `workspace/` | 会话工作区虚拟文件系统（见 `workspace/README.md`，重点） |
 | `skills/` | SKILL.md 加载、元数据解析与提示词格式化；技能 CRUD 在 `agent_admin/services/skill_service.py` |
 | `context/` | 上下文预算估算 |
-| `mcp/` | 宿主内置 MCP client：工具枚举缓存/调用/健康检查 + 检索目录（两级加载，见 `mcp/README.md`） |
+| `mcp/` | 宿主内置 MCP client：工具枚举缓存/调用/健康检查 + 工具目录与按需加载网关（两级加载，见 `mcp/README.md`） |
 | `plugins/` | 插件 manifest、模板与通用校验；安装、启停和权限在 `agent_admin/services/plugin_*.py` |
 | `contracts/` | 跨层 Port/Protocol 与纯类型（见下文「跨层契约」） |
 
@@ -42,8 +42,8 @@
 
 - **内置工具**：`tools/registry.py` 单一事实源，随发版；
 - **MCP 工具**：当前由插件 `plugin.json` 声明（独立挂载/管理页面后续提供），agent 装配时动态枚举
-  （完整工具名由 MCP server 定义，形如 `mcp_<server>_<tool>`），主智能体可用，`general` 子智能体继承实体工具，
-  `explore` 仍按只读白名单隔离；MCP 工具固定按需检索（目录 + 检索网关），见 `mcp/README.md`；
+  （完整工具名由 MCP server 定义，形如 `mcp_<server>_<tool>`），主智能体与 `general` 子智能体都可用并统一走
+  `mcp_tool_load` → `mcp_tool_call` 按需加载；`explore` 仍按只读白名单隔离；见 `mcp/README.md`；
 - **插件技能**：插件 `skills/` 声明经 `agent_admin` 的插件技能源进入会话技能快照
   （见 `agent_admin/services/plugin_loader.py`、`agent_admin/services/skill_service.py`；与系统/用户技能同名时跳过）。
 - **项目专属工具与技能**：项目绑定业务资源（如数据源组）时，由业务端口
@@ -59,9 +59,9 @@
 
 ## 运行选项与安全形态
 
-- `workspace_backend=local`：宿主机直接 IO，信任部署假设；**建议保持 `bash_run` 的 `ToolDefinition.enabled=False`**。
-- `workspace_backend=sandbox`：OpenSandbox 容器执行，强隔离形态。
-- `bash_run.enabled=True` 且 `workspace_backend=local` 是最危险组合（宿主机裸执行），开启前必须确认部署环境可信。
+- `workspace_backend=local`：宿主机直接 IO，信任部署假设；`bash_run_in_sandbox` 不装配进模型工具面，且在工具入口硬拒绝（即使 `CHAT_DATA_BASH_ENABLE=true`）。
+- `workspace_backend=sandbox`：文件操作复用共享存储（与 local 同一份 `LocalWorkspaceBackend`），仅 `bash_run_in_sandbox` 每次创建一次性 OpenSandbox 沙箱并通过 Host Volume 挂载当前会话目录；`officecli_run` / Office 预览仍用宿主机 `officecli` 本地执行；不缓存、不续期、不做两端同步。
+- `bash_run_in_sandbox` 由环境变量开关 `CHAT_DATA_BASH_ENABLE` 控制（默认 `false` 全局禁用）；只有 `workspace_backend=sandbox` 且开关开启时才进入模型工具面，local/未知后端或开关关闭时模型看不到该工具，执行入口仍保留同口径硬拒绝。
 
 ## 跨层契约（`agent_core/contracts/` 与 `utils` 端口）
 

@@ -55,7 +55,7 @@ class _PreparedQueryRequest:
 @dataclass(frozen=True)
 class _ResolvedQueryContext:
     datasource_id: str
-    semantic_config_id: str
+    semantic_config_id: str | None
     query_text: str
     user_id: str
     operator_name: str | None
@@ -89,13 +89,14 @@ def _resolve_query_context(
     action_context: QueryActionContext,
     semantic_config_id: str | None,
     member_datasource_ids: list[str] | None,
+    require_semantic_config_id: bool = True,
 ) -> _ResolvedQueryContext:
     normalized_semantic_config_id = str(semantic_config_id or "").strip()
-    if not normalized_semantic_config_id:
+    if require_semantic_config_id and not normalized_semantic_config_id:
         raise ValueError(f"缺少指标集ID，请先{SEMANTIC_MODEL_DISCOVERY_HINT}后显式传入 semantic_config_id")
     return _ResolvedQueryContext(
         datasource_id=action_context.normalized_datasource_id,
-        semantic_config_id=normalized_semantic_config_id,
+        semantic_config_id=normalized_semantic_config_id or None,
         query_text=str(action_context.query_text or "").strip(),
         user_id=action_context.normalized_user_id,
         operator_name=action_context.operator_name,
@@ -150,15 +151,18 @@ async def execute_sql(
 
 async def _compile_query(request: _PreparedQueryRequest, context: _ResolvedQueryContext) -> tuple[str, str]:
     query_mode = "sql" if not request.has_dsl else "dsl"
+    if not request.has_dsl:
+        return request.sql, query_mode
+    semantic_config_id = str(context.semantic_config_id or "").strip()
+    if not semantic_config_id:
+        raise ValueError(f"缺少指标集ID，请先{SEMANTIC_MODEL_DISCOVERY_HINT}后显式传入 semantic_config_id")
     config = await load_runtime_semantic_config(
         context.datasource_id,
-        context.semantic_config_id,
+        semantic_config_id,
         user_id=context.user_id,
     )
     if not config:
-        raise ValueError(f"未找到可用指标集 {context.semantic_config_id or '-'}")
-    if not request.has_dsl:
-        return request.sql, query_mode
+        raise ValueError(f"未找到可用指标集 {semantic_config_id or '-'}")
     compile_result = compile_semantic_ai_dsl(
         config,
         request.dsl or {},
@@ -186,6 +190,7 @@ async def execute_query(
         action_context=context,
         semantic_config_id=semantic_config_id,
         member_datasource_ids=member_datasource_ids,
+        require_semantic_config_id=prepared.has_dsl,
     )
     compiled_sql, query_mode = await _compile_query(prepared, resolved)
     logger.info(

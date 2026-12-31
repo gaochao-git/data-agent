@@ -46,6 +46,7 @@ const mountForm = async (
     defaultOntologyId?: number | null
     ontologies?: OntologyItem[]
     occupiedSourceTables?: Record<string, string>
+    ontologyDatasourceGroups?: Record<string, string[]>
     inline?: boolean
   } = {},
 ) => {
@@ -57,6 +58,7 @@ const mountForm = async (
       defaultOntologyId: options.defaultOntologyId ?? null,
       ontologies: options.ontologies ?? [],
       occupiedSourceTables: options.occupiedSourceTables ?? {},
+      ontologyDatasourceGroups: options.ontologyDatasourceGroups ?? {},
       inline: options.inline ?? false,
     },
     global: {
@@ -228,7 +230,7 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
     ).toBe('')
   })
 
-  it('选择物理表后不自动填列映射，必须逐个显式选择后才能保存', async () => {
+  it('选择物理表后不自动填列映射，逐个显式选择后无需再点应用映射也能保存', async () => {
     apiMocks.getAdminOntologyObjectType.mockResolvedValue({
       status: 'success',
       data: {
@@ -267,6 +269,32 @@ describe('OntologyObjectForm 数据源组与物理表联动', () => {
     expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('映射列'))
     expect(apiMocks.upsertAdminOntologyObjectType).not.toHaveBeenCalled()
     expect(apiMocks.setAdminOntologySourceBinding).not.toHaveBeenCalled()
+
+    vi.mocked(ElMessage.warning).mockClear()
+    apiMocks.upsertAdminOntologyObjectType.mockResolvedValue({ status: 'success', data: {} })
+    apiMocks.setAdminOntologySourceBinding.mockResolvedValue({ status: 'success', data: {} })
+    await wrapper.get('[data-testid="ontology-mapping-select"]').setValue('id')
+    await saveButton!.trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.warning).not.toHaveBeenCalled()
+    expect(apiMocks.setAdminOntologySourceBinding).toHaveBeenCalledWith(
+      'Order',
+      expect.objectContaining({ column_mappings: { id: 'id' }, ontology_id: 19 }),
+    )
+  })
+
+  it('同一本体已有数据源组时锁定到该组', async () => {
+    const wrapper = await mountForm('', {
+      defaultOntologyId: 19,
+      ontologyDatasourceGroups: { '19': ['group_1'] },
+    })
+    await flushPromises()
+
+    const groupSelect = wrapper.get('[data-testid="ontology-datasource-group"]')
+    expect((groupSelect.element as HTMLSelectElement).value).toBe('group_1')
+    expect(groupSelect.findAll('option').map((option) => option.attributes('value'))).toEqual(['group_1'])
+    expect(wrapper.text()).toContain('当前本体限定数据源组')
   })
 
   it('物理表占用按本体隔离：其他本体绑过的表在本体内仍可选', async () => {

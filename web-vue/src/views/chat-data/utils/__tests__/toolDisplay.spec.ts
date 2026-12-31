@@ -8,20 +8,18 @@ describe('toolDisplay', () => {
       file_read: '读取文件',
       file_edit: '修改文件',
       file_write: '写入文件',
-      file_move: '移动文件',
-      file_copy: '复制文件',
-      file_delete: '删除文件',
-      parse_document: '解析文档',
-      read_image: '读取图片',
+      file_transfer: '移动/复制文件',
+      file_delete: '删除文件或目录',
+      file_parse: '解析文档',
+      file_image_read: '读取图片',
       file_glob: '查找文件',
       file_grep: '搜索文本',
-      dir_create: '创建目录',
-      dir_list: '列出目录',
-      dir_delete: '删除目录',
+      file_mkdir: '创建目录',
+      file_list: '列出目录',
       present_artifacts: '展示文件',
       get_current_time: '获取当前时间',
       calculator_tool: '精确计算',
-      bash_run: '运行脚本',
+      bash_run_in_sandbox: '沙箱脚本',
       officecli_run: '运行 OfficeCLI',
       ask_user_question: '询问用户',
       write_todos: '更新任务计划',
@@ -41,12 +39,26 @@ describe('toolDisplay', () => {
     expect(getToolDisplayName(null)).toBe('工具调用')
   })
 
+  it('keeps legacy file tool names readable in historical conversations', () => {
+    expect(getToolDisplayName('file_move')).toBe('移动文件')
+    expect(getToolDisplayName('file_copy')).toBe('复制文件')
+    expect(getToolDisplayName('dir_create')).toBe('创建目录')
+    expect(getToolDisplayName('dir_list')).toBe('列出目录')
+    expect(getToolDisplayName('dir_delete')).toBe('删除目录')
+    expect(getToolDisplayName('read_image')).toBe('读取图片')
+    expect(getToolDisplayName('parse_document')).toBe('解析文档')
+  })
+
+  it('keeps the legacy MCP search tool name readable in historical conversations', () => {
+    expect(getToolDisplayName('mcp_tool_search')).toBe('搜索 MCP 工具')
+  })
+
   it('passes MCP complete tool names through without local mapping', () => {
-    // 展示名由后端 tools.<name>.label 下发（display_name），前端不维护 MCP 映射表
+    // 当前 MCP 展示名由后端 tools.<name>.label 下发（display_name），前端只保留改名前的历史兜底
     expect(getToolDisplayName('mcp_fault_ssh_system_overview')).toBe('mcp_fault_ssh_system_overview')
     expect(getToolDisplayName('mcp_tool_call')).toBe('调用 MCP 工具')
     expect(getToolDisplayName('mcp_tool_call', { name: 'mcp_fault_ssh_system_disk_usage' })).toContain('fault_ssh_system_disk_usage')
-    expect(getToolDisplayName('mcp_tool_search')).toBe('搜索 MCP 工具')
+    expect(getToolDisplayName('mcp_tool_load')).toBe('加载 MCP 工具')
   })
 
   it('labels the three lifecycle operations of the single subagent tool', () => {
@@ -98,11 +110,12 @@ describe('toolDisplay', () => {
     })).toBe('/mnt/user-data/outputs/语义模型分析报告.md')
     expect(getToolCompactDescription('file_read', { path: String.raw`workspace\reports\a.md` })).toBe('workspace/reports/a.md')
     expect(getToolCompactDescription('file_delete', {
-      file_path: '/mnt/user-data/workspace/临时文件.md',
+      path: '/mnt/user-data/workspace/临时文件.md',
     })).toBe('/mnt/user-data/workspace/临时文件.md')
-    expect(getToolCompactDescription('file_move', {
+    expect(getToolCompactDescription('file_transfer', {
       source_path: 'workspace/草稿.md',
-      target_path: 'outputs/报告.md',
+      destination_path: 'outputs/报告.md',
+      operation: 'move',
     })).toBe('workspace/草稿.md -> outputs/报告.md')
     expect(getToolCompactDescription('file_glob', {
       path: 'workspace/reports',
@@ -112,8 +125,9 @@ describe('toolDisplay', () => {
       path: 'workspace/reports',
       pattern: '销售额|订单量',
     })).toBe('workspace/reports · 销售额|订单量')
-    expect(getToolCompactDescription('dir_delete', { path: 'workspace/temp' })).toBe('workspace/temp')
-    expect(getToolCompactDescription('parse_document', {
+    expect(getToolCompactDescription('file_list', { path: 'workspace/temp' })).toBe('workspace/temp')
+    expect(getToolCompactDescription('file_mkdir', { path: 'workspace/temp' })).toBe('workspace/temp')
+    expect(getToolCompactDescription('file_parse', {
       source_path: '/mnt/user-data/uploads/报告.docx',
       target_path: '/mnt/user-data/workspace/报告.md',
     })).toBe('/mnt/user-data/uploads/报告.docx -> /mnt/user-data/workspace/报告.md')
@@ -135,7 +149,7 @@ describe('toolDisplay', () => {
     expect(getToolCompactDescription('officecli_run', {
       command_args: ['view', '/mnt/user-data/workspace/报告.docx', 'outline'],
     })).toBe('view /mnt/user-data/workspace/报告.docx outline')
-    expect(getToolCompactDescription('bash_run', {
+    expect(getToolCompactDescription('bash_run_in_sandbox', {
       command: 'python3 scripts/build_report.py\n--output outputs/report.md',
     })).toBe('python3 scripts/build_report.py --output outputs/report.md')
     expect(getToolCompactDescription('ask_user_question', {
@@ -151,7 +165,7 @@ describe('toolDisplay', () => {
     expect(getToolCompactDescription('write_todos', {
       todos: [{ content: '唯一步骤', status: 'pending' }],
     })).toBe('共 1 项，已完成 0')
-    expect(getToolCompactDescription('read_image', {
+    expect(getToolCompactDescription('file_image_read', {
       file_path: '/mnt/user-data/uploads/登录页面.png',
     })).toBe('/mnt/user-data/uploads/登录页面.png')
     expect(getToolCompactDescription('subagent', {
@@ -351,7 +365,7 @@ describe('extractWrittenFilePathCandidates', () => {
 })
 
 describe('extractChangedFilePathsFromResult', () => {
-  it('parses changed_files from bash_run/officecli_run result payload', () => {
+  it('parses changed_files from bash_run_in_sandbox/officecli_run result payload', () => {
     const result = '[officecli_run]\n' + JSON.stringify({
       success: true,
       changed_files: {
@@ -373,11 +387,11 @@ describe('extractChangedFilePathsFromResult', () => {
   })
 
   it('skips non-string entries and tolerates malformed payloads', () => {
-    const result = '[bash_run]\n' + JSON.stringify({
+    const result = '[bash_run_in_sandbox]\n' + JSON.stringify({
       changed_files: { created: ['/mnt/user-data/outputs/x.csv', 42, ''], updated: null },
     })
     expect(extractChangedFilePathsFromResult(result)).toEqual(['/mnt/user-data/outputs/x.csv'])
-    expect(extractChangedFilePathsFromResult('[bash_run]\nnot-json')).toEqual([])
+    expect(extractChangedFilePathsFromResult('[bash_run_in_sandbox]\nnot-json')).toEqual([])
     expect(extractChangedFilePathsFromResult('no-newline')).toEqual([])
     expect(extractChangedFilePathsFromResult('')).toEqual([])
     expect(extractChangedFilePathsFromResult(null)).toEqual([])
@@ -393,4 +407,3 @@ describe('extractChangedFilePathsFromResult', () => {
       setToolDisplayNames(null)
     }
   })
-

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from apps.agent_app.agent_core.contracts.subagent_task import (
     SubagentTaskCapacityError,
 )
+from apps.agent_app.agent_core.mcp.access import MCPAccessView
 from apps.agent_app.agent_core.middleware import subagents as sm
 from apps.agent_app.agent_core.middleware.subagent_stream import SubagentSuspended
 from apps.agent_app.agent_core.middleware.subagents import (
@@ -361,12 +362,26 @@ async def test_background_history_and_session_payload(monkeypatch):
     monkeypatch.setattr(sm, "_legacy_session_history", lambda parent: [{"type": "ai", "content": parent.task_id}])
     assert await sm._load_background_history(service, follow) == [{"type": "ai", "content": "task-parent"}]
 
-    monkeypatch.setattr(sm, "serialize_subagent_messages", lambda messages: [{"count": len(messages)}])
+    serialized_kwargs: list[dict] = []
+
+    def _fake_serialize(messages, **kwargs):
+        serialized_kwargs.append(kwargs)
+        return [{"count": len(messages)}]
+
+    monkeypatch.setattr(sm, "serialize_subagent_messages", _fake_serialize)
     assert sm._session_history_payload(_record(), None, {}) is None
     assert sm._session_history_payload(_record(), [AIMessage(content="x")], {}) == [{"count": 2}]
     assert sm._session_history_payload(
-        _record(), None, {"captured": {"final_messages": [AIMessage(content="x", id="m1")]}}
+        _record(),
+        None,
+        {
+            "captured": {
+                "final_messages": [AIMessage(content="x", id="m1")],
+                "loaded_state": {"loaded_skills": ["data-analyzing"]},
+            }
+        },
     ) == [{"count": 1}]
+    assert serialized_kwargs[-1]["loaded_state"] == {"loaded_skills": ["data-analyzing"]}
 
 
 @pytest.mark.asyncio
@@ -1679,17 +1694,157 @@ def test_compile_subagent_enables_approval_middleware(monkeypatch):
     monkeypatch.setattr(sm, "resolve_approval_policies", lambda tools: {"policy": tools})
     monkeypatch.setattr(sm, "ask_tool_names", lambda policies: {"ask_tool"})
     monkeypatch.setattr(sm, "create_tool_approval_middleware", lambda tools, approval_policies: "approval")
-    monkeypatch.setattr(sm, "create_sandbox_renewal_middleware", lambda value: "sandbox")
     monkeypatch.setattr(sm, "create_subagent_execution_fence_middleware", lambda: "fence")
     monkeypatch.setattr(
         sm, "assemble_subagent_middleware", lambda *args, **kwargs: captured.setdefault("assemble", kwargs)
     )
     monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
 
-    spec = _spec(tools=[object()], sandbox_renewal="renew")
+    spec = _spec(tools=[object()])
     sm._compile_subagent(spec, control_enabled=True)
 
     assert captured["assemble"]["control_middleware"] == "control"
     assert captured["assemble"]["approval_middleware"] == "approval"
-    assert captured["assemble"]["sandbox_renewal_middleware"] == "sandbox"
     assert captured["assemble"]["execution_fence_middleware"] == "fence"
+
+
+def test_compile_subagent_attaches_mcp_load_middleware(monkeypatch):
+    captured: dict = {}
+
+    monkeypatch.setattr(sm, "_subagent_system_prompt", lambda spec: "系统提示词")
+    monkeypatch.setattr(sm, "create_context_usage_middleware", lambda **kwargs: "usage")
+    monkeypatch.setattr(sm, "create_context_compression_middleware", lambda **kwargs: "compression")
+
+    def _capture_load(**kwargs):
+        captured["load"] = kwargs
+        return "load"
+
+    monkeypatch.setattr(sm, "MCPToolLoadMiddleware", _capture_load)
+    monkeypatch.setattr(
+        sm,
+        "assemble_subagent_middleware",
+        lambda *args, **kwargs: captured.setdefault("assemble", kwargs),
+    )
+    monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
+
+    tools = [
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
+        SimpleNamespace(name="mcp_tool_load"),
+        SimpleNamespace(name="mcp_tool_call"),
+    ]
+    spec = _spec(tools=tools, mcp_load_active=True)
+    sm._compile_subagent(spec)
+
+    assert captured["load"]["load_active"] is True
+    assert captured["load"]["allowed_names"] == frozenset({"mcp_crm_lookup"})
+    assert captured["load"]["access_view"] == MCPAccessView(frozenset({"mcp_crm_lookup"}))
+    assert captured["assemble"]["mcp_tool_load_middleware"] == "load"
+    assert "loaded_tool_names" in sm.ChatDataSubAgentState.__annotations__
+
+
+def test_compile_subagent_attaches_image_injection_middleware(monkeypatch):
+    captured: dict = {}
+
+    monkeypatch.setattr(sm, "_subagent_system_prompt", lambda spec: "系统提示词")
+    monkeypatch.setattr(sm, "create_context_usage_middleware", lambda **kwargs: "usage")
+    monkeypatch.setattr(sm, "create_context_compression_middleware", lambda **kwargs: "compression")
+
+    def fake_image_injection(model_id, **kwargs):
+        captured["image"] = {"model_id": model_id, **kwargs}
+        return "image"
+
+    monkeypatch.setattr(sm, "create_image_injection_middleware", fake_image_injection)
+    monkeypatch.setattr(
+        sm,
+        "ContextRuntime",
+        SimpleNamespace(create=lambda **kwargs: SimpleNamespace(request_budget="budget")),
+    )
+    monkeypatch.setattr(
+        sm,
+        "assemble_subagent_middleware",
+        lambda *args, **kwargs: captured.setdefault("assemble", kwargs),
+    )
+    monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
+
+    sm._compile_subagent(_spec(model_id="m-1"))
+
+    assert captured["image"] == {
+        "model_id": "m-1",
+        "state_schema": sm.ChatDataSubAgentState,
+    }
+    assert captured["assemble"]["image_injection_middleware"] == "image"
+
+
+def test_compile_subagent_context_budget_uses_visible_tools(monkeypatch):
+    captured: dict = {}
+    tools = [
+        SimpleNamespace(name="file_read"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
+        SimpleNamespace(name="mcp_tool_load"),
+        SimpleNamespace(name="mcp_tool_call"),
+    ]
+
+    def fake_count_tools_tokens(tool_list):
+        captured["counted"] = [tool.name for tool in tool_list]
+        return 11
+
+    monkeypatch.setattr(sm, "_subagent_system_prompt", lambda spec: "系统提示词")
+    monkeypatch.setattr(sm, "count_tools_tokens", fake_count_tools_tokens)
+    monkeypatch.setattr(
+        sm,
+        "create_context_usage_middleware",
+        lambda **kwargs: captured.setdefault("usage", kwargs),
+    )
+    monkeypatch.setattr(
+        sm,
+        "create_context_compression_middleware",
+        lambda **kwargs: captured.setdefault("compression", kwargs),
+    )
+    monkeypatch.setattr(
+        sm,
+        "assemble_subagent_middleware",
+        lambda *args, **kwargs: captured.setdefault("assemble", kwargs),
+    )
+    monkeypatch.setattr(sm, "create_agent", lambda model, **kwargs: captured.setdefault("agent", kwargs))
+
+    spec = _spec(tools=tools, mcp_load_active=True)
+    sm._compile_subagent(spec)
+
+    visible_names = ["file_read", "mcp_tool_load", "mcp_tool_call"]
+    assert captured["counted"] == visible_names
+    assert [tool.name for tool in captured["usage"]["tools"]] == visible_names
+    assert [tool.name for tool in captured["compression"]["tools"]] == visible_names
+    assert [tool.name for tool in captured["agent"]["tools"]] == [
+        "file_read",
+        "mcp_crm_lookup",
+        "mcp_tool_load",
+        "mcp_tool_call",
+    ]
+
+
+def test_subagent_budget_meta_excludes_hidden_mcp_tools(monkeypatch):
+    monkeypatch.setattr(
+        sm,
+        "get_model_context_budget",
+        lambda model_id: SimpleNamespace(
+            compression_trigger_tokens=51_200,
+            context_window=128_000,
+        ),
+    )
+    counted: list[list[str]] = []
+
+    def fake_count_tools_tokens(tools):
+        counted.append([tool.name for tool in tools])
+        return 3
+
+    monkeypatch.setattr(sm, "count_tools_tokens", fake_count_tools_tokens)
+    tools = [
+        SimpleNamespace(name="file_read"),
+        SimpleNamespace(name="mcp_crm_lookup", metadata={"origin": "mcp"}),
+        SimpleNamespace(name="mcp_tool_load"),
+        SimpleNamespace(name="mcp_tool_call"),
+    ]
+
+    sm._subagent_budget_meta(_spec(tools=tools, mcp_load_active=True), tools)
+
+    assert counted == [["file_read", "mcp_tool_load", "mcp_tool_call"]]

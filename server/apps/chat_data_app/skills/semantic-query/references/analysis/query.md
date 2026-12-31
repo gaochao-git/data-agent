@@ -18,7 +18,7 @@
 - 查询支持两种模式：**DSL 模式**和**SQL 模式**。这是查询路径术语，不是 `mode` 参数。
 - 常规查询使用 DSL 模式；只有 DSL 确实无法表达查询结构时，才使用 SQL 模式。
 - 查询一律走 `semantic_query_tool`：DSL 模式与 SQL 模式都走 `action="execute_query"`，`action_payload` 里 `dsl` 与 `sql` 二选一，不要传 `mode`。
-- 本技能只在项目已绑定数据源组时可用；数据源组由项目绑定决定，不接受模型指定。
+- 本技能只在项目已绑定数据源组时可用；项目可绑定多个数据源组，一条查询只能落一个组，用 `datasource_group_id` 在绑定范围内选择，不能指定绑定外的数据源，也不做跨组 JOIN。
 - 指标、维度或业务口径本身不明确时必须澄清，不能用 SQL 绕过；字段已经确认、只是枚举值或时间存储格式未知时，才允许少量抽样确认。
 - 过滤值必须与真实入库值一致，不凭用户原词或常识猜测存储格式：带 `column_dict.enum_values` 的维度只能使用字典内的 value；开放维度（城市、渠道、名称等无法穷举）不确定真实存储格式时（如用户说“北京”，库里可能存“北京市”或任意格式），先定向探查真实值域，探查确认后再写过滤条件。探查可将用户原词的常见变体（全称、简称、英文、编码）用 OR 合并为一次查询，每个 `LIKE` 必须独立完整，模式取紧凑变体、不用单字宽模式（`%京%` 会误捞“南京”），`LIMIT` 保留：`SELECT DISTINCT 字段 FROM 原始表 WHERE 字段 LIKE '%北京%' OR 字段 LIKE '%beijing%' OR 字段 LIKE '%BJ%' LIMIT 20`。英文变体注意方言大小写敏感性（MySQL 默认不敏感，PostgreSQL/Oracle 敏感，必要时按方言资料用 `LOWER()`）。禁止全表摸底。
 - 一次查询执行只能使用一个 `semantic_config_id`，不能混合多个模型的字段、分组或 JOIN。
@@ -29,7 +29,9 @@
 
 ### 1. 获取执行对象清单
 
-1. 标准流程第一步：调用 `semantic_query_tool(action="list_execution_targets")` 获取执行对象清单（机构名称、编码与 `member_datasource_id`）；返回同时携带当前方言 `dialect` 与智能问数说明 `query_context`。`query_context` 是该数据源组维护的业务规则，本轮所有检索与查询必须遵守，不得忽略；清单、方言与规则均以工具当次返回为准。清单为空时直接向用户说明无可用执行对象，不继续查询。
+1. 标准流程第一步：调用 `semantic_query_tool(action="list_execution_targets", datasource_group_id="<组 ID>")` 获取执行对象清单（机构名称、编码与 `member_datasource_id`）；返回同时携带当前方言 `dialect`、当前组 `datasource_group_id`、全部可用组 `datasource_groups` 与智能问数说明 `query_context`。`query_context` 是该数据源组维护的业务规则，本轮所有检索与查询必须遵守，不得忽略；清单、方言与规则均以工具当次返回为准。清单为空时直接向用户说明无可用执行对象，不继续查询。
+   - 项目只绑定一个数据源组时可省略 `datasource_group_id`；绑定多个组时必须显式传，否则工具直接报错。
+   - 组的选择以 `semantic/_semantic_catalog.yaml` 的 `datasource_groups`（组 ID、组名、目录）和问题所需模型为准；同一轮问题需要多个组的数据时，分别对每个组执行查询并在回答中说明数据来源组，不做跨组关联。
 2. 用户明确指定一个机构：只传该机构对应的 `member_datasource_ids`。
 3. 用户明确指定多个机构：只传这些机构对应的多个 ID。
 4. 只有用户明确说全部机构、各机构或所有执行对象时，才传全部可用 ID。
@@ -40,7 +42,7 @@
 
 ### 2. 检索语义模型
 
-1. 当前项目的文件是唯一语义来源。系统提示词“当前项目”给出项目根目录；先读取根目录的 `AGENTS.md`（存在时）了解项目约定，再读取 `semantic/_semantic_catalog.yaml` 得到模型清单与各自适用业务，结合用户业务问题圈定候选范围。模型 YAML 只从当前项目的 `semantic/` 子目录读取。没有当前项目或 `semantic/_semantic_catalog.yaml` 时，停止查询并说明项目未提供语义模型，不得读取其他目录兜底。
+1. 当前项目的文件是唯一语义来源。系统提示词“当前项目”给出项目根目录；先读取根目录的 `AGENTS.md`（存在时）了解项目约定，再读取 `semantic/_semantic_catalog.yaml` 得到模型清单与各自适用业务，结合用户业务问题圈定候选范围。项目绑定多个数据源组时，根目录 catalog 是组清单（`datasource_groups`），各组模型与 catalog 在 `semantic/<directory>/` 下，先确定组再读该组 `_semantic_catalog.yaml`。模型 YAML 只从当前项目的 `semantic/` 子目录读取。没有当前项目或 `semantic/_semantic_catalog.yaml` 时，停止查询并说明项目未提供语义模型，不得读取其他目录兜底。
 2. 多个模型可能包含相关内容、或模型名与业务术语对不上时，用 `file_grep(path="<当前项目路径>/semantic", pattern="<指标名|维度名|业务关键词>")` 按内容定位包含关键词的模型，缩小候选范围。英文关键词加 `ignore_case=true` 一次覆盖大小写变体；宽泛关键词命中过多（返回 `has_more=true`）时，先用 `output_mode="files_with_matches"` 看哪些文件命中、必要时再用 `output_mode="count"` 看热点分布，最后收敛 `pattern`/`glob` 后取默认 content 看具体行。同一关键词无命中时，先换词再判无：至少覆盖三类换法——业务同义词（如“入金/来账/收款”）、中英文对照、词组拆分；三类换法全部落空才判定为「确认无命中」。
 3. 一旦确认无命中，就是当前语义目录不含该术语：立即停止检索，用业务语言说明当前缺少的指标或模型并向用户澄清，不得用相同或相近关键词重复检索。**禁止为找模型逐个读取目录里的 YAML**——逐个读取不是检索手段，目录里文件很多时会耗尽上下文，且读不到关键词一样无解。
 4. 只有 `file_grep` 命中后的候选模型才用 `file_read` 分页精读 YAML，比较各自的指标、维度、关系与口径后确定本轮使用的模型。不能根据模型名称、文件名或字段相似性猜测。

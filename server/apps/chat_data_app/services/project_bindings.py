@@ -9,13 +9,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from utils.project_asset import parse_binding_values
+
 # 项目绑定的数据源组标识；空串表示目录型项目（未绑定数据源组）。
 DATASOURCE_GROUP_BINDING = "datasource_group_id"
 
 
-def bound_datasource_group_id(bindings: Mapping[str, str] | None) -> str:
-    """读取项目绑定的数据源组标识；未绑定返回空串。"""
-    return str((bindings or {}).get(DATASOURCE_GROUP_BINDING) or "").strip()
+def bound_datasource_group_ids(bindings: Mapping[str, str] | None) -> list[str]:
+    """读取项目绑定的数据源组标识列表；未绑定返回空列表。
+
+    绑定值统一存 JSON 数组字符串（单值也是数组），解析口径走
+    ``utils.project_asset.parse_binding_values``。
+    """
+    return parse_binding_values((bindings or {}).get(DATASOURCE_GROUP_BINDING) or "")
 
 
-__all__ = ["DATASOURCE_GROUP_BINDING", "bound_datasource_group_id"]
+__all__ = ["DATASOURCE_GROUP_BINDING", "bound_datasource_group_ids"]

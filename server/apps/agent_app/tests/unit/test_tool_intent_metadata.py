@@ -12,11 +12,11 @@ from apps.agent_app.agent_core.tools.ask_user_question import ask_user_question_
 from apps.agent_app.agent_core.tools.bash_run import create_bash_run_tool
 from apps.agent_app.agent_core.tools.calculator import calculator_tool
 from apps.agent_app.agent_core.tools.current_time import get_current_time_tool
+from apps.agent_app.agent_core.tools.file_image_read import create_file_image_read_tool
+from apps.agent_app.agent_core.tools.file_parse import create_file_parse_tool
 from apps.agent_app.agent_core.tools.filesystem import create_filesystem_tools
 from apps.agent_app.agent_core.tools.officecli_run import create_officecli_run_tool
-from apps.agent_app.agent_core.tools.parse_document import create_parse_document_tool
 from apps.agent_app.agent_core.tools.present_artifacts import create_present_artifacts_tool
-from apps.agent_app.agent_core.tools.read_image import create_read_image_tool
 from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
 
 
@@ -25,8 +25,8 @@ def _collect_model_visible_tools() -> list:
     runtime = cast(ConversationWorkspaceRuntime, SimpleNamespace())
     return [
         *create_filesystem_tools(runtime),
-        *create_parse_document_tool(runtime),
-        *create_read_image_tool(runtime),
+        *create_file_parse_tool(runtime),
+        *create_file_image_read_tool(runtime),
         create_present_artifacts_tool(runtime),
         get_current_time_tool,
         calculator_tool,
@@ -38,7 +38,7 @@ def _collect_model_visible_tools() -> list:
 
 def test_every_model_visible_tool_declares_intent_metadata():
     tools = _collect_model_visible_tools()
-    assert len(tools) == 20
+    assert len(tools) == 18
     missing = sorted(tool.name for tool in tools if "intent" not in (tool.args or {}))
     assert missing == [], f"以下工具缺少 intent 参数: {missing}"
 

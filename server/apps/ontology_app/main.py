@@ -33,7 +33,7 @@ _RUNTIME_ENV = load_runtime_env(_SERVER_DIR)
 merge_no_proxy()
 apply_sqlite_compat()
 
-from apps.ontology_app.mcp.mount import mcp_lifespan, mount_mcp_servers  # noqa: E402
+from apps.ontology_app.mcp.mount import is_mcp_request_path, mcp_lifespan, mount_mcp_servers  # noqa: E402
 from apps.ontology_app.routes import router as ontology_router  # noqa: E402
 from middleware.api_logging import APIAccessLogMiddleware  # noqa: E402
 from middleware.body_limit import OntologyModelingBodyLimitMiddleware  # noqa: E402
@@ -122,7 +122,7 @@ class _MCPGZipMiddleware(GZipMiddleware):
     """MCP 可能返回流式响应，跳过压缩避免 GZip 缓冲导致响应挂起。"""
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] == "http" and str(scope.get("path") or "").startswith("/mcp"):
+        if scope["type"] == "http" and is_mcp_request_path(str(scope.get("path") or "")):
             await self.app(scope, receive, send)
             return
         await super().__call__(scope, receive, send)

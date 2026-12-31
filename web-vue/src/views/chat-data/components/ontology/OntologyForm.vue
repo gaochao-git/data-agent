@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 本体创建/编辑弹窗：本体=对象类型容器（对位 Palantir ontology），纯语义容器
- * 不绑数据源组（对象类型分别绑定物理表或 View，可来自不同数据源组）。
+ * 不设独立的数据源组字段；同一本体只允许使用一个数据源组（由对象类型 source binding 统一），
+ * 对象类型绑定该组内的物理表或 View。
  * 本体 API 名创建后不可改；编辑活跃本体提交 allow_overwrite=true。
  */
 import { computed, ref, watch } from 'vue'
@@ -119,7 +120,8 @@ const saveOntology = async () => {
         </div>
       </div>
       <div class="rounded bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-500">
-        本体不绑定数据源组：对象类型分别绑定具体数据源组内的物理表或 View，同一本体下的对象可来自不同数据源组。
+        本体不设独立的数据源组字段：同一本体只能使用一个数据源组（由对象类型 source binding 统一），
+        对象类型分别绑定该组内的物理表或 View。
       </div>
       <div>
         <div class="mb-1 text-xs text-slate-500">描述</div>

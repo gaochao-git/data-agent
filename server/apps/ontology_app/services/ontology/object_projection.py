@@ -113,6 +113,14 @@ def _access_values(access: OntologyAccessContext | None) -> tuple[str, str, str]
     return context.user_id, context.username, context.datasource_group_id
 
 
+def _object_type_lookup_kwargs(access: OntologyAccessContext | None) -> dict[str, Any]:
+    """构造对象类型解析关键字；未注入本体时不传 ontology_id，兼容旧调用与测试替身。"""
+    kwargs: dict[str, Any] = {"datasource_group_id": _text(access.datasource_group_id) if access is not None else ""}
+    if access is not None and access.ontology_id is not None:
+        kwargs["ontology_id"] = access.ontology_id
+    return kwargs
+
+
 _FILTER_OPERATORS = {"eq", "ne", "contains", "gt", "gte", "lt", "lte", "in"}
 _MAX_FILTERS = 10
 _MAX_SORTS = 5
@@ -467,12 +475,13 @@ async def _backing_relation_context_async(
     user_id: str,
     username: str,
     cache: dict[str, Any] | None = None,
+    ontology_id: int | None = None,
 ) -> dict[str, Any]:
     """解析 Backing object 路径：当前端点 → 对象支撑 → 对端对象类型。"""
     side = _backing_relation_side(relation, current_object_type_id)
     if side is None:
         raise ObjectProjectionError("Backing object 关系未连接当前对象类型")
-    relation_rows = await _relation_rows_by_id_async(cache)
+    relation_rows = await _relation_rows_by_id_async(cache, ontology_id=ontology_id)
     current_link = relation_rows.get(side["current_link_type_id"])
     neighbor_link = relation_rows.get(side["neighbor_link_type_id"])
     current_backing_property, current_property = _backing_support_properties(
@@ -493,6 +502,7 @@ async def _backing_relation_context_async(
         user_id=user_id,
         username=username,
         cache=cache,
+        ontology_id=ontology_id,
     )
     neighbor_context = await _derived_query_context(
         {"target_property": ""},
@@ -506,6 +516,7 @@ async def _backing_relation_context_async(
         user_id=user_id,
         username=username,
         cache=cache,
+        ontology_id=ontology_id,
     )
     backing_table, backing_neighbor_column = _derived_physical_column(
         neighbor_backing_property, backing_context["column_mappings"], backing_context["dimensions"]
@@ -547,6 +558,7 @@ async def _backing_relation_link_entries(
 ) -> tuple[list[dict[str, Any]], bool] | None:
     """Backing object 一跳 links：从当前端点经对象支撑取对端对象引用。"""
     user_id, username, _ = _access_values(access)
+    ontology_id = access.ontology_id if access is not None else None
     context = await _backing_relation_context_async(
         relation,
         current_id,
@@ -554,6 +566,7 @@ async def _backing_relation_link_entries(
         user_id=user_id,
         username=username,
         cache=relation_cache,
+        ontology_id=ontology_id,
     )
     current_value = row.get(context["current_property"])
     if current_value is None or _text(current_value) == "":
@@ -610,7 +623,12 @@ async def _read_links(
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """查询一跳 links：只读、最佳努力，单条关系失败只跳过并记录。"""
     current_id = int(detail.get("id") or 0)
-    relations = await ontology_service.list_relations_async()
+    relation_ontology_id = detail.get("ontology_id")
+    relations = (
+        await ontology_service.list_relations_async(ontology_id=relation_ontology_id)
+        if relation_ontology_id is not None
+        else await ontology_service.list_relations_async()
+    )
     participating = [
         relation
         for relation in relations
@@ -672,7 +690,8 @@ async def _get_object_type_for_read(
     object_type_name: str, access: OntologyAccessContext | None = None
 ) -> dict[str, Any]:
     detail = await ontology_service.get_object_type_async(
-        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+        object_type_name,
+        **_object_type_lookup_kwargs(access),
     )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
@@ -747,6 +766,7 @@ async def read_object_projection(
             user_id=user_id,
             username=username,
             datasource_group_id=required_datasource_group_id or group_id,
+            ontology_id=detail.get("ontology_id"),
         ),
         warnings=link_warnings,
     )
@@ -940,6 +960,7 @@ async def _derived_property_values(
     if not derived_props:
         return {}
     current_id = int(detail.get("id") or 0)
+    ontology_id = int(detail.get("ontology_id") or 0) or None
     cache: dict[Any, Any] = {}
     results = await asyncio.gather(
         *[
@@ -951,6 +972,7 @@ async def _derived_property_values(
                 user_id=user_id,
                 username=username,
                 cache=cache,
+                ontology_id=ontology_id,
             )
             for prop in derived_props
         ],
@@ -978,13 +1000,20 @@ async def _compute_derived_value(
     user_id: str,
     username: str,
     cache: dict[Any, Any] | None = None,
+    ontology_id: int | None = None,
 ) -> Any:
     """单条派生属性计算：沿关系遍历到对端对象类型的物理表取值。"""
     derivation = prop["derivation"]
-    relation = await _load_derived_relation(derivation, cache)
+    relation = await _load_derived_relation(derivation, cache, ontology_id=ontology_id)
     side = _derived_relation_side(derivation, relation, current_id)
     context = await _derived_query_context(
-        derivation, side, member_id=member_id, user_id=user_id, username=username, cache=cache
+        derivation,
+        side,
+        member_id=member_id,
+        user_id=user_id,
+        username=username,
+        cache=cache,
+        ontology_id=ontology_id,
     )
     extra_where = _derived_extra_where(derivation, context["column_mappings"], context["dimensions"], context["table"])
     current_value = row.get(side["current_property"])
@@ -1005,12 +1034,21 @@ async def _compute_derived_value(
     return rows[0].get("derived_value") if rows else None
 
 
-async def _load_derived_relation(derivation: dict[str, Any], cache: dict[Any, Any] | None = None) -> dict[str, Any]:
+async def _load_derived_relation(
+    derivation: dict[str, Any],
+    cache: dict[Any, Any] | None = None,
+    *,
+    ontology_id: int | None = None,
+) -> dict[str, Any]:
     relation_name = _text(derivation.get("relation_type_name"))
     # list_relations 返回的行带两端对象类型名（原始 DAO 行只有 id）；与一跳 links 同口径
     relations = (cache or {}).get("relations") if cache is not None else None
     if relations is None:
-        relations = await ontology_service.list_relations_async()
+        relations = (
+            await ontology_service.list_relations_async(ontology_id=ontology_id)
+            if ontology_id is not None
+            else await ontology_service.list_relations_async()
+        )
         if cache is not None:
             cache["relations"] = relations
     relation = next((item for item in relations if _text(item.get("relation_type_name")) == relation_name), None)
@@ -1039,6 +1077,7 @@ async def _derived_query_context(
     user_id: str,
     username: str,
     cache: dict[Any, Any] | None = None,
+    ontology_id: int | None = None,
 ) -> dict[str, Any]:
     base_key = (
         "derived_context",
@@ -1049,13 +1088,13 @@ async def _derived_query_context(
     )
     base = cache.get(base_key) if cache is not None else None
     if base is None:
-        related_detail = await ontology_service.get_object_type_async(side["related_object_type"])
+        related_detail = await _resolve_derived_related_object_type(side["related_object_type"], ontology_id)
         if related_detail is None:
             raise ObjectProjectionError(f"派生属性对端对象类型不存在: {side['related_object_type']}")
         config, query_detail, targets, group_id = await _source_mapping_context(
             related_detail,
             [member_id] if member_id else None,
-            access=OntologyAccessContext(user_id=user_id, username=username),
+            access=OntologyAccessContext(user_id=user_id, username=username, ontology_id=ontology_id),
         )
         dimensions = _dimension_index(config)
         column_mappings = (query_detail.get("mappings") or [{}])[0].get("column_mappings") or {}
@@ -1083,6 +1122,13 @@ async def _derived_query_context(
     }
 
 
+async def _resolve_derived_related_object_type(object_type_name: str, ontology_id: int | None) -> dict[str, Any] | None:
+    """关系派生属性对端对象类型解析；有本体范围时按本体消歧。"""
+    if ontology_id is None:
+        return await ontology_service.get_object_type_async(object_type_name)
+    return await ontology_service.get_object_type_async(object_type_name, ontology_id=ontology_id)
+
+
 async def _derived_join_for_property(
     prop: dict[str, Any],
     *,
@@ -1097,13 +1143,14 @@ async def _derived_join_for_property(
     username: str,
     alias_prefix: str = "d",
     coalesce_empty_aggregate: bool = True,
+    ontology_id: int | None = None,
 ) -> tuple[str, str]:
     """单条派生属性 → (LEFT JOIN SQL, 过滤/排序表达式)。"""
     derivation = prop["derivation"]
     relation_name = _text(derivation.get("relation_type_name"))
     relation = relation_cache.get(relation_name)
     if relation is None:
-        relation = await _load_derived_relation(derivation)
+        relation = await _load_derived_relation(derivation, ontology_id=ontology_id)
         relation_cache[relation_name] = relation
     side = _derived_relation_side(derivation, relation, current_id)
     current_table, current_column = _derived_physical_column(
@@ -1112,7 +1159,14 @@ async def _derived_join_for_property(
     if current_table != main_table:
         raise ObjectProjectionError("派生属性关联列与对象主表不一致，MVP 不支持")
     join_key = f"{_quote_identifier(main_table)}.{_quote_identifier(current_column)}"
-    context = await _derived_query_context(derivation, side, member_id=member_id, user_id=user_id, username=username)
+    context = await _derived_query_context(
+        derivation,
+        side,
+        member_id=member_id,
+        user_id=user_id,
+        username=username,
+        ontology_id=ontology_id,
+    )
     alias = f"{alias_prefix}{index}"
     target_table = _quote_identifier(context["table"])
     filter_column = _quote_identifier(context["filter_column"])
@@ -1192,6 +1246,7 @@ async def _resolve_derived_filter_sort_async(
     dimensions = _dimension_index(config)
     table, _columns = _projection_columns(properties, column_mappings, dimensions)
     current_id = int(detail.get("id") or 0)
+    ontology_id = int(detail.get("ontology_id") or 0) or None
     joins: list[str] = []
     expressions: dict[str, str] = {}
     expression_values = _expression_derived_expressions(
@@ -1216,6 +1271,7 @@ async def _resolve_derived_filter_sort_async(
             member_id=member_id,
             user_id=user_id,
             username=username,
+            ontology_id=ontology_id,
         )
         joins.append(join)
         expressions[name] = expression
@@ -1278,6 +1334,7 @@ async def _resolve_backing_relation_metric_async(
     user_id: str,
     username: str,
     relation_cache: dict[str, Any] | None = None,
+    ontology_id: int | None = None,
 ) -> tuple[str, str]:
     """将 Backing object 关系指标编译为按当前端点预聚合的 LEFT JOIN。"""
     derivation = _relation_metric_derivation(metric)
@@ -1288,6 +1345,7 @@ async def _resolve_backing_relation_metric_async(
         user_id=user_id,
         username=username,
         cache=relation_cache,
+        ontology_id=ontology_id,
     )
     neighbor_context = context["neighbor_context"]
     prop = _relation_metric_property(metric, neighbor_context)
@@ -1354,13 +1412,14 @@ async def _resolve_relation_metric_expressions_async(
     dimensions = _dimension_index(config)
     main_table, _columns = _projection_columns(properties, column_mappings, dimensions)
     current_id = int(detail.get("id") or 0)
+    ontology_id = int(detail.get("ontology_id") or 0) or None
     joins: list[str] = []
     expressions: dict[str, str] = {}
     relation_cache: dict[str, dict[str, Any]] = {}
     for index, metric in enumerate(relation_metrics):
         alias = aggregate_metric_key(metric)
         derivation = _relation_metric_derivation(metric)
-        relation = await _load_derived_relation(derivation, relation_cache)
+        relation = await _load_derived_relation(derivation, relation_cache, ontology_id=ontology_id)
         if (_text(relation.get("relation_kind")) or "foreign_key") == "backing_object":
             join, source = await _resolve_backing_relation_metric_async(
                 relation,
@@ -1374,6 +1433,7 @@ async def _resolve_relation_metric_expressions_async(
                 user_id=user_id,
                 username=username,
                 relation_cache=relation_cache,
+                ontology_id=ontology_id,
             )
             joins.append(join)
             expressions[relation_metric_source_key(alias)] = source
@@ -1385,6 +1445,7 @@ async def _resolve_relation_metric_expressions_async(
             member_id=member_id,
             user_id=user_id,
             username=username,
+            ontology_id=ontology_id,
         )
         prop = _relation_metric_property(metric, context)
         join, source = await _derived_join_for_property(
@@ -1400,6 +1461,7 @@ async def _resolve_relation_metric_expressions_async(
             username=username,
             alias_prefix="rm",
             coalesce_empty_aggregate=False,
+            ontology_id=ontology_id,
         )
         joins.append(join)
         expressions[relation_metric_source_key(alias)] = source
@@ -1648,7 +1710,8 @@ async def search_objects_multi_projection(
     - total_matched 为成功成员匹配总数合计，分页/limit/offset 仍按各成员独立下推。
     """
     detail = await ontology_service.get_object_type_async(
-        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+        object_type_name,
+        **_object_type_lookup_kwargs(access),
     )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
@@ -1724,7 +1787,8 @@ async def aggregate_objects_multi_projection(
 ) -> dict[str, Any]:
     """多机构对象聚合：按 member 并行下发聚合 SQL，返回 results[]（每机构一组结果）。"""
     detail = await ontology_service.get_object_type_async(
-        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+        object_type_name,
+        **_object_type_lookup_kwargs(access),
     )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
@@ -1797,7 +1861,8 @@ async def aggregate_object_projection(
 ) -> dict[str, Any]:
     """对象聚合（只读投影）：按映射属性分组，返回白名单指标结果。"""
     detail = await ontology_service.get_object_type_async(
-        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+        object_type_name,
+        **_object_type_lookup_kwargs(access),
     )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")
@@ -1893,7 +1958,8 @@ async def list_object_projection(
 ) -> dict[str, Any]:
     """对象实例列表（只读投影；MVP 不批量加载 links/overrides）。"""
     detail = await ontology_service.get_object_type_async(
-        object_type_name, datasource_group_id=_text(access.datasource_group_id) if access is not None else ""
+        object_type_name,
+        **_object_type_lookup_kwargs(access),
     )
     if detail is None:
         raise ObjectProjectionError(f"本体对象类型不存在: {object_type_name}")

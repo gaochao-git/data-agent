@@ -1648,6 +1648,7 @@ async def _run_chat_data_agent_stream(
         thread_id,
         workspace_runtime,
     )
+    available_skill_names = frozenset(workspace_runtime.available_skill_names or ())
     # 会话记忆注入段（每轮构建时读取）：由系统自动维护，主图 system prompt
     # 与子图只读段共用同一份渲染产物；空串时各消费方自动省略整段。
     memory_block = conversation_memory_service.render_session_memory_block(
@@ -1766,6 +1767,7 @@ async def _run_chat_data_agent_stream(
                     enable_thinking=enable_thinking,
                     thinking_effort=thinking_effort,
                     available_skills_xml=available_skills_xml,
+                    available_skill_names=available_skill_names,
                     memory_block=memory_block,
                 ),
                 workspace_runtime=workspace_runtime,

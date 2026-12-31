@@ -189,7 +189,7 @@ const handleCopy = async () => {
         :aria-label="`执行步骤 ${superstepsText}`"
         data-message-steps
       >
-        <i class="fa-solid fa-diagram-project text-[10px]"></i>
+        <i class="fa-solid fa-list-ol text-[10px]"></i>
         <span class="message-footer-label">{{ superstepsText }}</span>
       </span>
     </ElTooltip>

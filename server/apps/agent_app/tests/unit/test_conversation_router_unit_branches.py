@@ -58,6 +58,10 @@ def router_state(monkeypatch):
             "update_time": "",
         }
 
+    async def empty_binding(*_args, **_kwargs):
+        return ""
+
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", empty_binding)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "get_run_view", fake_run_view)
 
     async def fake_latest_event_id(_run_id):
@@ -598,6 +602,76 @@ async def test_create_run_blocks_continue_after_project_permission_revoked(route
 
 
 @pytest.mark.asyncio
+async def test_create_run_blocks_archived_chat_data_context(router_state, monkeypatch):
+    """chat_data 的旧数据源绑定属于归档上下文，仅可查看，不能开新运行。"""
+    request = FakeRequest()
+
+    async def get_agent_id(*_args, **_kwargs):
+        return "chat_data"
+
+    async def get_datasource_id(*_args, **_kwargs):
+        return "legacy_ds"
+
+    async def project_not_found(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectNotFoundError("legacy datasource group")
+
+    called = []
+
+    async def handler(**kwargs):
+        called.append(kwargs)
+        return "run-1"
+
+    monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_id)
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", project_not_found)
+    monkeypatch.setattr(conversation_router, "get_default_agent_id", lambda: "chat_data")
+    conversation_router._completion_handlers["chat_data"] = handler
+
+    result = payload(
+        await conversation_router.create_run(
+            "archived-chat-conv",
+            conversation_router.StartRunRequest(agent_id="chat_data", query="continue"),
+            request,
+        )
+    )
+
+    assert result["code"] == ErrorCode.CHATDATA_PERMISSION_DENIED
+    assert "已归档" in result["msg"]
+    assert called == []
+
+
+@pytest.mark.asyncio
+async def test_answer_question_blocks_archived_chat_data_context(router_state, monkeypatch):
+    async def get_datasource_id(*_args, **_kwargs):
+        return "legacy_ds"
+
+    async def project_not_found(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectNotFoundError("legacy datasource group")
+
+    called = []
+
+    async def submit(*args, **kwargs):
+        called.append((args, kwargs))
+        return conversation_router.business_response(data={}, msg="unexpected")
+
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", project_not_found)
+    monkeypatch.setattr(conversation_router, "_submit_question_answer", submit)
+
+    response = await conversation_router.answer_question(
+        "archived-chat-conv",
+        "run-1",
+        "question-1",
+        conversation_router.QuestionAnswerRequest(answers=[]),
+        FakeRequest(),
+    )
+
+    assert payload(response)["code"] == ErrorCode.CHATDATA_PERMISSION_DENIED
+    assert "已归档" in payload(response)["msg"]
+    assert called == []
+
+
+@pytest.mark.asyncio
 async def test_get_conversation_context_returns_business_datasource(router_state, monkeypatch):
     request = FakeRequest()
 
@@ -948,7 +1022,11 @@ def steer_router_state(router_state, monkeypatch):
         }
         return True
 
+    async def get_datasource_id(*_args, **_kwargs):
+        return ""
+
     monkeypatch.setattr(conversation_router.conversation, "get_agent_id", get_agent_id)
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "enqueue_message", enqueue)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "update_pending_message", update)
     monkeypatch.setattr(conversation_router.agent_inbox_service, "cancel_pending_message", cancel)
@@ -958,6 +1036,27 @@ def steer_router_state(router_state, monkeypatch):
     monkeypatch.setattr(conversation_router.agent_inbox_service, "list_runs", list_runs)
     monkeypatch.setattr(conversation_router.agent_run_runtime, "cancel_run", cancel_run)
     return calls
+
+
+@pytest.mark.asyncio
+async def test_create_run_input_blocks_archived_chat_data_context(steer_router_state, monkeypatch):
+    calls = steer_router_state
+    request = conversation_router.RunInputCreateRequest(query="继续")
+
+    async def get_datasource_id(*_args, **_kwargs):
+        return "legacy_ds"
+
+    async def project_not_found(*_args, **_kwargs):
+        raise conversation_router.project_service.ProjectNotFoundError("legacy datasource group")
+
+    monkeypatch.setattr(conversation_router.conversation, "get_datasource_id", get_datasource_id)
+    monkeypatch.setattr(conversation_router.project_service, "get_runtime_context", project_not_found)
+
+    response = await conversation_router.create_run_input("conv-1", "run-1", request, FakeRequest())
+
+    assert payload(response)["code"] == ErrorCode.CHATDATA_PERMISSION_DENIED
+    assert "已归档" in payload(response)["msg"]
+    assert "enqueue" not in calls
 
 
 @pytest.mark.asyncio

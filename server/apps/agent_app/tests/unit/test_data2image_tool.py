@@ -430,7 +430,7 @@ async def test_data2image_success_saves_png_to_outputs(monkeypatch, tmp_path):
         assert image["file_path"].endswith(".png")
         physical = Path(paths["outputs"]) / Path(image["file_path"]).name
         _assert_valid_png(physical.read_bytes())
-    assert "read_image" in result["next_step"]
+    assert "file_image_read" in result["next_step"]
 
 
 @pytest.mark.asyncio

@@ -54,17 +54,16 @@ REASONING_TOOL_DISPLAY_NAMES = {
     "file_read": "读取文件",
     "file_edit": "修改文件",
     "file_write": "写入文件",
-    "file_move": "移动文件",
-    "file_copy": "复制文件",
-    "file_delete": "删除文件",
-    "parse_document": "解析文档",
+    "file_transfer": "移动/复制文件",
+    "file_delete": "删除文件或目录",
+    "file_parse": "解析文档",
     "file_glob": "查找文件",
     "file_grep": "搜索文本",
     "file_diff": "对比文件",
-    "dir_create": "创建目录",
-    "dir_list": "列出目录",
-    "dir_delete": "删除目录",
-    "bash_run": "运行脚本",
+    "file_mkdir": "创建目录",
+    "file_list": "列出目录",
+    "file_image_read": "读取图片",
+    "bash_run_in_sandbox": "沙箱脚本",
     "officecli_run": "运行 OfficeCLI",
     "get_current_time": "获取当前时间",
     "present_artifacts": "展示文件",
@@ -435,6 +434,41 @@ def _finish_running_tool(
     return active_tool_call_id
 
 
+def _build_tool_message_payload_base(
+    message_chunk: Any,
+    tool_call_id: str,
+    tool_names: dict[str, str],
+) -> dict[str, Any]:
+    msg_data = message_chunk.model_dump()
+    msg_data["type"] = "tool"
+    msg_data["timestamp"] = _get_timestamp()
+    msg_data["tool_name"] = tool_names.get(tool_call_id, msg_data.get("name") or "")
+    # MCP 工具展示名随结果事件下发（tool_started 已带；这里补齐完成/失败事件）
+    msg_data["display_name"] = get_mcp_tool_display_name(str(msg_data["tool_name"] or ""))
+    msg_data["status"] = (
+        "error" if _is_tool_result_error(msg_data.get("content"), msg_data.get("status")) else "completed"
+    )
+    # ToolTimingMiddleware 盖在 additional_kwargs 里的执行起止时间，提升为顶层字段供前端展示。
+    tool_additional_kwargs = msg_data.get("additional_kwargs") or {}
+    msg_data["started_at_ms"] = tool_additional_kwargs.get("started_at_ms")
+    msg_data["ended_at_ms"] = tool_additional_kwargs.get("ended_at_ms")
+    return msg_data
+
+
+def _attach_subagent_tool_metadata(msg_data: dict[str, Any], tool_additional_kwargs: dict[str, Any]) -> None:
+    # subagent 工具携带的子图 token 用量：随完成事件下发，前端任务卡/过程面板展示
+    subagent_token_usage = tool_additional_kwargs.get("subagent_token_usage")
+    if isinstance(subagent_token_usage, dict) and subagent_token_usage:
+        msg_data["subagent_token_usage"] = subagent_token_usage
+    # subagent 本次派发的图推进次数：随完成事件下发，历史回放走 tool_result artifacts。
+    subagent_supersteps = tool_additional_kwargs.get("subagent_supersteps")
+    if isinstance(subagent_supersteps, int) and subagent_supersteps > 0:
+        msg_data["subagent_supersteps"] = subagent_supersteps
+    subagent_recursion_limit = tool_additional_kwargs.get("subagent_recursion_limit")
+    if isinstance(subagent_recursion_limit, int) and subagent_recursion_limit > 0:
+        msg_data["subagent_recursion_limit"] = subagent_recursion_limit
+
+
 class _ToolStreamState:
     """维护 LangGraph 流式工具调用状态，统一 running 和完成事件字段。"""
 
@@ -611,53 +645,35 @@ class _ToolStreamState:
 
     def build_tool_message_payload(self, message_chunk: Any) -> dict[str, Any]:
         tool_call_id = str(getattr(message_chunk, "tool_call_id", "") or "").strip()
-        msg_data = message_chunk.model_dump()
-        msg_data["type"] = "tool"
-        msg_data["timestamp"] = _get_timestamp()
-        msg_data["tool_name"] = self.tool_names.get(tool_call_id, msg_data.get("name") or "")
-        # MCP 工具展示名随结果事件下发（tool_started 已带；这里补齐完成/失败事件）
-        msg_data["display_name"] = get_mcp_tool_display_name(str(msg_data["tool_name"] or ""))
-        msg_data["status"] = (
-            "error" if _is_tool_result_error(msg_data.get("content"), msg_data.get("status")) else "completed"
-        )
-        # ToolTimingMiddleware 盖在 additional_kwargs 里的执行起止时间，提升为顶层字段供前端展示。
+        msg_data = _build_tool_message_payload_base(message_chunk, tool_call_id, self.tool_names)
         tool_additional_kwargs = msg_data.get("additional_kwargs") or {}
-        msg_data["started_at_ms"] = tool_additional_kwargs.get("started_at_ms")
-        msg_data["ended_at_ms"] = tool_additional_kwargs.get("ended_at_ms")
-        # subagent 工具携带的子图 token 用量：随完成事件下发，前端任务卡/过程面板展示
-        subagent_token_usage = tool_additional_kwargs.get("subagent_token_usage")
-        if isinstance(subagent_token_usage, dict) and subagent_token_usage:
-            msg_data["subagent_token_usage"] = subagent_token_usage
-        # subagent 本次派发的图推进次数：随完成事件下发，历史回放走 tool_result artifacts。
-        subagent_supersteps = tool_additional_kwargs.get("subagent_supersteps")
-        if isinstance(subagent_supersteps, int) and subagent_supersteps > 0:
-            msg_data["subagent_supersteps"] = subagent_supersteps
-        subagent_recursion_limit = tool_additional_kwargs.get("subagent_recursion_limit")
-        if isinstance(subagent_recursion_limit, int) and subagent_recursion_limit > 0:
-            msg_data["subagent_recursion_limit"] = subagent_recursion_limit
+        _attach_subagent_tool_metadata(msg_data, tool_additional_kwargs)
         if tool_call_id:
-            self.finished_tool_ids.add(tool_call_id)
-            self.cancelled_tool_ids.discard(tool_call_id)
-            msg_data["accumulated_args"] = self.authoritative_args.get(tool_call_id) or _parse_tool_args_buffer(
-                self.args_buffer.get(tool_call_id, ""), self.args_fallback.get(tool_call_id)
-            )
-            # 流式阶段只能可靠识别字符串参数；JSON 对象/数组 content 在完成时用
-            # 完整参数按写盘口径重算，并随 tool_completed 覆盖前端的占位 0。
-            if isinstance(msg_data["accumulated_args"], dict):
-                line_counts = extract_tool_line_counts(str(msg_data["tool_name"] or ""), msg_data["accumulated_args"])
-                if line_counts is not None:
-                    msg_data["content_lines"], msg_data["removed_lines"] = line_counts
-            self.args_buffer.pop(tool_call_id, None)
-            self.args_fallback.pop(tool_call_id, None)
-            # 完成事件里的参数就是前端当前看到的版本；保留它用于后续 values 快照
-            # 比对。若最终 AIMessage 比 ToolMessage 晚到（after_model 等中间件场景），
-            # 仍可补发一次替换，且同一快照不会重复下发。
-            self.sent_args_signature[tool_call_id] = _args_signature(msg_data["accumulated_args"])
-            self.authoritative_args.pop(tool_call_id, None)
-            self.progress_line_counts.pop(tool_call_id, None)
-            self.progress_intents.pop(tool_call_id, None)
+            self._complete_tool_call_payload(msg_data, tool_call_id)
         self.active_tool_call_id = _finish_running_tool(self.running_tool_ids, self.active_tool_call_id, tool_call_id)
         return msg_data
+
+    def _complete_tool_call_payload(self, msg_data: dict[str, Any], tool_call_id: str) -> None:
+        self.finished_tool_ids.add(tool_call_id)
+        self.cancelled_tool_ids.discard(tool_call_id)
+        msg_data["accumulated_args"] = self.authoritative_args.get(tool_call_id) or _parse_tool_args_buffer(
+            self.args_buffer.get(tool_call_id, ""), self.args_fallback.get(tool_call_id)
+        )
+        # 流式阶段只能可靠识别字符串参数；JSON 对象/数组 content 在完成时用
+        # 完整参数按写盘口径重算，并随 tool_completed 覆盖前端的占位 0。
+        if isinstance(msg_data["accumulated_args"], dict):
+            line_counts = extract_tool_line_counts(str(msg_data["tool_name"] or ""), msg_data["accumulated_args"])
+            if line_counts is not None:
+                msg_data["content_lines"], msg_data["removed_lines"] = line_counts
+        self.args_buffer.pop(tool_call_id, None)
+        self.args_fallback.pop(tool_call_id, None)
+        # 完成事件里的参数就是前端当前看到的版本；保留它用于后续 values 快照
+        # 比对。若最终 AIMessage 比 ToolMessage 晚到（after_model 等中间件场景），
+        # 仍可补发一次替换，且同一快照不会重复下发。
+        self.sent_args_signature[tool_call_id] = _args_signature(msg_data["accumulated_args"])
+        self.authoritative_args.pop(tool_call_id, None)
+        self.progress_line_counts.pop(tool_call_id, None)
+        self.progress_intents.pop(tool_call_id, None)
 
     @staticmethod
     def _latest_ai_index(messages: list[Any]) -> int:

@@ -20,7 +20,8 @@ def validate_project_directory_name(project_name: str) -> str:
     """返回可安全用作 ``.system`` 子目录名的项目名。
 
     项目名直接展示给用户和智能体，因此保留中文等真实字符，不做转义；同时禁止
-    路径分隔符、控制字符和系统保留目录名，确保它始终只是一个目录段。
+    路径分隔符、冒号、控制字符和系统保留目录名，确保它始终只是一个目录段。
+    冒号会被 Docker bind 挂载语法当作分隔符、并被 OpenSandbox 拒绝，因此必须禁止。
     """
     name = str(project_name or "").strip()
     if not name:
@@ -29,6 +30,8 @@ def validate_project_directory_name(project_name: str) -> str:
         raise ValueError("项目名不能以点开头或使用 . / ..")
     if name in _RESERVED_SYSTEM_DIR_NAMES:
         raise ValueError(f"项目名不能使用系统保留目录名: {name}")
+    if ":" in name:
+        raise ValueError("项目名不能包含冒号")
     if any(char in name for char in ("/", "\\", "\x00")):
         raise ValueError("项目名不能包含路径分隔符或空字节")
     if any(ord(char) < 32 or ord(char) == 127 for char in name):
@@ -36,6 +39,15 @@ def validate_project_directory_name(project_name: str) -> str:
     if len(name.encode("utf-8")) > 255:
         raise ValueError("项目名过长，无法作为目录名")
     return name
+
+
+def sanitize_project_directory_name(project_name: str) -> str:
+    """把来源展示名规范为可用的项目目录名（仅用于来源派生目录，不改展示名）。
+
+    项目目录名同时作为宿主物理目录与沙箱挂载路径，须替换 Docker 不支持的冒号；
+    替换后再走统一校验，非法字符（路径分隔符、控制字符等）仍直接拒绝。
+    """
+    return validate_project_directory_name(str(project_name or "").strip().replace(":", "_"))
 
 
 def project_virtual_root(project_name: str) -> str:
@@ -60,6 +72,7 @@ __all__ = [
     "WORKSPACE_VIRTUAL_ROOT",
     "project_virtual_path",
     "project_virtual_root",
+    "sanitize_project_directory_name",
     "system_virtual_path",
     "validate_project_directory_name",
 ]

@@ -17,10 +17,9 @@ _PROJECT_PATH_WRITE_TOOLS = frozenset(
     {
         "file_edit",
         "file_write",
-        "file_move",
-        "file_copy",
+        "file_mkdir",
+        "file_transfer",
         "file_delete",
-        "dir_delete",
     }
 )
 
@@ -42,7 +41,7 @@ def _touches_project_files(tool_name: str, args: Any, project_name: str) -> bool
         project_root = project_virtual_root(project_name)
     except ValueError:
         return False
-    for key in ("path", "source_path", "destination_path"):
+    for key in ("file_path", "path", "source_path", "destination_path"):
         value = str(args.get(key) or "").strip()
         if value == project_root or value.startswith(f"{project_root}/"):
             return True

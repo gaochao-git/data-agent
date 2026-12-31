@@ -167,7 +167,10 @@ ARTIFACT_DEFINITIONS: tuple[ArtifactDefinition, ...] = (
     ArtifactDefinition("presentation", "presentation", _matches_suffixes(".pptx"), _generic_artifact),
     ArtifactDefinition("pdf", "pdf", _matches_suffixes(".pdf"), _generic_artifact),
     ArtifactDefinition(
-        "image", "image", _matches_suffixes(".png", ".jpg", ".jpeg", ".gif", ".webp"), _generic_artifact
+        "image",
+        "image",
+        _matches_suffixes(".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"),
+        _generic_artifact,
     ),
     ArtifactDefinition("markdown", "markdown", _matches_markdown, _generic_artifact),
     # 自包含 HTML 页面（内联 CSS/JS/数据），前端以沙箱 iframe 渲染

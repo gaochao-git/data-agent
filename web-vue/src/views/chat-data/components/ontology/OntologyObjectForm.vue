@@ -31,12 +31,14 @@ const props = defineProps({
   objectTypeName: { type: String, default: '' },
   // 编辑对象的所属本体（对象类型名只在本体内唯一，跨本体同名必须按本体取详情/存绑定）
   objectTypeOntologyId: { type: Number as PropType<number | null>, default: null },
-  // 本体清单（父组件加载；对象类型挂本体=纯导航归属，不约束映射组）
+  // 本体清单（父组件加载；对象类型挂本体=纯导航归属，映射组受所属本体的单一数据源组约束）
   ontologies: { type: Array as PropType<OntologyItem[]>, default: () => [] },
   // 新建时的预选本体（树右键「新增对象」从本体节点发起）
   defaultOntologyId: { type: Number as PropType<number | null>, default: null },
   // "数据源组ID::物理表" → 已绑定对象类型（一源一对象类型）
   occupiedSourceTables: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
+  // 本体 → 已使用数据源组；同一本体只允许一个数据源组
+  ontologyDatasourceGroups: { type: Object as PropType<Record<string, string[]>>, default: () => ({}) },
   // 为 true 时由右侧详情区承载（新建与编辑场景），不渲染弹窗
   inline: { type: Boolean, default: false },
 })
@@ -64,6 +66,28 @@ const sourceTableOptions = ref<TableInfo[]>([])
 const sourceTableLoading = ref(false)
 const sourcePhysicalTable = ref('')
 const sourceMappings = ref<Record<string, string>>({})
+const mappingRef = ref<InstanceType<typeof OntologyPropertyColumnMapper> | null>(null)
+
+const ontologyGroupIds = computed(() => {
+  const ontologyId = formOntologyId.value
+  if (ontologyId === null || ontologyId === undefined) return []
+  return props.ontologyDatasourceGroups[String(ontologyId)] || []
+})
+const ontologyFixedDatasourceGroupId = computed(() =>
+  ontologyGroupIds.value.length === 1 ? ontologyGroupIds.value[0]! : '',
+)
+const ontologyMixedDatasourceGroups = computed(() => ontologyGroupIds.value.length > 1)
+const ontologyFixedDatasourceGroupLabel = computed(() => {
+  const group = datasourceGroups.value.find(item => item.id === ontologyFixedDatasourceGroupId.value)
+  return group?.group_name || ontologyFixedDatasourceGroupId.value
+})
+const datasourceGroupOptions = computed(() => {
+  const fixedGroupId = ontologyFixedDatasourceGroupId.value
+  if (!fixedGroupId) return datasourceGroups.value
+  return datasourceGroups.value.filter(
+    group => group.id === fixedGroupId || group.id === selectedDatasourceGroupId.value,
+  )
+})
 let sourceTableRequestId = 0
 
 // 标题带本体名：对象类型名只在本体内唯一，跨本体同名时靠它区分当前编辑的是哪一个
@@ -154,6 +178,7 @@ const loadDatasourceGroups = async () => {
     datasourceGroups.value = []
     console.error('加载数据源组失败:', err)
   }
+  syncDatasourceGroupWithOntology()
 }
 
 const loadDatasourceTables = async (groupId: string) => {
@@ -182,6 +207,27 @@ const handleDatasourceGroupChange = () => {
   sourceMappings.value = {}
   void loadDatasourceTables(selectedDatasourceGroupId.value)
 }
+
+/** 同一本体只允许一个数据源组：已有绑定时自动锁定并加载该组表清单。 */
+const syncDatasourceGroupWithOntology = () => {
+  const fixedGroupId = ontologyFixedDatasourceGroupId.value
+  if (!fixedGroupId || selectedDatasourceGroupId.value === fixedGroupId) return
+  selectedDatasourceGroupId.value = fixedGroupId
+  sourceTableRequestId += 1
+  sourceTableOptions.value = []
+  sourceTableLoading.value = false
+  sourcePhysicalTable.value = ''
+  sourceMappings.value = {}
+  void loadDatasourceTables(fixedGroupId)
+}
+
+watch(
+  () => [formOntologyId.value, props.ontologyDatasourceGroups],
+  () => {
+    if (visible.value) syncDatasourceGroupWithOntology()
+  },
+  { deep: true },
+)
 
 // 切换物理表：列映射必须重新显式选择，避免沿用上一张表的同名映射造成错配
 const handleTableChange = () => {
@@ -218,7 +264,10 @@ const removePropertyMapping = (propertyName: string) => {
 }
 
 // 映射器只回传「属性名 → 物理列」；应用映射时把源表列备注回填到仍为空的属性描述
-const applyColumnMappings = (mappings: Record<string, string>) => {
+const applyColumnMappings = (
+  mappings: Record<string, string>,
+  options: { silent?: boolean } = {},
+) => {
   sourceMappings.value = { ...mappings }
   const columnByName = new Map(
     (selectedTable.value?.columns || []).map((column) => [column.name, column]),
@@ -233,11 +282,13 @@ const applyColumnMappings = (mappings: Record<string, string>) => {
     row.description = columnDescription
     backfilled += 1
   }
-  ElMessage.success(
-    backfilled > 0
-      ? `已应用 ${Object.keys(mappings).length} 个属性映射，并回填 ${backfilled} 个属性描述，请检查后保存对象`
-      : `已应用 ${Object.keys(mappings).length} 个属性映射，请检查后保存对象`,
-  )
+  if (!options.silent) {
+    ElMessage.success(
+      backfilled > 0
+        ? `已应用 ${Object.keys(mappings).length} 个属性映射，并回填 ${backfilled} 个属性描述，请检查后保存对象`
+        : `已应用 ${Object.keys(mappings).length} 个属性映射，请检查后保存对象`,
+    )
+  }
 }
 
 // 派生属性行：由编辑器校验与组装，父组件只负责持有数组（与普通属性行同管道提交）
@@ -401,6 +452,13 @@ const validateForm = (): string => {
   }
   if (identifierCount !== 1) return '对象类型必须且只能有一个标识属性（主键唯一，不支持联合主键）'
   if (titleCount > 1) return '对象类型至多一个标题属性'
+  if (
+    ontologyFixedDatasourceGroupId.value &&
+    sourcePhysicalTable.value &&
+    selectedDatasourceGroupId.value !== ontologyFixedDatasourceGroupId.value
+  ) {
+    return `当前本体只能使用数据源组 ${ontologyFixedDatasourceGroupLabel.value}，请重新选择该数据源组`
+  }
   // 映射不自动带出：选了物理表就必须逐个属性显式选择映射列，避免"看起来已配好"直接落库
   if (sourcePhysicalTable.value) {
     const missing = propertyRows.value
@@ -414,6 +472,7 @@ const validateForm = (): string => {
 }
 
 const saveObject = async () => {
+  if (mappingRef.value && !mappingRef.value.syncMappings()) return
   const problem = validateForm()
   if (problem) {
     ElMessage.warning(problem)
@@ -459,6 +518,7 @@ const saveObject = async () => {
     if (res.status === 'success') {
       if (sourcePhysicalTable.value) {
         const binding = await setAdminOntologySourceBinding(formName.value.trim(), {
+          ontology_id: formOntologyId.value,
           datasource_group_id: selectedDatasourceGroupId.value,
           physical_table: sourcePhysicalTable.value,
           source_kind:
@@ -467,7 +527,7 @@ const saveObject = async () => {
               ? 'view'
               : 'table',
           column_mappings: sourceMappings.value,
-        }, formOntologyId.value)
+        })
         if (binding.status !== 'success') {
           ElMessage.error(binding.msg || '对象已保存，但数据源绑定失败')
           return
@@ -592,7 +652,7 @@ const saveObject = async () => {
           <div class="flex flex-col">
             <span class="text-xs font-medium text-slate-700">对象数据源</span>
             <span class="text-[11px] text-slate-400">
-              先选择数据源组，再从组内选择物理表或 View；一张表只能支撑一个对象类型
+              同一本体只能使用一个数据源组；先选择数据源组，再从组内选择物理表或 View；一张表只能支撑一个对象类型
             </span>
           </div>
         </div>
@@ -611,12 +671,18 @@ const saveObject = async () => {
               @change="handleDatasourceGroupChange"
             >
               <el-option
-                v-for="group in datasourceGroups"
+                v-for="group in datasourceGroupOptions"
                 :key="group.id"
                 :label="datasourceGroupLabel(group)"
                 :value="group.id"
               />
             </el-select>
+            <div v-if="ontologyFixedDatasourceGroupId" class="mt-1 text-[11px] text-slate-400">
+              当前本体限定数据源组：{{ ontologyFixedDatasourceGroupLabel }}
+            </div>
+            <div v-else-if="ontologyMixedDatasourceGroups" class="mt-1 text-[11px] text-amber-600">
+              本体现有多个历史数据源组（{{ ontologyGroupIds.join('、') }}），请先统一；未改绑的已有对象仍可保存，新增或改绑到其他组会被拒绝
+            </div>
           </div>
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
@@ -670,6 +736,7 @@ const saveObject = async () => {
 
         <OntologyPropertyColumnMapper
           v-if="selectedTable"
+          ref="mappingRef"
           :table="selectedTable"
           :properties="propertyRows"
           :mappings="sourceMappings"

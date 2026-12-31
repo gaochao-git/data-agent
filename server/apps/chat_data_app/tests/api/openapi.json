@@ -1963,6 +1963,18 @@
             "title": "Offset",
             "type": "integer"
           },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体对象类型同名时用于限定查询范围",
+            "title": "Ontology Id"
+          },
           "semantic_config_id": {
             "anyOf": [
               {
@@ -2040,6 +2052,18 @@
             ],
             "description": "目标本体主键；null=移出本体",
             "title": "Ontology Id"
+          },
+          "source_ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "源本体主键；跨本体对象类型同名时用于限定当前对象",
+            "title": "Source Ontology Id"
           }
         },
         "title": "OntologyObjectTypeOntologyRequest",
@@ -2053,6 +2077,18 @@
             "description": "破坏性变更确认；certified 降级到 experimental/draft 时必传 true（将解除主键/标题键/属性冻结）",
             "title": "Confirm Destructive",
             "type": "boolean"
+          },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体对象类型同名时用于限定当前对象",
+            "title": "Ontology Id"
           },
           "status": {
             "description": "目标状态",
@@ -2305,6 +2341,18 @@
       "OntologyRelationTypeStatusRequest": {
         "description": "本体关系类型状态迁移请求（deprecated 仅随对象类型级联，不接受手动迁移）",
         "properties": {
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体关系类型同名时用于限定当前关系",
+            "title": "Ontology Id"
+          },
           "status": {
             "description": "目标状态（上限=两侧对象类型状态的较低者，关系类型不得高于任一端）",
             "enum": [
@@ -2481,6 +2529,18 @@
             "minLength": 1,
             "title": "Datasource Group Id",
             "type": "string"
+          },
+          "ontology_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本体主键；跨本体对象类型同名时用于限定当前对象",
+            "title": "Ontology Id"
           },
           "physical_table": {
             "description": "物理表或 View 名",
@@ -3012,9 +3072,19 @@
         "properties": {
           "bindings": {
             "additionalProperties": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
             },
-            "description": "绑定的业务来源键值，键名由业务端口声明、至多一个；非空时创建即物化该来源资产，且不能同时提交 project_files",
+            "description": "绑定的业务来源键值，键名由业务端口声明、至多一个；值可传单值或字符串数组（如多个数据源组）；非空时创建即物化该来源资产，且不能同时提交 project_files",
             "title": "Bindings",
             "type": "object"
           },
@@ -3216,9 +3286,19 @@
         "properties": {
           "bindings": {
             "additionalProperties": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
             },
-            "description": "绑定的业务来源键值，键名由业务端口声明、至多一个；非空时创建即物化该来源资产，且不能同时提交 project_files",
+            "description": "绑定的业务来源键值，键名由业务端口声明、至多一个；值可传单值或字符串数组（如多个数据源组）；非空时创建即物化该来源资产，且不能同时提交 project_files",
             "title": "Bindings",
             "type": "object"
           },
@@ -8238,22 +8318,6 @@
               "title": "Object Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -8361,6 +8425,22 @@
           },
           {
             "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "member_datasource_ids",
             "required": false,
             "schema": {
@@ -8449,6 +8529,22 @@
                 }
               ],
               "title": "Semantic Config Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ontology_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ontology Id"
             }
           },
           {
@@ -8590,22 +8686,6 @@
               "title": "Object Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -8663,22 +8743,6 @@
               "title": "Object Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -8735,22 +8799,6 @@
             "schema": {
               "title": "Object Type Name",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
             }
           }
         ],
@@ -9100,22 +9148,6 @@
               "title": "Relation Type Name",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
-            }
           }
         ],
         "requestBody": {
@@ -9172,22 +9204,6 @@
             "schema": {
               "title": "Relation Type Name",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "ontology_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Ontology Id"
             }
           }
         ],

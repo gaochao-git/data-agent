@@ -21,7 +21,12 @@ import type { Dashboard } from '../../api/dashboard'
 import type { ChatDataOptions, DataSource, ExecutionTargetOption, SemanticYamlFile } from '../../types'
 import type { ChatDataProject } from '../../types/project'
 import { buildExecutionTargets, isSameStringArray } from '../../utils/executionTargets'
-import type { ConversationGroupSource, ConversationSortBy, ConversationViewMode } from '../../utils/conversationHistory'
+import {
+  isArchivedConversation,
+  type ConversationGroupSource,
+  type ConversationSortBy,
+  type ConversationViewMode,
+} from '../../utils/conversationHistory'
 import { readLocalStorage, writeLocalStorage } from '../../utils'
 import {
   isConversationContextSwitch,
@@ -31,6 +36,7 @@ import {
 import { useConversationHistoryBrowser } from '../../composables/useConversationHistoryBrowser'
 import { useModelOptions } from '../../composables/useModelOptions'
 import { useSaveToPanel } from '../../composables/useSaveToPanel'
+import { sidebarWidth } from '../../composables/useSidebarLayout'
 import Conversation from './Conversation.vue'
 import ConversationSidebar from '../sidebars/ConversationSidebar.vue'
 import ChatDataSidebarShell from '../layout/ChatDataSidebarShell.vue'
@@ -147,6 +153,8 @@ const setPreserveProjectlessContext = (value: boolean) => {
   }
 }
 const selectableProjects = computed(() => allProjects.value)
+// 与侧栏 footer 内的触发框同宽：去掉侧栏左右各 12px padding，避免弹层宽出侧栏。
+const projectContextPopoverWidth = computed(() => Math.max(160, sidebarWidth.value - 24))
 const currentProject = computed(() => (
   selectableProjects.value.find(project => project.project_id === selectedProjectId.value) || null
 ))
@@ -273,6 +281,11 @@ const {
   currentUserId: computed(() => currentUser.value.id),
 })
 
+const currentConversationArchived = computed(() => {
+  const current = conversations.value.find(item => item.id === currentConversationId.value)
+  return current ? isArchivedConversation(current, projectGroupSources.value) : false
+})
+
 const setConversationViewMode = (mode: ConversationViewMode) => {
   if (conversationViewMode.value === mode) return
   conversationViewMode.value = mode
@@ -391,6 +404,10 @@ const ensureBoundDatasource = async (): Promise<boolean> => {
 }
 
 const ensureConversationContext = async (): Promise<boolean> => {
+  if (currentConversationArchived.value) {
+    ElMessage.warning('该历史会话已归档，仅可查看，不能继续提问')
+    return false
+  }
   if (currentConversationProjectId.value) {
     if (!selectableProjects.value.some(project => project.project_id === currentConversationProjectId.value)) {
       ElMessage.warning('该历史会话关联的项目已不可用，无法继续提问')
@@ -814,7 +831,7 @@ defineExpose({
             v-model:visible="showProjectPopover"
             placement="top-start"
             trigger="click"
-            :width="360"
+            :width="projectContextPopoverWidth"
             :show-arrow="false"
             popper-class="project-context-popover"
             @show="handleProjectPopoverShow"
@@ -881,6 +898,7 @@ defineExpose({
           :project-id="selectedProjectId"
           :context-mode="conversationContextMode"
           :conversation-id="currentConversationId"
+          :archived-read-only="currentConversationArchived"
           :selected-datasource-id="selectedDatasourceId"
           :ensure-conversation-id="ensureConversationId"
           :ensure-conversation-context="ensureConversationContext"
