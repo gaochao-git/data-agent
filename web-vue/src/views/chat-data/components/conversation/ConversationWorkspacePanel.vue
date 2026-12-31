@@ -685,6 +685,7 @@ const loadingOfficePreviewKey = ref<string | null>(null)
 const workspaceFilePreviewRequestSequence = ref(0)
 const loadingOfficePreviewSequence = ref<number | null>(null)
 const loadingWorkspaceFileSequence = ref<number | null>(null)
+const workspaceFileContentRequests = new Map<string, Promise<void>>()
 const isWorkspaceFilesLoading = ref(false)
 const loadingWorkspaceFilePath = ref<string | null>(null)
 // 手动刷新按钮的忙碌态：列表请求与当前预览内容请求（文本/二进制/Office）任一进行中都算。
@@ -923,7 +924,7 @@ type WorkspaceFileLoadOptions = {
   forceReload?: boolean
 }
 
-const loadWorkspaceFileContent = async (
+const loadWorkspaceFileContentRequest = async (
   conversationId: string | null | undefined,
   path: string | null,
   options: WorkspaceFileLoadOptions = {},
@@ -1000,6 +1001,32 @@ const loadWorkspaceFileContent = async (
       loadingWorkspaceFileSequence.value = null
     }
   }
+}
+
+/**
+ * 同一会话同一路径的正文请求在途时复用同一个 Promise。
+ * openFile 的显式加载与 selectedConsoleFilePath watcher 会先后触发同一文件；
+ * 复用后只发一次请求，同时保留调用方 await 到内容加载完成的语义。
+ */
+const loadWorkspaceFileContent = (
+  conversationId: string | null | undefined,
+  path: string | null,
+  options: WorkspaceFileLoadOptions = {},
+): Promise<void> => {
+  if (!conversationId || !path) return Promise.resolve()
+  const requestKey = `${conversationId}:${path}`
+  const pending = workspaceFileContentRequests.get(requestKey)
+  if (pending && !options.forceReload) return pending
+
+  const request = loadWorkspaceFileContentRequest(conversationId, path, options)
+  workspaceFileContentRequests.set(requestKey, request)
+  const cleanup = () => {
+    if (workspaceFileContentRequests.get(requestKey) === request) {
+      workspaceFileContentRequests.delete(requestKey)
+    }
+  }
+  void request.then(cleanup, cleanup)
+  return request
 }
 
 const forgetWorkspaceFileRawCache = (path: string) => {

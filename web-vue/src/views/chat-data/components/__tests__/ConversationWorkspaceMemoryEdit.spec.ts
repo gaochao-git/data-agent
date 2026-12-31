@@ -132,6 +132,48 @@ describe('工作区文本文件编辑', () => {
     expect(wrapper.find('[data-console-memory-edit]').exists()).toBe(true)
   })
 
+  it('打开文件时同一路径的正文请求只发一次', async () => {
+    apiMocks.getFiles.mockResolvedValue({
+      status: 'success',
+      code: 200,
+      msg: '',
+      data: { files: [memoryFile] },
+    })
+    let resolveContent: (value: unknown) => void = () => {}
+    apiMocks.getContent.mockReturnValue(new Promise((resolve) => {
+      resolveContent = resolve
+    }))
+
+    const wrapper = mountPanel()
+    await flush()
+    apiMocks.getContent.mockClear()
+
+    const vm = wrapper.vm as unknown as { openFile: (path: string) => Promise<void> }
+    const opening = vm.openFile('memory/memory.md')
+    await flush()
+
+    // openFile 的显式加载与路径 watcher 会先后触发同一路径，在途请求应复用
+    expect(apiMocks.getContent).toHaveBeenCalledTimes(1)
+
+    resolveContent({
+      status: 'success',
+      code: 200,
+      msg: '',
+      data: {
+        path: '/mnt/user-data/memory/memory.md',
+        relative_path: 'memory/memory.md',
+        content: '- [口径] 旧值\n',
+        size: 12,
+        mtime: 1_000,
+      },
+    })
+    await opening
+    await flush()
+
+    expect(apiMocks.getContent).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-console-memory-edit]').exists()).toBe(true)
+  })
+
   it('编辑期间预览被外部刷新时，保存仍使用进入编辑时的版本', async () => {
     apiMocks.getFiles.mockResolvedValue({
       status: 'success',
