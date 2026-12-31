@@ -63,6 +63,11 @@ web-vue/.env
 "web-vue/.claude/"
 
 # ===== 其他 =====
+# 本地参考的 Palantir Python SDK 源码快照（体积较大，不作为仓库内容提交）
+/docs/palantir-foundry-platform-python/
+/docs/palantir-gotham-platform-python/
+/docs/palantir-python-compute-module/
+
 # 临时文件
 *.tmp
 *.temp
