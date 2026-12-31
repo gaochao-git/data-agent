@@ -9,3 +9,12 @@ def test_app_startup_binds_subagent_task_service_port():
 
     initialize_chat_data_app()
     assert get_subagent_task_service() is subagent_task_service
+
+
+def test_app_startup_binds_project_skill_name_catalog():
+    """启动装配必须注册项目技能名目录，用户/插件侧才能做全局唯一校验。"""
+    from apps.agent_app.agent_core.contracts.project_capability import project_skill_names
+    from bootstrap import initialize_chat_data_app
+
+    initialize_chat_data_app()
+    assert "semantic-query" in project_skill_names()

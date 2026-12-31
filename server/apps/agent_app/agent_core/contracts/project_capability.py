@@ -75,6 +75,14 @@ class ProjectToolPort(Protocol):
 class ProjectSkillPort(Protocol):
     """项目专属技能源。"""
 
+    def project_skill_names(self) -> tuple[str, ...]:
+        """返回项目专属技能可能占用的全部名称（与当前绑定无关）。
+
+        这些名称不是普通用户技能，但运行期快照使用扁平的 ``/mnt/skills/<name>``，
+        因此创建/安装其他来源的技能时必须把它们视为全局已占用。
+        """
+        ...
+
     async def project_skill_sources_async(
         self,
         *,
@@ -173,11 +181,28 @@ async def project_skill_sources_async(
     )
 
 
+def project_skill_names() -> tuple[str, ...]:
+    """返回已注册实现声明的全部项目技能名；兼容未实现该目录方法的旧端口。"""
+    provider = _skill_provider
+    if provider is None:
+        return ()
+    declare = getattr(provider, "project_skill_names", None)
+    if declare is None:
+        return ()
+    names: list[str] = []
+    for name in declare():
+        normalized = str(name or "").strip()
+        if normalized:
+            names.append(normalized)
+    return tuple(names)
+
+
 __all__ = [
     "ProjectSkillPort",
     "ProjectToolPort",
     "ProjectToolSpec",
     "build_project_tools",
+    "project_skill_names",
     "project_skill_sources_async",
     "project_tool_specs",
     "register_project_skills",

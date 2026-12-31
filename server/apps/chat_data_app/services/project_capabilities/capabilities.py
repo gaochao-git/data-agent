@@ -73,6 +73,10 @@ class ChatDataProjectTools:
 class ChatDataProjectSkills:
     """``ProjectSkillPort`` 实现：按项目绑定返回数据查询技能。"""
 
+    def project_skill_names(self) -> tuple[str, ...]:
+        """语义查询技能由项目绑定提供，名称与是否绑定无关，用于全局唯一性预留。"""
+        return (SEMANTIC_QUERY_SKILL,)
+
     async def project_skill_sources_async(
         self,
         *,

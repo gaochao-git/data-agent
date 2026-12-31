@@ -8,7 +8,11 @@ from typing import Protocol
 
 
 class SkillSourcePort(Protocol):
-    """已启用插件声明的技能源。"""
+    """插件技能源：运行期启用视图 + 全局名称校验所需的已安装目录。"""
+
+    def installed_plugin_skill_owners(self) -> dict[str, str]:
+        """返回所有已安装插件（含禁用）声明的技能名 → 插件名。"""
+        ...
 
     def enabled_plugin_skill_sources(
         self,
@@ -34,7 +38,33 @@ def get_skill_source() -> SkillSourcePort | None:
     return _source
 
 
-__all__ = ["SkillSourcePort", "get_skill_source", "register_skill_source"]
+def installed_plugin_skill_owners() -> dict[str, str]:
+    """返回已安装插件的技能归属，供全局名称唯一性校验。
+
+    包含禁用插件：启用开关随时可能打开，不能在禁用期间把其技能名释放给用户技能。
+    旧实现未提供该方法时按空集合降级。
+    """
+    source = _source
+    if source is None:
+        return {}
+    declare = getattr(source, "installed_plugin_skill_owners", None)
+    if declare is None:
+        return {}
+    owners: dict[str, str] = {}
+    for raw_name, raw_plugin in declare().items():
+        name = str(raw_name or "").strip()
+        plugin_name = str(raw_plugin or "").strip()
+        if name and plugin_name:
+            owners[name] = plugin_name
+    return owners
+
+
+__all__ = [
+    "SkillSourcePort",
+    "get_skill_source",
+    "installed_plugin_skill_owners",
+    "register_skill_source",
+]
 
 
 class SkillSnapshotPort(Protocol):

@@ -109,6 +109,7 @@ def test_skill_dao_crud_visibility_and_versions(skill_db):
                     current_skill_version_no=1,
                 )
             )
+            await session.commit()
         await dao.create_skill_with_version_async(
             {
                 "skill_id": "global_draft",
@@ -145,6 +146,12 @@ def test_skill_dao_crud_visibility_and_versions(skill_db):
         assert (await dao.get_latest_published_version_async("skill_global"))["skill_version_no"] == 1
         assert await dao.next_version_no_async("skill_owner") == 2
         assert await dao.get_skill_async("legacy-system-skill", user_id="u1") is None
+        assert await dao.list_all_skill_names_async() == {
+            "owner-skill",
+            "global-skill",
+            "legacy-system-skill",
+            "global-draft-skill",
+        }
 
     asyncio.run(run_checks())
 

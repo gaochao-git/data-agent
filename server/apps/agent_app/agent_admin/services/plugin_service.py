@@ -27,9 +27,15 @@ from utils.logger import get_logger
 from utils.models import ChatDataPlugin
 
 from ..daos.plugin_dao import PluginDao
+from ..daos.skill_dao import SkillDao
 from . import plugin_installer as installer
 
 logger = get_logger(__name__)
+
+
+async def _list_user_skill_names_for_uniqueness() -> set[str]:
+    """读取用户技能表中已占用的名称；插件安装前必须与此集合做全局冲突校验。"""
+    return await SkillDao().list_all_skill_names_async()
 
 
 def _manifest_json(manifest: PluginManifest) -> str:
@@ -119,8 +125,13 @@ async def install_plugin(
 
     DB 写失败时回滚已解包目录，避免磁盘与 DB 不一致。
     """
+    user_skill_names = await _list_user_skill_names_for_uniqueness()
     # zip 解析、成员校验与安全解压（解压上限 200MB）全为同步 IO，放线程池避免阻塞事件循环。
-    manifest = await asyncio.to_thread(installer.install_plugin_from_zip_bytes, zip_bytes)
+    manifest = await asyncio.to_thread(
+        installer.install_plugin_from_zip_bytes,
+        zip_bytes,
+        user_skill_names=user_skill_names,
+    )
     try:
         await PluginDao().upsert_installed(
             plugin_name=manifest.name,

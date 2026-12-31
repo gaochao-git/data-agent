@@ -271,6 +271,13 @@ def enabled_plugin_mcp_servers(
 class PluginSkillSource:
     """把 plugins.loader 的现有函数适配成 SkillSourcePort。"""
 
+    def installed_plugin_skill_owners(self) -> dict[str, str]:
+        return {
+            skill_name: plugin_name
+            for plugin_name, metadata in load_plugins_metadata().items()
+            for skill_name in metadata.manifest.skills
+        }
+
     def enabled_plugin_skill_sources(
         self,
         username: str = "",

@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from apps.agent_app.agent_core.contracts import project_capability
 from apps.agent_app.agent_core.contracts.business_context import BusinessContext
 from apps.agent_app.agent_core.contracts.project_capability import build_project_tools, project_skill_sources_async
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
@@ -21,6 +22,17 @@ from apps.chat_data_app.services.project_capabilities import capabilities as cap
 from apps.chat_data_app.services.project_capabilities import semantic_query_tool as tool_module
 from apps.chat_data_app.services.project_capabilities.semantic_query_tool import SEMANTIC_QUERY_TOOL_NAME
 from apps.chat_data_app.services.query.actions import QueryActionContext, QueryActionResult
+
+
+def test_project_skill_names_reserve_semantic_query_regardless_of_binding() -> None:
+    """项目技能名必须独立于绑定暴露，供用户/插件侧做全局唯一校验。"""
+    assert capabilities_module.ChatDataProjectSkills().project_skill_names() == (SEMANTIC_QUERY_SKILL,)
+
+
+def test_project_skill_names_contract_exposes_registered_catalog(monkeypatch) -> None:
+    monkeypatch.setattr(project_capability, "_skill_provider", capabilities_module.ChatDataProjectSkills())
+
+    assert project_capability.project_skill_names() == (SEMANTIC_QUERY_SKILL,)
 
 
 def _tool_context(tmp_path: Any, *, datasource_group_id: str) -> ToolBuildContext:

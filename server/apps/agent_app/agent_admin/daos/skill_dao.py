@@ -188,6 +188,16 @@ class SkillDao:
             result = await db.execute(stmt)
             return result.first() is not None
 
+    async def list_all_skill_names_async(self) -> set[str]:
+        """返回技能表已占用的全部名称，供插件安装等跨来源校验。
+
+        与用户技能创建同口径：不按属主、可见性或启停过滤；逻辑删除会改名释放名称。
+        """
+        stmt = select(ChatDataSkill.skill_name)
+        async with get_session() as db:
+            result = await db.execute(stmt)
+            return {name for raw_name in result.scalars().all() if (name := str(raw_name or "").strip())}
+
     async def get_published_version_async(self, skill_id: str, skill_version_no: int) -> dict[str, Any] | None:
         stmt = (
             select(ChatDataSkillVersion)

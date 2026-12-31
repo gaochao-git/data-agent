@@ -93,8 +93,12 @@ def _fake_plugin_db(monkeypatch):
             row["user_names"] = list(user_names) if scope_type == "selected" else []
             return True
 
+    async def _no_user_skills() -> set[str]:
+        return set()
+
     monkeypatch.setattr(plugin_service, "PluginDao", lambda *a, **k: _FakeDao())
     monkeypatch.setattr(plugin_loader, "PluginDao", lambda *a, **k: _FakeDao())
+    monkeypatch.setattr(plugin_service, "_list_user_skill_names_for_uniqueness", _no_user_skills)
     yield store
 
 

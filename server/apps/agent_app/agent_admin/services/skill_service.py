@@ -13,8 +13,12 @@ from typing import Any, cast
 from sqlalchemy.exc import IntegrityError
 
 from apps.agent_app.agent_admin.daos.skill_dao import SkillDao
-from apps.agent_app.agent_core.contracts.project_capability import project_skill_sources_async
-from apps.agent_app.agent_core.contracts.skill_source import SkillSourcePort, get_skill_source
+from apps.agent_app.agent_core.contracts.project_capability import project_skill_names, project_skill_sources_async
+from apps.agent_app.agent_core.contracts.skill_source import (
+    SkillSourcePort,
+    get_skill_source,
+    installed_plugin_skill_owners,
+)
 from apps.agent_app.agent_core.contracts.workspace_preview import get_workspace_preview_source
 from apps.agent_app.agent_core.skills import (
     SkillMetadata,
@@ -243,12 +247,20 @@ def _append_unique_runtime_skill_sources(
 
 async def _append_db_runtime_skill_sources(
     out: list[tuple[str, Path]],
+    existing_names: set[str],
     rows: list[dict[str, Any]],
     dao: SkillDao,
 ) -> None:
     for row in rows:
+        name = str(row.get("skill_name") or "").strip()
+        if name and name in existing_names:
+            logger.warning("用户技能与系统/项目/插件技能同名，跳过快照纳入: %s", name)
+            continue
         try:
+            before = len(out)
             await _append_runtime_user_skill_source(out, row, dao)
+            if name and len(out) > before:
+                existing_names.add(name)
         except Exception as err:
             logger.warning("跳过无法纳入快照的用户技能 %s: %s", row.get("skill_name"), err)
 
@@ -873,8 +885,8 @@ class SkillService:
         """返回运行期可加载技能的 ``(name, 当前版本目录)``。
 
         可见集合 = 系统技能 + 当前项目专属技能 + 插件技能 + 当前用户自己的当前版本
-        + 他人 ``visibility_type=global`` 的当前版本。``uniq_skill_name`` 保证名称
-        全局唯一，调用方据此构建扁平快照。
+        + 他人 ``visibility_type=global`` 的当前版本。写入口执行跨来源名称校验；
+        这里再按系统 → 项目 → 插件 → 用户顺序去重，保证历史数据也不会相互覆盖。
         """
         source = get_skill_source()
         if source is not None:
@@ -902,7 +914,7 @@ class SkillService:
         )
         db_rows = await self._safe_db_skills_async(user_id=user_id) or []
         # 单个用户技能路径异常不应中断整个快照构建，跳过该技能即可。
-        await _append_db_runtime_skill_sources(out, db_rows, self.dao)
+        await _append_db_runtime_skill_sources(out, existing_names, db_rows, self.dao)
         return out
 
     async def _get_system_skill_metadata_async(self, name: str) -> dict[str, Any] | None:
@@ -917,6 +929,22 @@ class SkillService:
             **dict(metadata),
             "source": "system",
         }
+
+    async def _static_skill_name_conflict_async(self, name: str) -> tuple[str, str] | None:
+        """检查系统/项目/插件三类非数据库来源是否已占用技能名。"""
+        if await self._get_system_skill_metadata_async(name):
+            return "系统技能", ""
+        if name in project_skill_names():
+            return "项目专属技能", ""
+        plugin_name = (await asyncio.to_thread(installed_plugin_skill_owners)).get(name)
+        if plugin_name:
+            return "插件技能", plugin_name
+        return None
+
+    @staticmethod
+    def _skill_name_conflict_label(conflict: tuple[str, str]) -> str:
+        source, owner = conflict
+        return f"{source}「{owner}」" if owner else source
 
     async def _get_system_skill_detail_async(self, name: str) -> dict[str, Any] | None:
         """读取部署管理的系统技能详情。"""
@@ -944,8 +972,9 @@ class SkillService:
         normalized_payload = dict(payload or {})
         _validate_skill_payload(normalized_payload)
         skill_name = str(normalized_payload.get("skill_name") or normalized_payload.get("name") or "").strip()
-        if await self._get_system_skill_metadata_async(skill_name):
-            raise ValueError(f"技能标识已被系统技能占用: {skill_name}")
+        static_conflict = await self._static_skill_name_conflict_async(skill_name)
+        if static_conflict:
+            raise ValueError(f"技能标识已被{self._skill_name_conflict_label(static_conflict)}占用: {skill_name}")
         existing = await self.dao.get_skill_async(skill_name, user_id=user_id)
         if (
             existing
@@ -1197,8 +1226,12 @@ class SkillService:
             raise ValueError("技能不存在")
         if skill.get("skill_source") != "user" or skill.get("owner_user_id") != user_id:
             raise PermissionError("无权发布该技能")
-        if await self._get_system_skill_metadata_async(str(skill.get("skill_name") or "")):
-            raise ValueError(f"技能标识与系统技能冲突: {skill.get('skill_name')}，请复制技能换新名称后再发布")
+        conflict = await self._static_skill_name_conflict_async(str(skill.get("skill_name") or ""))
+        if conflict:
+            raise ValueError(
+                f"技能标识与{self._skill_name_conflict_label(conflict)}冲突: "
+                f"{skill.get('skill_name')}，请复制技能换新名称后再发布"
+            )
         draft = await self.dao.get_latest_draft_version_async(str(skill.get("skill_id")))
         if not draft:
             raise ValueError("没有可发布的草稿版本")
@@ -1781,7 +1814,9 @@ class SkillService:
             candidate = f"{prefix}-copy{suffix}"
             if not SKILL_NAME_PATTERN.match(candidate):
                 continue
-            if not await self.dao.get_skill_async(candidate, user_id=user_id):
+            if not await self.dao.skill_name_exists_async(candidate) and not (
+                await self._static_skill_name_conflict_async(candidate)
+            ):
                 return candidate
         raise ValueError("无法生成可用的复制技能名称")
 

@@ -50,6 +50,10 @@
   `ProjectToolPort` / `ProjectSkillPort` 追加 `semantic_query_tool` 与 `semantic-query` 技能；
   ChatData 的业务实现在 `chat_data_app/services/project_capabilities/`；未绑定的项目两者都不出现，
   内核只保留槽位、不出现业务词汇。
+- **技能名称全局唯一**：运行期使用扁平的 `/mnt/skills/<name>`，系统、项目、插件、用户四类技能共用名称空间。
+  用户技能创建/发布/复制与插件安装均校验全部来源；未被当前用户看到或已禁用的插件/用户技能也占用名称。
+  历史同名数据在快照构建时按系统 → 项目 → 插件 → 用户顺序去重，避免用户技能覆盖项目/插件技能。
+  `ProjectSkillPort.project_skill_names()` 声明项目技能名目录，`SkillSourcePort.installed_plugin_skill_owners()` 提供插件名归属。
 
 ## 依赖方向约定
 

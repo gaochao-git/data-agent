@@ -53,6 +53,11 @@ def _plugin_root(tmp_path, monkeypatch):
     monkeypatch.setattr(plugin_installer, "plugin_dir", lambda name, chat_data_home=None: root / name)
     monkeypatch.setattr(plugin_loader, "_enabled_state", None)
     monkeypatch.setattr(plugin_loader, "_access_state", None)
+
+    async def _no_user_skills() -> set[str]:
+        return set()
+
+    monkeypatch.setattr(plugin_service, "_list_user_skill_names_for_uniqueness", _no_user_skills)
     clear_metadata_cache()
     yield root
     clear_metadata_cache()
@@ -238,6 +243,24 @@ def test_install_rejects_skill_name_conflicting_with_builtin(monkeypatch):
     with pytest.raises(PluginInstallError, match="内置技能"):
         install_plugin_from_zip_bytes(
             _build_zip(_manifest_with_mcp("plugin-c", server_id="c", skills=["data-analyzing"]))
+        )
+
+
+def test_install_rejects_skill_name_conflicting_with_project_skill(monkeypatch):
+    """项目专属技能不在 DB/内置目录中，插件安装必须把它视为已占用名称。"""
+    monkeypatch.setattr(plugin_installer, "project_skill_names", lambda: ("semantic-query",))
+    with pytest.raises(PluginInstallError, match="项目专属技能"):
+        install_plugin_from_zip_bytes(
+            _build_zip(_manifest_with_mcp("plugin-project", server_id="a", skills=["semantic-query"]))
+        )
+
+
+def test_install_rejects_skill_name_conflicting_with_user_skill():
+    """插件安装的调用方把用户技能名传入安装前校验。"""
+    with pytest.raises(PluginInstallError, match="用户技能"):
+        install_plugin_from_zip_bytes(
+            _build_zip(_manifest_with_mcp("plugin-user", server_id="a", skills=["my-skill"])),
+            user_skill_names={"my-skill"},
         )
 
 
@@ -492,6 +515,16 @@ def test_admin_plugin_skill_sources_ignore_current_user_permission():
     assert plugin_loader.enabled_plugin_skill_sources_for_admin()
 
 
+def test_installed_plugin_skill_owners_include_disabled_plugins():
+    """禁用插件仍占用技能名，避免启用时与用户技能同名。"""
+    _install_default_plugin()
+    _set_enabled_snapshot(set())
+
+    owners = plugin_loader.PluginSkillSource().installed_plugin_skill_owners()
+
+    assert owners == {"fault-analysis": "ops-readonly"}
+
+
 def test_plugin_visibility_and_permission_dedupe_are_case_insensitive():
     """插件权限与项目成员同口径：大小写不敏感判重、不敏感鉴权。"""
     assert plugin_service._normalize_plugin_permission_user_names(["Zhang", " 张三 "]) == ["Zhang", "张三"]
@@ -592,6 +625,21 @@ async def test_service_install_writes_db_and_refreshes(monkeypatch):
     assert calls["upsert"]["operator_name"] == "张三"
     # 安装后快照刷新：插件已启用
     assert plugin_loader._enabled_state == frozenset({"ops-readonly"})
+
+
+@pytest.mark.asyncio
+async def test_service_install_rejects_name_owned_by_user_skill(monkeypatch):
+    async def _user_skills() -> set[str]:
+        return {"fault-analysis"}
+
+    monkeypatch.setattr(plugin_service, "_list_user_skill_names_for_uniqueness", _user_skills)
+    with pytest.raises(PluginInstallError, match="用户技能"):
+        await plugin_service.install_plugin(
+            _build_zip(VALID_MANIFEST),
+            operator_id="u1",
+            operator_name="张三",
+        )
+    assert not (plugin_loader.plugins_root() / "ops-readonly").exists()
 
 
 @pytest.mark.asyncio
@@ -869,7 +917,7 @@ async def test_plugin_service_keeps_blocking_io_off_event_loop(monkeypatch):
         to_dict=lambda: {"name": "demo", "version": "1.0.0"},
     )
 
-    def fake_install(_data: bytes):
+    def fake_install(_data: bytes, **_kwargs):
         seen["install"] = threading.get_ident()
         return manifest
 

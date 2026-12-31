@@ -957,9 +957,9 @@ def test_skill_service_helper_conversions_and_name_generation(tmp_path, monkeypa
         def __init__(self):
             self.seen = []
 
-        async def get_skill_async(self, name, user_id=""):
+        async def skill_name_exists_async(self, name):
             self.seen.append(name)
-            return {"skill_id": name} if name == "sales-analysis-copy" else None
+            return name == "sales-analysis-copy"
 
     dao = FakeStore()
     monkeypatch.setattr(service, "_dao", dao)
@@ -1960,6 +1960,86 @@ def test_create_user_skill_async_rejects_globally_occupied_name(tmp_path, monkey
     asyncio.run(run_create())
 
 
+def test_create_user_skill_async_rejects_project_and_plugin_occupied_names(tmp_path, monkeypatch):
+    """系统之外的项目/插件技能名也必须参与用户技能创建校验。"""
+    service = skill_service_module.SkillService()
+
+    class EmptyStore:
+        async def get_skill_async(self, name, user_id=""):
+            return None
+
+        async def skill_name_exists_async(self, skill_name):
+            return False
+
+    monkeypatch.setattr(service, "_dao", EmptyStore())
+    monkeypatch.setattr(skill_service_module, "USER_SKILL_ROOT", tmp_path)
+    monkeypatch.setattr(skill_service_module, "project_skill_names", lambda: ("semantic-query",))
+    monkeypatch.setattr(
+        skill_service_module,
+        "installed_plugin_skill_owners",
+        lambda: {"fault-analysis": "fault-analysis"},
+    )
+
+    with pytest.raises(ValueError, match="已被项目专属技能占用"):
+        asyncio.run(
+            service.create_user_skill_async(
+                {"skill_name": "semantic-query", "skill_title": "示例", "content": "# 示例"},
+                "u1",
+            )
+        )
+    with pytest.raises(ValueError, match="已被插件技能「fault-analysis」占用"):
+        asyncio.run(
+            service.create_user_skill_async(
+                {"skill_name": "fault-analysis", "skill_title": "示例", "content": "# 示例"},
+                "u1",
+            )
+        )
+
+
+def test_publish_user_skill_async_rejects_project_and_plugin_conflicts(monkeypatch):
+    service = skill_service_module.SkillService()
+    skill = {"skill_id": "skill-1", "skill_name": "demo-skill", "skill_source": "user", "owner_user_id": "u1"}
+
+    class FakeStore:
+        async def get_skill_async(self, skill_id, user_id="", include_draft=False):
+            return skill
+
+        async def get_latest_draft_version_async(self, skill_id):
+            return {"skill_version_no": 1}
+
+    monkeypatch.setattr(service, "_dao", FakeStore())
+    monkeypatch.setattr(skill_service_module, "project_skill_names", lambda: ("demo-skill",))
+    with pytest.raises(ValueError, match="与项目专属技能冲突"):
+        asyncio.run(service.publish_user_skill_async("skill-1", "u1"))
+
+    monkeypatch.setattr(skill_service_module, "project_skill_names", lambda: ())
+    monkeypatch.setattr(
+        skill_service_module,
+        "installed_plugin_skill_owners",
+        lambda: {"demo-skill": "ops-readonly"},
+    )
+    with pytest.raises(ValueError, match="与插件技能「ops-readonly」冲突"):
+        asyncio.run(service.publish_user_skill_async("skill-1", "u1"))
+
+
+def test_copy_skill_name_skips_all_occupied_sources(monkeypatch):
+    service = skill_service_module.SkillService()
+
+    class EmptyStore:
+        async def skill_name_exists_async(self, skill_name):
+            return False
+
+    monkeypatch.setattr(service, "_dao", EmptyStore())
+    monkeypatch.setattr(skill_service_module, "project_skill_names", lambda: ("sales-analysis-copy",))
+    monkeypatch.setattr(
+        skill_service_module,
+        "installed_plugin_skill_owners",
+        lambda: {"sales-analysis-copy-a": "ops-readonly"},
+    )
+
+    assert asyncio.run(service._next_copy_skill_name_async("sales-analysis", "u1")) == "sales-analysis-copy-b"
+
+
 def test_create_user_skill_async_converts_integrity_error(tmp_path, monkeypatch):
     service = skill_service_module.SkillService()
 
@@ -2611,6 +2691,31 @@ def test_list_runtime_skill_sources_async_skips_conflicting_plugin_skill_name(mo
         plugin_loader.clear_metadata_cache()
     names = [name for name, _ in sources]
     assert names.count("demo-sys") == 1
+
+
+def test_append_db_runtime_skill_sources_skips_static_name_conflict(monkeypatch, tmp_path):
+    """历史同名用户技能不得覆盖系统/项目/插件来源的快照目录。"""
+    out = [("semantic-query", tmp_path / "project")]
+    existing_names = {"semantic-query"}
+    called = []
+
+    async def fake_append(target, row, _dao):
+        called.append(row["skill_name"])
+        target.append((row["skill_name"], tmp_path / "user"))
+
+    monkeypatch.setattr(skill_service_module, "_append_runtime_user_skill_source", fake_append)
+
+    asyncio.run(
+        skill_service_module._append_db_runtime_skill_sources(
+            out,
+            existing_names,
+            [{"skill_name": "semantic-query"}],
+            object(),
+        )
+    )
+
+    assert called == []
+    assert out == [("semantic-query", tmp_path / "project")]
 
 
 def test_write_skill_md_rejects_oversized_entry(tmp_path):
