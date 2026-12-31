@@ -860,6 +860,7 @@ onUnmounted(() => {
                           <el-dropdown
                             trigger="click"
                             placement="right-start"
+                            popper-class="conversation-action-menu"
                             :show-arrow="false"
                             @command="handleConversationAction(conv, $event)"
                             @visible-change="handleConversationMenuVisibleChange(conv, $event)"
@@ -1136,6 +1137,22 @@ onUnmounted(() => {
    侧栏最窄宽度也放得下，需要让位时由「搜索任务」输入框动态伸缩（flex-1 + min-w-0）。 */
 .conversation-tab-root {
   container-type: inline-size;
+}
+
+/* 会话操作菜单：不用 Element Plus 默认 0.3s 纵向缩放，改成更短的淡入 + 轻微横向位移；
+   只作用于本菜单，不影响全局其他下拉/浮层。 */
+:global(.conversation-action-menu.el-zoom-in-top-enter-active),
+:global(.conversation-action-menu.el-zoom-in-top-leave-active) {
+  transform-origin: left center;
+  transition:
+    opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:global(.conversation-action-menu.el-zoom-in-top-enter-from),
+:global(.conversation-action-menu.el-zoom-in-top-leave-active) {
+  opacity: 0;
+  transform: translateX(-4px) scale(0.98);
 }
 
 /* 时间在静止态始终显示（窄档用相对时间，≥380px 换完整时间），不再按宽度隐藏。
