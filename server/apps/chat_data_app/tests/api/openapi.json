@@ -12457,7 +12457,7 @@
     },
     "/api/chatdata/conversations/{conversation_id}": {
       "get": {
-        "description": "获取会话详情\n\nGET /api/chatdata/conversations/{id}\n\n返回：\n{\n    \"status\": \"success\",\n    \"data\": {\"id\": \"...\", \"title\": \"...\", \"messages\": [...], \"is_favorited\": bool}\n}\n\nlimit 省略时返回全量历史（兼容旧行为）；指定后返回尾部窗口：以「轮次闭包」起点收尾的\n连续 sequence_no 区间（并发 run 会让同一轮次的事件在序号上不连续，窗口起点会向下收敛，\n保证页内不出现被切断的轮次，首屏不会渲染出没有提问的回答），\n并附带 has_more / earliest_sequence_no 供向上翻页。",
+        "description": "获取会话详情\n\nGET /api/chatdata/conversations/{id}\n\n返回：\n{\n    \"status\": \"success\",\n    \"data\": {\"id\": \"...\", \"title\": \"...\", \"messages\": [...], \"is_favorited\": bool}\n}\n\nlimit 省略时返回全量历史（兼容旧行为）；指定后返回尾部窗口：以「轮次闭包」起点收尾的\n连续 sequence_no 区间（并发 run 会让同一轮次的事件在序号上不连续，窗口起点会向下收敛，\n保证页内不出现被切断的轮次，首屏不会渲染出没有提问的回答），\n并附带 has_more / earliest_sequence_no 供向上翻页。\n\n旧 view=timeline 已移除，分页历史请使用 GET /api/chatdata/conversations/{id}/history。",
         "operationId": "get_conversation_detail_api_chatdata_conversations__conversation_id__get",
         "parameters": [
           {
@@ -12474,11 +12474,8 @@
             "name": "view",
             "required": false,
             "schema": {
+              "const": "full",
               "default": "full",
-              "enum": [
-                "full",
-                "timeline"
-              ],
               "title": "View",
               "type": "string"
             }

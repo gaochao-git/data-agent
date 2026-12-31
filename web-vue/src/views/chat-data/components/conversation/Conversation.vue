@@ -177,11 +177,26 @@ const admittedInboxMessageIds = ref<Set<string>>(new Set())
 const editingSteerId = ref<string | null>(null)
 const editingSteerDraft = ref('')
 const steerActionBusy = ref(false)
-const hasActiveRun = ref(false)
 /** Run 活跃状态的合法取值：与 runStatusChanged emit 的契约保持一致。 */
 type RunActiveStatus = 'pending' | 'active' | 'cancelling' | 'interrupting' | 'waiting_user'
 const ACTIVE_RUN_STATUSES = new Set<RunActiveStatus>(['pending', 'active', 'cancelling', 'interrupting', 'waiting_user'])
+/** 活动 Run 的唯一可写状态源；null 表示当前没有活动 Run。 */
 const activeRunStatus = ref<RunActiveStatus | null>(null)
+/**
+ * 是否存在活动 Run，由 activeRunStatus 派生。
+ * 写入 true 时若尚无状态，先以 active 占位（调用方随后应补 pending/waiting_user 等真实状态）；
+ * 写入 false 统一清空状态，避免 hasActiveRun 与 activeRunStatus 两份状态漂移。
+ */
+const hasActiveRun = computed<boolean>({
+  get: () => activeRunStatus.value !== null,
+  set: (active) => {
+    if (!active) {
+      activeRunStatus.value = null
+    } else if (activeRunStatus.value === null) {
+      activeRunStatus.value = 'active'
+    }
+  },
+})
 const activeRunTurnId = ref<string | null>(null)
 const activeRunIsContinuation = ref(false)
 const ownedRunStorageKey = 'chatdata:active-run-conversation'
@@ -270,7 +285,6 @@ const applyRunDoneState = (
     setActiveAssistantError('本轮执行失败，请重试')
   }
   if (status === 'finished' && nextRunId) {
-    hasActiveRun.value = true
     activeRunId.value = nextRunId
     // continuation 在同一事务里接管了所有 pending 输入，队列项归属同步到新 Run。
     pendingSteerMessages.value = pendingSteerMessages.value.map(item => (
@@ -286,7 +300,6 @@ const applyRunDoneState = (
     return
   }
   if (status === 'waiting_user') {
-    hasActiveRun.value = true
     activeRunStatus.value = 'waiting_user'
     // 兜底 done（如 Redis 劣化时 question 事件未被读到）也可能走这里：
     // 事件缺失时卡片未填充，主动拉一次待答问题，避免用户面对「待确认」
@@ -302,7 +315,6 @@ const applyRunDoneState = (
       item.status === 'claimed' ? { ...item, status: 'pending' } : item
     ))
   }
-  hasActiveRun.value = false
   activeRunId.value = null
   activeRunStatus.value = null
   activeRunTurnId.value = null
@@ -328,13 +340,12 @@ const restorePendingSteerQueue = async (options?: {
   if (!conversationId) return
   try {
     const previousStatus = activeRunStatus.value
-    const previousActive = hasActiveRun.value
     const runsResponse = await listRuns(conversationId, 1)
     const latestRun = runsResponse.data?.runs?.[0] || null
     const isActive = Boolean(latestRun && ACTIVE_RUN_STATUSES.has(latestRun.status as RunActiveStatus))
-    hasActiveRun.value = isActive
+    const nextStatus = isActive ? (latestRun?.status ?? null) as RunActiveStatus | null : null
     activeRunId.value = latestRun?.id || null
-    activeRunStatus.value = (latestRun?.status ?? null) as RunActiveStatus | null
+    activeRunStatus.value = nextStatus
     activeRunTurnId.value = isActive ? (latestRun?.turn_id || null) : null
     activeRunIsContinuation.value = Boolean(latestRun?.is_continuation)
     pendingUserQuestion.value = latestRun?.pending_question || null
@@ -342,8 +353,7 @@ const restorePendingSteerQueue = async (options?: {
       const lastAssistant = [...messages.value].reverse().find(item => item.role === 'assistant')
       if (lastAssistant) activeAssistantMessageId.value = lastAssistant.id
     }
-    const nextStatus = hasActiveRun.value ? activeRunStatus.value : null
-    if (nextStatus !== previousStatus || (previousActive && !hasActiveRun.value)) {
+    if (nextStatus !== previousStatus) {
       emit('runStatusChanged', conversationId, nextStatus)
     }
     if (isActive && activeRunId.value) {
@@ -1456,7 +1466,6 @@ const {
   activeRunTurnId,
   hasActiveRun,
   onActiveRunLoaded: (activeRun) => {
-    hasActiveRun.value = Boolean(activeRun)
     activeRunId.value = activeRun?.run_id || null
     activeRunStatus.value = (activeRun?.status || null) as RunActiveStatus | null
     activeRunTurnId.value = activeRun?.turn_id || null
@@ -2480,7 +2489,7 @@ const submitAnalysisQuery = async (
         },
         onQuestionRequested: (question) => {
           pendingUserQuestion.value = question
-          hasActiveRun.value = true
+          activeRunStatus.value = 'waiting_user'
           emit('runStatusChanged', resolvedConversationId, 'waiting_user')
           const active = activeAssistantMessageId.value
             ? messages.value.find(item => item.id === activeAssistantMessageId.value)
@@ -2494,7 +2503,7 @@ const submitAnalysisQuery = async (
         },
         onRunStarted: (runId) => {
           startedRunId = runId
-          hasActiveRun.value = true
+          activeRunStatus.value = 'active'
           if (activeRunId.value !== runId) {
             activeRunEventId.value = '0-0'
             activeRunResumeRunId.value = runId
@@ -2578,7 +2587,8 @@ const resumePendingQuestion = async (answers?: UserQuestionAnswer[], cancelled =
   isSubmittingQuestion.value = true
   pendingUserQuestion.value = null
   // 先切 active，避免答题请求返回前仍被 waiting_user 拦截；onRunStarted 由 resumeRunId 恢复。
-  hasActiveRun.value = true; activeRunStatus.value = 'active'; emit('runStatusChanged', conversationId, 'active')
+  activeRunStatus.value = 'active'
+  emit('runStatusChanged', conversationId, 'active')
   const resumeAssistant = activeAssistantMessageId.value
     ? messages.value.find(item => item.id === activeAssistantMessageId.value && item.role === 'assistant')
     : [...messages.value].reverse().find(item => item.role === 'assistant')

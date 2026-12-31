@@ -13,10 +13,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from apps.agent_app.agent_admin.services import project_service
-from apps.agent_app.agent_core.context.context_budget import (
-    strip_context_usage_content_for_history,
-    strip_local_resolvable_usage_content,
-)
+from apps.agent_app.agent_core.context.context_budget import strip_local_resolvable_usage_content
 from apps.agent_app.agent_core.contracts.subagent_task import (
     ACTIVE_TASK_STATUSES,
     CANCEL_ORIGIN_USER,
@@ -645,7 +642,7 @@ async def get_subagent_session_history(
 async def get_conversation_detail(
     conversation_id: str,
     req: Request,
-    view: Literal["full", "timeline"] = "full",
+    view: Literal["full"] = "full",
     limit: int | None = Query(default=None, ge=1, le=600, description="仅返回最近 limit 条历史事件，用于长会话分页"),
     before_sequence: int | None = Query(
         default=None, ge=0, description="翻页游标：只返回 sequence_no 小于该值的历史事件"
@@ -668,6 +665,8 @@ async def get_conversation_detail(
     连续 sequence_no 区间（并发 run 会让同一轮次的事件在序号上不连续，窗口起点会向下收敛，
     保证页内不出现被切断的轮次，首屏不会渲染出没有提问的回答），
     并附带 has_more / earliest_sequence_no 供向上翻页。
+
+    旧 view=timeline 已移除，分页历史请使用 GET /api/chatdata/conversations/{id}/history。
     """
     try:
         if not conversation_id:
@@ -681,7 +680,7 @@ async def get_conversation_detail(
         result = await conversation.get_detail(
             conversation_id,
             user_id,
-            include_derived_history=view == "full",
+            include_derived_history=True,
             limit=limit,
             before_sequence=before_sequence,
             limit_turns=limit_turns,
@@ -690,10 +689,6 @@ async def get_conversation_detail(
         if not result:
             return business_response(msg="对话不存在", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
 
-        if view == "timeline":
-            result.pop("messages", None)
-            result.pop("reasoning_segments", None)
-            result["token_usage"] = strip_context_usage_content_for_history(result.get("token_usage"))
         return business_response(data=result, msg="获取对话详情成功")
     except AuthenticationError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message) from e

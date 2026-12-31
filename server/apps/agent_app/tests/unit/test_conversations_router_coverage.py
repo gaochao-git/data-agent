@@ -208,11 +208,12 @@ async def test_detail_title_favorite_error_paths(router_state, monkeypatch):
 
     monkeypatch.setattr(conversation_router, "get_agent_config_by_conversation", config_found)
     monkeypatch.setattr(conversation_router.conversation, "get_detail", detail_ok)
-    response = await conversation_router.get_conversation_detail("conv_1", FakeRequest(), view="timeline")
+    response = await conversation_router.get_conversation_detail("conv_1", FakeRequest())
     data = payload(response)["data"]
-    assert "messages" not in data and "reasoning_segments" not in data
+    assert data["messages"] == ["m"]
+    assert data["reasoning_segments"] == ["r"]
     assert data["extra"] is True
-    assert "content" not in data["token_usage"]["breakdown"][0]
+    assert data["token_usage"]["breakdown"][0]["content"] == "large"
 
     async def detail_missing(*_args, **_kwargs):
         return None

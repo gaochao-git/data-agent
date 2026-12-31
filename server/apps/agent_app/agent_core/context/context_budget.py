@@ -342,30 +342,6 @@ def sanitize_context_usage_for_response(usage: Any) -> Any:
 HISTORY_BREAKDOWN_TEXT_LIMIT = 512
 
 
-def strip_context_usage_content_for_history(usage: Any) -> Any:
-    """剥离历史接口 token_usage 明细里的正文，只保留计数/标签/说明。
-
-    上下文面板的正文可由前端按 message_id 从已加载消息反查；system prompt /
-    tool schema 等无法反查的正文应在需要时走独立详情接口，不随每次历史加载
-    重复传输。该函数不修改原始 usage，避免影响 SSE/调试数据。
-    """
-    if not isinstance(usage, dict):
-        return usage
-    stripped = copy.deepcopy(usage)
-
-    def strip_items(items: Any) -> None:
-        if not isinstance(items, list):
-            return
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            item.pop("content", None)
-            strip_items(item.get("children"))
-
-    strip_items(stripped.get("breakdown"))
-    return stripped
-
-
 _HISTORY_TOKEN_USAGE_FIELDS = frozenset(
     {
         "used",
@@ -409,11 +385,12 @@ def summarize_token_usage_for_history(usage: Any) -> Any:
 
 
 def strip_local_resolvable_usage_content(usage: Any) -> Any:
-    """详情接口只剥离可按 tool_call_id 本地还原的工具结果正文。
+    """详情接口剥离工具/工具结果行以及带 tool_call_id 的用量行正文。
 
-    工具结果可由前端按 tool_call_id 从已加载消息还原；用户消息在子会话历史里的
-    id 与用量行的 message_id 可能不一致，保留正文更稳妥。AI 消息 id 是逐次模型
-    调用 id，不能可靠映射到前端合并后的助手消息，因此也保留。
+    工具结果可由前端按 tool_call_id 从已加载消息还原；用户消息在子会话历史里的 id 与
+    用量行的 message_id 可能不一致，通常保留正文。AI 消息 id 是逐次模型调用 id，不能
+    可靠映射到前端合并后的助手消息，因此未带 tool_call_id 的 AI 行保留正文；带
+    tool_call_id 的行按可还原用量行处理。
     """
     if not isinstance(usage, dict):
         return usage
