@@ -71,7 +71,7 @@
 - 现象：进入语义建模页或切换数据源组时，`GET /api/chatdata/admin/datasources/{ds}/tables/{table}/column-dicts` 对同一表连续发出 2 次（`admin_nav2`、`admin_deep2`、`trace` 均复现；`trace` 中曾出现 `shipments/column-dicts ×2`）。
 - 调用栈取证：`SemanticConfigPanel.vue` → `refreshFieldColumnDictVisibleMap()` → `getAdminDatasourceTableColumnDicts()`（`api/chatdata.ts:263`）。
 - 根因：`SemanticConfigPanel.vue:1872` 的 watch 签名包含 `configId` 与 `scope`（含物理列），表结构异步返回前后签名变化各触发一次 `loadFieldRows()` → `refreshFieldColumnDictVisibleMap()`（`:1774`）；`:1681` 的 `columnDictLoadSeq` 只用于丢弃旧响应，**没有对相同 `(datasourceId, tableName)` 做在途去重或结果缓存**。可对照 `composables/useColumnDictCache.ts:26-45` 已有的 `tableColumnDictLoading` 在途集合。
-- 修复建议：在 `refreshFieldColumnDictVisibleMap` 内按 `(datasourceId, tableName)` 复用在途请求并缓存成功结果（字典变更后失效），不新增平行缓存入口。
+- 修复建议：在 `refreshFieldColumnDictVisibleMap` 内按 `(datasourceId, tableName)` 对 `getAdminDatasourceTableColumnDicts` 做在途去重并缓存成功结果，`handleColumnDictSaved`（`:1746`）后按 key 失效。注意 `useColumnDictCache.ts` 绑定的是业务端 `getDatasourceTableColumnDicts`（`api/chatdata.ts:242`），与此处管理端接口（`:263`）虽返回结构相同但 URL 前缀不同，不可直接跨层复用其缓存实例，只需沿用相同的在途 Set 模式。
 
 ### DEF-API-02（D 类重复调用 + 违反公共能力单一入口，低severity）
 
@@ -104,3 +104,10 @@
 | DEF-API-02 | 3 轮独立浏览器上下文，首次进入 BI / SQL，再在 6 个模式间切换 10 次；打印每笔 `/config` 调用栈 | **3/3 稳定复现**，每轮 `/config` 固定 3 次：`useModelOptions.ts` 1 + `useQueryBuilderExecution.ts:loadRuntimeConfig` 1 + `SqlEditor.vue:loadRuntimeConfig` 1；后续 10 次切换 0 新增。确认绕过模块级缓存成立，同时订正「每次切回都发」为「首次挂载 BI / SQL 时各多拉 1 次」 |
 
 结论：两项均确认为真实问题（低危、只读、不产生脏数据），且非偶发；缺陷描述以本节订正后的口径为准。
+
+补充确认（`/tmp/apiaudit/retest_final.mjs|.out`，页面内 XHR `load` 钩子直接比对响应体）：
+
+| 请求 | 次数 | HTTP 状态 | 响应长度 / FNV 哈希 | 结论 |
+| --- | --- | --- | --- | --- |
+| `GET /config` | 3（来源 `useModelOptions.ts`、`useQueryBuilderExecution.ts`、`SqlEditor.vue` 各 1） | 200 ×3 | 2050 / `23ff883` ×3 | 三笔响应完全一致，后两笔纯冗余；`ChatDataRuntimeConfig`（`api/agent.ts:345`）已含 `query_cache_enabled`，`useModelOptions` 缓存的 `config` 可直接复用 |
+| `GET .../admin/datasources/{ds}/tables/shipments/column-dicts` | 2（间隔 105ms） | 200 ×2 | 132 / `b44448ff` ×2 | 两笔响应完全一致，纯重复只读请求；`SemanticConfigPanel.vue` 的 `columnDictLoadSeq` 仅丢弃旧响应，无在途去重或结果缓存 |
