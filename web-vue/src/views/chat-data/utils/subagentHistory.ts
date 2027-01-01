@@ -91,8 +91,10 @@ export const buildSubagentTrailEvents = ({
 
   trail.forEach((item) => {
     if (item.kind === 'compaction') {
+      const itemId = String(item.id || '')
+      if (!itemId) return
       add('context_compression', {
-        id: item.id,
+        id: itemId,
         turn_id: turnId,
         compressing: item.compressing === true,
         anchor_message_id: (item as { anchor_message_id?: string }).anchor_message_id,
@@ -105,10 +107,12 @@ export const buildSubagentTrailEvents = ({
       return
     }
     if (item.kind === 'message') {
+      const itemId = String(item.id || '')
+      if (!itemId) return
       const thinking = String(item.thinking || '').trim()
       if (thinking) {
         add('reasoning', {
-          id: `${item.id}-thinking`,
+          id: `${itemId}-thinking`,
           content: thinking,
           tool_call_count: 0,
           reasoning_turn_id: turnId,
@@ -116,22 +120,24 @@ export const buildSubagentTrailEvents = ({
       }
       if (!String(item.content || '').trim()) return
       add('assistant_message', {
-        id: item.id,
+        id: itemId,
         role: 'assistant',
         content: item.content,
       })
       return
     }
     if (item.kind === 'tool') {
+      const itemId = String(item.id || '')
+      if (!itemId) return
       const status = toolStatus(item, terminal)
       let result = String(item.result || '')
       if (terminal && status === 'cancelled' && !result) result = STOPPED_TOOL_RESULT
       add('assistant_message', {
-        id: `${item.id}-call`,
+        id: `${itemId}-call`,
         role: 'assistant',
         content: '',
         tool_calls: [{
-          id: item.id,
+          id: itemId,
           name: item.tool_name || 'tool_call',
           args: item.args || {},
           display_name: '',
@@ -144,10 +150,10 @@ export const buildSubagentTrailEvents = ({
         }],
       })
       add('tool_result', {
-        id: item.id,
+        id: itemId,
         role: 'tool',
         content: result,
-        tool_call_id: item.id,
+        tool_call_id: itemId,
         tool_name: item.tool_name || 'tool_call',
         status,
         started_at_ms: optionalInt(item.started_at_ms),

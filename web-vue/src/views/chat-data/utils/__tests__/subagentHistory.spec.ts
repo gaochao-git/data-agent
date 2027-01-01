@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildHistoryMessagesFromEvents } from '../../composables/useConversationHistory'
 import type { SubagentTaskRecord, SubagentTrailItem } from '../../types'
 import { buildSubagentTrailEvents } from '../subagentHistory'
+import parityFixture from './subagentTrailParity.json'
 
 const task = (overrides: Partial<SubagentTaskRecord> = {}): SubagentTaskRecord => ({
   task_id: 'task-1',
@@ -145,5 +146,46 @@ describe('buildSubagentTrailEvents', () => {
       .filter(segment => segment.type === 'text')
       .map(segment => segment.content)
       .join('')).toBe('执行失败')
+  })
+
+  it('缺少 id 的 message/tool/compaction 与后端历史投影一致地跳过', () => {
+    const events = buildSubagentTrailEvents({
+      task: task({ status: 'running', report: '', finished_at: null }),
+      trail: [
+        { kind: 'message', content: '无 id', thinking: '无 id' } as unknown as SubagentTrailItem,
+        { kind: 'tool', tool_name: 'read', args: {}, status: 'completed', result: 'x' } as unknown as SubagentTrailItem,
+        { kind: 'compaction', timestamp: '2026-01-01T10:00:00' } as unknown as SubagentTrailItem,
+      ],
+    })
+
+    expect(events.map(event => event.event_type)).toEqual(['user_message', 'assistant_message'])
+    expect(events.some(event => String(event.payload.id || '').includes('undefined'))).toBe(false)
+  })
+
+  it('与后端历史投影共用同一组对拍用例', () => {
+    const fixture = parityFixture as unknown as {
+      task: SubagentTaskRecord
+      trail: SubagentTrailItem[]
+      ignored_payload_fields: string[]
+      expected_events: unknown[]
+    }
+    const ignoredFields = new Set(fixture.ignored_payload_fields)
+    const normalize = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(normalize)
+      if (value && typeof value === 'object') {
+        const result: Record<string, unknown> = {}
+        Object.entries(value as Record<string, unknown>).forEach(([key, entry]) => {
+          if (entry === undefined || entry === null || ignoredFields.has(key)) return
+          result[key] = normalize(entry)
+        })
+        return result
+      }
+      return value
+    }
+
+    const events = buildSubagentTrailEvents({ task: fixture.task, trail: fixture.trail })
+
+    // ignored_payload_fields 覆盖实时流专用字段与 display_name 等已知差异，只比较共享的历史事件契约。
+    expect(normalize(events)).toEqual(fixture.expected_events)
   })
 })

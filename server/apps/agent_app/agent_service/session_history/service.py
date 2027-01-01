@@ -40,7 +40,7 @@ class SessionHistoryService:
         user_id: str,
         cursor: str | None = None,
     ) -> dict[str, Any]:
-        before = decode_cursor(cursor, kind=kind)
+        before = decode_cursor(cursor)
         source = self._sources[kind]
         window: SessionHistoryWindow = await source.load_window(
             conversation_id=conversation_id,
@@ -51,7 +51,7 @@ class SessionHistoryService:
         )
         next_cursor = None
         if window.has_more_turns and window.next_before is not None:
-            next_cursor = encode_cursor(kind, window.next_before)
+            next_cursor = encode_cursor(window.next_before)
         return {
             "session": window.session,
             "history_events": window.history_events,

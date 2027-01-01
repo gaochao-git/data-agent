@@ -1,6 +1,8 @@
 """会话历史统一服务：游标、trail 事件映射与两个 source 的契约。"""
 
+import json
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -54,16 +56,14 @@ def _task(**overrides: Any) -> SubagentTaskRecord:
 
 
 def test_cursor_round_trip_and_validation() -> None:
-    cursor = encode_cursor("main", 12)
-    assert decode_cursor(cursor, kind="main") == 12
-    assert decode_cursor(None, kind="main") is None
-    assert decode_cursor("", kind="main") is None
+    cursor = encode_cursor(12)
+    assert decode_cursor(cursor) == 12
+    assert decode_cursor(None) is None
+    assert decode_cursor("") is None
     with pytest.raises(SessionHistoryCursorError):
-        decode_cursor("not-a-cursor", kind="main")
+        decode_cursor("not-a-cursor")
     with pytest.raises(SessionHistoryCursorError):
-        decode_cursor(cursor, kind="subagent")
-    with pytest.raises(SessionHistoryCursorError):
-        decode_cursor(encode_cursor("main", 0), kind="subagent")
+        decode_cursor("-1")
 
 
 def test_subagent_turn_events_maps_trail_to_main_event_schema() -> None:
@@ -195,7 +195,7 @@ async def test_service_encodes_cursor_and_delegates_to_kind_source() -> None:
     assert first["has_more_turns"] is True
     assert first["turn_offset"] == 2
     assert first["next_cursor"] is not None
-    assert decode_cursor(first["next_cursor"], kind="main") == 7
+    assert decode_cursor(first["next_cursor"]) == 7
 
     await service.get_page(
         kind="main",
@@ -215,19 +215,6 @@ async def test_service_encodes_cursor_and_delegates_to_kind_source() -> None:
     )
     assert subagent_source.calls[0]["session_id"] == "session-1"
     assert result["next_cursor"] is not None
-
-
-@pytest.mark.asyncio
-async def test_service_rejects_wrong_cursor_kind() -> None:
-    service = SessionHistoryService(main_source=_FakeSource(_window()), subagent_source=_FakeSource(_window()))
-    with pytest.raises(SessionHistoryCursorError):
-        await service.get_page(
-            kind="main",
-            conversation_id="conv-1",
-            session_id="conv-1",
-            user_id="u1",
-            cursor=encode_cursor("subagent", 3),
-        )
 
 
 @pytest.mark.asyncio
@@ -365,3 +352,56 @@ async def test_subagent_source_rejects_unknown_session(monkeypatch: pytest.Monke
 def test_singleton_uses_one_shared_service() -> None:
     assert isinstance(session_history_service, SessionHistoryService)
     assert session_history_service._sources.keys() == {"main", "subagent"}
+
+
+_PARITY_FIXTURE = (
+    Path(__file__).resolve().parents[5] / "web-vue/src/views/chat-data/utils/__tests__/subagentTrailParity.json"
+)
+requires_parity_fixture = pytest.mark.skipif(
+    not _PARITY_FIXTURE.exists(),
+    reason="内网分仓 CI 无前端源码（web-vue/ 不在 checkout 内），跳过前后端 trail 对拍",
+)
+
+
+def _parse_datetime(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _normalize_parity(value: Any, ignored_fields: set[str]) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: _normalize_parity(item, ignored_fields)
+            for key, item in value.items()
+            if item is not None and key not in ignored_fields
+        }
+    if isinstance(value, list):
+        return [_normalize_parity(item, ignored_fields) for item in value]
+    return value
+
+
+@requires_parity_fixture
+def test_subagent_trail_projection_shares_parity_fixture_with_frontend() -> None:
+    fixture = json.loads(_PARITY_FIXTURE.read_text(encoding="utf-8"))
+    task = fixture["task"]
+    record = SubagentTaskRecord(
+        task_id=task["task_id"],
+        conversation_id=task["conversation_id"],
+        user_id=fixture["user_id"],
+        parent_run_id=task["parent_run_id"],
+        owner_token=None,
+        status=task["status"],
+        report=task.get("report", ""),
+        result_meta={"subagent_trail": fixture["trail"]},
+        meta=fixture["meta"],
+        created_at=datetime.fromisoformat(task["created_at"]),
+        updated_at=_parse_datetime(task["updated_at"]),
+        started_at=_parse_datetime(task["started_at"]),
+        finished_at=_parse_datetime(task["finished_at"]),
+        notified_at=_parse_datetime(task["notified_at"]),
+        lease_expire_time=None,
+    )
+
+    events = build_subagent_turn_events(record)
+
+    # ignored_payload_fields 覆盖实时流专用字段与 display_name 等已知差异，只比较共享的历史事件契约。
+    assert _normalize_parity(events, set(fixture["ignored_payload_fields"])) == fixture["expected_events"]

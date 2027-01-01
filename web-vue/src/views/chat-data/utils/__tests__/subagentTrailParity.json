@@ -1,0 +1,256 @@
+{
+  "task": {
+    "task_id": "task-parity-1",
+    "conversation_id": "conv-parity-1",
+    "parent_run_id": "run-1",
+    "parent_tool_call_id": "call-parent-1",
+    "turn_index": 2,
+    "subagent_type": "explore",
+    "label": "对拍任务",
+    "description": "对拍任务书",
+    "status": "cancelled",
+    "status_label": "已取消",
+    "progress": {},
+    "created_at": "2026-01-01T10:00:00",
+    "updated_at": "2026-01-01T10:05:00",
+    "started_at": "2026-01-01T10:00:01",
+    "finished_at": null,
+    "notified_at": null,
+    "timeout_seconds": 60,
+    "report": "兜底报告",
+    "error": "中断错误"
+  },
+  "user_id": "user-1",
+  "meta": {
+    "agent_session_id": "session-parity-1",
+    "parent_tool_call_id": "call-parent-1",
+    "turn_index": 2,
+    "description": "对拍任务书",
+    "subagent_type": "explore",
+    "label": "对拍任务",
+    "error": "中断错误"
+  },
+  "trail": [
+    {
+      "kind": "message",
+      "id": "m1",
+      "content": "过程文本",
+      "thinking": "思考一"
+    },
+    {
+      "kind": "tool",
+      "id": "t1",
+      "tool_name": "file_read",
+      "args": {
+        "path": "a"
+      },
+      "status": "completed",
+      "result": "ok",
+      "started_at_ms": 100,
+      "ended_at_ms": 200
+    },
+    {
+      "kind": "message",
+      "content": "无 id 消息",
+      "thinking": "无 id 思考"
+    },
+    {
+      "kind": "tool",
+      "tool_name": "file_write",
+      "args": {
+        "path": "b"
+      },
+      "status": "completed",
+      "result": "不应出现"
+    },
+    {
+      "kind": "compaction",
+      "timestamp": "2026-01-01T10:02:00",
+      "estimated_tokens_before": 100,
+      "estimated_tokens_after": 40,
+      "compressed_messages": 3
+    },
+    {
+      "kind": "tool",
+      "id": "t2",
+      "tool_name": "dir_list",
+      "args": {},
+      "status": "running",
+      "result": ""
+    },
+    {
+      "kind": "message",
+      "id": "m2",
+      "content": "最终回答"
+    },
+    {
+      "kind": "compaction",
+      "id": "c1",
+      "timestamp": "2026-01-01T10:03:00",
+      "estimated_tokens_before": 120,
+      "estimated_tokens_after": 60,
+      "compressed_messages": 4
+    }
+  ],
+  "ignored_payload_fields": [
+    "display_name",
+    "args_text",
+    "args_streaming",
+    "args_truncated",
+    "streaming_intent"
+  ],
+  "expected_events": [
+    {
+      "sequence_no": 2000001,
+      "turn_id": "task-parity-1",
+      "event_type": "user_message",
+      "payload": {
+        "id": "call-parent-1-task",
+        "role": "user",
+        "content": "对拍任务书",
+        "timestamp": "2026-01-01T10:00:01",
+        "reasoning_turn_id": "task-parity-1"
+      }
+    },
+    {
+      "sequence_no": 2000002,
+      "turn_id": "task-parity-1",
+      "event_type": "assistant_message",
+      "payload": {
+        "id": "call-parent-1-process",
+        "role": "assistant",
+        "content": "",
+        "timestamp": "2026-01-01T10:05:00"
+      }
+    },
+    {
+      "sequence_no": 2000003,
+      "turn_id": "task-parity-1",
+      "event_type": "reasoning",
+      "payload": {
+        "id": "m1-thinking",
+        "content": "思考一",
+        "tool_call_count": 0,
+        "reasoning_turn_id": "task-parity-1"
+      }
+    },
+    {
+      "sequence_no": 2000004,
+      "turn_id": "task-parity-1",
+      "event_type": "assistant_message",
+      "payload": {
+        "id": "m1",
+        "role": "assistant",
+        "content": "过程文本"
+      }
+    },
+    {
+      "sequence_no": 2000005,
+      "turn_id": "task-parity-1",
+      "event_type": "assistant_message",
+      "payload": {
+        "id": "t1-call",
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "t1",
+            "name": "file_read",
+            "args": {
+              "path": "a"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sequence_no": 2000006,
+      "turn_id": "task-parity-1",
+      "event_type": "tool_result",
+      "payload": {
+        "id": "t1",
+        "role": "tool",
+        "content": "ok",
+        "tool_call_id": "t1",
+        "tool_name": "file_read",
+        "status": "completed",
+        "started_at_ms": 100,
+        "ended_at_ms": 200
+      }
+    },
+    {
+      "sequence_no": 2000007,
+      "turn_id": "task-parity-1",
+      "event_type": "assistant_message",
+      "payload": {
+        "id": "t2-call",
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "t2",
+            "name": "dir_list",
+            "args": {}
+          }
+        ]
+      }
+    },
+    {
+      "sequence_no": 2000008,
+      "turn_id": "task-parity-1",
+      "event_type": "tool_result",
+      "payload": {
+        "id": "t2",
+        "role": "tool",
+        "content": "任务已停止，工具未执行完成。",
+        "tool_call_id": "t2",
+        "tool_name": "dir_list",
+        "status": "cancelled"
+      }
+    },
+    {
+      "sequence_no": 2000009,
+      "turn_id": "task-parity-1",
+      "event_type": "assistant_message",
+      "payload": {
+        "id": "m2",
+        "role": "assistant",
+        "content": "最终回答"
+      }
+    },
+    {
+      "sequence_no": 2000010,
+      "turn_id": "task-parity-1",
+      "event_type": "context_compression",
+      "payload": {
+        "id": "c1",
+        "turn_id": "task-parity-1",
+        "compressing": false,
+        "timestamp": "2026-01-01T10:03:00",
+        "estimated_tokens_before": 120,
+        "estimated_tokens_after": 60,
+        "compressed_messages": 4
+      }
+    },
+    {
+      "sequence_no": 2000011,
+      "turn_id": "task-parity-1",
+      "event_type": "assistant_message",
+      "payload": {
+        "id": "call-parent-1-report",
+        "role": "assistant",
+        "content": "兜底报告",
+        "timestamp": "2026-01-01T10:05:00"
+      }
+    },
+    {
+      "sequence_no": 2000012,
+      "turn_id": "task-parity-1",
+      "event_type": "turn_error",
+      "payload": {
+        "id": "call-parent-1-error",
+        "error": "中断错误"
+      }
+    }
+  ]
+}

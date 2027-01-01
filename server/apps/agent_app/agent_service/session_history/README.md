@@ -5,7 +5,8 @@
 - 主对话：`/conversations/{cid}/history`
 - 子智能体：`/conversations/{cid}/subagents/{session_id}/history`
 
-两条路由共用 `SessionHistoryService`：固定每页 5 轮、游标编解码和响应字段只有一份，
+两条路由共用 `SessionHistoryService`：固定每页 5 轮、游标编解码和响应字段只有一份。
+来源由路由决定；游标只编码翻页位置。
 差异收敛在 `sources.py` 的两个 source 适配器：
 
 - `MainConversationHistorySource`：读取会话事件表；
