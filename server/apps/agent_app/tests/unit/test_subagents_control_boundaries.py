@@ -10,13 +10,14 @@ from apps.agent_app.agent_core.middleware import subagents as subagents_module
 
 def test_anonymous_equal_messages_keep_distinct_ids_across_live_and_snapshot():
     """相同内容的不同消息不能合并；独立反序列化的快照仍与直播 ID 对齐。"""
+    # 显式 id=None 模拟从存储加载、没有 id 的历史消息；新建消息默认会自动分配 lc_ id。
     live = [
-        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}),
-        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}),
+        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}, id=None),
+        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}, id=None),
     ]
     snapshot = [
-        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}),
-        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}),
+        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}, id=None),
+        AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}, id=None),
     ]
     stream_state = subagents_module._SubagentStreamState("call-1")
 
@@ -31,14 +32,14 @@ def test_anonymous_equal_messages_keep_distinct_ids_across_live_and_snapshot():
 
 def test_follow_up_history_occurrence_stays_aligned_with_snapshot():
     """跨轮追问：历史里的同内容无 id 消息先占序号，新消息不能与它撞 key。"""
-    history = [AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"})]
+    history = [AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}, id=None)]
     stream_state = subagents_module._SubagentStreamState("call-1")
     stream_state.prime_state_messages(history)
 
     new_message = AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"})
     new_id = stream_state.resolve_anonymous_id(new_message)
 
-    snapshot_history = [AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"})]
+    snapshot_history = [AIMessage(content="同一段结论", additional_kwargs={"reasoning_content": "同一段思考"}, id=None)]
     trail = subagents_module._build_trail_snapshot([*snapshot_history, new_message])
 
     assert new_id != subagents_module.anonymous_message_id(history[0])
@@ -46,7 +47,7 @@ def test_follow_up_history_occurrence_stays_aligned_with_snapshot():
 
 
 def test_primed_history_message_keeps_its_reserved_id_when_resolved_again():
-    history_message = AIMessage(content="历史结论")
+    history_message = AIMessage(content="历史结论", id=None)
     stream_state = subagents_module._SubagentStreamState("call-1")
     stream_state.prime_state_messages([history_message])
 

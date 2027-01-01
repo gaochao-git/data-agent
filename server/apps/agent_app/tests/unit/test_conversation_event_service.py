@@ -1537,7 +1537,7 @@ async def test_persist_user_message_skips_missing_id(conversation_event_service)
         conversation_id="conv-no-id",
         user_id="user-1",
         operator_name="用户一",
-        message=HumanMessage(content="无 ID 消息"),
+        message=HumanMessage(content="无 ID 消息", id=None),
     )
     async with _get_session() as session:
         count = len(
@@ -1722,7 +1722,7 @@ def test_build_turn_events_skips_human_message_without_id():
     turn_id = "t1"
     events = _build_turn_events(
         turn_id=turn_id,
-        messages=[HumanMessage(content="q", id=turn_id), HumanMessage(content="无 ID")],
+        messages=[HumanMessage(content="q", id=turn_id), HumanMessage(content="无 ID", id=None)],
         reasoning_segments=[],
     )
     user_keys = [event["event_key"] for event in events if event["event_type"] == "user_message"]
@@ -1870,7 +1870,7 @@ def test_build_turn_events_human_message_without_id_direct():
     )
 
     events: list[dict] = []
-    _build_turn_events_human_message(HumanMessage(content="无 ID"), events, {}, [], "t1")
+    _build_turn_events_human_message(HumanMessage(content="无 ID", id=None), events, {}, [], "t1")
     assert events == []
 
 

@@ -1303,7 +1303,7 @@ def test_iter_chunk_stream_events_keeps_text_alongside_tool_call_chunks():
     assert [event["delta"] for event in events] == ["正文片段"]
 
     # 无 message_id 的 chunk 不增量转发（由完整消息事件兜底）
-    anonymous = AIMessageChunk(content="无id文本")
+    anonymous = AIMessageChunk(content="无id文本", id=None)
     assert subagents_module._iter_chunk_stream_events(anonymous, "call_1") == []
 
     # 非 AIMessageChunk（如 ToolMessageChunk）不产生文本增量
@@ -1360,12 +1360,12 @@ async def test_subagent_tool_assigns_fallback_id_to_messages_without_id(monkeypa
     """
     written = []
     monkeypatch.setattr(subagents_module, "get_stream_writer", lambda: written.append)
-    shared_message = AIMessage(content="无id完整")
+    shared_message = AIMessage(content="无id完整", id=None)
 
     class FakeRunnable:
         async def astream(self, _state, _config, *, stream_mode, context=None):
             # 无 id 的增量不转发
-            yield "messages", (AIMessageChunk(content="无id增量"), {})
+            yield "messages", (AIMessageChunk(content="无id增量", id=None), {})
             # 同一条无 id 消息出现在两个节点的 updates 里
             yield "updates", {"model": {"messages": [shared_message]}}
             yield "updates", {"tools": {"messages": [shared_message]}}
@@ -1397,6 +1397,7 @@ def test_build_trail_snapshot_mirrors_sse_shape():
             content="先算一下",
             additional_kwargs={"reasoning_content": "需要精确计算"},
             tool_calls=[{"id": "inner-1", "name": "calculator_tool", "args": {"expression": "1 + 1"}}],
+            id=None,
         ),
         ToolMessage(content="2", tool_call_id="inner-1", name="calculator_tool"),
         AIMessage(content="1 + 1 = 2", id="m-final"),

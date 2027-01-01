@@ -358,8 +358,8 @@ async def test_snapshot_writer_flush_rechecks_when_newer_task_appears():
 def test_merge_message_snapshots_keeps_messages_without_dedup_key():
     """`_stream_message_key` 返回 None 的消息不去重，全部追加且不加进 seen（466->461）。"""
     existing = [HumanMessage(content="已有")]
-    no_key_a = ToolMessage(content="结果A", tool_call_id="")
-    no_key_b = ToolMessage(content="结果B", tool_call_id="")
+    no_key_a = ToolMessage(content="结果A", tool_call_id="", id=None)
+    no_key_b = ToolMessage(content="结果B", tool_call_id="", id=None)
 
     merged = agent_stream._merge_message_snapshots(existing, [no_key_a, no_key_b])
 
@@ -367,8 +367,9 @@ def test_merge_message_snapshots_keeps_messages_without_dedup_key():
 
 
 def test_merge_message_snapshots_dedups_by_key():
-    tool_a = ToolMessage(content="结果A", tool_call_id="call-1")
-    tool_a_dup = ToolMessage(content="结果A(重复)", tool_call_id="call-1")
+    # 历史消息可能没有 id：此时按 tool_call_id 去重
+    tool_a = ToolMessage(content="结果A", tool_call_id="call-1", id=None)
+    tool_a_dup = ToolMessage(content="结果A(重复)", tool_call_id="call-1", id=None)
 
     merged = agent_stream._merge_message_snapshots([tool_a], [tool_a_dup])
 

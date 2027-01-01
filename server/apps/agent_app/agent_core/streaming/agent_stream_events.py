@@ -17,6 +17,7 @@ from uuid import UUID
 
 import openai
 from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.exceptions import IncompleteStreamError
 from langgraph.errors import GraphRecursionError
 
 from apps.agent_app.agent_core.contracts.mcp_display import get_mcp_tool_display_name
@@ -175,6 +176,9 @@ def _model_failure_user_message(exc: Exception) -> str:
         return "模型服务当前繁忙，请稍后点击继续重试，或更换其他模型。"
     if isinstance(exc, openai.APIConnectionError):
         return "模型服务连接中断，请点击继续重试。"
+    if isinstance(exc, IncompleteStreamError):
+        # langchain-core 1.9.3+：流提前结束且没有 finish signal，不能把截断内容当完整回答
+        return "模型输出中断，请点击继续重试。"
     if isinstance(exc, TimeoutError):
         # 含 langchain-openai StreamChunkTimeoutError（其为内置 TimeoutError 子类）：
         # TCP 连接存活但长时间无任何流式内容返回（模型服务挂起/过载），由分块超时看门狗主动中断

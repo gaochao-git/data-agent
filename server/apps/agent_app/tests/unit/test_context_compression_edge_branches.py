@@ -204,7 +204,7 @@ def test_build_context_compression_event_skips_messages_without_id():
     event = context_compression._build_context_compression_event(
         [
             HumanMessage(content="a", id="h-1"),
-            HumanMessage(content="b"),  # 无 id：必须继续往前找
+            HumanMessage(content="b", id=None),  # 无 id：必须继续往前找
             AIMessage(content="c"),  # 非用户消息：跳过
         ],
         {"triggered": True},

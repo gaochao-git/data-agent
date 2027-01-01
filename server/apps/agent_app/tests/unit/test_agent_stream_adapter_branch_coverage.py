@@ -54,19 +54,31 @@ def _adapter(**kwargs):
 
 def test_stream_message_key_branches():
     assert agent_run_support._stream_message_key(HumanMessage(content="hi", id="m-1"), 0) == ("id", "m-1")
+    # 其余分支显式去掉 id，覆盖从存储加载的历史消息走内容/tool_call_id 兜底键的路径
     # 无 tool_call_id 的 ToolMessage 不参与去重
-    assert agent_run_support._stream_message_key(ToolMessage(content="r", tool_call_id=""), 1) is None
-    assert agent_run_support._stream_message_key(ToolMessage(content="r", tool_call_id="c-1"), 2) == ("tool", "c-1")
-    ai_with_tools = AIMessage(content="", tool_calls=[{"name": "f", "args": {}, "id": "c-2"}])
+    assert agent_run_support._stream_message_key(ToolMessage(content="r", tool_call_id="", id=None), 1) is None
+    assert agent_run_support._stream_message_key(ToolMessage(content="r", tool_call_id="c-1", id=None), 2) == (
+        "tool",
+        "c-1",
+    )
+    ai_with_tools = AIMessage(content="", tool_calls=[{"name": "f", "args": {}, "id": "c-2"}], id=None)
     assert agent_run_support._stream_message_key(ai_with_tools, 3) == ("ai_tools", "c-2")
-    assert agent_run_support._stream_message_key(HumanMessage(content="问题"), 4) == ("human", "问题")
-    assert agent_run_support._stream_message_key(AIMessage(content="回答"), 5) == ("ai", "回答")
+    assert agent_run_support._stream_message_key(HumanMessage(content="问题", id=None), 4) == ("human", "问题")
+    assert agent_run_support._stream_message_key(AIMessage(content="回答", id=None), 5) == ("ai", "回答")
     # 其它消息类型退化为 (类型, 内容, 序号)
-    assert agent_run_support._stream_message_key(SystemMessage(content="sys"), 6) == (
+    assert agent_run_support._stream_message_key(SystemMessage(content="sys", id=None), 6) == (
         "SystemMessage",
         "sys",
         6,
     )
+
+
+def test_model_failure_user_message_maps_incomplete_stream():
+    from langchain_core.exceptions import IncompleteStreamError
+
+    exc = IncompleteStreamError("stream ended without a finish signal")
+
+    assert agent_stream._model_failure_user_message(exc) == "模型输出中断，请点击继续重试。"
 
 
 def test_merge_message_snapshots_dedupes_by_key():

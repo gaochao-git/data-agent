@@ -74,7 +74,7 @@ def test_started_event_skips_non_human_messages():
 
 def test_started_event_continues_past_human_without_id():
     event = cc._build_context_compression_started_event(
-        [HumanMessage(content="问题", id="turn-1"), HumanMessage(content="无 id 追问")]
+        [HumanMessage(content="问题", id="turn-1"), HumanMessage(content="无 id 追问", id=None)]
     )
 
     assert event is not None
