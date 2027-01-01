@@ -25,7 +25,7 @@ import {
   normalizeSemanticRelationship,
   syncRelationshipColumnsFromConditions,
 } from '../utils'
-import type { DatasourceSemanticHealthResult } from '../api'
+import type { DatasourceColumnDictPayload, DatasourceSemanticHealthResult } from '../api'
 import SemanticHealthModal from './semantic/SemanticHealthModal.vue'
 import BusinessNotesDialog from './semantic/BusinessNotesDialog.vue'
 import ColumnDictEditDialog from './semantic/ColumnDictEditDialog.vue'
@@ -678,6 +678,18 @@ const columnDictTarget = ref({ tableName: '', columnName: '' })
 const columnDictVisibleMap = ref<Record<string, boolean>>({})
 const columnDictEnumVisibleMap = ref<Record<string, boolean>>({})
 let columnDictLoadSeq = 0
+// 同一张表会被配置加载、表结构异步回填等连续触发重复读取；管理端字典接口与业务端
+// useColumnDictCache 是不同链路，这里单独做短 TTL 和在途请求合并，编辑保存后按 key 失效。
+const COLUMN_DICT_CACHE_TTL_MS = 5_000
+const columnDictCache = new Map<string, Record<string, DatasourceColumnDictPayload>>()
+const columnDictLoadedAt = new Map<string, number>()
+const columnDictInflight = new Map<string, Promise<Record<string, DatasourceColumnDictPayload>>>()
+const buildColumnDictCacheKey = (datasourceId: string, tableName: string) => `${datasourceId}::${tableName}`
+const invalidateColumnDictCache = (datasourceId: string, tableName: string) => {
+  const key = buildColumnDictCacheKey(datasourceId, tableName)
+  columnDictCache.delete(key)
+  columnDictLoadedAt.delete(key)
+}
 const addFieldForm = ref<AddFieldForm>({ tableAlias: '', column: '', fieldName: '', displayName: '', mode: 'metric' })
 const addFieldDefaultDisplayName = ref('')
 const showExpressionEditorDialog = ref(false)
@@ -1678,6 +1690,29 @@ const hasFieldColumnDict = (row: FieldConfigRow) => {
   return Boolean(key && columnDictVisibleMap.value[key])
 }
 
+const loadAdminTableColumnDicts = async (datasourceId: string, tableName: string) => {
+  const key = buildColumnDictCacheKey(datasourceId, tableName)
+  const cached = columnDictCache.get(key)
+  if (cached && Date.now() - (columnDictLoadedAt.get(key) || 0) < COLUMN_DICT_CACHE_TTL_MS) {
+    return cached
+  }
+  const inflight = columnDictInflight.get(key)
+  if (inflight) return inflight
+  const request = getAdminDatasourceTableColumnDicts(datasourceId, tableName)
+    .then(res => {
+      if (res.status !== 'success') return {}
+      const dicts = res.data?.dicts || {}
+      columnDictCache.set(key, dicts)
+      columnDictLoadedAt.set(key, Date.now())
+      return dicts
+    })
+    .finally(() => {
+      columnDictInflight.delete(key)
+    })
+  columnDictInflight.set(key, request)
+  return request
+}
+
 const refreshFieldColumnDictVisibleMap = async () => {
   const datasourceId = props.datasourceId
   const seq = ++columnDictLoadSeq
@@ -1710,8 +1745,7 @@ const refreshFieldColumnDictVisibleMap = async () => {
   })
   const entries = await Promise.all(Array.from(tableTargets.entries()).map(async ([tableName, columnNames]) => {
     try {
-      const res = await getAdminDatasourceTableColumnDicts(datasourceId, tableName)
-      const dicts = res.status === 'success' ? (res.data?.dicts || {}) : {}
+      const dicts = await loadAdminTableColumnDicts(datasourceId, tableName)
       return Array.from(columnNames).map(columnName => {
         const dict = dicts[columnName]
         return [
@@ -1744,6 +1778,9 @@ const openColumnDict = (row: FieldConfigRow) => {
 }
 
 const handleColumnDictSaved = async () => {
+  if (props.datasourceId && columnDictTarget.value.tableName) {
+    invalidateColumnDictCache(props.datasourceId, columnDictTarget.value.tableName)
+  }
   await refreshFieldColumnDictVisibleMap()
 }
 

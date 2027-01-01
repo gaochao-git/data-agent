@@ -4,7 +4,8 @@
  */
 import { onUnmounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { compileSemanticBuilderSql, cancelQueryTask, getChatDataConfig } from '../../../api'
+import { compileSemanticBuilderSql, cancelQueryTask } from '../../../api'
+import { useModelOptions } from '../../../composables/useModelOptions'
 import { isQuerySucceeded } from '../../../utils'
 import { isAbortError } from '../../../utils/abort'
 import { hasExternalDataZoneTarget } from '../../../utils/executionTargets'
@@ -128,16 +129,17 @@ export function useQueryBuilderExecution(deps: UseQueryBuilderExecutionDeps) {
     }
   }
 
+  const { config: sharedRuntimeConfig, load: loadSharedRuntimeConfig } = useModelOptions()
+
   const loadRuntimeConfig = async () => {
     try {
-      const response = await getChatDataConfig()
-      queryCacheEnabled.value = !!response.data?.query_cache_enabled
-      if (!queryCacheEnabled.value) {
-        skipQueryCache.value = false
-      }
+      await loadSharedRuntimeConfig()
+      queryCacheEnabled.value = !!sharedRuntimeConfig.value?.query_cache_enabled
     } catch (err) {
       console.warn('获取智能问数运行时配置失败:', err)
       queryCacheEnabled.value = false
+    }
+    if (!queryCacheEnabled.value) {
       skipQueryCache.value = false
     }
   }

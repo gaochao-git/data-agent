@@ -6,7 +6,8 @@
  */
 import { ref, computed, watch, onMounted, onUnmounted, shallowRef, useAttrs, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { cancelQueryHistoryExecution, cancelQueryTask, cancelRunningQueryHistory, getChatDataConfig, getQueryHistory, getQueryHistoryResult } from '../api'
+import { cancelQueryHistoryExecution, cancelQueryTask, cancelRunningQueryHistory, getQueryHistory, getQueryHistoryResult } from '../api'
+import { useModelOptions } from '../composables/useModelOptions'
 import { useQueryTask } from '../composables/useQueryTask'
 import { useSaveToPanel } from '../composables/useSaveToPanel'
 import { useTableSchemaPanel } from '../composables/useTableSchemaPanel'
@@ -326,16 +327,17 @@ const handleSaveSql = () => {
   ElMessage.success('SQL 已保存')
 }
 
+const { config: sharedRuntimeConfig, load: loadSharedRuntimeConfig } = useModelOptions()
+
 const loadRuntimeConfig = async () => {
   try {
-    const response = await getChatDataConfig()
-    queryCacheEnabled.value = !!response.data?.query_cache_enabled
-    if (!queryCacheEnabled.value) {
-      skipQueryCache.value = false
-    }
+    await loadSharedRuntimeConfig()
+    queryCacheEnabled.value = !!sharedRuntimeConfig.value?.query_cache_enabled
   } catch (err) {
     console.warn('获取智能问数运行时配置失败:', err)
     queryCacheEnabled.value = false
+  }
+  if (!queryCacheEnabled.value) {
     skipQueryCache.value = false
   }
 }

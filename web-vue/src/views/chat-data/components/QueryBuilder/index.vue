@@ -6,7 +6,7 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted, useAttrs, type ComponentPublicInstance, type PropType } from 'vue'
 import { ElMessage } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { cancelQueryTask, getChatDataConfig, getDatasourceSchema, compileSemanticBuilderSql } from '../../api'
+import { cancelQueryTask, getDatasourceSchema, compileSemanticBuilderSql } from '../../api'
 import { useQueryTask } from '../../composables/useQueryTask'
 import { useSaveToPanel } from '../../composables/useSaveToPanel'
 import { useTableSchemaPanel } from '../../composables/useTableSchemaPanel'
