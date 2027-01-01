@@ -26,6 +26,7 @@ from .row_limit import normalize_row_limit
 from .select_compiler import compile_select_fields
 
 AGG_EXPR_PATTERN = re.compile(r"^(COUNT|SUM|AVG|MAX|MIN)\((DISTINCT\s+)?(.+)\)$", re.IGNORECASE)
+_AGGREGATE_CALL_PATTERN = re.compile(r"\b(COUNT|SUM|AVG|MAX|MIN)\s*\(", re.IGNORECASE)
 SQL_SAFE_FUNCTIONS = {
     "current_date",
     "current_timestamp",
@@ -269,7 +270,7 @@ def _get_column_expr(table: str, column: str, is_multi_table: bool) -> str:
 
 def _is_aggregate_expression(expression: str | None) -> bool:
     expr = (expression or "").strip()
-    return bool(expr) and bool(AGG_EXPR_PATTERN.match(expr))
+    return bool(expr) and bool(_AGGREGATE_CALL_PATTERN.search(expr))
 
 
 def _normalize_aggregate_expression(
@@ -371,10 +372,22 @@ def _validate_query_plan(query_plan: dict[str, Any]) -> None:
     if query_plan.get("compare"):
         raise ValueError("DSL2SQL 不再支持 compare 同比/环比 SQL；请拆成基础 DSL 查询；复杂同比/环比请使用智能分析")
     aggregations = query_plan.get("aggregations") or []
-    has_raw_metric = any(str(a.get("func") or "RAW").upper() == "RAW" for a in aggregations)
-    has_agg_metric = any(str(a.get("func") or "RAW").upper() != "RAW" for a in aggregations)
+    has_raw_metric = any(not _aggregation_is_aggregate(item) for item in aggregations)
+    has_agg_metric = any(_aggregation_is_aggregate(item) for item in aggregations)
     if has_raw_metric and has_agg_metric:
         raise ValueError("指标区不支持原始值与聚合函数混用，请统一为原始值或聚合函数")
+
+
+def _aggregation_is_aggregate(item: dict[str, Any]) -> bool:
+    """聚合项是否按聚合口径参与校验。
+
+    func 非 RAW 视为聚合；复合指标以 RAW + 已代入的聚合公式提交（表达式内含
+    COUNT/SUM 等调用），也属于聚合口径，不能与原始值混用判据误伤。
+    """
+    if str(item.get("func") or "RAW").upper() != "RAW":
+        return True
+    expression = str(item.get("expression") or "")
+    return bool(_AGGREGATE_CALL_PATTERN.search(expression))
 
 
 def _split_where_and_having(filters: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -573,7 +586,7 @@ def _has_real_aggregation(
 ) -> bool:
     """聚合判定：输出、HAVING、ORDER BY 任一含真实聚合函数。"""
     return (
-        any(_is_real_aggregation_func(a.get("func")) for a in aggregations)
+        any(_aggregation_is_aggregate(a) for a in aggregations)
         or any(_filter_has_real_aggregation(f) for f in having_filters)
         or any(_order_by_has_real_aggregation(o) for o in order_by)
     )

@@ -23,6 +23,8 @@ import type { ChatDataProject } from '../../types/project'
 import { buildExecutionTargets, isSameStringArray } from '../../utils/executionTargets'
 import {
   isArchivedConversation,
+  parseStoredConversationSelection,
+  serializeConversationSelection,
   type ConversationGroupSource,
   type ConversationSortBy,
   type ConversationViewMode,
@@ -218,6 +220,36 @@ const rememberCachedModelId = (value: string) => {
 }
 const selectedConversationModelId = ref(readCachedModelId())
 let conversationSelectionSeq = 0
+
+// 刷新恢复当前会话：按窗口记在 sessionStorage，并绑定用户，避免切换账号误恢复他人会话
+const SELECTED_CONVERSATION_SESSION_KEY = 'chatdata.current_window_conversation'
+const readStoredConversationId = (): string => {
+  try {
+    return parseStoredConversationSelection(
+      sessionStorage.getItem(SELECTED_CONVERSATION_SESSION_KEY),
+      currentUser.value.id,
+    )
+  } catch {
+    return ''
+  }
+}
+const rememberStoredConversationId = (conversationId: string | null) => {
+  try {
+    if (conversationId) {
+      sessionStorage.setItem(
+        SELECTED_CONVERSATION_SESSION_KEY,
+        serializeConversationSelection(currentUser.value.id, conversationId),
+      )
+    } else {
+      sessionStorage.removeItem(SELECTED_CONVERSATION_SESSION_KEY)
+    }
+  } catch {
+    // storage 被宿主禁用时只丢失刷新恢复能力，不影响功能
+  }
+}
+watch(currentConversationId, (conversationId) => {
+  rememberStoredConversationId(conversationId)
+})
 
 const conversationRef = ref<InstanceType<typeof Conversation> | null>(null)
 const conversationConsoleVisible = ref(false)
@@ -439,16 +471,13 @@ const ensureConversationContext = async (): Promise<boolean> => {
   return true
 }
 
-const selectConversation = async (id: string): Promise<boolean> => {
-  const conv = conversations.value.find(c => c.id === id)
-  if (!conv) return false
-  const selectionSeq = ++conversationSelectionSeq
-  const context = await loadConversationContext(id)
-  if (selectionSeq !== conversationSelectionSeq) return false
-  if (context === undefined) {
-    ElMessage.error('读取历史会话上下文失败')
-    return false
-  }
+type ConversationContext = Awaited<ReturnType<typeof loadConversationContext>>
+
+const applyConversationSelection = (
+  id: string,
+  context: NonNullable<ConversationContext>,
+  title?: string,
+) => {
   const conversationDatasourceId = context.datasourceId
   const conversationProjectId = context.projectId
   const knownProjectId = conversationProjectId
@@ -470,13 +499,41 @@ const selectConversation = async (id: string): Promise<boolean> => {
     }
   }
   currentConversationId.value = id
-  currentConversationTitle.value = conv?.title || '会话'
+  currentConversationTitle.value = title || '会话'
   currentConversationDatasourceId.value = knownDatasourceId
   currentConversationProjectId.value = conversationProjectId || null
   selectedConversationModelId.value = context.modelId || ''
   markHistoryConversationRead(id)
   conversationKey.value++
+}
+
+const selectConversation = async (id: string): Promise<boolean> => {
+  const conv = conversations.value.find(c => c.id === id)
+  if (!conv) return false
+  const selectionSeq = ++conversationSelectionSeq
+  const context = await loadConversationContext(id)
+  if (selectionSeq !== conversationSelectionSeq) return false
+  if (context === undefined) {
+    ElMessage.error('读取历史会话上下文失败')
+    return false
+  }
+  applyConversationSelection(id, context, conv.title || '会话')
   return true
+}
+
+/** 刷新后恢复上次打开的会话；会话已失效（删除/无权限）则清掉记录回到新建态。 */
+const restoreStoredConversation = async () => {
+  const storedId = readStoredConversationId()
+  if (!storedId || currentConversationId.value) return
+  const selectionSeq = ++conversationSelectionSeq
+  const context = await loadConversationContext(storedId)
+  if (selectionSeq !== conversationSelectionSeq || currentConversationId.value) return
+  if (context === undefined) {
+    rememberStoredConversationId(null)
+    return
+  }
+  const conv = conversations.value.find(c => c.id === storedId)
+  applyConversationSelection(storedId, context, conv?.title || '会话')
 }
 
 const handleHistoryConversationSelect = async (id: string) => {
@@ -779,7 +836,8 @@ const activeSidebarTab = ref('conversation')
 onMounted(async () => {
   void loadModelOptions()
   await Promise.all([loadProjects(), loadOwnDatasources()])
-  void ensureConversationsLoaded()
+  await ensureConversationsLoaded()
+  await restoreStoredConversation()
 })
 
 defineExpose({

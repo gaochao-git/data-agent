@@ -493,23 +493,60 @@ class QueryTaskService:
             cleanup_without_target=task_status in QUERY_TASK_FINAL_STATUSES,
             operator_name=resolved_operator,
         )
-        cancel_status = QueryHistoryService.build_cancel_task_status(execution_results)
+        # 合并全部执行记录的终态（已完成项保持原状态），避免任务仍在途时已完成结果被误标为取消
+        result_by_execution = {
+            id(execution): result
+            for execution, result in zip(
+                cancellable_executions or executions,
+                execution_results,
+                strict=False,
+            )
+        }
+        combined_results = [
+            result_by_execution.get(id(execution))
+            or self.noop_cancel_result(execution, str(execution.sql_status or "").strip().lower())
+            for execution in executions
+        ]
+        cancel_status = QueryHistoryService.build_cancel_task_status(combined_results or execution_results)
         if task_status not in QUERY_TASK_FINAL_STATUSES:
+            progress_text, error_message = self._cancel_task_outcome_text(cancel_status, combined_results)
             await self.update_query_task(
                 task_id,
                 status=cancel_status,
-                progress_text="已停止" if cancel_status == "cancelled" else "部分停止失败",
-                error_message=None if cancel_status == "cancelled" else "部分 SQL 停止失败",
+                progress_text=progress_text,
+                error_message=error_message,
                 finished_time=datetime.now(),
             )
         return QueryTaskServiceResponse(
             data={
                 "task_id": task_id,
                 "status": cancel_status,
-                "executions": execution_results,
+                "executions": combined_results or execution_results,
             },
-            message="停止请求已提交",
+            message="任务已结束" if cancel_status == "succeeded" else "停止请求已提交",
         )
+
+    @staticmethod
+    def _cancel_task_outcome_text(
+        cancel_status: str,
+        execution_results: list[dict[str, Any]],
+    ) -> tuple[str, str | None]:
+        """停止后的任务进度文案与错误摘要。"""
+        if cancel_status == "cancelled":
+            return "已停止", None
+        if cancel_status == "succeeded":
+            return "执行完成", None
+        if cancel_status == "partial_success":
+            statuses = {str(item.get("status") or "").strip().lower() for item in execution_results}
+            if "kill_failed" in statuses:
+                return "部分停止失败", "部分 SQL 停止失败"
+            if "failed" in statuses:
+                return "执行完成，部分 SQL 失败", "部分 SQL 执行失败"
+            return "执行完成，部分 SQL 已停止", "部分 SQL 已停止"
+        statuses = {str(item.get("status") or "").strip().lower() for item in execution_results}
+        if "kill_failed" in statuses:
+            return "部分停止失败", "部分 SQL 停止失败"
+        return "执行失败", "SQL 执行失败"
 
     async def cancel_query_execution_for_user(
         self,

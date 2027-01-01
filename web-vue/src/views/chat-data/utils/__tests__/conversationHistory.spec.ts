@@ -5,6 +5,8 @@ import {
   buildConversationGroups,
   buildConversationGroupViews,
   isArchivedConversation,
+  parseStoredConversationSelection,
+  serializeConversationSelection,
   shouldLoadMoreConversations,
 } from '../conversationHistory'
 
@@ -197,5 +199,21 @@ describe('conversationHistory', () => {
       scrollHeight: 300,
       clientHeight: 500,
     })).toBe(false)
+  })
+})
+
+describe('conversation selection storage', () => {
+  it('round-trips the selection for the same user', () => {
+    const raw = serializeConversationSelection('u1', 'conv-1')
+    expect(parseStoredConversationSelection(raw, 'u1')).toBe('conv-1')
+  })
+
+  it('rejects records of another user, empty payloads and malformed json', () => {
+    const raw = serializeConversationSelection('u1', 'conv-1')
+    expect(parseStoredConversationSelection(raw, 'u2')).toBe('')
+    expect(parseStoredConversationSelection(null, 'u1')).toBe('')
+    expect(parseStoredConversationSelection('', 'u1')).toBe('')
+    expect(parseStoredConversationSelection('{broken', 'u1')).toBe('')
+    expect(parseStoredConversationSelection(JSON.stringify({ user_id: 'u1', conversation_id: '  ' }), 'u1')).toBe('')
   })
 })

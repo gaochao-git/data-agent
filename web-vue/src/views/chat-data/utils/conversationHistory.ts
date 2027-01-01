@@ -13,6 +13,26 @@ export const UNCLASSIFIED_GROUP_KEY = 'system:unclassified'
 export const ARCHIVED_GROUP_KEY = 'system:archived'
 const RESERVED_GROUP_LABELS = new Set(['置顶', '普通对话', '未知数据源'])
 
+/** 解析「当前窗口焦点会话」持久化内容：只接受同一用户且格式合法的记录，其余返回空串。 */
+export const parseStoredConversationSelection = (raw: string | null, userId: string): string => {
+  if (!raw) return ''
+  try {
+    const parsed = JSON.parse(raw) as { user_id?: unknown; conversation_id?: unknown }
+    if (String(parsed?.user_id ?? '') !== String(userId ?? '')) return ''
+    return String(parsed?.conversation_id ?? '').trim()
+  } catch {
+    return ''
+  }
+}
+
+/** 序列化「当前窗口焦点会话」，记录归属用户，避免切换账号后误恢复他人会话。 */
+export const serializeConversationSelection = (userId: string, conversationId: string): string => (
+  JSON.stringify({
+    user_id: String(userId ?? ''),
+    conversation_id: String(conversationId ?? '').trim(),
+  })
+)
+
 const getProjectGroupLabel = (projectName: string): string => (
   RESERVED_GROUP_LABELS.has(projectName) ? `${projectName}（项目）` : projectName
 )

@@ -17,6 +17,7 @@ from ..core.input_validator import InputValidator
 from ..core.query_plan import (
     SemanticQueryPlanContext,
     is_composite_metric,
+    is_derived_metric,
     semantic_table_alias,
 )
 from ..core.semantic_sql.compiler import SemanticSQLCompiler
@@ -34,6 +35,8 @@ from .semantic_query_plan_builder import (
 logger = get_logger(__name__)
 
 FORBIDDEN_SEMANTIC_BUILDER_KEYS = {"mainTable", "mainAlias", "joins"}
+
+_AGGREGATION_FUNCS = {"RAW", "COUNT", "SUM", "AVG", "MAX", "MIN", "COUNT_DISTINCT"}
 
 # 历史兼容别名：实现已收敛到共享组装原语，名称保留给存量调用与测试。
 _normalize_alias = builder_node_alias
@@ -225,7 +228,11 @@ class SemanticBIQueryAdapter:
             if normalized and normalized in self.metrics_map:
                 # 派生指标按预解析的基础原子指标参与编译，别名保留派生指标名
                 self._track_used_derived_metric(normalized)
-                return {**self._metric_base_cfgs[normalized], "name": normalized}
+                resolved = {**self._metric_base_cfgs[normalized], "name": normalized}
+                metric_kind = normalize_text((self.metrics_map.get(normalized) or {}).get("metric_kind"))
+                if metric_kind:
+                    resolved["metric_kind"] = metric_kind
+                return resolved
 
         item_func = normalize_text(item.get("func") or "RAW").upper()
         item_keys = _field_keys(item.get("table"), _normalize_alias(item), item.get("column"))
@@ -281,6 +288,7 @@ class SemanticBIQueryAdapter:
         """命中语义指标时，聚合字段优先取指标配置。"""
         table = metric.get("table") or item.get("table")
         alias = _semantic_alias(metric) or table
+        display_name = SemanticBIQueryAdapter._aggregation_field_name
         if is_composite_metric(metric):
             # 复合指标：formula 已代入为完整聚合表达式，按 RAW 原样直出并绑定成员物理表
             return (
@@ -289,18 +297,30 @@ class SemanticBIQueryAdapter:
                 alias,
                 "*",
                 metric.get("expression"),
-                SemanticBIQueryAdapter._aggregation_field_name(item, metric, table),
+                display_name(item, metric, table),
             )
         parsed = metric_func_column(normalize_text(metric.get("expression")))
-        func = parsed[0] if parsed else normalize_text(item.get("func") or "RAW").upper()
+        metric_func = parsed[0] if parsed else normalize_text(item.get("func") or "RAW").upper()
         column = parsed[1] if parsed else (metric.get("column") or item.get("column") or "*")
+        if not is_derived_metric(metric):
+            # 原子指标：用户显式改选聚合函数时按所选函数对基础字段临时聚合，不再沿用指标原表达式
+            requested = normalize_text(item.get("func") or "").upper()
+            if requested and requested != metric_func and requested in _AGGREGATION_FUNCS:
+                return (
+                    requested,
+                    table,
+                    alias,
+                    column or "*",
+                    None,
+                    display_name(item, metric, column),
+                )
         return (
-            func,
+            metric_func,
             table,
             alias,
             column,
             metric.get("expression") or item.get("expression"),
-            SemanticBIQueryAdapter._aggregation_field_name(item, metric, column),
+            display_name(item, metric, column),
         )
 
     def _aggregation_fields_from_dimension(self, item: dict[str, Any]) -> tuple:

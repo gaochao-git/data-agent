@@ -737,7 +737,7 @@ const diffExistingFor = (muid: string) => {
   >
     <div class="space-y-3">
       <div class="text-xs leading-5 text-gray-500">
-        上传 Ossie 语义模型 YAML 文件，模型校验通过后导入：新模型直接启用、下一轮会话自动生效，同名替换保留原配置的启用状态。
+        上传 Ossie 语义模型 YAML 文件，模型校验通过后导入：新模型直接启用，同名替换保留原配置的启用状态。
       </div>
 
       <div class="flex items-center gap-2">

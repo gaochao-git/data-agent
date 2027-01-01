@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { guardHiddenOverlays } from '../overlayClickGuard'
 
 const makeOverlay = (opacity: string, pointerEvents = ''): HTMLElement => {
@@ -48,5 +48,24 @@ describe('guardHiddenOverlays', () => {
     document.body.appendChild(notOverlay)
     guardHiddenOverlays()
     expect(notOverlay.style.pointerEvents).toBe('')
+  })
+})
+
+describe('installOverlayClickGuard', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    vi.resetModules()
+  })
+
+  it('入场 animation 结束（animationend）后恢复被误判禁点的遮罩', async () => {
+    const { installOverlayClickGuard } = await import('../overlayClickGuard')
+    installOverlayClickGuard()
+    const overlay = makeOverlay('0')
+    window.dispatchEvent(new Event('focus'))
+    expect(overlay.style.pointerEvents).toBe('none')
+    // 入场动画结束后 opacity 已到 1，但只剩 animationend 能触发复扫
+    overlay.style.opacity = '1'
+    document.dispatchEvent(new Event('animationend'))
+    expect(overlay.style.pointerEvents).toBe('')
   })
 })

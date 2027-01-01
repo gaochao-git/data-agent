@@ -418,7 +418,12 @@ class AgentScheduleDao:
         conditions = [ChatDataAgentSchedule.delete_flag == 0]
         if keyword:
             like = f"%{keyword}%"
-            conditions.append(ChatDataAgentSchedule.job_title.like(like) | ChatDataAgentSchedule.user_id.like(like))
+            # 管理端列表展示「创建人」为 create_by_name（username），搜索按标题或创建人用户名命中
+            conditions.append(
+                ChatDataAgentSchedule.job_title.like(like)
+                | ChatDataAgentSchedule.user_id.like(like)
+                | ChatDataAgentSchedule.create_by_name.like(like)
+            )
         if enabled_flag is not None:
             conditions.append(ChatDataAgentSchedule.enabled_flag == enabled_flag)
         if expired is not None:

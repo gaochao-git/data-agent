@@ -761,10 +761,14 @@ export function deleteQueryFavorite(id: number | string): Promise<ApiResponse<{ 
 
 /** 后台：全局枚举列表（keyword 按名称/说明模糊过滤；businessDomain 按域过滤，不传返回全部域） */
 export function getAdminMetaEnums(params?: { keyword?: string; business_domain?: string }): Promise<ApiResponse<MetaGlobalEnum[]>> {
+  // business_domain 空串表示「仅通用域」，全局 tansParams 会丢弃空串参数，这里显式拼查询串保留空值
+  const query = new URLSearchParams()
+  if (params?.keyword) query.set('keyword', params.keyword)
+  if (params?.business_domain !== undefined) query.set('business_domain', params.business_domain)
+  const queryString = query.toString()
   return request({
-    url: `${CHATDATA_API_PREFIX}/admin/meta/enums`,
-    method: 'get',
-    params
+    url: `${CHATDATA_API_PREFIX}/admin/meta/enums${queryString ? `?${queryString}` : ''}`,
+    method: 'get'
   })
 }
 

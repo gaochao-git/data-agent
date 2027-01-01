@@ -57,6 +57,12 @@ const isDerivedMode = computed(() => form.value.mode === 'derived')
 const isCompositeMode = computed(() => form.value.mode === 'composite')
 const isSpecialMode = computed(() => isDerivedMode.value || isCompositeMode.value)
 const modeHint = computed(() => MODE_HINTS[form.value.mode] || '')
+// 模型无聚合原子指标时，切到派生/复合 tab 即提示先创建原子指标（不等点确认才拦）
+const missingAtomicHint = computed(() =>
+  (isDerivedMode.value || isCompositeMode.value) && props.aggregateMetrics.length === 0
+    ? '当前模型尚无聚合原子指标，请先创建原子指标'
+    : ''
+)
 // 标题与宽度固定，类型差异由左上角类型切换表达，避免切换类型时产生"换弹窗"的观感
 const dialogTitle = computed(() => {
   const prefix = (props.editingDerived || props.editingAtomic) ? '编辑' : '新增'
@@ -245,7 +251,7 @@ const filterValuePlaceholder = (operator: string): string => {
 
 const handleConfirmDerived = () => {
   if (props.aggregateMetrics.length === 0) {
-    ElMessage.warning('请先配置至少一个聚合指标，再创建派生指标')
+    ElMessage.warning('当前模型尚无聚合原子指标，请先创建原子指标')
     return
   }
   const name = form.value.displayName.trim()
@@ -434,7 +440,7 @@ const compositePreview = computed(() => {
 
 const handleConfirmComposite = () => {
   if (props.aggregateMetrics.length === 0) {
-    ElMessage.warning('请先配置至少一个聚合指标，再创建复合指标')
+    ElMessage.warning('当前模型尚无聚合原子指标，请先创建原子指标')
     return
   }
   const name = form.value.displayName.trim()
@@ -564,6 +570,10 @@ const quickExpressions = computed(() => {
         </el-radio-group>
       </div>
       <div class="text-[11px] text-gray-400 leading-4">{{ modeHint }}</div>
+      <div
+        v-if="missingAtomicHint"
+        class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700"
+      >{{ missingAtomicHint }}</div>
       <!-- ② 配置区：按所选类型渲染 -->
       <template v-if="!isSpecialMode">
         <div class="grid grid-cols-2 gap-3">

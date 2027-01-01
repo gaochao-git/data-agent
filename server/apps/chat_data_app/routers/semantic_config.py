@@ -618,6 +618,7 @@ async def _validate_semantic_config_with_scope(
                 metrics=metrics,
                 dimensions=dimensions,
                 relationships=relationships,
+                business_notes=payload.business_notes or "",
                 exclude_config_id=exclude_config_id or None,
                 semantic_service=get_semantic_config_service(),
                 user_id=user_id,

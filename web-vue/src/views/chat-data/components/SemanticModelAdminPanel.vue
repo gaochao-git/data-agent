@@ -149,7 +149,7 @@ const handleCreateConfig = () => {
       </button>
       <button
         class="h-8 shrink-0 flex items-center gap-1.5 whitespace-nowrap border border-slate-200 rounded-lg bg-white px-3 text-[12px] text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-        title="导入 Ossie 语义模型 YAML，生成待人工确认的草稿配置"
+        title="导入 Ossie 语义模型 YAML，新模型直接启用，同名替换保留原启用状态"
         :disabled="!selectedDatasourceId"
         @click="configPanelRef?.openOssieImport()"
       >

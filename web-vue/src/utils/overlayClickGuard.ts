@@ -26,7 +26,7 @@ export function guardHiddenOverlays(): void {
   })
 }
 
-/** 全局安装（幂等）：focus / visibilitychange / transitionend 时扫描，安装时先跑一遍。 */
+/** 全局安装（幂等）：focus / visibilitychange / transitionend / animationend 时扫描，安装时先跑一遍。 */
 export function installOverlayClickGuard(): void {
   if (installed) return
   installed = true
@@ -35,7 +35,9 @@ export function installOverlayClickGuard(): void {
   }
   window.addEventListener('focus', onGuard, true)
   document.addEventListener('visibilitychange', onGuard)
-  // 过渡正常结束时复扫：若入场动画中途被误判禁点，这里会还原，避免弹窗可见却点不动。
+  // 过渡/动画正常结束时复扫：若入场过程被误判禁点，这里会还原，避免弹窗可见却点不动。
+  // EP 弹窗入场是 CSS animation（modal-fade-in）而非 transition，必须同时监听 animationend。
   document.addEventListener('transitionend', onGuard, true)
+  document.addEventListener('animationend', onGuard, true)
   onGuard()
 }

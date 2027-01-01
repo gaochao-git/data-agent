@@ -23,7 +23,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="flex h-10 items-end border-b border-[#B8C1CE] bg-[#EEF1F5] px-5">
+  <div class="mode-tabs-strip flex h-10 items-end border-b border-[#B8C1CE] bg-[#EEF1F5] px-5">
     <div class="flex w-full min-w-0 items-center justify-between">
       <div class="mode-trapezoid shrink-0">
         <button
@@ -45,12 +45,23 @@ const emit = defineEmits<{
 </template>
 
 <style>
+/* 窄视口横向滚动：页签最小宽度之和超出容器时可左右滑动，不被父级裁切 */
+.mode-tabs-strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.mode-tabs-strip::-webkit-scrollbar {
+  display: none;
+}
+
 .mode-trapezoid {
   display: flex;
   align-items: flex-end;
   gap: 0;
   width: auto;
-  max-width: 100%;
+  max-width: none;
   height: 36px;
   padding: 0;
   background: transparent;

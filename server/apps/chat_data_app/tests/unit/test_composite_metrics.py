@@ -408,6 +408,17 @@ def test_bi_composite_metric_compiles_sql():
     assert "(SUM(orders.amount) - SUM(orders.cost)) / NULLIF(SUM(orders.amount), 0)" in result["sql"]
 
 
+def test_bi_composite_metric_only_with_dimension_adds_group_by():
+    config = build_composite_config()
+    result = SemanticBIQueryAdapter(config).compile(
+        {
+            "aggregations": [{"semanticName": "客单价", "alias": "客单价"}],
+            "dimensions": [{"semanticName": "产品分类"}],
+        }
+    )
+    assert "GROUP BY" in result["sql"]
+
+
 def test_bi_composite_metric_no_extra_filters():
     config = build_composite_config()
     plan = SemanticBIQueryAdapter(config).adapt(

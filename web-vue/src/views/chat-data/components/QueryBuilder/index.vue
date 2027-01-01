@@ -923,7 +923,8 @@ const addFieldToAggregation = (field: BuilderDragFieldData) => {
     }
   }
   const targetFunc = (isLogicalMetric ? 'RAW' : (aggFunc || getDefaultAggregationFunc({ table, column, type: field?.type }))) as AggregationField['func']
-  if (!canUseAggregationFunc(targetFunc)) {
+  // 逻辑指标（派生/复合）不参与 RAW/聚合模式互斥约束，只有物理聚合项才检查冲突
+  if (!isLogicalMetric && !canUseAggregationFunc(targetFunc)) {
     showAggregationModeConflictMessage(targetFunc)
     return
   }
@@ -1168,8 +1169,9 @@ const saveAggregationManager = () => {
       func: normalizeAggFunc(item.func)
     }
   })
-  const hasRaw = nextList.some(item => isRawAggFunc(item.func))
-  const hasAgg = nextList.some(item => !isRawAggFunc(item.func))
+  const physical = nextList.filter(item => !isLogicalAggregation(item))
+  const hasRaw = physical.some(item => isRawAggFunc(item.func))
+  const hasAgg = physical.some(item => !isRawAggFunc(item.func))
   if (hasRaw && hasAgg) {
     ElMessage.warning('指标区不支持原始值与聚合函数混用，请统一函数类型后再保存')
     return

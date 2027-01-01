@@ -504,6 +504,18 @@ export function deleteAgentEvaluationRun(runId: string): Promise<ApiResponse<nul
   })
 }
 
+/** 切换评测任务状态（未开始 / 进行中 / 已完成） */
+export function updateAgentEvaluationTaskStatus(
+  runId: string,
+  data: { task_status: AgentEvaluationTaskStatus }
+): Promise<ApiResponse<AgentEvaluationRun>> {
+  return request({
+    url: `${AGENT_EVALUATION_API_PREFIX}/runs/${runId}/status`,
+    method: 'put',
+    data
+  })
+}
+
 /** 获取专家技能列表 */
 export function getSkills(params?: { search?: string; category?: string; scope?: 'all' | 'favorites' | 'mine' | 'system' | 'runtime'; project_id?: string }): Promise<ApiResponse<{ skills: SkillInfo[]; total: number }>> {
   return request({

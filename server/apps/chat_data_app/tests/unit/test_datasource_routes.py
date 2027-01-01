@@ -1694,6 +1694,131 @@ def test_cancel_query_task_cleans_stale_running_execution_when_task_finished(mon
     assert updates[-1][1]["error_message"] == "已人工取消"
 
 
+def test_cancel_query_task_keeps_finished_execution_and_marks_partial(monkeypatch):
+    _mock_authenticated_user(monkeypatch)
+    done = SimpleNamespace(
+        execution_id="exec_done",
+        task_id="task_mix",
+        user_id="10001",
+        sql_status="succeeded",
+        to_dict=lambda: {"execution_id": "exec_done", "sql_status": "succeeded"},
+    )
+    running = SimpleNamespace(
+        execution_id="exec_run",
+        task_id="task_mix",
+        user_id="10001",
+        sql_status="running",
+        to_dict=lambda: {"execution_id": "exec_run", "sql_status": "running"},
+    )
+    monkeypatch.setattr(
+        query_runtime,
+        "get_query_task",
+        lambda _task_id: asyncio.sleep(
+            0,
+            result={
+                "task_id": "task_mix",
+                "status": "running",
+                "request_payload": json.dumps({"user_id": "10001"}),
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        query_providers.query_history_service,
+        "get_execution_models",
+        lambda _task_id: asyncio.sleep(0, result=[done, running]),
+    )
+
+    async def fake_cancel_executions(executions, **_kwargs):
+        return [{"execution_id": item.execution_id, "status": "cancelled"} for item in executions]
+
+    updates = []
+
+    async def fake_update_task(task_id, **kwargs):
+        updates.append((task_id, kwargs))
+
+    monkeypatch.setattr(query_providers.query_task_service, "cancel_query_executions", fake_cancel_executions)
+    monkeypatch.setattr(query_providers.query_task_service, "update_query_task", fake_update_task)
+
+    resp = _payload(asyncio.run(query_execution_routes.cancel_query_task("task_mix", SimpleNamespace())))
+
+    assert resp["data"]["status"] == "partial_success"
+    assert [item["status"] for item in resp["data"]["executions"]] == ["succeeded", "cancelled"]
+    assert updates[-1][1]["status"] == "partial_success"
+    assert updates[-1][1]["progress_text"] == "执行完成，部分 SQL 已停止"
+    assert updates[-1][1]["error_message"] == "部分 SQL 已停止"
+
+
+def test_cancel_task_outcome_text_reflects_partial_reason():
+    service = query_providers.query_task_service
+
+    assert service._cancel_task_outcome_text(
+        "partial_success",
+        [{"status": "succeeded"}, {"status": "cancelled"}],
+    ) == ("执行完成，部分 SQL 已停止", "部分 SQL 已停止")
+    assert service._cancel_task_outcome_text(
+        "partial_success",
+        [{"status": "succeeded"}, {"status": "kill_failed"}],
+    ) == ("部分停止失败", "部分 SQL 停止失败")
+    assert service._cancel_task_outcome_text(
+        "partial_success",
+        [{"status": "succeeded"}, {"status": "failed"}],
+    ) == ("执行完成，部分 SQL 失败", "部分 SQL 执行失败")
+    assert service._cancel_task_outcome_text(
+        "failed",
+        [{"status": "failed"}],
+    ) == ("执行失败", "SQL 执行失败")
+    assert service._cancel_task_outcome_text(
+        "failed",
+        [{"status": "kill_failed"}],
+    ) == ("部分停止失败", "部分 SQL 停止失败")
+
+
+def test_cancel_query_task_reports_finished_when_all_executions_succeeded(monkeypatch):
+    _mock_authenticated_user(monkeypatch)
+    done = SimpleNamespace(
+        execution_id="exec_done",
+        task_id="task_early",
+        user_id="10001",
+        sql_status="succeeded",
+        to_dict=lambda: {"execution_id": "exec_done", "sql_status": "succeeded"},
+    )
+    monkeypatch.setattr(
+        query_runtime,
+        "get_query_task",
+        lambda _task_id: asyncio.sleep(
+            0,
+            result={
+                "task_id": "task_early",
+                "status": "running",
+                "request_payload": json.dumps({"user_id": "10001"}),
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        query_providers.query_history_service,
+        "get_execution_models",
+        lambda _task_id: asyncio.sleep(0, result=[done]),
+    )
+
+    async def fake_cancel_executions(executions, **_kwargs):
+        return [{"execution_id": item.execution_id, "status": "succeeded"} for item in executions]
+
+    updates = []
+
+    async def fake_update_task(task_id, **kwargs):
+        updates.append((task_id, kwargs))
+
+    monkeypatch.setattr(query_providers.query_task_service, "cancel_query_executions", fake_cancel_executions)
+    monkeypatch.setattr(query_providers.query_task_service, "update_query_task", fake_update_task)
+
+    resp = _payload(asyncio.run(query_execution_routes.cancel_query_task("task_early", SimpleNamespace())))
+
+    assert resp["msg"] == "任务已结束"
+    assert resp["data"]["status"] == "succeeded"
+    assert updates[-1][1]["status"] == "succeeded"
+    assert updates[-1][1]["progress_text"] == "执行完成"
+
+
 def test_cancel_query_task_kills_mysql_execution(monkeypatch):
     _mock_authenticated_user(monkeypatch)
     killed = []
@@ -5003,11 +5128,20 @@ def test_routes_task_owner_and_cancel_status_helpers():
     assert QueryHistoryService.build_cancel_task_status([]) == "cancelled"
     assert QueryHistoryService.build_cancel_task_status([{"status": "cancelled"}]) == "cancelled"
     assert QueryHistoryService.build_cancel_task_status([{"status": "kill_failed"}]) == "failed"
+    assert QueryHistoryService.build_cancel_task_status([{"status": "failed"}]) == "failed"
     assert (
         QueryHistoryService.build_cancel_task_status([{"status": "cancelled"}, {"status": "kill_failed"}])
         == "partial_success"
     )
-    assert QueryHistoryService.build_cancel_task_status([{"status": "succeeded"}]) == "cancelled"
+    assert QueryHistoryService.build_cancel_task_status([{"status": "succeeded"}]) == "succeeded"
+    assert (
+        QueryHistoryService.build_cancel_task_status([{"status": "succeeded"}, {"status": "cancelled"}])
+        == "partial_success"
+    )
+    assert (
+        QueryHistoryService.build_cancel_task_status([{"status": "cancelled"}, {"status": "failed"}])
+        == "partial_success"
+    )
 
 
 def test_routes_wait_and_cancel_execution_extra_branches(monkeypatch):

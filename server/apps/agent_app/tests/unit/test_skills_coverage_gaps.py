@@ -205,6 +205,19 @@ def test_resolve_copy_source_rejects_system_skill(monkeypatch):
         asyncio.run(service._resolve_copy_source_skill_async("data-analyzing", "u1"))
 
 
+def test_resolve_copy_source_rejects_plugin_and_project_skills(monkeypatch):
+    service = ss.SkillService()
+
+    async def fake_system_metadata(_name):
+        return None
+
+    monkeypatch.setattr(service, "_get_system_skill_metadata_async", fake_system_metadata)
+    with pytest.raises(PermissionError, match="插件技能不支持复制"):
+        asyncio.run(service._resolve_copy_source_skill_async("plugin:fault-analysis", "u1"))
+    with pytest.raises(PermissionError, match="项目技能不支持复制"):
+        asyncio.run(service._resolve_copy_source_skill_async("project:demo", "u1"))
+
+
 def test_system_skill_version_listing_and_detail(tmp_path, monkeypatch):
     skill_dir = tmp_path / "demo"
     (skill_dir / "references").mkdir(parents=True)
@@ -336,6 +349,17 @@ def test_favorite_rejects_system_skill(monkeypatch):
     monkeypatch.setattr(service, "_get_system_skill_metadata_async", fake_system_metadata)
     with pytest.raises(ValueError, match="系统技能不支持收藏"):
         asyncio.run(service.favorite_skill_async("data-analyzing", "u1", True))
+
+
+def test_favorite_rejects_plugin_skill(monkeypatch):
+    service = ss.SkillService()
+
+    async def fake_system_metadata(_name):
+        return None
+
+    monkeypatch.setattr(service, "_get_system_skill_metadata_async", fake_system_metadata)
+    with pytest.raises(ValueError, match="插件技能不支持收藏"):
+        asyncio.run(service.favorite_skill_async("plugin:fault-analysis", "u1", True))
 
 
 def test_db_skill_detail_returns_none_when_path_missing(tmp_path, monkeypatch):

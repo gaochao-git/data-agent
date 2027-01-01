@@ -89,16 +89,16 @@ const saveSetting = async () => {
       setting_value: formValue.value
     })
     if (res.status === 'success') {
-      const action = res.data?.action
-      ElMessage.success(action === 'restored' ? '已恢复该变量覆盖' : action === 'created' ? '已覆盖该变量' : '已更新变量覆盖')
+      // 后端 action（created/restored/updated）只反映落库分支（含软删行复用），用户可见提示统一为更新覆盖
+      ElMessage.success('已更新变量覆盖')
       dialogVisible.value = false
       await loadSettings()
     } else {
       ElMessage.error(res.msg || '保存失败')
     }
   } catch (err) {
+    // axios 拦截器已按错误码弹出具体原因（如 40059 变量值非法），此处不重复提示
     console.error('保存配置变量失败:', err)
-    ElMessage.error('保存失败，请稍后重试')
   } finally {
     saving.value = false
   }

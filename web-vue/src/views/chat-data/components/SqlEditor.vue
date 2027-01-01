@@ -28,6 +28,7 @@ import {
 import { copyTextToClipboard } from '../utils/clipboard'
 import { isAbortError } from '../utils/abort'
 import { parseSQLStatements } from '../utils/sqlStatements'
+import { describeCancelTaskFeedback } from '../utils/queryTaskPolling'
 import { appleTheme } from './sqlEditorTheme'
 
 const { submitSqlTask } = useQueryTask()
@@ -963,20 +964,16 @@ const handleCancelExecutingTask = async () => {
     const response = await cancelQueryTask(executingTaskId.value)
     if (response.status !== 'success') {
       ElMessage.error(response.msg || '暂停失败')
-      cancellingTask.value = false
       return
     }
     executingTaskText.value = '暂停请求已提交...'
-    if (response.data?.status === 'partial_success' || response.data?.status === 'failed') {
-      const firstMessage = response.data?.executions?.find(item => item.message)?.message
-      ElMessage.warning(firstMessage || '部分 SQL 暂停失败')
-    } else {
-      ElMessage.success('已提交暂停请求')
-    }
+    const feedback = describeCancelTaskFeedback(response.data, response.msg)
+    ElMessage({ message: feedback.message, type: feedback.type })
     await loadQueryHistory()
   } catch (err) {
     console.error('暂停当前查询失败:', err)
     ElMessage.error('暂停失败，请稍后重试')
+  } finally {
     cancellingTask.value = false
   }
 }

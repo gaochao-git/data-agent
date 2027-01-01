@@ -1244,6 +1244,7 @@ async def quality_findings_for_save(
     metrics: list[dict[str, Any]],
     dimensions: list[dict[str, Any]],
     relationships: list[dict[str, Any]] | None = None,
+    business_notes: str = "",
     exclude_config_id: str | None = None,
     semantic_service: SemanticConfigService | None = None,
     user_id: str = "",
@@ -1269,6 +1270,7 @@ async def quality_findings_for_save(
         single_findings = checker.check_config(
             {
                 "name": name,
+                "business_notes": business_notes,
                 "metrics": metrics,
                 "dimensions": dimensions,
                 "relationships": relationships or [],

@@ -143,7 +143,7 @@ const openEdit = (project: ChatDataProject) => {
 }
 
 const submit = async () => {
-  if (isCreateProject.value && !form.project_name.trim()) {
+  if (!form.project_name.trim()) {
     ElMessage.warning('请填写项目名称')
     return
   }

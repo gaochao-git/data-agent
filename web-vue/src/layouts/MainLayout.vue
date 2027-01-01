@@ -184,8 +184,11 @@ const navigateTo = (menuKey: string) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 0 24px;
   flex-shrink: 0;
+  min-width: 0;
+  white-space: nowrap;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
   position: relative;
   z-index: auto;
@@ -195,6 +198,7 @@ const navigateTo = (menuKey: string) => {
   display: flex;
   align-items: center;
   gap: 32px;
+  flex-shrink: 0;
 }
 
 .toggle-btn {
@@ -249,6 +253,13 @@ const navigateTo = (menuKey: string) => {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.header-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .header-nav-item {
@@ -262,6 +273,8 @@ const navigateTo = (menuKey: string) => {
   cursor: pointer;
   color: rgba(255, 255, 255, 0.8);
   font-size: 14px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.2s;
 }
 
@@ -285,6 +298,7 @@ const navigateTo = (menuKey: string) => {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 /* 通知按钮 */
@@ -504,6 +518,42 @@ const navigateTo = (menuKey: string) => {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
+}
+
+/* 窄视口：折叠品牌文字与用户名，压缩留白，避免顶栏文字竖排折行与主区被裁切 */
+@media (max-width: 720px) {
+  .main-header {
+    padding: 0 12px;
+  }
+
+  .header-left {
+    gap: 8px;
+  }
+
+  .logo {
+    gap: 0;
+  }
+
+  .logo-text,
+  .user-name {
+    display: none;
+  }
+
+  .header-nav-item {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .user-info {
+    padding: 8px;
+  }
+
+  .main-body,
+  .main-body.no-sidebar {
+    gap: 8px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
 }
 </style>

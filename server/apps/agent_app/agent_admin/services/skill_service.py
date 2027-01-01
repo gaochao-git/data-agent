@@ -1100,10 +1100,15 @@ class SkillService:
         return await self._finalize_copied_skill_async(copied_skill, source_dir, user_id)
 
     async def _resolve_copy_source_skill_async(self, skill_id: str, user_id: str) -> dict[str, Any]:
-        """校验并取回复制来源技能：系统技能不支持复制，不存在抛 ValueError。"""
-        if await self._get_system_skill_metadata_async(skill_id):
+        """校验并取回复制来源技能：系统/插件/项目技能不支持复制，不存在抛 ValueError。"""
+        skill_id_text = str(skill_id or "")
+        if await self._get_system_skill_metadata_async(skill_id_text):
             raise PermissionError("系统技能不支持复制")
-        source_skill = await self.dao.get_skill_async(skill_id, user_id=user_id)
+        if skill_id_text.startswith("plugin:"):
+            raise PermissionError("插件技能不支持复制")
+        if skill_id_text.startswith("project:"):
+            raise PermissionError("项目技能不支持复制")
+        source_skill = await self.dao.get_skill_async(skill_id_text, user_id=user_id)
         if not source_skill:
             raise ValueError("技能不存在")
         if source_skill.get("skill_source") == "system":
@@ -1558,6 +1563,8 @@ class SkillService:
         """异步收藏或取消收藏技能。"""
         if await self._get_system_skill_metadata_async(skill_id_or_name):
             raise ValueError("系统技能不支持收藏")
+        if str(skill_id_or_name or "").startswith("plugin:"):
+            raise ValueError("插件技能不支持收藏")
         skill = await self.dao.get_skill_async(skill_id_or_name, user_id=user_id)
         if not skill:
             raise ValueError("技能不存在")

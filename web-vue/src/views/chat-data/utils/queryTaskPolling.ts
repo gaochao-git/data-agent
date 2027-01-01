@@ -40,3 +40,43 @@ export const waitForQueryTask = async (
     await abortableSleep(Math.max(500, pollIntervalMs), signal)
   }
 }
+
+export interface CancelTaskFeedbackInput {
+  status?: string
+  executions?: Array<{ status?: string; message?: string | null }>
+}
+
+export interface CancelTaskFeedback {
+  type: 'success' | 'warning' | 'info'
+  message: string
+}
+
+/** 统一解释取消任务接口返回（SQL 编辑器与可视化查询共用）。 */
+export const describeCancelTaskFeedback = (
+  data?: CancelTaskFeedbackInput | null,
+  responseMessage?: string,
+): CancelTaskFeedback => {
+  if (responseMessage === '任务已结束') return { type: 'info', message: '任务已结束' }
+  const status = String(data?.status || '').toLowerCase()
+  const executions = data?.executions || []
+  const executionStatus = (item: { status?: string }) => String(item.status || '').toLowerCase()
+  const stopFailure = executions.find(item => executionStatus(item) === 'kill_failed' && item.message)
+  if (status === 'partial_success') {
+    if (stopFailure?.message) return { type: 'warning', message: stopFailure.message }
+    if (executions.some(item => executionStatus(item) === 'kill_failed')) {
+      return { type: 'warning', message: '部分 SQL 暂停失败' }
+    }
+    if (executions.some(item => executionStatus(item) === 'failed')) {
+      return { type: 'warning', message: '执行完成，部分 SQL 失败' }
+    }
+    return { type: 'info', message: '执行完成，部分 SQL 已停止' }
+  }
+  if (status === 'failed') {
+    if (executions.some(item => executionStatus(item) === 'kill_failed')) {
+      return { type: 'warning', message: stopFailure?.message || '部分 SQL 暂停失败' }
+    }
+    return { type: 'warning', message: 'SQL 执行失败' }
+  }
+  if (status === 'succeeded') return { type: 'info', message: '任务已结束' }
+  return { type: 'success', message: '已提交暂停请求' }
+}

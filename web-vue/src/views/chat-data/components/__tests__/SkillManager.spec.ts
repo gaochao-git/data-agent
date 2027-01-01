@@ -179,4 +179,26 @@ describe('SkillManager 新建按钮（对话式创建）', () => {
     expect(apiMocks.getSkill).toHaveBeenCalledTimes(2)
     expect(apiMocks.getSkillVersionFiles).toHaveBeenCalledTimes(2)
   })
+
+  it('用户技能保留复制入口，插件技能不显示复制/收藏/删除入口', async () => {
+    const userWrapper = await mountManager()
+    expect(userWrapper.findAll('button[title="复制技能"]')).toHaveLength(1)
+
+    const pluginSkill = {
+      ...baseSkill,
+      skill_id: 'plugin:fault-analysis',
+      name: 'fault-analysis',
+      title: '故障分析',
+      source: 'plugin',
+      can_manage: false,
+    }
+    apiMocks.getSkills.mockResolvedValue({ data: { skills: [pluginSkill] } })
+    apiMocks.getSkill.mockResolvedValue({ data: pluginSkill })
+    const pluginWrapper = await mountManager()
+
+    expect(pluginWrapper.text()).toContain('故障分析')
+    expect(pluginWrapper.findAll('button[title="复制技能"]')).toHaveLength(0)
+    expect(pluginWrapper.findAll('button[title="收藏"], button[title="取消收藏"]')).toHaveLength(0)
+    expect(pluginWrapper.findAll('button[title="删除技能"]')).toHaveLength(0)
+  })
 })

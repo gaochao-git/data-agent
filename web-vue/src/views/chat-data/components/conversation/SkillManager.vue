@@ -206,7 +206,7 @@ const canDeleteSkill = (skill?: SkillInfo | null) => Boolean(
   canManageSkill(skill)
 )
 const canCopySkill = (skill?: SkillInfo | null) => Boolean(
-  skill?.source && skill.source !== 'system'
+  skill?.source === 'user'
 )
 const getSkillDirectoryName = computed(() => selectedSkill.value?.name || selectedSkill.value?.skill_id || 'skill')
 const skillDirDescriptions: Record<SkillFileDir, string> = {
@@ -733,15 +733,18 @@ const toggleFavorite = async (skill: SkillInfo, event?: MouseEvent) => {
   const skillId = skill.skill_id || skill.name
   if (!skillId) return
   try {
-    if (skill.favorite) {
-      await unfavoriteSkill(skillId)
-      skill.favorite = false
-    } else {
-      await favoriteSkill(skillId)
-      skill.favorite = true
+    const response = skill.favorite ? await unfavoriteSkill(skillId) : await favoriteSkill(skillId)
+    if (response.status !== 'success') {
+      ElMessage.error(response.msg || '操作失败')
+      return
     }
+    const favorite = response.data?.favorite ?? !skill.favorite
+    skill.favorite = favorite
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.msg || '操作失败')
+    // 业务错误已由 axios 拦截器弹出具体原因（Error('error')），这里只兜底未被拦截的错误
+    if (err?.message !== 'error') {
+      ElMessage.error(err?.response?.data?.msg || '操作失败')
+    }
   }
 }
 
@@ -896,7 +899,7 @@ watch(() => props.initialSkillId, (skillId) => {
               >
                 <i class="fa-regular fa-trash-can"></i>
               </button>
-              <button v-if="skill.source !== 'system'" type="button" class="h-6 w-6 rounded border-none bg-transparent text-slate-300 hover:bg-amber-50 hover:text-amber-400" title="收藏" @click="toggleFavorite(skill, $event)">
+              <button v-if="skill.source === 'user'" type="button" class="h-6 w-6 rounded border-none bg-transparent text-slate-300 hover:bg-amber-50 hover:text-amber-400" :title="skill.favorite ? '取消收藏' : '收藏'" @click="toggleFavorite(skill, $event)">
                 <i :class="skill.favorite ? 'fa-solid fa-star text-amber-400' : 'fa-regular fa-star'"></i>
               </button>
             </div>

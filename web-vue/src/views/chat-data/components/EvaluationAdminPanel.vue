@@ -15,13 +15,15 @@ import {
   listAgentEvaluationCaseSets,
   listAgentEvaluationRuns,
   saveAgentEvaluationCaseSet,
-  saveAgentEvaluationRun
+  saveAgentEvaluationRun,
+  updateAgentEvaluationTaskStatus
 } from '../api'
 import type {
   AgentEvaluationCase,
   AgentEvaluationCaseSet,
   AgentEvaluationRun,
-  AgentEvaluationRunResult
+  AgentEvaluationRunResult,
+  AgentEvaluationTaskStatus
 } from '../api'
 
 type PanelTab = 'caseSets' | 'runs'
@@ -78,6 +80,13 @@ const editableTaskDescription = ref('')
 const editableEnvDescription = ref('')
 const editableTaskResult = ref('')
 const editableResults = ref<AgentEvaluationRunResult[]>([])
+const editableTaskStatus = ref<AgentEvaluationTaskStatus>('not_started')
+
+const TASK_STATUS_OPTIONS: Array<{ value: AgentEvaluationTaskStatus; label: string }> = [
+  { value: 'not_started', label: '未开始' },
+  { value: 'in_progress', label: '进行中' },
+  { value: 'completed', label: '已完成' }
+]
 
 const calcAccuracy = (passed: number, tested: number) =>
   tested ? Math.round((passed / tested) * 1000) / 10 : null
@@ -152,13 +161,9 @@ const ensureLoaded = async () => {
   hasLoaded.value = true
 }
 
-const switchTab = async (tab: string | number) => {
+const switchTab = (tab: string | number) => {
+  // 首次进入由 ensureLoaded 统一加载两个页签数据；切换页签不重复请求
   activeTab.value = tab as PanelTab
-  if (tab === 'caseSets') {
-    await loadCaseSets()
-  } else {
-    await Promise.all([loadCaseSets(), loadRuns()])
-  }
 }
 
 const openNewCaseSet = () => {
@@ -394,6 +399,7 @@ const openRun = async (runId: string) => {
     currentRun.value = res.data
     editableTaskDescription.value = res.data.task_description
     editableEnvDescription.value = res.data.env_description
+    editableTaskStatus.value = res.data.task_status || 'not_started'
     editableTaskResult.value = res.data.task_result
     editableResults.value = (res.data.results || []).map((item) => ({ ...item }))
     runDialogVisible.value = true
@@ -424,7 +430,7 @@ const saveRun = async () => {
     const res = await saveAgentEvaluationRun(currentRun.value.run_id, {
       task_description: editableTaskDescription.value.trim(),
       env_description: editableEnvDescription.value.trim(),
-      task_status: currentRun.value?.task_status || 'not_started',
+      task_status: editableTaskStatus.value,
       task_result: editableTaskResult.value.trim(),
       results: editableResults.value.map((item) => ({
         case_no: item.case_no,
@@ -440,6 +446,7 @@ const saveRun = async () => {
     currentRun.value = res.data
     editableTaskDescription.value = res.data.task_description
     editableEnvDescription.value = res.data.env_description
+    editableTaskStatus.value = res.data.task_status || 'not_started'
     editableTaskResult.value = res.data.task_result
     editableResults.value = (res.data.results || []).map((item) => ({ ...item }))
     ElMessage.success('测试记录已保存')
@@ -451,6 +458,30 @@ const saveRun = async () => {
   } finally {
     runSaving.value = false
   }
+}
+
+const updateRunStatus = async (row: AgentEvaluationRun, next: AgentEvaluationTaskStatus) => {
+  if (!next || next === row.task_status) return
+  try {
+    const res = await updateAgentEvaluationTaskStatus(row.run_id, { task_status: next })
+    if (res.status !== 'success') {
+      ElMessage.error(res.msg || '更新测试状态失败')
+      return
+    }
+    row.task_status = res.data.task_status
+    if (currentRun.value?.run_id === row.run_id) currentRun.value = res.data
+    ElMessage.success('测试状态已更新')
+  } catch (err: any) {
+    // 业务错误已由 axios 拦截器弹出具体原因，这里只兜底未被拦截的错误
+    console.error('更新智能体测试状态失败:', err)
+    if (err?.message !== 'error') {
+      ElMessage.error('更新测试状态失败，请稍后重试')
+    }
+  }
+}
+
+const handleStatusChange = (row: AgentEvaluationRun, value: unknown) => {
+  void updateRunStatus(row, value as AgentEvaluationTaskStatus)
 }
 
 const removeRun = async (row: AgentEvaluationRun) => {
@@ -577,6 +608,22 @@ defineExpose({ ensureLoaded })
             </el-table-column>
             <el-table-column label="任务描述" min-width="240" show-overflow-tooltip>
               <template #default="{ row }">{{ row.task_description || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }">
+                <el-select
+                  :model-value="row.task_status || 'not_started'"
+                  size="small"
+                  @change="handleStatusChange(row, $event)"
+                >
+                  <el-option
+                    v-for="item in TASK_STATUS_OPTIONS"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
+                  />
+                </el-select>
+              </template>
             </el-table-column>
             <el-table-column label="准确率" width="150">
               <template #default="{ row }">
@@ -784,6 +831,17 @@ defineExpose({ ensureLoaded })
             show-word-limit
             placeholder="说明本次测试是为了验证什么问题或功能"
           />
+        </div>
+        <div>
+          <div class="mb-1 text-xs text-slate-500">任务状态</div>
+          <el-select v-model="editableTaskStatus" class="!w-40">
+            <el-option
+              v-for="item in TASK_STATUS_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
         </div>
         <div>
           <div class="mb-1 text-xs text-slate-500">环境说明</div>

@@ -479,9 +479,11 @@ class QueryHistoryService:
         statuses = {str(item.get("status") or "").strip().lower() for item in execution_results}
         if statuses <= {"cancelled"}:
             return "cancelled"
-        if statuses <= {"kill_failed"}:
+        if statuses <= {"kill_failed", "failed"}:
             return "failed"
-        if "kill_failed" in statuses:
+        if statuses <= {"succeeded"}:
+            return "succeeded"
+        if statuses & {"succeeded", "kill_failed", "failed"}:
             return "partial_success"
         return "cancelled"
 
