@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 
 from apps.agent_app.agent_core.runtime_config import FILE_READ_MAX_CHARS
 from apps.agent_app.agent_core.workspace.runtime import ConversationWorkspaceRuntime
+from apps.agent_app.agent_core.workspace.workspace_text_budget import MAX_FILE_READ_LINE_CHARS
 
 from .common import (
     DEFAULT_READ_LIMIT,
@@ -182,6 +183,45 @@ def _file_read_offset_error(result: dict, offset: int) -> str:
     return f"offset {offset} 超出文件总行数（共 {total_lines} 行）"
 
 
+def _truncated_line_flags(item: dict[str, Any]) -> tuple[str, str] | None:
+    """返回单行的 ``(可重读 offset, 超单行上限行号)`` 标记；行号非法返回 None。"""
+    line_number = item.get("line_number")
+    if not isinstance(line_number, int):
+        return None
+    original_chars = item.get("original_chars")
+    returned_chars = item.get("returned_chars")
+    exceeds_cap = isinstance(original_chars, int) and original_chars > MAX_FILE_READ_LINE_CHARS
+    target_chars = min(original_chars, MAX_FILE_READ_LINE_CHARS) if isinstance(original_chars, int) else None
+    if isinstance(returned_chars, int) and target_chars is not None:
+        can_retry = returned_chars < target_chars
+    else:
+        can_retry = not exceeds_cap
+    return (str(line_number - 1) if can_retry else "", str(line_number) if exceeds_cap else "")
+
+
+def _format_truncated_line_hint(truncated_lines: list[dict[str, Any]]) -> str:
+    """区分整页字符预算截断和单行上限截断，给模型可直接执行的恢复提示。"""
+    retry_offsets: list[str] = []
+    too_long_lines: list[str] = []
+    for item in truncated_lines:
+        flags = _truncated_line_flags(item)
+        if flags is None:
+            continue
+        retry_offset, too_long_line = flags
+        if retry_offset:
+            retry_offsets.append(retry_offset)
+        if too_long_line:
+            too_long_lines.append(too_long_line)
+    hints: list[str] = []
+    if retry_offsets:
+        hints.append(f"可分别用 offset={','.join(retry_offsets)} 单独重读对应行")
+    if too_long_lines:
+        hints.append(
+            f"第 {','.join(too_long_lines)} 行本身超过 {MAX_FILE_READ_LINE_CHARS} 字符，超出部分无法通过 file_read 读取"
+        )
+    return "；".join(hints)
+
+
 def _format_file_read_result(
     result: dict,
     *,
@@ -195,6 +235,8 @@ def _format_file_read_result(
     end_line = int(result.get("end_line") or offset + len(lines))
     truncated_lines = [item for item in result.get("truncated_lines") or [] if isinstance(item, dict)]
     truncated_text = ",".join(str(item.get("line_number")) for item in truncated_lines)
+    truncated_hint = _format_truncated_line_hint(truncated_lines)
+    truncated_hint_text = f"\ntruncated_hint={truncated_hint}" if truncated_hint else ""
     next_offset = result.get("next_offset")
     next_offset_text = f"\nnext_offset={next_offset}" if next_offset is not None else ""
     truncated_text = f"\ntruncated=true\ntruncated_lines={truncated_text}" if truncated_text else ""
@@ -204,7 +246,7 @@ def _format_file_read_result(
         f"offset={offset}\nlimit={limit}\nstart_line={start_line}\nend_line={end_line}\n"
         f"total_lines={total_lines if total_lines is not None else 'unknown'}\n"
         f"has_more={'true' if result.get('has_more') else 'false'}"
-        f"{next_offset_text}{truncated_text}\n\n"
+        f"{next_offset_text}{truncated_text}{truncated_hint_text}\n\n"
         f"{format_lines(lines, start_line)}"
     )
 
@@ -480,6 +522,8 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
 
         返回头中的 total_lines 是文件真实总行数：大文件先按 total_lines 评估规模，优先用
         file_grep 定位或按 offset 精确分页，不要从文件头开始逐页翻完整个大文件。
+        返回头出现 truncated=true 时，truncated_lines 中的行被截断；若 truncated_hint 给出
+        offset，可按该 offset 单独重读该行。单行本身超过单行上限的部分无法通过 file_read 继续读取。
 
         Args:
             file_path: 要读取的文件路径。

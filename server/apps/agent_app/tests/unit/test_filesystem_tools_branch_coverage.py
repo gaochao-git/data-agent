@@ -539,6 +539,68 @@ async def test_file_read_tool_rejects_bad_pagination_before_runtime():
 
 
 @pytest.mark.asyncio
+async def test_file_read_truncated_hint_distinguishes_budget_and_line_cap():
+    runtime = StubRuntime()
+    too_long = fs.MAX_FILE_READ_LINE_CHARS + 1
+    runtime.results["read_text_file"] = {
+        "exists": True,
+        "is_dir": False,
+        "is_binary": False,
+        "path": "/mnt/user-data/workspace/a.txt",
+        "lines": ["short"],
+        "total_lines": 3,
+        "start_line": 1,
+        "end_line": 3,
+        "has_more": False,
+        "next_offset": None,
+        "truncated_lines": [
+            {"line_number": 2, "original_chars": 10, "returned_chars": 4},
+            {"line_number": 3, "original_chars": too_long, "returned_chars": fs.MAX_FILE_READ_LINE_CHARS},
+        ],
+    }
+
+    out = await _invoke(runtime, "file_read", {"file_path": "/mnt/user-data/workspace/a.txt"})
+
+    assert "truncated_lines=2,3" in out
+    assert "truncated_hint=" in out
+    hint_line = next(line for line in out.splitlines() if line.startswith("truncated_hint="))
+    assert "offset=1" in hint_line
+    assert "offset=2" not in hint_line
+    assert f"第 3 行本身超过 {fs.MAX_FILE_READ_LINE_CHARS} 字符" in out
+
+
+@pytest.mark.asyncio
+async def test_file_read_truncated_hint_retries_budget_cut_beyond_line_cap():
+    runtime = StubRuntime()
+    too_long = fs.MAX_FILE_READ_LINE_CHARS + 100
+    runtime.results["read_text_file"] = {
+        "exists": True,
+        "is_dir": False,
+        "is_binary": False,
+        "path": "/mnt/user-data/workspace/a.txt",
+        "lines": ["x"],
+        "total_lines": 1,
+        "start_line": 1,
+        "end_line": 1,
+        "has_more": False,
+        "next_offset": None,
+        "truncated_lines": [
+            {
+                "line_number": 1,
+                "original_chars": too_long,
+                "returned_chars": fs.MAX_FILE_READ_LINE_CHARS - 1,
+            },
+        ],
+    }
+
+    out = await _invoke(runtime, "file_read", {"file_path": "/mnt/user-data/workspace/a.txt"})
+
+    hint_line = next(line for line in out.splitlines() if line.startswith("truncated_hint="))
+    assert "offset=0" in hint_line
+    assert f"第 1 行本身超过 {fs.MAX_FILE_READ_LINE_CHARS} 字符" in hint_line
+
+
+@pytest.mark.asyncio
 async def test_file_edit_tool_rejects_blank_old_content_before_runtime():
     runtime = StubRuntime()
     # 非字符串类型在 ainvoke 入口先被 langchain 参数 pydantic 校验拦截；
