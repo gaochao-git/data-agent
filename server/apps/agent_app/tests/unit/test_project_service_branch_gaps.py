@@ -793,3 +793,52 @@ async def test_update_project_metadata_only_not_found(project_db):
     assert json.loads(project.plugin_names_json or "[]") == []
     # 校验 base64 前缀常量仍可解析
     assert base64.b64decode(base64.b64encode(b"x")) == b"x"
+
+
+@pytest.mark.asyncio
+async def test_runtime_context_reads_project_and_permission_concurrently(project_db, monkeypatch):
+    """项目内容与成员权限互不依赖，两次查询必须同时发出；串行实现会在此超时失败。"""
+    created = await _create(project_db, "并发读取项目")
+    project_id = created["project_id"]
+    project = await project_service.project_dao.get_project(project_id)
+    permission = await project_service.project_dao.get_permission(project_id, "用户一")
+    assert project is not None and permission is not None
+
+    started: list[str] = []
+    both_started = asyncio.Event()
+
+    def concurrent_return(name: str, value):
+        async def stub(*_args, **_kwargs):
+            started.append(name)
+            if len(started) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=1)
+            return value
+
+        return stub
+
+    monkeypatch.setattr(project_service.project_dao, "get_project", concurrent_return("project", project))
+    monkeypatch.setattr(project_service.project_dao, "get_permission", concurrent_return("permission", permission))
+
+    runtime = await project_service.get_runtime_context(project_id, user_name="用户一")
+
+    assert sorted(started) == ["permission", "project"]
+    assert runtime is not None
+    assert runtime.project_id == project_id
+
+
+@pytest.mark.asyncio
+async def test_runtime_context_missing_project_wins_over_permission_check(project_db, monkeypatch):
+    """并行查询不改变错误优先级：项目不存在仍返回 ProjectNotFoundError。"""
+
+    async def missing_project(*_args, **_kwargs):
+        return None
+
+    async def denied_permission(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(project_service.project_dao, "get_project", missing_project)
+    monkeypatch.setattr(project_service.project_dao, "get_permission", denied_permission)
+
+    with pytest.raises(project_service.ProjectNotFoundError):
+        await project_service.get_runtime_context("missing-project", user_name="用户一")

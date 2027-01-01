@@ -1553,12 +1553,14 @@ async def _prepare_chat_data_run(
     req: AgentStreamRequest,
     log_phase: Callable[[str], None],
 ) -> _ChatDataRunPreparation:
-    project_context = await _resolve_project_runtime_context(
-        req.thread_id,
-        req.user_id or "system",
-        str(req.username or "").strip(),
-    )
-    hot_defaults, created_date, file_attachments = await asyncio.gather(
+    # 项目上下文、子智能体热值、会话创建日期与文件附件互不依赖，统一并发；项目绑定
+    # 解析内部的「项目 + 权限」查询也已并行，避免多条远端 DB 往返串行叠加。
+    project_context, hot_defaults, created_date, file_attachments = await asyncio.gather(
+        _resolve_project_runtime_context(
+            req.thread_id,
+            req.user_id or "system",
+            str(req.username or "").strip(),
+        ),
         get_subagent_hot_defaults(),
         _resolve_workspace_created_date(req.thread_id, req.user_id),
         _resolve_file_attachments(req.file_ids, user_id=req.user_id, thread_id=req.thread_id),

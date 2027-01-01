@@ -1954,10 +1954,14 @@ async def get_runtime_context(project_id: str, *, user_name: str) -> ProjectRunt
     """运行前实时校验成员关系并读取项目当前配置。"""
     if not project_id:
         return None
-    project = await project_dao.get_project(project_id)
+    # 项目内容与成员权限互不依赖，两次只读查询并行；远端库单次往返约百毫秒。
+    project, permission = await asyncio.gather(
+        project_dao.get_project(project_id),
+        project_dao.get_permission(project_id, user_name),
+    )
     if project is None:
         raise ProjectNotFoundError(f"项目不存在: {project_id}")
-    _ensure_permission(project_id, await project_dao.get_permission(project_id, user_name))
+    _ensure_permission(project_id, permission)
     return build_project_runtime_context(project)
 
 

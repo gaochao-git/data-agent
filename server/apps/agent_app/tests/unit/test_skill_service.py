@@ -2605,6 +2605,41 @@ def test_list_runtime_skill_sources_async_includes_system_skills(monkeypatch, tm
     assert all(isinstance(p, Path) and p.is_dir() for _, p in sources)
 
 
+def test_list_runtime_skill_sources_async_loads_all_sources_concurrently(monkeypatch):
+    """插件状态刷新与各技能源互不依赖，必须同时发起，避免多次 DB 往返串行叠加。"""
+    from apps.agent_app.agent_admin.services import plugin_loader as plugin_loader
+
+    started: list[str] = []
+    all_started = asyncio.Event()
+    started_lock = asyncio.Lock()
+
+    def concurrent_stub(name: str, value):
+        async def stub(*_args, **_kwargs):
+            async with started_lock:
+                started.append(name)
+                if len(started) == 4:
+                    all_started.set()
+            await asyncio.wait_for(all_started.wait(), timeout=1)
+            return value
+
+        return stub
+
+    monkeypatch.setattr(skill_service_module, "_load_system_runtime_skill_sources", concurrent_stub("system", []))
+    monkeypatch.setattr(skill_service_module, "project_skill_sources_async", concurrent_stub("project", []))
+    monkeypatch.setattr(
+        skill_service_module.skill_service,
+        "_safe_db_skills_async",
+        concurrent_stub("db", []),
+    )
+    monkeypatch.setattr(plugin_loader, "refresh_plugin_state", concurrent_stub("refresh", None))
+
+    async def run():
+        return await skill_service_module.skill_service.list_runtime_skill_sources_async("u1")
+
+    assert asyncio.run(run()) == []
+    assert sorted(started) == ["db", "project", "refresh", "system"]
+
+
 def _install_plugin_skill(tmp_path, *, plugin_name="ops-readonly", skill_name="fault-analysis"):
     """在临时 plugins 根下落一个合法插件目录，返回插件根。"""
     plugins_home = tmp_path / "plugins"

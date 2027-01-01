@@ -889,20 +889,28 @@ class SkillService:
         这里再按系统 → 项目 → 插件 → 用户顺序去重，保证历史数据也不会相互覆盖。
         """
         source = get_skill_source()
-        if source is not None:
-            await source.refresh_plugin_state()
-        out = await _load_system_runtime_skill_sources()
+        # 插件状态刷新、系统/项目技能源与数据库技能行互不依赖；远端库单次往返
+        # 约百毫秒，串行会让每轮技能快照等待多次往返。并行取回后再按既有
+        # 「系统 → 项目 → 插件 → 用户」顺序去重合并，可见性优先级保持不变。
+        plugin_refresh = source.refresh_plugin_state() if source is not None else asyncio.sleep(0)
+        system_sources, project_sources, db_rows, _ = await asyncio.gather(
+            _load_system_runtime_skill_sources(),
+            project_skill_sources_async(
+                user_id=user_id,
+                project_id=project_id,
+                bindings=project_bindings,
+            ),
+            self._safe_db_skills_async(user_id=user_id),
+            plugin_refresh,
+        )
+        out = list(system_sources)
         existing_names = {name for name, _dir in out}
         # 项目专属技能：由业务端口按项目绑定决定，未绑定业务资源的项目返回空。
         # 放在插件技能之前：项目级配置优先于插件级配置，同名时以项目版本为准。
         _append_unique_runtime_skill_sources(
             out,
             existing_names,
-            await project_skill_sources_async(
-                user_id=user_id,
-                project_id=project_id,
-                bindings=project_bindings,
-            ),
+            project_sources,
             duplicate_warning="项目专属技能与系统技能同名，跳过快照纳入: %s",
         )
         # 插件技能：与系统/用户技能同名时跳过（快照是扁平 /mnt/skills/<name>，不允许重名）。
@@ -912,9 +920,8 @@ class SkillService:
             _runtime_plugin_skill_sources(source, username, plugin_names),
             duplicate_warning="插件技能与现有技能同名，跳过快照纳入: %s",
         )
-        db_rows = await self._safe_db_skills_async(user_id=user_id) or []
         # 单个用户技能路径异常不应中断整个快照构建，跳过该技能即可。
-        await _append_db_runtime_skill_sources(out, existing_names, db_rows, self.dao)
+        await _append_db_runtime_skill_sources(out, existing_names, db_rows or [], self.dao)
         return out
 
     async def _get_system_skill_metadata_async(self, name: str) -> dict[str, Any] | None:

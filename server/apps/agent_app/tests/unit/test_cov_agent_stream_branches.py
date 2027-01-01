@@ -1,5 +1,6 @@
 """agent_stream 残余分支补测：消息构造、统计口径、SSE 事件与收口辅助函数。"""
 
+import asyncio
 import time
 from types import SimpleNamespace
 
@@ -24,6 +25,7 @@ from apps.agent_app.agent_service.conversation.agent_stream import (
     _usage_aux_stats,
 )
 from apps.agent_app.agent_service.run.agent_inbox_service import agent_inbox_service
+from apps.agent_app.agent_service.run.agent_stream_request import AgentStreamRequest
 from apps.agent_app.agent_service.run.conversation_event_service import conversation_event_service
 
 
@@ -36,6 +38,85 @@ def _adapter(*, agent=None, **attrs):
     for key, value in attrs.items():
         setattr(adapter, key, value)
     return adapter
+
+
+@pytest.mark.asyncio
+async def test_prepare_chat_data_run_starts_independent_lookups_concurrently(monkeypatch):
+    """项目上下文、子智能体热值、创建日期与附件必须同时发起，而非串行叠加 DB 往返。"""
+    started: list[str] = []
+    all_started = asyncio.Event()
+    started_lock = asyncio.Lock()
+
+    def concurrent_stub(name: str, value):
+        async def stub(*_args, **_kwargs):
+            async with started_lock:
+                started.append(name)
+                if len(started) == 4:
+                    all_started.set()
+            await asyncio.wait_for(all_started.wait(), timeout=1)
+            return value
+
+        return stub
+
+    project_context = ProjectRuntimeContext(
+        project_id="p1",
+        project_name="电商项目",
+        owner_user_id="u1",
+    )
+    runtime_options = AgentRuntimeOptions()
+    workspace_runtime = SimpleNamespace()
+    captured: dict[str, object] = {}
+
+    async def fake_workspace(**kwargs):
+        captured.update(kwargs)
+        return {"root": "/tmp/workspace"}, workspace_runtime
+
+    monkeypatch.setattr(
+        agent_stream,
+        "_resolve_project_runtime_context",
+        concurrent_stub("project", project_context),
+    )
+    monkeypatch.setattr(
+        agent_stream,
+        "get_subagent_hot_defaults",
+        concurrent_stub("hot_defaults", {"explore_subagent_enabled": False, "general_subagent_enabled": False}),
+    )
+    monkeypatch.setattr(
+        agent_stream,
+        "_resolve_workspace_created_date",
+        concurrent_stub("created_date", "2026-01-01"),
+    )
+    monkeypatch.setattr(
+        agent_stream,
+        "_resolve_file_attachments",
+        concurrent_stub("attachments", [{"file_id": "f1"}]),
+    )
+    monkeypatch.setattr(agent_stream, "resolve_agent_runtime_options", lambda **_kwargs: runtime_options)
+    monkeypatch.setattr(agent_stream, "_prepare_agent_workspace_runtime", fake_workspace)
+
+    phases: list[str] = []
+    prepared = await agent_stream._prepare_chat_data_run(
+        AgentStreamRequest(
+            thread_id="conv-1",
+            user_query="查询订单",
+            user_id="u1",
+            username="用户一",
+            model_id="m1",
+            file_ids=["f1"],
+        ),
+        phases.append,
+    )
+
+    assert sorted(started) == ["attachments", "created_date", "hot_defaults", "project"]
+    assert phases == ["prepare_inputs", "workspace_runtime"]
+    assert prepared.project_context is project_context
+    assert prepared.model_id == "m1"
+    assert prepared.runtime_options is runtime_options
+    assert prepared.file_attachments == [{"file_id": "f1"}]
+    assert prepared.workspace_runtime is workspace_runtime
+    assert captured["project_context"] is project_context
+    assert captured["created_date"] == "2026-01-01"
+    assert captured["runtime_options"] is runtime_options
 
 
 def test_project_context_extra_reaches_exported_system_prompt_builder():
