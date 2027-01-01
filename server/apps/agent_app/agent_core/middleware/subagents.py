@@ -23,7 +23,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, field
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Required
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelCallResult, ModelRequest
@@ -45,6 +45,7 @@ from utils.logger import get_logger
 from utils.runtime_settings import get_runtime_setting
 
 from ..agent_state import (
+    ChatDataDeltaMessages,
     ChatDataRunContext,
     ChatDataSharedState,
 )
@@ -234,10 +235,12 @@ class ChatDataSubAgentState(AgentState, ChatDataSharedState, total=False):
     """子智能体状态：共享业务字段 + 子图控制身份。
 
     公共业务字段（压缩三键、loaded_*、token_usage、approval_decisions 等）
-    由 ``ChatDataSharedState`` 声明；messages 通道仍由 ``AgentState`` 提供，
-    保留子图默认 reducer 与独立 checkpointer。
+    由 ``ChatDataSharedState`` 声明；messages 覆盖为与主图同源的 DeltaChannel
+    （每 25 步全量快照），子图仍使用独立 checkpointer。langchain-core 1.9 默认
+    消息 id 可随增量稳定恢复，历史无 id 消息仍走 trail 的匿名 id 兜底。
     """
 
+    messages: Required[ChatDataDeltaMessages]
     # 后台任务控制身份：仅用于中间件读取账本，不进入模型上下文。
     subagent_task_id: str | None
     subagent_owner_token: str | None

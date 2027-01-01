@@ -1,6 +1,6 @@
 """ChatData 单一 Agent 的运行态定义。"""
 
-from typing import Annotated, Any, Required
+from typing import Annotated, Any, Required, TypeAlias
 
 from langchain.agents import AgentState
 from langchain_core.messages import AnyMessage
@@ -115,11 +115,20 @@ def delta_messages_reducer(
     return list(result)
 
 
+# LangGraph 运行期按 Annotated 元数据识别通道；PEP 695 的 type 别名是延迟展开的，
+# 会被这里识别成 LastValue，因此必须保留 eager 的 TypeAlias。
+ChatDataDeltaMessages: TypeAlias = Annotated[  # noqa: UP040 - LangGraph 需要 eager Annotated 类型
+    list[AnyMessage],
+    DeltaChannel(reducer=delta_messages_reducer, snapshot_frequency=25),
+]
+
+
 class ChatDataSharedState(TypedDict, total=False):
     """主图与子图共享的业务状态字段。
 
-    只抽业务字段与 reducer，不包含 ``messages`` 通道：主图使用 DeltaChannel，
-    子图保留 ``AgentState`` 默认消息通道和独立 checkpointer。
+    只抽业务字段与 reducer，不包含 ``messages`` 通道：主图与子图各自在 State
+    中把 messages 覆盖为 DeltaChannel（同一 reducer 与快照频率）；子图仍保留
+    独立 checkpointer。
     """
 
     conversation_id: str | None
@@ -144,7 +153,8 @@ class ChatDataAgentState(AgentState, ChatDataSharedState, total=False):
     DeltaChannel 要求的批量结合律；压缩/子代理的 RemoveMessage(REMOVE_ALL)
     整体替换按哨兵清空、不依赖消息 id，重放语义保持一致。代价：恢复重建的
     消息对象 id 可能与 live 不同（无 id 消息由 add_messages 随机补 id），
-    业务无按消息 id 消费 checkpoint state 的场景，可接受。
+    主图不按消息 id 消费 checkpoint state；子图 trail 依赖消息 id，
+    由 langchain-core 1.9 默认分配的消息 id 保障。
 
     已知偏差：langgraph-checkpoint-mysql 3.0.0 的 pending_writes 子查询无
     ORDER BY 且反序列化丢弃 idx，单 checkpoint 内多任务写 messages 时重放
@@ -157,9 +167,4 @@ class ChatDataAgentState(AgentState, ChatDataSharedState, total=False):
     回旧版本续聊 delta 格式写入的会话。
     """
 
-    messages: Required[
-        Annotated[
-            list[AnyMessage],
-            DeltaChannel(reducer=delta_messages_reducer, snapshot_frequency=25),
-        ]
-    ]
+    messages: Required[ChatDataDeltaMessages]
