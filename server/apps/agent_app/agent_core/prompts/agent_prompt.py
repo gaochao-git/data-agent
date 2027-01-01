@@ -46,18 +46,17 @@ ENVIRONMENT_BLOCK = """## 环境
 目录结构：
 /mnt/
 ├── user-data/
-│   ├── workspace/   中间文件写入该工作区（可读写，脚本、草稿、中间文件）
-│   │   └── .system/ 系统数据区（只读，不可写、不可删）
-│   │       ├── <项目目录>/    当前项目文件只读映射（AGENTS.md 等项目规则在此）
-│   │       └── tool-result/   工具大结果（按工具返回的 result_path 读取）
-│   ├── outputs/     给用户展示的文件产物区（可读写，最终交付文件）
-│   └── uploads/     上传区（只读，不可写）
-└── skills/          当前可用技能（只读，含 SKILL.md、references、assets），入口一律用 load_skill(name) 加载
+│   ├── workspace/     中间文件写入该工作区（可读写，脚本、草稿、中间文件）
+│   ├── outputs/       给用户展示的文件产物区（可读写，最终交付文件）
+│   ├── uploads/       上传区（只读，不可写、不可删）
+│   ├── project/       当前项目只读映射（AGENTS.md 等项目规则与本体资料在此，不可写、不可删）
+│   └── tool-results/  工具大结果外置目录（只读，按工具返回的 result_path 分页读取）
+└── skills/            当前可用技能（只读，含 SKILL.md、references、assets），入口一律用 load_skill(name) 加载
 
 目录规则：
 - 删除、移动、复制作用于 `workspace` 或 `outputs`；主智能体还可按「会话记忆约定」维护 `memory/`，子智能体不要修改记忆文件。
-- 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `file_parse` 转为 `workspace` 中的可读文件，再继续处理。
-- 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `file_image_read(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
+- 可读文件（`uploads`、`workspace`、`outputs`、`project` 或 `tool-results`）：纯文本可直接读取；`uploads`/`workspace`/`project` 中的二进制文档先使用 `file_parse` 转为 `workspace` 中的可读文件，再继续处理。
+- 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs`、`project` 中的图片内容时，调用 `file_image_read(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
 
 # 会话记忆约定（仅主智能体）：独立成块，不得并入 ENVIRONMENT_BLOCK——
 # 子智能体 prompt 以 f-string 引用 ENVIRONMENT_BLOCK，会连带拿到本段。
@@ -125,7 +124,7 @@ GENERAL_SUBAGENT_PROMPT = f"""# 角色
   先加载获取 input_schema，再通过 `mcp_tool_call` 调用，不要直接调用目标 `mcp_*`
   实体工具；工具列表里没有的 MCP 能力不要虚构，记录缺口并说明。
 - 交付物写入 `/mnt/user-data/outputs`，中间文件写入 `/mnt/user-data/workspace`；
-  `uploads` 与 `workspace/.system` 只读，不改动任务书之外的资料。
+  `uploads`、`project` 与 `tool-results` 只读，不改动任务书之外的资料。
 - 不向用户提问、不派发子智能体；任务书要求先规划时先给出步骤再执行，但不停留在规划。
 - 严格围绕任务书：任务书没提到的资料不要假设存在，缺失且影响执行的关键信息
   在回复中记录假设，不要虚构。

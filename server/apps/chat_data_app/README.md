@@ -89,7 +89,7 @@ SQL 查询（人工写 SQL）──────────────┐
 
 数据智能体是唯一的 `chat_data` Agent，共用会话 SSE 入口，不直接走 SQL 查询页面的提交按钮。运行时始终提供会话工作区和文件工具；`workspace_backend`（运行环境）只决定工作区跑在受限本地目录还是 OpenSandbox；工具启停由 `tools/registry.py` 的 `ToolDefinition.enabled` / `availability` 控制；`bash_run_in_sandbox` 仅 sandbox 后端且开启 `CHAT_DATA_BASH_ENABLE` 时才进入模型工具面，否则模型看不到该工具。
 
-ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯一数据根，禁止回退到其它变量推导）：会话路径为 `threads/{user_id}/{创建日期YYYY-MM-DD}/{conversation_id}/user-data/`（按会话创建日期归档，路径统一由 `utils.storage_paths.conversation_thread_dir` 拼装），其中固定创建 `workspace/`、`outputs/`、`uploads/`，查询结果和普通工具大结果统一保存到 `workspace/.system/tool-result/<id>.json|txt`。查询工具只返回简短元数据和受会话约束的 `result_id`、`result_path=/mnt/user-data/workspace/.system/tool-result/<id>.json`；前端按 `result_id` 回放完整结果，Agent 后续分析按 `result_path` 使用 `file_read` 或 Bash 读取。系统结果目录不出现在工作区文件列表，`file_edit`、`file_transfer`、`file_delete`、`present_artifacts` 与技能导入均拒绝它们，因此不作为用户产物。前端请求时携带会话 ID，服务端完成用户归属校验后按固定路径读取。系统技能直接读代码包 `apps/agent_app/skills/`（不落数据根），用户技能位于 `CHAT_DATA_HOME/skills/user/{user_id}/<skill-name>/versions/vN/`；管理域不直接暴露给模型，按用户共享技能快照 `threads/{user_id}/runtime/skills/`（系统技能 + 自己已发布 + 他人 global 已发布，指纹一致则复用、变更时原子重建，单轮执行期间保持稳定），sandbox 运行时以只读 Host Volume 挂到扁平 `/mnt/skills/<技能名>/`；`user-data` 根通过 Host Volume 只读挂到 `/mnt/user-data`，并只对 `workspace`/`outputs`/`memory` 叠加 rw 子卷；`uploads`、`workspace/.system` 只读，文件真源始终是应用侧共享存储，不做 Files API 上传/下载或两端同步。系统技能直读代码包 `apps/agent_app/skills/`，发布流程不再复制到 `skills/system/`，运行时只读且不依赖技能数据库。
+ChatData 文件型数据统一位于 `CHAT_DATA_HOME`（**必填**，应用唯一数据根，禁止回退到其它变量推导）：会话路径为 `threads/{user_id}/{创建日期YYYY-MM-DD}/{conversation_id}/user-data/`（按会话创建日期归档，路径统一由 `utils.storage_paths.conversation_thread_dir` 拼装），其中固定创建 `workspace/`、`outputs/`、`uploads/`，查询结果和普通工具大结果统一保存到一级只读目录 `tool-results/<id>.json|txt`。查询工具只返回简短元数据和受会话约束的 `result_id`、`result_path=/mnt/user-data/tool-results/<id>.json`；前端按 `result_id` 回放完整结果，Agent 后续分析按 `result_path` 使用 `file_read` 或 Bash 读取。工具结果目录 `tool-results/` 与项目映射目录 `project/` 作为平级只读目录在工作区文件列表中展示（可预览/单文件下载，不可删改/打包），`file_edit`、`file_transfer`、`file_delete`、`present_artifacts` 与技能导入均拒绝 `tool-results`，`tool-results` 也不支持 `@` 引用，因此不作为用户产物。前端请求时携带会话 ID，服务端完成用户归属校验后按固定路径读取。系统技能直接读代码包 `apps/agent_app/skills/`（不落数据根），用户技能位于 `CHAT_DATA_HOME/skills/user/{user_id}/<skill-name>/versions/vN/`；管理域不直接暴露给模型，按用户共享技能快照 `threads/{user_id}/runtime/skills/`（系统技能 + 自己已发布 + 他人 global 已发布，指纹一致则复用、变更时原子重建，单轮执行期间保持稳定），sandbox 运行时以只读 Host Volume 挂到扁平 `/mnt/skills/<技能名>/`；`user-data` 根通过 Host Volume 只读挂到 `/mnt/user-data`，并只对 `workspace`/`outputs`/`memory` 叠加 rw 子卷；`uploads`、`project`（直挂项目真实源目录）、`tool-results`（直挂结果目录）只读，文件真源始终是应用侧共享存储，不做 Files API 上传/下载或两端同步。系统技能直读代码包 `apps/agent_app/skills/`，发布流程不再复制到 `skills/system/`，运行时只读且不依赖技能数据库。
 
 应用多实例的持久化存储和并发协调由部署层负责，代码不实现跨节点文件同步。生产 checkpoint 必须使用 MySQL，不使用共享目录上的 SQLite。
 
@@ -178,7 +178,7 @@ DSL 模式为默认主链路：`NL -> DSL -> semantic_query_tool(action="execute
   "render_format": "result_set",
   "render_data": {
     "result_id": "53349f99-...",
-    "result_path": "/mnt/user-data/workspace/.system/tool-result/53349f99-....json",
+    "result_path": "/mnt/user-data/tool-results/53349f99-....json",
     "total_count": 100,
     "execution_time_ms": 1980,
     "result_size_chars": 1028,

@@ -37,8 +37,8 @@ const TREE: FileTreeCollapseNode[] = [
 ]
 
 describe('DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES', () => {
-  it('默认收起 uploads 与 workspace', () => {
-    expect([...DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES]).toEqual(['uploads', 'workspace'])
+  it('默认收起 uploads、project、workspace 与 tool-results', () => {
+    expect([...DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES]).toEqual(['uploads', 'project', 'workspace', 'tool-results'])
   })
 
   it('outputs 默认展开——结果目录一打开面板就该可见', () => {
@@ -194,6 +194,13 @@ describe('isWorkspaceFileDeletable（查询结果需留存审计）', () => {
     expect(isWorkspaceFileDeletable('workspace/.system/tool-result/abc.csv')).toBe(false)
     expect(isWorkspaceFileDeletable('workspace/.system/tool-result')).toBe(false)
     expect(isWorkspaceFileDeletable('workspace/.system/tool-result/abc.json')).toBe(false)
+  })
+
+  it('project 与 tool-results 一级只读根不可删除但可下载', () => {
+    expect(isWorkspaceFileDeletable('project/ontology/model.yaml')).toBe(false)
+    expect(isWorkspaceFileDeletable('tool-results/abc.json')).toBe(false)
+    expect(isWorkspaceFileDownloadable('project/ontology/model.yaml')).toBe(true)
+    expect(isWorkspaceFileDownloadable('tool-results/abc.json')).toBe(true)
   })
 
   it('整个 .system 都是系统区，前缀相似也不可删除', () => {

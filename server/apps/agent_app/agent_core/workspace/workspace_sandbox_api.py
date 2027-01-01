@@ -3,8 +3,8 @@
 标准用法约定：
 - 文件唯一真源在应用侧共享存储（``CHAT_DATA_HOME``），沙箱不再通过 Files API
   上传/下载整棵工作区；创建时用 Host 卷挂载当前会话的 ``user-data``（ro 根）、
-  ``workspace`` / ``outputs`` / ``memory``（rw）、``workspace/.system``（ro）、
-  ``uploads``（ro）、项目源目录（ro）与技能快照（ro）。
+  ``workspace`` / ``outputs`` / ``memory``（rw）、``tool-results``（ro）、
+  ``uploads``（ro）、项目源目录（ro 挂到 ``/mnt/user-data/project``）与技能快照（ro）。
 - 沙箱是一次性执行环境：每次操作创建、执行、销毁，不缓存会话、不续期、不做
   两端文件同步；命令写入直接从共享存储对宿主可见。
 - 控制面与数据面：SDK 直连沙箱数据面，不再启用已弃用的 server proxy 通道。
@@ -31,7 +31,7 @@ from utils.logger import get_logger
 from utils.skill_paths import SKILLS_VIRTUAL_ROOT
 from utils.storage_paths import CHAT_DATA_HOME, assert_workspace_root
 from utils.upload_storage_crypto import encryption_enabled, is_encrypted_file, read_plaintext_bytes
-from utils.workspace_system_paths import TOOL_RESULT_DIR_NAME, project_virtual_root
+from utils.workspace_system_paths import TOOL_RESULTS_DIR_NAME, project_virtual_root
 
 from ..tool_execution_timing import mark_tool_execution_started
 from .officecli_adapter import OFFICECLI_NO_AUTO_RESIDENT_ENV
@@ -217,29 +217,13 @@ def _cleanup_sandbox_temp_paths(paths: list[Path]) -> None:
             logger.warning("清理沙箱临时目录失败: path=%s error=%s", path, exc)
 
 
-def _build_system_view(workspace_root: Path) -> Path:
-    """创建空白的 ``.system`` 只读视图目录。
-
-    宿主 ``workspace/.system`` 里包含指向项目源的符号链接（供本地文件工具使用），
-    直接把它挂进沙箱后，嵌套的项目 bind mount 目标会被 Docker 解析成宿主机绝对路径，
-    导致容器根目录泄漏 ``/Users/...`` 路径。这里用临时空目录作为只读视图，内部只
-    创建 ``tool-result`` 与当前项目目录两个真实挂载点，项目源以独立只读卷挂入。
-    """
-    view = Path(tempfile.mkdtemp(prefix=".sandbox-system-", dir=str(workspace_root.parent)))
-    view.chmod(0o755)
-    return view
-
-
 def _execution_volumes(
     runtime: Any,
     *,
     uploads_source: Path | None = None,
-    system_view: Path | None = None,
 ) -> list[Any]:
     """构建当前会话的一次性 Host 卷集合（只暴露本会话目录与只读上下文）。"""
     workspace_root = _validate_workspace_backend_config(runtime.workspace_root)
-    if system_view is None:
-        system_view = _build_system_view(workspace_root)
     volumes = [
         _host_volume(
             name="user-data",
@@ -261,37 +245,25 @@ def _execution_volumes(
                 read_only=False,
             )
         )
-    system_root = workspace_root / "workspace" / ".system"
-    tool_result_root = system_root / TOOL_RESULT_DIR_NAME
-    tool_result_root.mkdir(parents=True, exist_ok=True)
-    (system_view / TOOL_RESULT_DIR_NAME).mkdir(parents=True, exist_ok=True)
+    tool_results_root = workspace_root / TOOL_RESULTS_DIR_NAME
+    tool_results_root.mkdir(parents=True, exist_ok=True)
     volumes.append(
         _host_volume(
-            name="system-readonly",
-            host_path=system_view,
-            mount_path="/mnt/user-data/workspace/.system",
-            read_only=True,
-        )
-    )
-    volumes.append(
-        _host_volume(
-            name="tool-result-readonly",
-            host_path=tool_result_root,
-            mount_path=f"/mnt/user-data/workspace/.system/{TOOL_RESULT_DIR_NAME}",
+            name="tool-results-readonly",
+            host_path=tool_results_root,
+            mount_path=f"/mnt/user-data/{TOOL_RESULTS_DIR_NAME}",
             read_only=True,
         )
     )
     project = current_project_mount(workspace_root)
     if project is not None:
-        # 嵌套挂载在 .system 之下：必须在 system-readonly 之后，覆盖视图中的空占位目录。
-        # 不能把宿主 .system 直接挂进来：其中的项目映射符号链接会让 Docker 把目标
-        # 解析成宿主机绝对路径并挂到容器根目录的 /Users/... 下。
-        (system_view / project.project_name).mkdir(parents=True, exist_ok=True)
+        # 直接挂真实项目源目录（不挂宿主 project 符号链接），避免 Docker 把 symlink
+        # 解析成宿主机绝对路径并暴露到容器内；独立平级挂载，无顺序依赖。
         volumes.append(
             _host_volume(
                 name="project-context",
                 host_path=project.source_root,
-                mount_path=f"{project_virtual_root(project.project_name)}",
+                mount_path=f"{project_virtual_root()}",
                 read_only=True,
             )
         )
@@ -439,8 +411,6 @@ async def open_execution_sandbox(runtime: Any) -> ExecutionSandbox:
     uploads_source = await asyncio.to_thread(_build_plaintext_uploads_view, workspace_root)
     cleanup_paths = [uploads_source] if uploads_source is not None else []
     try:
-        system_view = await asyncio.to_thread(_build_system_view, workspace_root)
-        cleanup_paths.append(system_view)
         create_kwargs: dict[str, Any] = {
             "image": image,
             "timeout": timedelta(seconds=lifetime_seconds),
@@ -453,7 +423,7 @@ async def open_execution_sandbox(runtime: Any) -> ExecutionSandbox:
                 "workspace_backend": "sandbox",
                 "execution_mode": "ephemeral",
             },
-            "volumes": _execution_volumes(runtime, uploads_source=uploads_source, system_view=system_view),
+            "volumes": _execution_volumes(runtime, uploads_source=uploads_source),
         }
         network_policy = _build_network_policy()
         if network_policy is not None:

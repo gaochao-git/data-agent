@@ -14,6 +14,7 @@ from starlette.background import BackgroundTask
 
 from apps.agent_app.agent_admin.schema import SkillImportFromWorkspaceRequest
 from apps.agent_app.agent_admin.services.skill_service import skill_service
+from apps.agent_app.agent_core.workspace.runtime import WORKSPACE_DIR_NAMES
 from apps.agent_app.agent_service.workspace.conversation_workspace import (
     WorkspaceArchiveTooLargeError,
     WorkspaceFileDeleteConflictError,
@@ -107,7 +108,8 @@ async def list_conversation_workspace_files(conversation_id: str, request: Reque
             return business_response(msg="对话不存在或无权访问", code=ErrorCode.CHATDATA_NOT_FOUND, status="error")
         files = workspace_tree.files
         directories = workspace_tree.directories
-        used_bytes = sum(int(item.get("size") or 0) for item in files)
+        # 与限额 get_workspace_total_size 同口径：只统计可写/上传目录，不计入 project/ 和 tool-results/。
+        used_bytes = sum(int(item.get("size") or 0) for item in files if item.get("directory") in WORKSPACE_DIR_NAMES)
         return business_response(
             data={
                 "files": _filter_visible_workspace_files(files),

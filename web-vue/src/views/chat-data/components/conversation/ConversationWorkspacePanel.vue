@@ -657,7 +657,7 @@ watch(
 )
 
 const selectedConsoleFilePath = ref<string | null>(null)
-// 默认只收起 uploads / workspace，outputs 保持展开——理由见 consoleFileTree.ts 里的常量注释。
+// 默认收起 uploads / project / workspace / tool-results，outputs 保持展开——理由见 consoleFileTree.ts 里的常量注释。
 const collapsedConsoleDirectories = ref<Set<string>>(new Set(DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES))
 const consoleFilePreviewMode = ref<'render' | 'table' | 'source'>('render')
 const workspaceFiles = ref<ConversationWorkspaceFile[]>([])
@@ -1530,7 +1530,7 @@ const handleCopyWorkspacePreviewPath = () => {
 
 // 工作区里的文件（uploads / workspace / outputs）都可直接下载，不依赖智能体是否调用过展示工具。
 // 后端 raw 接口对三个目录一视同仁，此前的 outputs 限制只是前端产品决策，已放开。
-// .system 下的文件也一律可下载（含 SQL 查询结果与工具卸载缓存），后端 raw 接口按会话鉴权；
+// project / tool-results 下的只读文件也一律可下载（含项目资料与 SQL 查询结果），后端 raw 接口按会话鉴权；
 // 仅删除与目录打包仍被拦截，见 utils/consoleFileTree.ts 的 SYSTEM_RESULT_WORKSPACE_PREFIXES。
 // 下面的 isWorkspaceFileDownloadable 只在拿不到路径时返回 false，起保守兜底作用。
 // file 由文件树每行的下载按钮传入；不传时回退到当前选中文件（兼容旧调用点）。
@@ -1646,7 +1646,7 @@ const forgetWorkspaceFileCache = (path: string) => {
 
 // 「导入为语义模型」仅对治理目录下的 Ossie yaml 开放：outputs/governance/（自检通过的交付副本）
 // 与 workspace/governance/（治理工作副本，用户确认后也可直接导）。任意 yaml（其他技能产物、
-// 用户上传）不提供导入入口；workspace/.system/ 是系统只读区，不开放。
+// 用户上传）不提供导入入口；project/ 与 tool-results/ 是只读区，不开放。
 // 扩展名判断与上方 selectedConsoleFileExt 同一套取后缀习惯用法。
 const isGovernanceYaml = (path: string) => {
   const lower = path.toLowerCase()

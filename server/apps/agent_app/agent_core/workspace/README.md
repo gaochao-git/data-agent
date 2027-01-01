@@ -4,17 +4,19 @@
 
 ## 规范路径（严进严出，唯一口径）
 
-- 读写域：`/mnt/user-data/{workspace,outputs,uploads,memory}/...`
+- 读写域：`/mnt/user-data/{workspace,outputs,memory}/...`；用户上传只读：`/mnt/user-data/uploads/...`
+- 系统只读平级域：`/mnt/user-data/project/...`（当前项目映射）、`/mnt/user-data/tool-results/...`（工具外置结果）
 - 技能只读：`/mnt/skills/<name>/...`
 - 其它形式（裸别名 `/workspace/...`、相对形式 `workspace/...`、`./` 前缀）一律被
   `workspace_path_policy.WORKSPACE_PATH_POLICY.parse` 拒绝，错误消息携带规范形式要求，模型可自纠。
 - 输出统一规范前缀：`to_visible_path`（runtime.py）产出 `/mnt/user-data/...`；提示词、工具
   docstring、错误消息、技能内容均以此口径教学。
-- 权限分层：`uploads/` 模型只读；整个 `workspace/.system/` 为系统管理只读/隐藏区
-  （`assert_writable` 强制）。当前包含 `tool-result/` 与当前项目映射目录。
-- 项目文件目录不复制正文：local 后端使用受控符号链接映射，sandbox 后端使用宿主机目录只读 bind mount，
-  模型统一通过 `/mnt/user-data/workspace/.system/<项目名>/` 访问。一个会话只允许一个项目，
-  项目改名后下次运行会清理旧链接并按新项目名重建。
+- 权限分层：`uploads/`、`project/`、`tool-results/` 模型只读（`assert_writable` 强制），人侧不可改删/打包；
+  `tool-results/` 由后端专用内部通道写入。发版迁移脚本负责把旧 `workspace/.system/` 一次性迁移至新平级根，运行时不回退读旧目录；
+  旧路径字符串仅由 `WORKSPACE_PATH_POLICY.parse` 做纯映射归一化以兼容历史消息。
+- 项目文件目录不复制正文：local 后端通过固定受控符号链接 `<user-data>/project` 直达源目录，sandbox 后端把项目源目录直接只读 bind mount 到
+  `/mnt/user-data/project`（不挂宿主符号链接），模型统一通过 `/mnt/user-data/project/` 访问。一个会话只允许一个项目，
+  项目改名后下次运行会重建固定映射链接，模型侧虚拟路径保持不变。
 - 存储分层：项目文件由平台项目域维护，会话只保存受控只读映射；
   运行时技能快照落 `CHAT_DATA_HOME/threads/{user}/runtime/skills/`。
 
@@ -61,12 +63,11 @@
   继承 `LocalWorkspaceBackend` 的本地实现，由应用节点安装的 `officecli` 执行，结果 `backend`
   字段如实报告 `local`（沙箱镜像无需内置 `officecli`）。
 - **Host Volume 挂载**（创建参数按序传入）：`user-data` 根（`/mnt/user-data`，ro，只作挂载点）、
-  `workspace`/`outputs`/`memory`（rw，白名单）、`workspace/.system` 的只读空白视图（内部仅挂
-  `tool-result` 只读卷与当前项目只读卷）、只读项目源目录（挂到 `.system/<项目名>`）、只读
-  `uploads`、只读技能快照（`/mnt/skills`，仅在快照目录存在时）。不直接挂宿主 `.system` 目录：
-  其中的项目映射符号链接会让 Docker 将嵌套挂载目标解析成宿主机绝对路径，在容器根目录泄漏
-  `/Users/...` 路径。只挂当前会话目录，不挂父目录或 Docker socket；bash 不能修改 user-data
-  顶层的 `.memory.lock` 等内部文件。
+  `workspace`/`outputs`/`memory`（rw，白名单）、`tool-results`（ro，直挂普通真目录 `<root>/tool-results`）、
+  项目源目录（ro，直挂真实 `project.source_root` 到 `/mnt/user-data/project`，仅在已挂载时）、只读
+  `uploads`、只读技能快照（`/mnt/skills`，仅在快照目录存在时）。所有只读根均为独立平级挂载，无嵌套顺序依赖；
+  项目卷绝不挂宿主 `project` 符号链接路径，避免 Docker 把 symlink 解析成 `/Users/...` 宿主路径泄漏进容器。
+  只挂当前会话目录，不挂父目录或 Docker socket；bash 不能修改 user-data 顶层的 `.memory.lock` 等内部文件。
 - **同会话串行化**：sandbox 后端的文件/搜索/隐藏结果/Office 预览与 `bash_run_in_sandbox` 共用按
   `workspace_root` + event loop 的 operation lock；同轮并行 tool calls 的读改写和
   `changed_files` 指纹不再交错。local 后端的变更操作（写/改/删/移/复制/建目录/命令执行）也使用

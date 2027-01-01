@@ -11,7 +11,7 @@ from langgraph.types import Command
 
 from apps.agent_app.agent_core.contracts.project_access import ProjectAccessDeniedError
 from apps.agent_app.agent_core.project_access import authorize_tool_call
-from utils.workspace_system_paths import project_virtual_root
+from apps.agent_app.agent_core.workspace.workspace_path_policy import WORKSPACE_PATH_POLICY
 
 _PROJECT_PATH_WRITE_TOOLS = frozenset(
     {
@@ -37,14 +37,15 @@ def _deny_message(request: ToolCallRequest, reason: str) -> ToolMessage:
 def _touches_project_files(tool_name: str, args: Any, project_name: str) -> bool:
     if tool_name not in _PROJECT_PATH_WRITE_TOOLS or not isinstance(args, dict):
         return False
-    try:
-        project_root = project_virtual_root(project_name)
-    except ValueError:
-        return False
     for key in ("file_path", "path", "source_path", "destination_path"):
         value = str(args.get(key) or "").strip()
-        if value == project_root or value.startswith(f"{project_root}/"):
-            return True
+        if not value:
+            continue
+        try:
+            if WORKSPACE_PATH_POLICY.parse(value).is_project:
+                return True
+        except ValueError:
+            continue
     return False
 
 

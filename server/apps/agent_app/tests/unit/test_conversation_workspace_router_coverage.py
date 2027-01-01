@@ -146,6 +146,18 @@ def test_list_workspace_files_success_filters_internal(fake_service, monkeypatch
     assert [item["relative_path"] for item in payload["data"]["files"]] == ["reports/out.csv"]
 
 
+def test_list_workspace_files_usage_excludes_readonly_roots(fake_service, monkeypatch):
+    fake_service.files = [
+        {"relative_path": "workspace/a.txt", "directory": "workspace", "size": 100},
+        {"relative_path": "outputs/b.csv", "directory": "outputs", "size": 50},
+        {"relative_path": "tool-results/r.json", "directory": "tool-results", "size": 9999},
+        {"relative_path": "project/p.md", "directory": "project", "size": 8888},
+    ]
+    patch_user(monkeypatch)
+    payload = response_payload(asyncio.run(cw_routes.list_conversation_workspace_files("conv_1", fake_request())))
+    assert payload["data"]["usage"]["used_bytes"] == 150
+
+
 def test_list_workspace_files_access_denied_and_errors(fake_service, monkeypatch):
     patch_user(monkeypatch)
     fake_service.access = False

@@ -16,11 +16,7 @@ from utils.storage_paths import (
     normalize_created_date,
     normalize_user_id,
 )
-from utils.workspace_system_paths import (
-    SYSTEM_DIR_NAME,
-    TOOL_RESULT_DIR_NAME,
-    TOOL_RESULT_VIRTUAL_ROOT,
-)
+from utils.workspace_system_paths import TOOL_RESULT_VIRTUAL_ROOT, TOOL_RESULTS_DIR_NAME
 
 logger = get_logger(__name__)
 
@@ -59,7 +55,7 @@ def _safe_conversation_id(value: str) -> str:
 
 
 class ToolResultStore:
-    """Read and write system result files beneath each conversation's workspace/.system."""
+    """Read and write system result files beneath each conversation's tool-results directory."""
 
     def __init__(self, base_dir: str | Path | None = None) -> None:
         self.base_dir = Path(base_dir or CHAT_DATA_HOME).expanduser().resolve()
@@ -175,9 +171,7 @@ class ToolResultStore:
             / normalize_created_date(created_date)
             / conversation_id
             / "user-data"
-            / "workspace"
-            / SYSTEM_DIR_NAME
-            / TOOL_RESULT_DIR_NAME
+            / TOOL_RESULTS_DIR_NAME
             / f"{record.result_id}{record.suffix}"
         ).resolve()
         if self.base_dir != path and self.base_dir not in path.parents:

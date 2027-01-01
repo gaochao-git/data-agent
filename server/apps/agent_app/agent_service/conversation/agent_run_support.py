@@ -381,7 +381,7 @@ async def _mount_project_files(
     workspace_root: str,
     project_context: ProjectRuntimeContext | None,
 ) -> None:
-    """把项目源目录映射到 workspace/.system/<项目目录名>，不复制文件正文。"""
+    """把项目源目录映射到固定只读根 <user-data>/project，不复制文件正文。"""
     if project_context is None:
         return
     for attempt in range(2):

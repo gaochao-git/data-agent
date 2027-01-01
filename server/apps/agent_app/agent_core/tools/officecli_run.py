@@ -22,13 +22,23 @@ logger = get_logger(__name__)
 DEFAULT_TIMEOUT_SECONDS = 30
 MAX_TIMEOUT_SECONDS = 120
 
-_UPLOADS_PREFIXES = ("/mnt/user-data/uploads",)
+# (路径 kind, 报错前缀)；cwd 分支与路径参数分支复用原有 uploads 文案结构。
+_READONLY_GUARD_RULES = (
+    ("uploads", "uploads 目录为只读，不允许写入或修改"),
+    ("project", "project 目录为项目只读映射，不允许写入或修改"),
+    ("tool-results", "tool-results 目录为只读结果存储，不允许写入或修改"),
+)
 
 
-def _under_uploads(path: str) -> bool:
-    """判断虚拟路径是否落在 uploads 只读区内。"""
-    p = str(path or "").strip()
-    return any(p == prefix or p.startswith(f"{prefix}/") for prefix in _UPLOADS_PREFIXES)
+def _guard_readonly_root(cwd_or_path: str) -> str | None:
+    try:
+        kind = WORKSPACE_PATH_POLICY.parse(cwd_or_path).kind
+    except ValueError:
+        return None
+    for expected_kind, message in _READONLY_GUARD_RULES:
+        if kind == expected_kind:
+            return message
+    return None
 
 
 def _validate_save_stdout_path(path: str) -> str:
@@ -49,23 +59,26 @@ def _validate_args(args: list[str]) -> list[str]:
 
 
 def _guard_uploads_readonly(command: OfficeCliCommand, cwd: str | None) -> None:
-    """修改/写入类子命令不允许落在 uploads 只读区，否则抛 ValueError。
+    """修改/写入类子命令不允许落在只读目录（uploads/project/tool-results），否则抛 ValueError。
 
-    读源允许；拦截后提示用 file_transfer(operation="copy") 复制到 workspace，避免 agent 直接改用户原始上传文件。
+    读源允许；拦截后提示用 file_transfer(operation="copy") 复制到 workspace，避免 agent 直接改只读原件。
     """
     if not (command.mutates or command.write_indices):
         return
     effective_cwd = str(cwd or "/mnt/user-data/workspace").strip()
-    if command.mutates and _under_uploads(effective_cwd):
+    cwd_reason = _guard_readonly_root(effective_cwd)
+    if command.mutates and cwd_reason is not None:
         raise ValueError(
-            'uploads 目录为只读，不允许写入或修改。请先用 file_transfer(operation="copy") 将文件复制到 /mnt/user-data/workspace 后再操作。'
+            f'{cwd_reason}。请先用 file_transfer(operation="copy") 将文件复制到 /mnt/user-data/workspace 后再操作。'
         )
     for index, path in command_path_values(command, effective_cwd):
-        if index in command.write_indices and _under_uploads(path):
-            raise ValueError(
-                f"uploads 目录为只读，不允许写入或修改该路径: {path}。"
-                '请先用 file_transfer(operation="copy") 将文件复制到 /mnt/user-data/workspace 后再操作。'
-            )
+        if index in command.write_indices:
+            path_reason = _guard_readonly_root(path)
+            if path_reason is not None:
+                raise ValueError(
+                    f"{path_reason}该路径: {path}。"
+                    '请先用 file_transfer(operation="copy") 将文件复制到 /mnt/user-data/workspace 后再操作。'
+                )
 
 
 async def run_officecli_command(

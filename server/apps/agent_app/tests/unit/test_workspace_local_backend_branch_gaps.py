@@ -179,6 +179,7 @@ def test_write_local_text_and_binary_files(tmp_path):
 
     written = lb._write_local_text_file(root, "/mnt/user-data/workspace/a.txt", "你好", "overwrite")
     assert written["bytes"] == len("你好".encode())
+    assert written["file_bytes"] == (root / "workspace" / "a.txt").stat().st_size
     assert (root / "workspace" / "a.txt").read_text(encoding="utf-8") == "你好"
 
     binary = lb._write_local_binary_file(root, "/mnt/user-data/workspace/a.bin", b"\x00\x01\x02")
@@ -287,6 +288,7 @@ def test_replace_local_text_file_preserves_crlf(tmp_path):
     assert target.read_bytes() == b"line1\r\nLINE2\r\nline3\r\n"
     assert result["operation"] == "edit"
     assert result["bytes"] == len(b"line1\nLINE2")
+    assert result["file_bytes"] == len(target.read_bytes())
 
 
 def test_replace_local_text_file_keeps_mixed_line_endings(tmp_path):
@@ -420,11 +422,11 @@ def test_write_local_tool_result_only_allows_system_result_dir(tmp_path):
 
     result = lb._write_local_tool_result(
         root,
-        "/mnt/user-data/workspace/.system/tool-result/r.json",
+        "/mnt/user-data/tool-results/r.json",
         "{}",
     )
     assert result["bytes"] == 2
-    assert (root / "workspace" / ".system" / "tool-result" / "r.json").read_text(encoding="utf-8") == "{}"
+    assert (root / "tool-results" / "r.json").read_text(encoding="utf-8") == "{}"
 
     with pytest.raises(ValueError, match="系统结果目录"):
         lb._write_local_tool_result(root, "/mnt/user-data/workspace/r.json", "{}")
@@ -435,7 +437,7 @@ def test_load_local_artifact_payload_branches(tmp_path, monkeypatch):
     (root / "outputs" / "report.md").write_text("# 标题", encoding="utf-8")
 
     assert lb._load_local_artifact_payload(root, "/etc/passwd") == {}
-    assert lb._load_local_artifact_payload(root, "/mnt/user-data/workspace/.system/tool-result/r.json") == {}
+    assert lb._load_local_artifact_payload(root, "/mnt/user-data/tool-results/r.json") == {}
     assert lb._load_local_artifact_payload(root, "/mnt/user-data/workspace/local.md") == {}
     assert lb._load_local_artifact_payload(root, "/mnt/user-data/outputs/missing.md") == {}
 
@@ -623,7 +625,7 @@ async def test_backend_text_and_result_delegations(tmp_path):
 
     tool = await backend.write_tool_result(
         runtime,
-        file_path="/mnt/user-data/workspace/.system/tool-result/t.json",
+        file_path="/mnt/user-data/tool-results/t.json",
         content="{}",
     )
     assert tool["bytes"] == 2
@@ -716,7 +718,7 @@ async def test_bash_cwd_allows_project_mount(tmp_path):
     source.mkdir(parents=True)
     (source / "AGENTS.md").write_text("rules", encoding="utf-8")
     prepare_project_mount(root, source, "proj-a")
-    project_virtual = "/mnt/user-data/workspace/.system/proj-a"
+    project_virtual = "/mnt/user-data/project"
 
     result = await runtime.run_bash(
         command=f"cat {project_virtual}/AGENTS.md",

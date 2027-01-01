@@ -134,7 +134,7 @@ def test_project_context_extra_reaches_exported_system_prompt_builder():
 
     assert "### 当前项目" in prompt
     assert "- 名称：电商项目" in prompt
-    assert "- 根目录：/mnt/user-data/workspace/.system/电商项目" in prompt
+    assert "- 根目录：/mnt/user-data/project" in prompt
 
     original_directory_context = ProjectRuntimeContext(
         project_id="p1",
@@ -148,7 +148,7 @@ def test_project_context_extra_reaches_exported_system_prompt_builder():
         context_extra=original_context_extra,
     )
 
-    assert "- 根目录：/mnt/user-data/workspace/.system/电商资料" in original_prompt
+    assert "- 根目录：/mnt/user-data/project" in original_prompt
 
 
 class _EmptyAgent:

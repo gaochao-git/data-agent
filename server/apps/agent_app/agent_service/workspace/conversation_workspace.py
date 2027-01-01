@@ -56,7 +56,7 @@ from utils.file_limits import format_size_limit as _format_size_limit
 from utils.logger import get_logger
 from utils.runtime_settings import get_runtime_setting
 from utils.tool_result_store import ToolResultStore
-from utils.workspace_system_paths import SYSTEM_DIR_NAME
+from utils.workspace_system_paths import TOOL_RESULTS_DIR_NAME
 
 logger = get_logger(__name__)
 
@@ -156,7 +156,7 @@ def delete_workspace_file(
 
     只删文件、不删目录：目录递归删除需要单独的确认交互，不在这里代劳。
     路径安全全部下沉到 ``delete_local_workspace_file``（符号链接拒绝、realpath 越界校验、
-    系统结果目录拒绝），因此 ``workspace/.system/tool-result`` 在这里已被挡住。
+    只读结果目录拒绝），因此 ``tool-results`` 在这里已被挡住。
     """
     logical_path = WORKSPACE_PATH_POLICY.parse(path)
     if logical_path.is_system_root:
@@ -209,7 +209,7 @@ async def delete_conversation_workspace_file(
     """删除当前用户会话工作区中的单个文件。
 
     三条约束：
-    1. ``workspace/.system/tool-result`` 是查询结果与工具大结果的审计留存，永不删除；
+    1. ``tool-results`` 是查询结果与工具大结果的审计留存，永不删除（``project`` 同样只读不可删）；
     2. Run 正在执行时拒绝，避免把该 Run 的沙箱回写判成「应用侧已变更」而让它落盘失败；
     3. uploads 删除连带清理 ``uploaded_files`` 记录，避免历史附件卡片指向不存在的文件。
     """
@@ -288,7 +288,7 @@ def _append_project_workspace_entries(
     if project is None:
         return
     source_root = project.source_root
-    logical_root = f"workspace/{project.logical_root}"
+    logical_root = "project"
 
     def append_directory_item(item: Path, relative_path: str, name: str) -> None:
         try:
@@ -299,10 +299,10 @@ def _append_project_workspace_entries(
             {
                 "path": f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}",
                 "relative_path": relative_path,
-                "directory": "workspace",
+                "directory": "project",
                 "name": name,
                 "mtime": stat.st_mtime,
-                "source": "workspace",
+                "source": "project",
             }
         )
 
@@ -330,11 +330,11 @@ def _append_project_workspace_entries(
             {
                 "path": f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}",
                 "relative_path": relative_path,
-                "directory": "workspace",
+                "directory": "project",
                 "name": item.name,
                 "size": stat.st_size,
                 "mtime": stat.st_mtime,
-                "source": "workspace",
+                "source": "project",
             }
         )
 
@@ -398,7 +398,7 @@ def list_workspace_entries(
     root = Path(paths["root"]).resolve()
     files: list[dict[str, Any]] = []
     directories: list[dict[str, Any]] = []
-    for directory_name in WORKSPACE_DIR_NAMES:
+    for directory_name in (*WORKSPACE_DIR_NAMES, TOOL_RESULTS_DIR_NAME):
         directory = root / directory_name
         if not directory.exists():
             continue
@@ -479,8 +479,6 @@ def save_workspace_text_file(
     """保存已存在的工作区文本文件（同步实现，由 ``asyncio.to_thread`` 调用）。"""
     logical_path = WORKSPACE_PATH_POLICY.parse(path)
     WORKSPACE_PATH_POLICY.assert_writable(logical_path)
-    if logical_path.is_system_root:
-        raise ValueError("workspace/.system 系统目录不能编辑")
     content_size = len(str(content or "").encode("utf-8"))
     if content_size > max_bytes:
         raise ValueError(f"文件内容超过大小限制（{_format_size_limit(max_bytes)}）")
@@ -740,9 +738,8 @@ def _archive_workspace_directory(
 
     archive_max_bytes=None 时回退同步兜底常量（异步入口会显式传热值）。
     内容来源是 ``list_workspace_files`` 返回的可见清单（已排除内部文件与逃逸符号链接），
-    **不重新遍历磁盘**；此处再显式排除 ``workspace/.system``；打包范围只放开 outputs 是产品交互选择，不是安全边界。
-    注意与单文件下载口径不同：单文件下载已对所有可见文件（含 .system）放开，打包顶层范围
-    仍只有 outputs（前端 ``ARCHIVE_DOWNLOADABLE_DIRECTORIES`` 与之对应）。
+    **不重新遍历磁盘**；打包顶层范围只放开 ``WORKSPACE_DIR_NAMES``（当前产品白名单为 ``outputs``），
+    单文件下载对 ``project`` / ``tool-results`` 只读文件同样放开。
 
     大小限制针对 zip 产物字节（用户拍板 2026-09-19）：压缩率不可控，无法预检，故
     边写边计量（每个文件落包后核对临时文件大小），超限抛 WorkspaceArchiveTooLargeError。
@@ -758,7 +755,6 @@ def _archive_workspace_directory(
         item
         for item in list_workspace_files(conversation_id, user_id, created_date=created_date)
         if _is_under_archive_directory(str(item["relative_path"]), normalized_directory)
-        and not str(item["relative_path"]).startswith(f"workspace/{SYSTEM_DIR_NAME}/")
         and not is_system_result_workspace_path(
             root,
             resolve_workspace_path(root, f"{USER_DATA_VIRTUAL_ROOT}/{item['relative_path']}"),

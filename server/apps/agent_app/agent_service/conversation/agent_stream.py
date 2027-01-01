@@ -115,7 +115,7 @@ from apps.agent_app.agent_core.streaming.tool_stream_progress import (
     _extract_streaming_text_field,  # noqa: F401  # 测试按模块属性引用 _extract_streaming_text_field，属有意重导出
     _format_sse,
 )
-from apps.agent_app.agent_core.workspace.runtime import is_system_result_workspace_path, resolve_workspace_path
+from apps.agent_app.agent_core.workspace.runtime import resolve_workspace_path
 from apps.agent_app.agent_core.workspace.uploaded_file_parser import get_image_size_limit
 from apps.agent_app.agent_core.workspace.workspace_path_policy import USER_DATA_VIRTUAL_ROOT, WORKSPACE_PATH_POLICY
 from apps.agent_app.agent_service.conversation import conversation_service
@@ -376,9 +376,9 @@ def _estimate_stream_tokens(text: str) -> int:
 def _validate_workspace_file_selections(file_selections: list[str], workspace_root: str) -> list[str]:
     """校验 @ 引用文件：必须落在当前会话工作区白名单目录内且真实存在。
 
-    白名单校验复用 WORKSPACE_PATH_POLICY（拒越界/裸别名），系统结果区
-    （workspace/.system/tool-result）不可引用；不存在的文件
-    （@ 后被删除）丢弃。无效条目记日志后跳过，不阻断本轮。
+    白名单校验复用 WORKSPACE_PATH_POLICY（拒越界/裸别名，旧 ``.system`` 虚拟前缀在此归一化），
+    工具结果区（tool-results）不可引用；不存在的文件（@ 后被删除）丢弃。
+    无效条目记日志后跳过，不阻断本轮。
     """
     if not file_selections:
         return []
@@ -386,9 +386,9 @@ def _validate_workspace_file_selections(file_selections: list[str], workspace_ro
     for relative_path in file_selections:
         try:
             logical = WORKSPACE_PATH_POLICY.parse(f"{USER_DATA_VIRTUAL_ROOT}/{relative_path}")
+            if logical.is_tool_result:
+                raise ValueError("工具结果区文件不可引用")
             target = resolve_workspace_path(workspace_root, f"{USER_DATA_VIRTUAL_ROOT}/{logical.normalized}")
-            if is_system_result_workspace_path(workspace_root, target):
-                raise ValueError("系统结果区文件不可引用")
             if not target.is_file():
                 raise FileNotFoundError(relative_path)
         except (ValueError, OSError) as err:

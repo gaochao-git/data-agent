@@ -207,37 +207,29 @@ def test_execution_volumes_mounts_ro_user_data_and_writable_roots(env, monkeypat
         "workspace-rw",
         "outputs-rw",
         "memory-rw",
-        "system-readonly",
-        "tool-result-readonly",
+        "tool-results-readonly",
         "uploads-readonly",
     ]
-    assert volumes[0]["mount_path"] == "/mnt/user-data"
-    assert volumes[0]["host_path"] == root
-    assert volumes[0]["read_only"] is True
-    for index, directory_name in enumerate(("workspace", "outputs", "memory"), start=1):
-        assert volumes[index]["mount_path"] == f"/mnt/user-data/{directory_name}"
-        assert volumes[index]["host_path"] == root / directory_name
-        assert volumes[index]["read_only"] is False
-    assert volumes[4]["mount_path"] == "/mnt/user-data/workspace/.system"
-    assert volumes[4]["read_only"] is True
-    assert volumes[4]["host_path"] != root / "workspace" / ".system"
-    assert (volumes[4]["host_path"] / "tool-result").is_dir()
-    assert volumes[5]["mount_path"] == "/mnt/user-data/workspace/.system/tool-result"
-    assert volumes[5]["host_path"] == root / "workspace" / ".system" / "tool-result"
-    assert volumes[5]["read_only"] is True
-    assert volumes[6]["mount_path"] == "/mnt/user-data/uploads"
-    assert volumes[6]["read_only"] is True
-    assert (root / "workspace" / ".system").is_dir()
-    api_mod._cleanup_sandbox_temp_paths([volumes[4]["host_path"]])
+    by_mount = {volume["mount_path"]: volume for volume in volumes}
+    assert by_mount["/mnt/user-data"]["host_path"] == root
+    assert by_mount["/mnt/user-data"]["read_only"] is True
+    for directory_name in ("workspace", "outputs", "memory"):
+        volume = by_mount[f"/mnt/user-data/{directory_name}"]
+        assert volume["host_path"] == root / directory_name
+        assert volume["read_only"] is False
+    assert by_mount["/mnt/user-data/tool-results"]["host_path"] == root / "tool-results"
+    assert by_mount["/mnt/user-data/tool-results"]["read_only"] is True
+    assert by_mount["/mnt/user-data/uploads"]["host_path"] == root / "uploads"
+    assert by_mount["/mnt/user-data/uploads"]["read_only"] is True
+    assert not (root / "workspace" / ".system").exists()
 
 
 def test_execution_volumes_includes_project_and_skills_when_present(env, monkeypatch, tmp_path):
     runtime, root = env
-    source = root.parents[3] / "projects" / "p1"
+    source = root.parents[3] / "projects" / "支付监管"
     source.mkdir(parents=True)
-    (root / "workspace" / ".system").mkdir(parents=True, exist_ok=True)
     (source / "spec.md").write_text("spec", encoding="utf-8")
-    (root / "workspace" / ".system" / "支付监管").symlink_to(source, target_is_directory=True)
+    (root / "project").symlink_to(source, target_is_directory=True)
 
     skills_dir = tmp_path / "runtime-skills"
     skills_dir.mkdir()
@@ -251,26 +243,22 @@ def test_execution_volumes_includes_project_and_skills_when_present(env, monkeyp
         "workspace-rw",
         "outputs-rw",
         "memory-rw",
-        "system-readonly",
-        "tool-result-readonly",
+        "tool-results-readonly",
         "project-context",
         "uploads-readonly",
         "runtime-skills",
     ]
-    system_view = volumes[4]["host_path"]
-    assert system_view != root / "workspace" / ".system"
-    assert (system_view / "tool-result").is_dir()
-    assert (system_view / "支付监管").is_dir()
-    assert not (system_view / "支付监管").is_symlink()
-    project = volumes[6]
+    project = volumes[5]
+    # 直挂真实项目源目录，绝不把宿主 project 符号链接路径暴露给容器。
     assert project["host_path"] == source.resolve()
-    assert project["mount_path"] == project_virtual_root("支付监管")
+    assert project["host_path"] != root / "project"
+    assert project["mount_path"] == project_virtual_root()
+    assert project["mount_path"] == "/mnt/user-data/project"
     assert project["read_only"] is True
-    skills = volumes[8]
+    skills = volumes[7]
     assert skills["host_path"] == skills_dir
     assert skills["mount_path"] == "/mnt/skills"
     assert skills["read_only"] is True
-    api_mod._cleanup_sandbox_temp_paths([system_view])
 
 
 def test_execution_volumes_skips_missing_skills_dir(env, monkeypatch, tmp_path):
@@ -285,11 +273,9 @@ def test_execution_volumes_skips_missing_skills_dir(env, monkeypatch, tmp_path):
         "workspace-rw",
         "outputs-rw",
         "memory-rw",
-        "system-readonly",
-        "tool-result-readonly",
+        "tool-results-readonly",
         "uploads-readonly",
     ]
-    api_mod._cleanup_sandbox_temp_paths([volumes[4]["host_path"]])
 
 
 def test_ensure_runtime_skills_invokes_optional_snapshot_hook():
@@ -325,8 +311,7 @@ def test_open_execution_sandbox_builds_create_kwargs(env, monkeypatch):
     runtime, root = env
     source = root.parents[3] / "projects" / "p1"
     source.mkdir(parents=True)
-    (root / "workspace" / ".system").mkdir(parents=True, exist_ok=True)
-    (root / "workspace" / ".system" / "支付监管").symlink_to(source, target_is_directory=True)
+    (root / "project").symlink_to(source, target_is_directory=True)
     skills_dir = root.parent / "runtime-skills"
     skills_dir.mkdir()
     runtime._runtime_skills_dir = skills_dir
@@ -371,16 +356,16 @@ def test_open_execution_sandbox_builds_create_kwargs(env, monkeypatch):
         "workspace-rw",
         "outputs-rw",
         "memory-rw",
-        "system-readonly",
-        "tool-result-readonly",
+        "tool-results-readonly",
         "project-context",
         "uploads-readonly",
         "runtime-skills",
     ]
-    system_view = Path(kwargs["volumes"][4]["host_path"])
-    assert system_view.is_dir()
+    by_mount = {volume["mount_path"]: volume for volume in kwargs["volumes"]}
+    assert by_mount["/mnt/user-data/project"]["host_path"] == source.resolve()
+    assert by_mount["/mnt/user-data/tool-results"]["host_path"] == root / "tool-results"
+    assert handle.cleanup_paths == []
     asyncio.run(handle.close())
-    assert not system_view.exists()
     assert isinstance(kwargs["network_policy"], FakeNetworkPolicy)
     assert handle.sandbox_id == "sbx_fake"
 

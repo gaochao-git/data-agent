@@ -342,6 +342,7 @@ def _write_local_text_file(
         "file_path": to_visible_path(workspace_root, target),
         "mode": mode,
         "bytes": len(content.encode("utf-8")),
+        "file_bytes": target.stat().st_size,
     }
 
 
@@ -381,7 +382,7 @@ def write_local_workspace_text_file(workspace_root: str, file_path: str, content
     """覆盖应用侧已存在的文本文件（人侧在线编辑入口）。
 
     只覆盖不创建新文件；写权限复用 ``resolve_workspace_path(writable=True)``，
-    因此 uploads 与 ``workspace/.system`` 仍会被路径策略拒绝。
+    因此 uploads、project 与 tool-results 仍会被路径策略拒绝。
     """
     target = resolve_workspace_path(workspace_root, file_path, writable=True)
     if not target.exists():
@@ -486,12 +487,13 @@ def _replace_local_text_file(
     except UnicodeDecodeError as exc:
         raise ValueError(f"暂不支持修改二进制文件: {file_path}") from exc
     updated = _replace_text_keeping_line_endings(content, old_content, new_content)
-    _write_local_text_file(workspace_root, file_path, updated, "overwrite")
+    write_result = _write_local_text_file(workspace_root, file_path, updated, "overwrite")
     return {
         "operation": "edit",
         "file_path": to_visible_path(workspace_root, target),
         "replaced_count": 1,
         "bytes": len(new_content.encode("utf-8")),
+        "file_bytes": write_result["file_bytes"],
     }
 
 

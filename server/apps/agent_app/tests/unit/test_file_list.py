@@ -42,7 +42,7 @@ def test_file_list_default_workspace(tmp_path):
     out = _call(tools["file_list"], path="/mnt/user-data/workspace")
     assert "type=file  path=/mnt/user-data/workspace/a.json" in out
     assert "type=file  path=/mnt/user-data/workspace/note.txt" in out
-    assert "type=dir  path=/mnt/user-data/workspace/.system/" in out
+    assert "type=dir  path=/mnt/user-data/workspace/.system/" not in out
 
 
 def test_file_list_canonical_path_and_recursion(tmp_path):
@@ -70,16 +70,16 @@ def test_file_list_outputs_and_uploads(tmp_path):
 
 def test_file_list_shows_tool_results(tmp_path):
     paths = ensure_conversation_workspace(str(tmp_path), user_id="system")
-    private_file = Path(paths["workspace"]) / ".system" / "tool-result" / "result_1.json"
+    private_file = Path(paths["root"]) / "tool-results" / "result_1.json"
     private_file.write_text('{"rows":[1]}')
     _, tools = _build_tools(paths)
 
-    output = _call(tools["file_list"], path="/mnt/user-data/workspace/.system", max_depth=3)
-    direct = _call(tools["file_list"], path="/mnt/user-data/workspace/.system/tool-result")
+    output = _call(tools["file_list"], path="/mnt/user-data/tool-results", max_depth=3)
+    direct = _call(tools["file_list"], path="/mnt/user-data/tool-results")
 
-    assert "type=dir  path=/mnt/user-data/workspace/.system/tool-result/" in output
     assert "result_1.json" in output
-    assert "type=file  path=/mnt/user-data/workspace/.system/tool-result/result_1.json" in direct
+    assert "result_1.json" in output
+    assert "type=file  path=/mnt/user-data/tool-results/result_1.json" in direct
 
 
 def test_file_list_rejects_out_of_session(tmp_path):

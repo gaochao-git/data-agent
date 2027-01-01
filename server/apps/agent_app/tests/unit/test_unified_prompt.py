@@ -72,9 +72,9 @@ def test_removed_workflow_blocks_are_absent_and_environment_keeps_tree():
 
     assert "## 环境" in prompt
     assert "├── workspace/" in prompt
-    assert "└── .system/" in prompt
-    assert "└── tool-result/   工具大结果" in prompt
-    assert "└── uploads/     上传区（只读，不可写）" in prompt
+    assert "├── project/" in prompt
+    assert "└── tool-results/" in prompt
+    assert "uploads/       上传区（只读，不可写、不可删）" in prompt
 
 
 def test_system_prompt_keeps_detailed_semantic_rules_in_skill():

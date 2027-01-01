@@ -1,27 +1,39 @@
-"""系统管理的会话工作区目录常量。
+"""会话工作区只读上下文与系统结果目录常量。
 
-``.system`` 是 workspace 下唯一的系统数据区：用户可见、可下载，但不可删改；
-智能体只读。所有模块必须从这里获取路径，禁止自行拼字符串。
+工作区 ``user-data`` 根下按用途具名平级组织：模型可写的 ``workspace`` / ``outputs`` /
+``memory``，用户上传的 ``uploads``（只读），当前项目的固定挂载根 ``project``（只读），
+以及工具外置结果目录 ``tool-results``（对模型只读、由后端专用通道写入）。
+
+旧目录 ``workspace/.system/<项目名>`` 与 ``workspace/.system/tool-result`` 仅保留常量
+供路径兼容与迁移脚本识别，新写入与新提示词一律使用本模块的新常量，禁止自行拼字符串。
 """
 
 from __future__ import annotations
 
 from pathlib import PurePosixPath
 
+# 旧 .system 布局常量（仅历史路径字符串归一化、旧链接清理与迁移脚本使用，运行时不读取旧目录，禁止用于新写入路径）
 SYSTEM_DIR_NAME = ".system"
 WORKSPACE_VIRTUAL_ROOT = "/mnt/user-data/workspace"
 SYSTEM_VIRTUAL_ROOT = f"{WORKSPACE_VIRTUAL_ROOT}/{SYSTEM_DIR_NAME}"
 TOOL_RESULT_DIR_NAME = "tool-result"
-TOOL_RESULT_VIRTUAL_ROOT = f"{SYSTEM_VIRTUAL_ROOT}/{TOOL_RESULT_DIR_NAME}"
+
+# 新的一级平级只读根（逻辑 /mnt/user-data/<name> 与物理 user-data/<name> 一致）
+PROJECT_DIR_NAME = "project"
+PROJECT_VIRTUAL_ROOT = "/mnt/user-data/project"
+TOOL_RESULTS_DIR_NAME = "tool-results"
+TOOL_RESULTS_VIRTUAL_ROOT = f"/mnt/user-data/{TOOL_RESULTS_DIR_NAME}"
+# 工具外置结果的规范虚拟根统一指向新一级目录，供记录对象直接生成新 result_path。
+TOOL_RESULT_VIRTUAL_ROOT = TOOL_RESULTS_VIRTUAL_ROOT
+
 _RESERVED_SYSTEM_DIR_NAMES = frozenset({TOOL_RESULT_DIR_NAME})
 
 
 def validate_project_directory_name(project_name: str) -> str:
-    """返回可安全用作 ``.system`` 子目录名的项目名。
+    """校验项目目录名（作为展示名与历史映射记录，须为安全单段目录名）。
 
     项目名直接展示给用户和智能体，因此保留中文等真实字符，不做转义；同时禁止
     路径分隔符、冒号、控制字符和系统保留目录名，确保它始终只是一个目录段。
-    冒号会被 Docker bind 挂载语法当作分隔符、并被 OpenSandbox 拒绝，因此必须禁止。
     """
     name = str(project_name or "").strip()
     if not name:
@@ -50,23 +62,31 @@ def sanitize_project_directory_name(project_name: str) -> str:
     return validate_project_directory_name(str(project_name or "").strip().replace(":", "_"))
 
 
-def project_virtual_root(project_name: str) -> str:
-    """返回项目在智能体工作区中的真实虚拟根：``.system/<项目目录名>``。"""
-    return f"{SYSTEM_VIRTUAL_ROOT}/{validate_project_directory_name(project_name)}"
+def project_virtual_root(project_name: str | None = None) -> str:
+    """返回当前项目在智能体工作区中的固定虚拟根 ``/mnt/user-data/project``。
+
+    保留可选参数仅为兼容旧调用签名（参数不再参与路径拼接）。
+    """
+    return PROJECT_VIRTUAL_ROOT
 
 
-def project_virtual_path(project_name: str, *parts: str) -> str:
-    """返回项目虚拟根下的规范路径。"""
-    return str(PurePosixPath(project_virtual_root(project_name)).joinpath(*parts))
+def project_virtual_path(project_name: str | None = None, *parts: str) -> str:
+    """返回项目固定虚拟根下的规范路径（第一个参数为兼容保留，不参与路径拼接）。"""
+    return str(PurePosixPath(PROJECT_VIRTUAL_ROOT).joinpath(*parts))
 
 
 def system_virtual_path(*parts: str) -> str:
+    """旧 ``.system`` 虚拟路径（仅旧数据兼容排查使用）。"""
     return str(PurePosixPath(SYSTEM_VIRTUAL_ROOT).joinpath(*parts))
 
 
 __all__ = [
+    "PROJECT_DIR_NAME",
+    "PROJECT_VIRTUAL_ROOT",
     "SYSTEM_DIR_NAME",
     "SYSTEM_VIRTUAL_ROOT",
+    "TOOL_RESULTS_DIR_NAME",
+    "TOOL_RESULTS_VIRTUAL_ROOT",
     "TOOL_RESULT_DIR_NAME",
     "TOOL_RESULT_VIRTUAL_ROOT",
     "WORKSPACE_VIRTUAL_ROOT",

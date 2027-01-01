@@ -321,12 +321,10 @@ def test_resolve_output_skill_directory_success(tmp_path):
 
 def test_resolve_output_skill_directory_rejects_system_results(tmp_path):
     root = _runtime_root(tmp_path)
-    offload = root / "workspace" / ".system" / cw_runtime_module.TOOL_RESULT_DIR_NAME / "demo-skill"
+    offload = root / "tool-results" / "demo-skill"
     _write_output_skill(offload, "demo-skill", "demo-skill")
     with pytest.raises(ValueError, match="不允许导入系统结果目录"):
-        cw_runtime_module.resolve_output_skill_directory(
-            str(root), "/mnt/user-data/workspace/.system/tool-result/demo-skill"
-        )
+        cw_runtime_module.resolve_output_skill_directory(str(root), "/mnt/user-data/tool-results/demo-skill")
 
 
 def test_resolve_output_skill_directory_rejects_non_output_paths(tmp_path):

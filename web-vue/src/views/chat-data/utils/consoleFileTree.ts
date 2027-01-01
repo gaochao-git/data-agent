@@ -10,14 +10,14 @@
 /**
  * 面板首次打开时默认收起的顶层目录。
  *
- * 折叠策略对齐「先看结果」的阅读习惯，三个目录各按角色区分：
+ * 折叠策略对齐「先看结果」的阅读习惯，目录按角色区分：
  * - `outputs`（智能体产出）**默认展开**——它是用户真正要看的东西，面板一打开就该看见成效；
- * - `workspace`（智能体中间文件，动辄几十个）默认收起——过程产物只在下钻排查时才需要；
- * - `uploads`（用户自己刚上传的文件）默认收起——内容用户本就知道，展开反而挤占结果的空间。
+ * - `workspace`（智能体中间文件，动辄几十个）、`project`（项目只读映射）、`tool-results`（UUID 结果缓存）
+ *   与 `uploads` 默认收起——展开会挤占交付文件的空间，需要时手动点开即可。
  * 只作为折叠集合的**初始值**：用户手动点开的目录不会被后续刷新重置；
  * 更深的子目录（如 `outputs/月报`）不在集合里，父级展开后即默认可见。
  */
-export const DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES: readonly string[] = ['uploads', 'workspace']
+export const DEFAULT_COLLAPSED_CONSOLE_DIRECTORIES: readonly string[] = ['uploads', 'project', 'workspace', 'tool-results']
 
 export interface FileTreeCollapseNode {
   /** 顶层目录为目录名，更深层节点为 'a/b' 形式的完整相对路径 */
@@ -86,13 +86,15 @@ export function isTreeFullyCollapsed(
 }
 
 /**
- * 系统数据目录（`workspace/.system/*`，含当前项目名 / tool-result）。
+ * 只读数据目录（`project/*` 当前项目映射、`tool-results/*` 工具外置结果；保留旧 `workspace/.system/*` 用于历史回显）。
  *
  * 口径以 `server/utils/workspace_system_paths.py` 为准：用户可见、可预览、**可下载**，但不可删改；
  * 智能体只读。因此这组前缀只用于「删除入口」与「目录打包入口」的拦截，不再限制单文件下载。
- * 删除被拦是为了保住系统数据；打包范围只放开 outputs 是产品交互选择，不是安全边界。
+ * 删除被拦是为了保住只读数据；打包范围只放开 outputs 是产品交互选择，不是安全边界。
  */
 export const SYSTEM_RESULT_WORKSPACE_PREFIXES = [
+  'project',
+  'tool-results',
   'workspace/.system',
 ] as const
 
@@ -115,7 +117,7 @@ function isSystemResultWorkspacePath(relativePath: string | null | undefined): b
 
 /** 判断工作区文件是否提供下载入口。空路径视为不可下载（保守取值）。 */
 export function isWorkspaceFileDownloadable(relativePath: string | null | undefined): boolean {
-  // .system 下也是用户可查看数据，按产品口径允许下载；仍由后端鉴权。
+  // 只读目录（project、tool-results）下也是用户可查看数据，按产品口径允许下载；仍由后端鉴权。
   return Boolean(normalizeWorkspaceRelativePath(relativePath))
 }
 
@@ -126,8 +128,8 @@ export function isWorkspaceFileDownloadable(relativePath: string | null | undefi
  * 的真实诉求；workspace 是过程中间文件、uploads 内容用户本就有原件，暂不放开。
  * 2026-09-24 追加放开 outputs 下的**任意层级子目录**（顶层范围不变）。
  * 后端 archive 接口按 WORKSPACE_DIR_NAMES 校验路径首段并拒绝 `..` 逃逸，打包内容走
- * list_workspace_files 的可见清单并显式排除 workspace/.system。此处白名单与单文件下载
- * 口径不同：单文件下载已对所有可见文件（含 .system）放开，打包仍只放开 outputs。
+ * list_workspace_files 的可见清单并限制 `archive_directory` 参数（只放行 outputs 等指定目录）。
+ * 此处白名单与单文件下载口径不同：单文件下载已对所有可见文件放开，打包仍只放开 outputs。
  */
 export const ARCHIVE_DOWNLOADABLE_DIRECTORIES: readonly string[] = ['outputs']
 
@@ -146,7 +148,7 @@ export function isWorkspaceDirectoryArchiveDownloadable(directoryPath: string | 
  * 判断工作区文件是否提供删除入口。
  *
  * 与下载口径已经分化：单文件下载对所有可见文件都放开，删除仍需排除系统数据目录以保住审计留痕。
- * 该边界与后端写侧 `assert_writable`（.system 整体拒写）一致，改一侧必须同步另一侧。
+ * 该边界与后端写侧 `assert_writable`（只读根目录整体拒写）一致，改一侧必须同步另一侧。
  */
 export function isWorkspaceFileDeletable(relativePath: string | null | undefined): boolean {
   const path = normalizeWorkspaceRelativePath(relativePath)
@@ -239,12 +241,14 @@ export interface ProducedFileDirectory extends ProducedFileTreeNode {
   label: string
 }
 
-/** 面板固定展示的四个顶层目录（顺序即渲染顺序）。 */
+/** 面板固定展示的顶层目录（顺序即渲染顺序）。 */
 export const PRODUCED_FILE_DIRECTORIES: Array<{ name: string; label: string }> = [
   { name: 'uploads', label: '用户上传文件' },
+  { name: 'project', label: '项目文件' },
   { name: 'workspace', label: '智能体中间文件' },
-  { name: 'outputs', label: '智能体输出文件' },
+  { name: 'outputs', label: '智能体交付文件' },
   { name: 'memory', label: '会话记忆' },
+  { name: 'tool-results', label: '工具结果' },
 ]
 
 /**
@@ -287,7 +291,7 @@ export function toProducedFile(rawPath: string, source: string, size: number, mt
   }
 }
 
-/** 把工作区文件列表聚合成「文件条目列表」：去重，且只保留三个固定目录的路径（与平移前口径一致）。 */
+/** 把工作区文件列表聚合成「文件条目列表」：去重，且只保留固定顶层目录下的路径。 */
 export function buildProducedFiles(files: ProducedFileInput[]): ProducedFile[] {
   const produced: ProducedFile[] = []
   const seenPaths = new Set<string>()

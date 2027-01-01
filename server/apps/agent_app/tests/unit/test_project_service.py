@@ -20,7 +20,10 @@ from apps.agent_app.agent_admin.schema import (
 from apps.agent_app.agent_admin.services import project_service
 from apps.agent_app.agent_core.contracts.project_context import ProjectRuntimeContext
 from apps.agent_app.agent_core.workspace.runtime import resolve_workspace_path, to_visible_path
-from apps.agent_app.agent_core.workspace.workspace_project_mount import prepare_project_mount
+from apps.agent_app.agent_core.workspace.workspace_project_mount import (
+    current_project_mount,
+    prepare_project_mount,
+)
 from apps.agent_app.agent_service.conversation import conversation_service as conversation_module
 from apps.agent_app.agent_service.conversation.agent_run_support import _mount_project_files
 from utils.models import Base, ChatDataProject, ChatDataProjectPermission
@@ -376,16 +379,16 @@ async def test_project_files_are_mounted_read_only_without_copying(tmp_path):
     )
 
     workspace_root = tmp_path / "user-data"
-    (workspace_root / "workspace" / ".system").mkdir(parents=True)
     await _mount_project_files(str(workspace_root), project_context)
 
     mount = prepare_project_mount(workspace_root, project_root, project_context.project_name)
     assert mount is not None and mount.is_symlink()
-    assert not (workspace_root / "workspace" / ".system" / "支付监管" / "AGENTS.md").is_symlink()
+    assert mount == workspace_root.resolve() / "project"
+    assert not (workspace_root / "project" / "AGENTS.md").is_symlink()
     assert (
         resolve_workspace_path(
             str(workspace_root),
-            "/mnt/user-data/workspace/.system/支付监管/AGENTS.md",
+            "/mnt/user-data/project/AGENTS.md",
         ).read_bytes()
         == b"rules"
     )
@@ -394,12 +397,12 @@ async def test_project_files_are_mounted_read_only_without_copying(tmp_path):
             str(workspace_root),
             project_root / "references" / "regulation.pdf",
         )
-        == "/mnt/user-data/workspace/.system/支付监管/references/regulation.pdf"
+        == "/mnt/user-data/project/references/regulation.pdf"
     )
-    with pytest.raises(ValueError, match="不允许修改"):
+    with pytest.raises(ValueError, match="只允许写入"):
         resolve_workspace_path(
             str(workspace_root),
-            "/mnt/user-data/workspace/.system/支付监管/AGENTS.md",
+            "/mnt/user-data/project/AGENTS.md",
             writable=True,
         )
 
@@ -418,15 +421,16 @@ async def test_project_mount_uses_original_directory_name(tmp_path):
     )
 
     workspace_root = tmp_path / "user-data"
-    (workspace_root / "workspace" / ".system").mkdir(parents=True)
     await _mount_project_files(str(workspace_root), project_context)
 
-    mount = workspace_root / "workspace" / ".system" / "支付监管资料"
+    mount = workspace_root / "project"
     assert mount.is_symlink()
+    current = current_project_mount(workspace_root)
+    assert current is not None and current.project_name == "支付监管资料"
     assert (
         resolve_workspace_path(
             str(workspace_root),
-            "/mnt/user-data/workspace/.system/支付监管资料/AGENTS.md",
+            "/mnt/user-data/project/AGENTS.md",
         ).read_bytes()
         == b"rules"
     )
@@ -443,7 +447,6 @@ async def test_project_mount_retries_transient_failure(tmp_path, monkeypatch):
         project_root=str(source),
     )
     workspace_root = tmp_path / "user-data"
-    (workspace_root / "workspace" / ".system").mkdir(parents=True)
     calls = {"count": 0}
     real_prepare = prepare_project_mount
 
@@ -461,7 +464,7 @@ async def test_project_mount_retries_transient_failure(tmp_path, monkeypatch):
     await _mount_project_files(str(workspace_root), project_context)
 
     assert calls["count"] == 2
-    assert (workspace_root / "workspace" / ".system" / "重试项目").is_symlink()
+    assert (workspace_root / "project").is_symlink()
 
 
 def test_project_directory_from_bundle_sanitizes_colon_for_sandbox_mount():
@@ -677,20 +680,22 @@ def test_project_mount_replaces_fixed_name_and_removes_renamed_link(tmp_path):
     project_root = tmp_path / "projects" / "p1"
     project_root.mkdir(parents=True)
     workspace_root = tmp_path / "user-data"
-    system_root = workspace_root / "workspace" / ".system"
-    system_root.mkdir(parents=True)
-    (system_root / "project").symlink_to(project_root, target_is_directory=True)
+    fixed = workspace_root / "project"
+    workspace_root.mkdir(parents=True)
+    fixed.symlink_to(project_root, target_is_directory=True)
+    legacy_system = workspace_root / "workspace" / ".system"
+    legacy_system.mkdir(parents=True)
+    (legacy_system / "旧项目名").symlink_to(project_root, target_is_directory=True)
 
     mount = prepare_project_mount(workspace_root, project_root, "支付监管")
 
-    assert mount == system_root / "支付监管"
-    assert not (system_root / "project").exists()
+    assert mount == workspace_root.resolve() / "project"
     assert mount.is_symlink()
+    assert not (legacy_system / "旧项目名").exists()
 
     renamed = prepare_project_mount(workspace_root, project_root, "非现场管理项目")
 
-    assert renamed == system_root / "非现场管理项目"
-    assert not (system_root / "支付监管").exists()
+    assert renamed == workspace_root.resolve() / "project"
     assert renamed.is_symlink()
 
 

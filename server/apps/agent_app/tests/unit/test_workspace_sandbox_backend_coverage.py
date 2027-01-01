@@ -37,7 +37,7 @@ def workspace(tmp_path, monkeypatch):
         str(tmp_path),
     )
     root = tmp_path / "threads" / "user_a" / "conv_a" / "user-data"
-    for name in ("workspace", "outputs", "uploads", "workspace/.system/tool-result"):
+    for name in ("workspace", "outputs", "uploads", "tool-results"):
         (root / name).mkdir(parents=True, exist_ok=True)
     runtime = ConversationWorkspaceRuntime(
         workspace_root=str(root),
@@ -177,7 +177,7 @@ def test_run_bash_allows_project_readonly_path_and_cwd(workspace, monkeypatch):
     runtime, root = workspace
     source = root.parents[3] / "projects" / "p1"
     source.mkdir(parents=True)
-    (root / "workspace" / ".system" / "支付监管").symlink_to(source, target_is_directory=True)
+    (root / "project").symlink_to(source, target_is_directory=True)
     handle = FakeSandboxHandle()
     _install_sandbox(monkeypatch, handle)
     project_virtual = project_virtual_root("支付监管")

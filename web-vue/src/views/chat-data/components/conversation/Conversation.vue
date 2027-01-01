@@ -1085,10 +1085,13 @@ const loadMentionWorkspaceFiles = async () => {
   try {
     const res = await getConversationWorkspaceFiles(conversationId)
     if (res.status === 'success') {
-      mentionWorkspaceFiles.value = (res.data?.files || []).map(file => ({
-        relativePath: file.relative_path,
-        name: file.name,
-      }))
+      mentionWorkspaceFiles.value = (res.data?.files || [])
+        // tool-results 仅审计留存不可 @ 引用（后端会丢弃）；project 只读文件允许引用
+        .filter(file => !normalizeVisiblePath(file.relative_path || file.path).startsWith('tool-results/'))
+        .map(file => ({
+          relativePath: file.relative_path,
+          name: file.name,
+        }))
     }
   } catch (err) {
     console.error('加载工作区文件列表失败:', err)

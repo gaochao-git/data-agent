@@ -612,7 +612,7 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
         recursive: bool = False,
         intent: str = "",
     ) -> str:
-        """删除文件或目录。非空目录必须显式设置 recursive=true；不能删除根目录，workspace/.system 下的系统结果文件不可删改。
+        """删除文件或目录。非空目录必须显式设置 recursive=true；不能删除根目录，uploads、project 与 tool-results 下的只读文件不可删改。
 
         Args:
             path: 要删除的文件或目录路径。
@@ -699,7 +699,7 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
 
     @tool("file_mkdir", parse_docstring=True)
     async def file_mkdir(path: str, intent: str = "") -> str:
-        """创建目录。不能创建根目录，也不能在 workspace/.system 下创建。
+        """创建目录。不能创建根目录，也不能在 uploads、project 或 tool-results 只读目录下创建。
 
         Args:
             path: 要创建的目录路径。

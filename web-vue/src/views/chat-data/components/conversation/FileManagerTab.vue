@@ -193,7 +193,7 @@ const {
                     >
                       <i class="fa-solid fa-eye"></i>
                     </button>
-                    <!-- .system 下的文件同样可预览、可下载（后端 raw 接口按会话鉴权后放行）；
+                    <!-- project、tool-results 下的文件同样可预览、可下载（后端 raw 接口按会话鉴权后放行）；
                          删除入口由 isWorkspaceFileDeletable 拦截、打包入口由 archive 白名单拦截，保持审计留痕。 -->
                     <button
                       v-if="isWorkspaceFileDownloadable(item.node.file.relativePath) && !isPdfFilePath(item.node.file.relativePath)"
@@ -218,7 +218,7 @@ const {
                       <i class="fa-solid" :class="importingSemanticFilePath === item.node.file.relativePath ? 'fa-spinner fa-spin' : 'fa-file-import'"></i>
                     </button>
                     <!-- 删除：与预览/下载同列（行尾操作组），危险动作用红色区分。
-                         查询结果与工具大结果（workspace/.system/tool-result）不提供删除，
+                         项目文件、查询结果与工具大结果（tool-results）不提供删除，
                          那是审计留存；run 执行中禁用，避免打断沙箱回写。 -->
                     <button
                       v-if="isWorkspaceFileDeletable(item.node.file.relativePath)"
@@ -253,8 +253,8 @@ const {
                   <!-- 子目录打包下载：outputs 下的任意层级子目录都可单独打包（顶层范围仍是
                        outputs，见 utils/consoleFileTree.ts）。图标沿用文件行的 hover 显现——
                        子目录可能很多，常显会满屏都是下载图标压过目录名。
-                       系统数据目录（workspace/.system 下）默认不给打包入口（打包范围仅 outputs）；
-                       这与单文件下载口径不同，.system 下的文件本身仍可单独下载。 -->
+                       只读目录（project、tool-results）默认不给打包入口（打包范围仅 outputs）；
+                       这与单文件下载口径不同，这些目录下的文件本身仍可单独下载。 -->
                   <button
                     v-if="isWorkspaceDirectoryArchiveDownloadable(item.node.path) && getFileCount(item.node)"
                     type="button"

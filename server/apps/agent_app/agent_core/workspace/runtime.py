@@ -39,10 +39,7 @@ from utils.storage_paths import (
     project_runtime_skills_cache_dir,
 )
 from utils.upload_storage_crypto import materialize_plaintext, original_upload_path
-from utils.workspace_system_paths import (
-    SYSTEM_DIR_NAME,
-    TOOL_RESULT_DIR_NAME,
-)
+from utils.workspace_system_paths import TOOL_RESULTS_DIR_NAME
 
 from .artifact_registry import parse_output_artifact
 from .office_preview_html import normalize_office_preview_html
@@ -50,7 +47,6 @@ from .officecli_adapter import OFFICECLI_NO_AUTO_RESIDENT_ENV
 from .workspace_path_policy import WORKSPACE_PATH_POLICY
 from .workspace_project_mount import (
     current_project_mount,
-    is_project_mount_relative_path,
     project_mount_source,  # noqa: F401  # 工作区统一入口向 services 层转发，避免新增反向依赖
     project_mount_visible_path,
     resolve_project_mount_path,
@@ -571,8 +567,9 @@ def ensure_conversation_workspace(
         path = root / name
         path.mkdir(parents=True, exist_ok=True)
         paths[name.replace("-", "_")] = str(path)
-    system_root = root / "workspace" / SYSTEM_DIR_NAME
-    (system_root / TOOL_RESULT_DIR_NAME).mkdir(parents=True, exist_ok=True)
+    tool_results_root = root / TOOL_RESULTS_DIR_NAME
+    tool_results_root.mkdir(parents=True, exist_ok=True)
+    paths["tool_results"] = str(tool_results_root)
     return paths
 
 
@@ -608,11 +605,11 @@ def _resolve_regular_workspace_path(
     if root not in target.parents:
         raise ValueError(f"路径越界，禁止访问当前会话目录之外的路径: {path}")
 
-    visible_roots = [(root / name).resolve() for name in WORKSPACE_DIR_NAMES]
+    visible_roots = [(root / name).resolve() for name in (*WORKSPACE_DIR_NAMES, TOOL_RESULTS_DIR_NAME)]
     if not any(target == item or item in target.parents for item in visible_roots):
         raise ValueError(
             "只允许访问 /mnt/user-data/workspace、/mnt/user-data/outputs、"
-            "/mnt/user-data/uploads 或 /mnt/user-data/memory"
+            "/mnt/user-data/uploads、/mnt/user-data/memory 或 /mnt/user-data/tool-results"
         )
 
     if writable:
@@ -649,11 +646,10 @@ def resolve_workspace_path(
     else:
         WORKSPACE_PATH_POLICY.assert_readable(logical_path)
 
-    relative_path = str(getattr(logical_path, "relative_path", "") or "")
-    if is_project_mount_relative_path(workspace_root, relative_path):
+    if logical_path.kind == "project":
         project_target = resolve_project_mount_path(
             workspace_root,
-            relative_path=relative_path,
+            relative_path=logical_path.relative_path,
             writable=writable,
         )
         if project_target is None:
@@ -670,14 +666,10 @@ def resolve_workspace_path(
 
 
 def is_system_result_workspace_path(workspace_root: str, path: Path) -> bool:
-    """Return whether a resolved path belongs to system-managed result storage."""
-    system_root = Path(workspace_root).resolve() / "workspace" / SYSTEM_DIR_NAME
+    """Return whether a resolved path belongs to system-managed tool-result storage."""
+    result_root = (Path(workspace_root).resolve() / TOOL_RESULTS_DIR_NAME).resolve()
     target = path.resolve()
-    result_roots = (
-        system_root.resolve(),
-        (system_root / TOOL_RESULT_DIR_NAME).resolve(),
-    )
-    return any(target == root or root in target.parents for root in result_roots)
+    return target == result_root or result_root in target.parents
 
 
 def to_visible_path(workspace_root: str, path: Path) -> str:
@@ -744,7 +736,7 @@ class WorkspacePathMapping:
     # 裸别名仅在路径边界处匹配：前置负向断言挡住 server/uploads 之类内部段，
     # 后置负向断言挡住 /workspaceX 误吞。与工作区虚拟前缀共用同一套边界规则。
     _ALIAS_RE = re.compile(r"(?<![\w/])/(workspace|outputs|uploads)(?![\w])")
-    _VIRTUAL_RE = re.compile(r"/mnt/user-data/(workspace|outputs|uploads)(?![\w])")
+    _VIRTUAL_RE = re.compile(r"/mnt/user-data/(workspace|outputs|uploads|memory|tool-results)(?![\w])")
 
     def __post_init__(self) -> None:
         root = self.workspace_root.rstrip("/")
@@ -764,6 +756,7 @@ class WorkspacePathMapping:
             "outputs": f"{root}/outputs",
             "uploads": f"{root}/uploads",
             "memory": f"{root}/memory",
+            "tool-results": f"{root}/tool-results",
         }
         # /mnt/skills/<name> -> 本会话快照目录/<name>；从快照目录直接枚举，无需逐技能登记。
         # runtime_skills_dir 为 None 表示本映射不绑定技能快照（仅工作区路径翻译）。

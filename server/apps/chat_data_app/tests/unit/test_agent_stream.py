@@ -221,7 +221,7 @@ def test_validate_workspace_file_selections_filters_invalid(tmp_path):
         [
             "uploads/a.pdf",
             "uploads/missing.pdf",
-            "workspace/.system/tool-result/r.json",
+            "tool-results/r.json",
             "uploads/a.pdf",
             "../../etc/passwd",
             "/abs/path.pdf",
@@ -719,7 +719,7 @@ def test_generate_chat_data_stream_passes_valid_file_selections(monkeypatch, tmp
                     user_id="u_test",
                     thread_id="conv_file_selections",
                     user_query="分析这个文件",
-                    file_selections=["uploads/a.pdf", "uploads/missing.pdf", "workspace/.system/tool-result/r.json"],
+                    file_selections=["uploads/a.pdf", "uploads/missing.pdf", "tool-results/r.json"],
                 )
             )
         )
