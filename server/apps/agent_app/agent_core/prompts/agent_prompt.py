@@ -55,7 +55,7 @@ ENVIRONMENT_BLOCK = """## 环境
 └── skills/          当前可用技能（只读，含 SKILL.md、references、assets），入口一律用 load_skill(name) 加载
 
 目录规则：
-- 删除、移动、复制只作用于 `workspace` 或 `outputs`。
+- 删除、移动、复制作用于 `workspace` 或 `outputs`；主智能体还可按「会话记忆约定」维护 `memory/`，子智能体不要修改记忆文件。
 - 可读文件（`uploads`、`workspace`、`outputs` 或当前项目只读映射）：纯文本可直接读取；二进制文档先使用 `file_parse` 转为 `workspace` 中的可读文件，再继续处理。
 - 图片文件无法按文本阅读；需要查看 `uploads`、`workspace`、`outputs` 中的图片内容时，调用 `file_image_read(file_path=...)`，图片会自动附加到视觉上下文，随后直接基于图片内容回答。"""
 

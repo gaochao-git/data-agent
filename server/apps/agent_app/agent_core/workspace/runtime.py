@@ -67,10 +67,11 @@ logger = get_logger(__name__)
 WORKSPACE_DIR_NAMES = ("workspace", "outputs", "uploads", "memory")
 OFFICE_PREVIEW_MAX_CHARS = 12 * 1024 * 1024
 
-# sandbox 的多个工具调用可能并发（LangGraph 同轮并行调用），但共享存储上的
-# 读改写、bash 前后指纹和 officecli 写盘都必须串行。旧实现锁在沙箱 session 上；
+# sandbox 的多个工具调用可能并发（LangGraph 同轮并行调用），共享存储上的
+# 读改写、bash 前后指纹和 officecli 写盘都必须串行；local 后端的变更操作也要
+# 串行，避免同轮并行 file_edit 的读改写互相覆盖。旧实现锁在沙箱 session 上；
 # 删除 session 后改为按 workspace_root + event loop 共享一把锁。不同 loop 分开，
-# 避免测试或多个事件循环进程复用时 asyncio.Lock 绑定错误。
+# 避免测试或多个事件循环进程复用时 asyncio.Lock 绑定错误。该锁仅进程内。
 _WORKSPACE_OPERATION_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]] = (
     weakref.WeakKeyDictionary()
 )
@@ -338,9 +339,13 @@ class ConversationWorkspaceRuntime:
         return self.backend
 
     @contextlib.asynccontextmanager
-    async def _serialized_operation(self) -> AsyncIterator[None]:
-        """串行化同一 sandbox 工作区的操作；local 保持原有的无锁行为。"""
-        if self.backend_name != "sandbox":
+    async def _serialized_operation(self, *, mutation: bool = False) -> AsyncIterator[None]:
+        """串行化同一工作区的操作。
+
+        sandbox 的读写都串行，避免 ``changed_files`` 指纹与读改写交错；local 只
+        串行变更操作，读操作不锁（写入走原子替换，读者不会看到半截文件）。
+        """
+        if self.backend_name != "sandbox" and not mutation:
             yield
             return
         async with _workspace_operation_lock(self.workspace_root):
@@ -366,12 +371,12 @@ class ConversationWorkspaceRuntime:
             )
 
     async def write_text_file(self, *, file_path: str, content: str, mode: str) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.write_text_file(self, file_path=file_path, content=content, mode=mode)
 
     async def write_binary_file(self, *, file_path: str, data: bytes) -> dict[str, Any]:
         """Persist binary content (e.g. generated chart PNG) through the active backend."""
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.write_binary_file(self, file_path=file_path, data=data)
 
     async def replace_text_file(
@@ -381,7 +386,7 @@ class ConversationWorkspaceRuntime:
         old_content: str,
         new_content: str,
     ) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.replace_text_file(
                 self,
                 file_path=file_path,
@@ -391,7 +396,7 @@ class ConversationWorkspaceRuntime:
 
     async def write_tool_result(self, *, file_path: str, content: str) -> dict[str, Any]:
         """Persist a middleware-owned hidden tool result through the active backend."""
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await workspace_tool_result_service.write(
                 self,
                 file_path=file_path,
@@ -415,7 +420,7 @@ class ConversationWorkspaceRuntime:
             return await self._resolved_backend.list_dir(self, path=path, max_depth=max_depth)
 
     async def create_dir(self, *, path: str) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.create_dir(self, path=path)
 
     async def delete_path(
@@ -425,7 +430,7 @@ class ConversationWorkspaceRuntime:
         recursive: bool,
         expected_type: Literal["file", "dir"] | None = None,
     ) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.delete_path(
                 self,
                 path=path,
@@ -434,7 +439,7 @@ class ConversationWorkspaceRuntime:
             )
 
     async def move_path(self, *, source_path: str, destination_path: str) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.move_path(
                 self,
                 source_path=source_path,
@@ -442,7 +447,7 @@ class ConversationWorkspaceRuntime:
             )
 
     async def copy_path(self, *, source_path: str, destination_path: str) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._resolved_backend.copy_path(
                 self,
                 source_path=source_path,
@@ -498,7 +503,7 @@ class ConversationWorkspaceRuntime:
         cwd: str | None,
         timeout_seconds: int,
     ) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._executable_backend().run_bash(
                 self, command=command, cwd=cwd, timeout_seconds=timeout_seconds
             )
@@ -510,7 +515,7 @@ class ConversationWorkspaceRuntime:
         cwd: str | None,
         timeout_seconds: int,
     ) -> dict[str, Any]:
-        async with self._serialized_operation():
+        async with self._serialized_operation(mutation=True):
             return await self._executable_backend().run_officecli(
                 self, args=args, cwd=cwd, timeout_seconds=timeout_seconds
             )

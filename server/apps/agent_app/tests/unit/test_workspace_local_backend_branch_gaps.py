@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -268,6 +270,149 @@ def test_replace_local_text_file_branches(tmp_path):
     binary.write_bytes(b"\xff\xfe")
     with pytest.raises(ValueError, match="二进制"):
         lb._replace_local_text_file(root, "/mnt/user-data/workspace/raw.bin", "a", "b")
+
+
+def test_replace_local_text_file_preserves_crlf(tmp_path):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "crlf.txt"
+    target.write_bytes(b"line1\r\nline2\r\nline3\r\n")
+
+    result = lb._replace_local_text_file(
+        root,
+        "/mnt/user-data/workspace/crlf.txt",
+        "line1\nline2",
+        "line1\nLINE2",
+    )
+
+    assert target.read_bytes() == b"line1\r\nLINE2\r\nline3\r\n"
+    assert result["operation"] == "edit"
+    assert result["bytes"] == len(b"line1\nLINE2")
+
+
+def test_replace_local_text_file_keeps_mixed_line_endings(tmp_path):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "mixed.txt"
+    target.write_bytes(b"a\r\nb\nc\r\n")
+
+    lb._replace_local_text_file(root, "/mnt/user-data/workspace/mixed.txt", "b", "B")
+
+    assert target.read_bytes() == b"a\r\nB\nc\r\n"
+
+
+def test_replace_local_text_file_matches_content_cr_from_file_read(tmp_path):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "content-cr.txt"
+    target.write_bytes(b"x\r\r\ny\r\n")
+
+    lb._replace_local_text_file(
+        root,
+        "/mnt/user-data/workspace/content-cr.txt",
+        "x\r\ny",
+        "X\ny",
+    )
+
+    assert target.read_bytes() == b"X\r\ny\r\n"
+
+
+def test_replace_local_text_file_rejects_overlapping_matches(tmp_path):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "overlap.txt"
+    target.write_text("xyzxyzxyza", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="匹配多处"):
+        lb._replace_local_text_file(
+            root,
+            "/mnt/user-data/workspace/overlap.txt",
+            "yzxyz",
+            "X",
+        )
+    assert target.read_text(encoding="utf-8") == "xyzxyzxyza"
+
+
+def test_replace_local_text_file_keeps_original_when_atomic_write_fails(tmp_path, monkeypatch):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "keep.txt"
+    target.write_text("original", encoding="utf-8")
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(lb, "_write_local_text_file", fail)
+    with pytest.raises(OSError):
+        lb._replace_local_text_file(
+            root,
+            "/mnt/user-data/workspace/keep.txt",
+            "original",
+            "changed",
+        )
+    assert target.read_text(encoding="utf-8") == "original"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
+def test_replace_local_text_file_preserves_existing_mode(tmp_path):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "mode.txt"
+    target.write_text("old", encoding="utf-8")
+    target.chmod(0o644)
+
+    lb._replace_local_text_file(root, "/mnt/user-data/workspace/mode.txt", "old", "new")
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 文件权限语义")
+def test_write_local_binary_file_preserves_existing_mode(tmp_path):
+    _runtime_obj, root = _runtime(tmp_path)
+    target = root / "workspace" / "mode.bin"
+    target.write_bytes(b"old")
+    target.chmod(0o640)
+
+    lb._write_local_binary_file(root, "/mnt/user-data/workspace/mode.bin", b"new")
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+
+
+@pytest.mark.asyncio
+async def test_local_workspace_mutations_serialize(tmp_path, monkeypatch):
+    runtime, root = _runtime(tmp_path)
+    original_replace = runtime.backend.replace_text_file
+    active = 0
+    peak = 0
+
+    async def slow_replace(runtime_arg, *, file_path, old_content, new_content):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.02)
+            return await original_replace(
+                runtime_arg,
+                file_path=file_path,
+                old_content=old_content,
+                new_content=new_content,
+            )
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(runtime.backend, "replace_text_file", slow_replace)
+    target = root / "workspace" / "race.txt"
+    target.write_text("AAA\nBBB\n", encoding="utf-8")
+
+    await asyncio.gather(
+        runtime.replace_text_file(
+            file_path="/mnt/user-data/workspace/race.txt",
+            old_content="AAA",
+            new_content="AAA1",
+        ),
+        runtime.replace_text_file(
+            file_path="/mnt/user-data/workspace/race.txt",
+            old_content="BBB",
+            new_content="BBB1",
+        ),
+    )
+
+    assert peak == 1
+    assert target.read_text(encoding="utf-8") == "AAA1\nBBB1\n"
 
 
 def test_write_local_tool_result_only_allows_system_result_dir(tmp_path):

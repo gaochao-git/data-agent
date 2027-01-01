@@ -69,7 +69,9 @@
   顶层的 `.memory.lock` 等内部文件。
 - **同会话串行化**：sandbox 后端的文件/搜索/隐藏结果/Office 预览与 `bash_run_in_sandbox` 共用按
   `workspace_root` + event loop 的 operation lock；同轮并行 tool calls 的读改写和
-  `changed_files` 指纹不再交错。local 后端保持无锁原行为。
+  `changed_files` 指纹不再交错。local 后端的变更操作（写/改/删/移/复制/建目录/命令执行）也使用
+  同一把锁，读操作不串行；写入走原子替换，读者不会看到半截文件。该锁仅进程内，跨 gunicorn
+  worker 的同一工作区写入仍需外部互斥。
 - **加密 uploads**：开启 `CHAT_DATA_UPLOAD_ENCRYPTION_KEY` 且存在密文上传时，本次沙箱使用
   临时只读明文视图挂到 `/mnt/user-data/uploads`，关闭沙箱后删除；未启用或全是旧明文时
   直接只读挂载原 uploads 目录。

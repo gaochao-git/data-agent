@@ -124,7 +124,12 @@ def _validate_filename_pattern(pattern: str, *, field_name: str) -> str:
     normalized = str(pattern or "").strip()
     if not normalized:
         raise ValueError(f"{field_name} 不能为空")
-    if "/" in normalized or "\\" in normalized or normalized in {".", ".."}:
+    if "/" in normalized or "\\" in normalized:
+        raise ValueError(
+            f"{field_name} 只能匹配文件名，不能包含路径、绝对路径或 ..；"
+            "需要路径级匹配请用 file_grep 的 glob，或把 path 指到更深层目录"
+        )
+    if normalized in {".", ".."}:
         raise ValueError(f"{field_name} 只能匹配文件名，不能包含路径、绝对路径或 ..")
     return normalized
 
@@ -661,7 +666,7 @@ def create_filesystem_tools(workspace_runtime: ConversationWorkspaceRuntime) -> 
     @tool("file_list", parse_docstring=True)
     async def file_list(path: str = "/mnt/user-data/workspace", max_depth: int = 2, intent: str = "") -> str:
         """
-        列出当前会话目录内容。path 必须是规范形式：/mnt/user-data/workspace、/mnt/user-data/outputs、/mnt/user-data/uploads 之一，或只读技能路径 /mnt/skills/<技能名>/...。
+        列出当前会话目录内容。path 必须是规范形式：/mnt/user-data/workspace、/mnt/user-data/outputs、/mnt/user-data/uploads、/mnt/user-data/memory 之一，或只读技能路径 /mnt/skills/<技能名>/...。
 
         max_depth 默认 2，范围 1-5。
 

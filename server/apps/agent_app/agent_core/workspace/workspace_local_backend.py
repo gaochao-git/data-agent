@@ -297,6 +297,13 @@ def _read_local_runtime_skill_file(
     )
 
 
+def _existing_target_mode(target: Path) -> int | None:
+    """返回已存在目标的 rwx 权限位；新文件返回 None，保留临时文件的默认权限。"""
+    if not target.exists():
+        return None
+    return target.stat().st_mode & 0o777
+
+
 def _write_local_text_file(
     workspace_root: str,
     file_path: str,
@@ -307,11 +314,13 @@ def _write_local_text_file(
         raise ValueError("内部文件写入只支持 overwrite")
     target = resolve_workspace_path(workspace_root, file_path, writable=True)
     target.parent.mkdir(parents=True, exist_ok=True)
+    existing_mode = _existing_target_mode(target)
     temporary_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            newline="",
             dir=target.parent,
             prefix=f".{target.name}.",
             suffix=".tmp",
@@ -321,6 +330,8 @@ def _write_local_text_file(
             file_obj.write(content)
             file_obj.flush()
             os.fsync(file_obj.fileno())
+        if existing_mode is not None:
+            temporary_path.chmod(existing_mode)
         os.replace(temporary_path, target)
         temporary_path = None
     finally:
@@ -338,6 +349,7 @@ def _write_local_binary_file(workspace_root: str, file_path: str, data: bytes) -
     """覆盖式写入二进制内容（如 data2image 生成的图表 PNG）；与文本写入同一套原子替换。"""
     target = resolve_workspace_path(workspace_root, file_path, writable=True)
     target.parent.mkdir(parents=True, exist_ok=True)
+    existing_mode = _existing_target_mode(target)
     temporary_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -351,6 +363,8 @@ def _write_local_binary_file(workspace_root: str, file_path: str, data: bytes) -
             file_obj.write(data)
             file_obj.flush()
             os.fsync(file_obj.fileno())
+        if existing_mode is not None:
+            temporary_path.chmod(existing_mode)
         os.replace(temporary_path, target)
         temporary_path = None
     finally:
@@ -383,6 +397,78 @@ def write_local_workspace_text_file(workspace_root: str, file_path: str, content
     return result
 
 
+def _normalize_line_endings(text: str) -> str:
+    """把 CRLF 归一成 LF；裸 CR 是行内正文，保持原样。"""
+    return text.replace("\r\n", "\n")
+
+
+def _dominant_newline_style(content: str) -> str:
+    """返回文件的主导换行风格（CRLF 或 LF）。"""
+    crlf_count = content.count("\r\n")
+    lf_only_count = content.count("\n") - crlf_count
+    return "\r\n" if crlf_count > lf_only_count else "\n"
+
+
+def _source_span_for_normalized_text(content: str, start: int, end: int) -> tuple[int, int]:
+    """把 CRLF 归一成 LF 后的 ``[start, end)`` 映射回原文件下标。"""
+    raw_index = 0
+    view_index = 0
+    raw_start: int | None = None
+    raw_end: int | None = None
+    while raw_index < len(content) and view_index < end:
+        if view_index == start:
+            raw_start = raw_index
+        if content.startswith("\r\n", raw_index):
+            raw_index += 2
+        else:
+            raw_index += 1
+        view_index += 1
+    if view_index == end:
+        raw_end = raw_index
+    if raw_start is None or raw_end is None:
+        raise ValueError("old_content 定位失败；请重新读取文件后再编辑")
+    return raw_start, raw_end
+
+
+def _find_unique_old_content(content: str, old_content: str) -> tuple[int, str]:
+    """在 LF 视图里定位唯一的 old_content，返回起始下标和实际匹配串。
+
+    file_read 返回的行会保留行内裸 CR（例如 ``\\r\\r\\n`` 行尾），这类内容在
+    视图中表现为 ``\\r\\n``。先按原样匹配，找不到再尝试把 CRLF 归一成 LF，
+    兼容调用方直接传入 CRLF 行尾的情况。
+    """
+    if not old_content:
+        raise ValueError("old_content 必须非空")
+    as_is_start = content.find(old_content)
+    if as_is_start != -1:
+        if content.find(old_content, as_is_start + 1) != -1:
+            raise ValueError("old_content 在文件中匹配多处；请提供更长且唯一的原文")
+        return as_is_start, old_content
+    normalized = _normalize_line_endings(old_content)
+    if normalized == old_content:
+        raise ValueError("old_content 未在文件中找到；请先用 file_read 获取最新内容")
+    normalized_start = content.find(normalized)
+    if normalized_start == -1:
+        raise ValueError("old_content 未在文件中找到；请先用 file_read 获取最新内容")
+    if content.find(normalized, normalized_start + 1) != -1:
+        raise ValueError("old_content 在文件中匹配多处；请提供更长且唯一的原文")
+    return normalized_start, normalized
+
+
+def _replace_text_keeping_line_endings(content: str, old_content: str, new_content: str) -> str:
+    """按 LF 行模型匹配，再把替换结果写回原文件的换行风格。
+
+    file_read 返回的行已经剥掉行尾 CR，原文件却可能是 CRLF。匹配在统一的 LF
+    视图上做，再映射回原文件下标，未修改区域保持原始字节。新内容按原文件主导
+    换行风格写入，避免把 CRLF 文件整体改成 LF。
+    """
+    normalized_content = _normalize_line_endings(content)
+    start, matched = _find_unique_old_content(normalized_content, old_content)
+    raw_start, raw_end = _source_span_for_normalized_text(content, start, start + len(matched))
+    replacement = _normalize_line_endings(new_content).replace("\n", _dominant_newline_style(content))
+    return f"{content[:raw_start]}{replacement}{content[raw_end:]}"
+
+
 def _replace_local_text_file(
     workspace_root: str,
     file_path: str,
@@ -395,15 +481,12 @@ def _replace_local_text_file(
     if not target.is_file():
         raise ValueError(f"目标是目录，不是文件: {file_path}")
     try:
-        content = target.read_text(encoding="utf-8")
+        with target.open("r", encoding="utf-8", newline="") as file_obj:
+            content = file_obj.read()
     except UnicodeDecodeError as exc:
         raise ValueError(f"暂不支持修改二进制文件: {file_path}") from exc
-    match_count = content.count(old_content)
-    if match_count == 0:
-        raise ValueError("old_content 未在文件中找到；请先用 file_read 获取最新内容")
-    if match_count > 1:
-        raise ValueError("old_content 在文件中匹配多处；请提供更长且唯一的原文")
-    target.write_text(content.replace(old_content, new_content, 1), encoding="utf-8")
+    updated = _replace_text_keeping_line_endings(content, old_content, new_content)
+    _write_local_text_file(workspace_root, file_path, updated, "overwrite")
     return {
         "operation": "edit",
         "file_path": to_visible_path(workspace_root, target),
