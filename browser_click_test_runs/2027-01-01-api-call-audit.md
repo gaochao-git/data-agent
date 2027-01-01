@@ -75,7 +75,8 @@
 
 ### DEF-API-02（D 类重复调用 + 违反公共能力单一入口，低severity）
 
-- 现象：每次从其它模式切回「可视化查询」或「SQL查询」都发 `GET /api/chatdata/config`；`biz.mjs`、`biz2.mjs` 稳定复现。
+- 现象（复测订正）：同一会话内 `GET /api/chatdata/config` 共发 3 次——首屏 `useModelOptions.ts` 1 次（合理的首次加载），首次进入「可视化查询」、首次进入「SQL查询」时各多拉 1 次；之后在 6 个模式间来回切换 10 次均不再新增 `/config`。**原记录「每次切回都发」表述不准确**，实际是「首次挂载 BI / SQL 组件时绕过模块级缓存各多拉 1 次」，仍属同会话重复请求同一静态配置。
+- 调用栈取证（`retest_config.out`）：`useModelOptions.ts:18:21`（首屏）、`loadRuntimeConfig (useQueryBuilderExecution.ts:90:24)`、`loadRuntimeConfig (SqlEditor.vue:263:26)`。
 - 根因：`composables/useModelOptions.ts:10-20` 已把 `config` 提升到模块级并做 `inflight` 去重，注释明确说明是为避免「新建任务/重挂载时重复请求 `/config`」；但 `components/SqlEditor.vue:330` 与 `components/QueryBuilder/composables/useQueryBuilderExecution.ts:132` 各自复制了一份 `loadRuntimeConfig()` 直接调用 `getChatDataConfig()` 读取 `query_cache_enabled`，绕开模块级缓存。`QueryBuilder/index.vue:9` 还存在未使用的 `getChatDataConfig` 导入。
 - 修复建议：把 `query_cache_enabled` 纳入 `useModelOptions` 的模块级 `config`，两处 `loadRuntimeConfig` 改为消费同一份缓存，并清理多余导入。
 
@@ -92,3 +93,14 @@
 - 本轮不触发真实写操作（创建/保存/删除/执行查询/发布），因此 ST-01 中「保存/同步/删除/发布按钮快速重复点击」的写幂等性未在浏览器实测，需由测试人员在测试环境执行（对应基线 §6.3）。
 - 多角色（USER_A / USER_B / NO_SCOPE_USER）的接口越权调用不在本地范围。
 - 本体建模、数据血缘等子面板内部点击未逐项展开，仅审计了进入时的 3 条 `/admin/meta/ontology/*` GET。
+
+## 6. 复测确认（两项缺陷均为真问题）
+
+复测脚本与输出：`/tmp/apiaudit/retest_confirmed.mjs|.out`、`retest_config.mjs|.out`、`retest_repeat.mjs|.out`；Playwright + `addInitScript` 注入 XHR 调用栈探针，复测期间零 `pageerror`、零写请求、环境无残留。
+
+| 缺陷 | 复测方法 | 结果 |
+| --- | --- | --- |
+| DEF-API-01 | 3 轮独立浏览器上下文，各进入「后台管理 → 语义建模」；另测数据源组切换与回访 | **3/3 稳定复现**，每轮 `GET .../tables/shipments/column-dicts` 发 2 次（间隔 +32ms / +55ms / +2ms，完整 URL 一致、调用栈同为 `SemanticConfigPanel.vue` 的 `refreshFieldColumnDictVisibleMap`）；切到 `cloud4db` 亦复现 `auth_group_permissions/column-dicts ×2`（+14ms）；回访语义建模 0 请求 |
+| DEF-API-02 | 3 轮独立浏览器上下文，首次进入 BI / SQL，再在 6 个模式间切换 10 次；打印每笔 `/config` 调用栈 | **3/3 稳定复现**，每轮 `/config` 固定 3 次：`useModelOptions.ts` 1 + `useQueryBuilderExecution.ts:loadRuntimeConfig` 1 + `SqlEditor.vue:loadRuntimeConfig` 1；后续 10 次切换 0 新增。确认绕过模块级缓存成立，同时订正「每次切回都发」为「首次挂载 BI / SQL 时各多拉 1 次」 |
+
+结论：两项均确认为真实问题（低危、只读、不产生脏数据），且非偶发；缺陷描述以本节订正后的口径为准。
