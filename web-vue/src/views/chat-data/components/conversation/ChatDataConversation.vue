@@ -269,8 +269,11 @@ const CONVERSATION_SORT_BY_KEY = 'chatdata:sort-by'
 const conversationViewMode = ref<ConversationViewMode>(
   readLocalStorage(CONVERSATION_VIEW_MODE_KEY) === 'flat' ? 'flat' : 'grouped',
 )
+const storedConversationSortBy = readLocalStorage(CONVERSATION_SORT_BY_KEY)
 const conversationSortBy = ref<ConversationSortBy>(
-  readLocalStorage(CONVERSATION_SORT_BY_KEY) === 'created' ? 'created' : 'updated',
+  storedConversationSortBy === 'created' || storedConversationSortBy === 'priority'
+    ? storedConversationSortBy
+    : 'updated',
 )
 
 const projectGroupSources = computed<ConversationGroupSource[]>(() =>

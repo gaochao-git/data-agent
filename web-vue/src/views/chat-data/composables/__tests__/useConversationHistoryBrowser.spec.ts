@@ -510,4 +510,36 @@ describe('useConversationHistoryBrowser', () => {
     expect(history.groupedConversations.value[0]?.items.map(item => item.id)).toEqual(['new-created', 'old-updated'])
     expect(apiMocks.getConversations).toHaveBeenCalledTimes(1)
   })
+
+  it('re-sorts by waiting-user priority when sort-by changes', async () => {
+    apiMocks.getConversations.mockResolvedValue({
+      status: 'success',
+      data: {
+        conversations: [
+          { id: 'newest', title: '最新', create_time: '2026-08-14 10:00:00', update_time: '2026-08-14 10:00:00', run_status: null },
+          { id: 'waiting', title: '待确认', create_time: '2026-08-10 10:00:00', update_time: '2026-08-10 10:00:00', run_status: 'waiting_user' },
+          { id: 'running', title: '运行中', create_time: '2026-08-12 10:00:00', update_time: '2026-08-12 10:00:00', run_status: 'active' },
+        ],
+        has_more: false,
+      },
+    })
+
+    const sortBy = ref<'updated' | 'created' | 'priority'>('updated')
+    const history = useConversationHistoryBrowser({
+      agentId: 'chat_data',
+      pageSize: 20,
+      viewMode: ref('flat'),
+      groupSources: ref([]),
+      sortBy,
+    })
+    await history.ensureConversationsLoaded()
+
+    expect(history.groupedConversations.value[0]?.items.map(item => item.id)).toEqual(['newest', 'running', 'waiting'])
+
+    sortBy.value = 'priority'
+    await Promise.resolve()
+
+    expect(history.groupedConversations.value[0]?.items.map(item => item.id)).toEqual(['waiting', 'running', 'newest'])
+    expect(apiMocks.getConversations).toHaveBeenCalledTimes(1)
+  })
 })

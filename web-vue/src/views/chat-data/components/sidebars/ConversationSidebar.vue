@@ -162,7 +162,7 @@ const filteredConversationGroups = computed<ConversationGroupView[]>(() => {
     .filter(group => group.items.length > 0)
 })
 
-// 视图设置弹层：分组方式（按项目分组 / 单列表）+ 排序方式（最近更新 / 创建时间）。
+// 视图设置弹层：分组方式（按项目分组 / 单列表）+ 排序方式（最近更新 / 创建时间 / 待处理优先）。
 // 选中即向父组件上抛并关闭弹层；持久化与列表重载由父组件负责。
 const viewSettingsVisible = ref(false)
 const toggleViewSettings = () => {
@@ -178,6 +178,7 @@ const groupingOptions: Array<{ value: ConversationViewMode; label: string }> = [
 const sortOptions: Array<{ value: ConversationSortBy; label: string }> = [
   { value: 'updated', label: '最近更新' },
   { value: 'created', label: '创建时间' },
+  { value: 'priority', label: '待处理优先' },
 ]
 const selectGrouping = (mode: ConversationViewMode) => {
   emit('updateConversationViewMode', mode)

@@ -435,6 +435,15 @@ describe('ConversationSidebar toolbar: refresh + view settings popover', () => {
       .find(button => button.text().trim() === '创建时间')
     await createdRow!.trigger('click')
     expect(wrapper.emitted('updateConversationSortBy')).toEqual([['created']])
+
+    // 再把排序切到待处理优先
+    await wrapper.find('[data-testid="conversation-view-settings"]').trigger('click')
+    const priorityRow = wrapper
+      .find('[data-testid="conversation-view-settings-panel"]')
+      .findAll('button')
+      .find(button => button.text().trim() === '待处理优先')
+    await priorityRow!.trigger('click')
+    expect(wrapper.emitted('updateConversationSortBy')).toEqual([['created'], ['priority']])
   })
 
   it('closes the popover when clicking outside', async () => {

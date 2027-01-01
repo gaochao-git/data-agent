@@ -6,6 +6,7 @@ import { readLocalStorage, writeLocalStorage } from '../utils/localStorage'
 import {
   buildConversationGroups,
   buildConversationGroupViews,
+  sortConversations,
   type ConversationGroupSource,
   type ConversationSortBy,
   type ConversationViewMode,
@@ -16,18 +17,6 @@ interface ConversationListPayload {
   groups?: ConversationGroupPage[]
   has_more?: boolean
 }
-
-const sortConversations = (
-  items: ConversationItem[],
-  sortBy: ConversationSortBy = 'updated',
-) => [...items].sort((a, b) => {
-  const favoriteDiff = Number(Boolean(b.is_favorited)) - Number(Boolean(a.is_favorited))
-  if (favoriteDiff !== 0) return favoriteDiff
-  const keyOf = sortBy === 'created'
-    ? (item: ConversationItem) => String(item.create_time || item.updated_at || '')
-    : (item: ConversationItem) => String(item.updated_at || item.create_time || '')
-  return keyOf(b).localeCompare(keyOf(a))
-})
 
 const TITLE_PLACEHOLDERS = new Set(['', '新会话', '未命名会话'])
 

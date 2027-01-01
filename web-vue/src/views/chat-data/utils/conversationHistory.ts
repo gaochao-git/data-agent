@@ -4,8 +4,8 @@ export type ConversationViewMode = 'grouped' | 'flat'
 /** 会话分组/上下文显示名的来源（项目或数据源组）。 */
 export type ConversationGroupSource = Pick<DataSource, 'id' | 'group_name'>
 
-// 排序依据：updated 按最近更新（默认），created 按创建时间
-export type ConversationSortBy = 'updated' | 'created'
+// 排序依据：updated 按最近更新（默认），created 按创建时间，priority 按待处理优先
+export type ConversationSortBy = 'updated' | 'created' | 'priority'
 
 export const PINNED_GROUP_KEY = 'system:pinned'
 export const FLAT_GROUP_KEY = 'system:flat'
@@ -59,13 +59,24 @@ export const isArchivedConversation = (
   return Boolean(projectId) && !projects.some(project => project.id === projectId)
 }
 
-const sortConversations = (
+// 「待处理优先」分档：待确认 → 进行中 → 其余（已完成/失败/取消/无运行记录）
+const getRunStatusPriority = (status: ConversationItem['run_status']): number => {
+  if (status === 'waiting_user') return 2
+  if (status === 'pending' || status === 'active' || status === 'cancelling' || status === 'interrupting') return 1
+  return 0
+}
+
+export const sortConversations = (
   conversations: ConversationItem[],
   sortBy: ConversationSortBy = 'updated',
 ): ConversationItem[] => (
   [...conversations].sort((a, b) => {
     const favoriteDiff = Number(Boolean(b.is_favorited)) - Number(Boolean(a.is_favorited))
     if (favoriteDiff !== 0) return favoriteDiff
+    if (sortBy === 'priority') {
+      const priorityDiff = getRunStatusPriority(b.run_status) - getRunStatusPriority(a.run_status)
+      if (priorityDiff !== 0) return priorityDiff
+    }
     // 缺失字段回退到另一侧时间，避免脏数据被排到两端
     const keyOf = sortBy === 'created'
       ? (item: ConversationItem) => String(item.create_time || item.updated_at || '')

@@ -126,6 +126,28 @@ describe('conversationHistory', () => {
     expect(groups[0]?.items.map(item => item.id)).toEqual(['favorite', 'recent-created', 'updated-old'])
   })
 
+  it('sorts by pending-handling priority with favorites first and time order inside each tier', () => {
+    const groups = buildConversationGroups([
+      conversation('done-newest', 'ds_a', { updated_at: '2026-08-14 10:00:00' }),
+      conversation('active', 'ds_a', { run_status: 'active', updated_at: '2026-08-13 10:00:00' }),
+      conversation('waiting', 'ds_a', { run_status: 'waiting_user', updated_at: '2026-08-12 10:00:00' }),
+      conversation('cancelling', 'ds_a', { run_status: 'cancelling', updated_at: '2026-08-13 11:00:00' }),
+      conversation('favorite-done', 'ds_a', {
+        is_favorited: true,
+        run_status: null,
+        updated_at: '2026-08-11 10:00:00',
+      }),
+    ], [], 'flat', 'priority')
+
+    expect(groups[0]?.items.map(item => item.id)).toEqual([
+      'favorite-done',
+      'waiting',
+      'cancelling',
+      'active',
+      'done-newest',
+    ])
+  })
+
   it('builds every backend group first page without requiring totals', () => {
     const groups = buildConversationGroupViews([
       { key: 'datasource:project_a', datasource_id: 'project_a', conversations: [conversation('a', 'project_a')], page: 1, page_size: 20, has_more: true },
