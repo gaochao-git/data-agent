@@ -115,3 +115,8 @@ mcp_servers/*/.run/
 /.deepseek/
 /chat_data-cache/
 /.ua/
+
+# Palantir 本地参考文档
+/docs/palantir-foundry-platform-python/
+/docs/palantir-gotham-platform-python/
+/docs/palantir-python-compute-module/
