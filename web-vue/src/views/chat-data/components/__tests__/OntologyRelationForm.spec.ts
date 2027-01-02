@@ -349,3 +349,34 @@ describe('OntologyRelationForm Backing object UI', () => {
     )
   })
 })
+
+describe('OntologyRelationForm 编辑态锁定关系实现方式', () => {
+  it('编辑 backing 关系时调用方式切换与返回选择页均被忽略', async () => {
+    const backingRelation: OntologyRelationTypeItem = {
+      ...relationType('order_products', 'sales_order', 'product'),
+      relation_kind: 'backing_object',
+      multiplicity: 'many_to_many',
+      from_columns: [],
+      to_columns: [],
+      backing_object_type_name: 'order_item',
+      left_to_backing_link_type_name: 'order_item_belongs_to_order',
+      backing_to_right_link_type_name: 'order_item_references_product',
+    }
+    const wrapper = mountForm({ relation_types: [...relationTypes, backingRelation] })
+    await (wrapper.vm as unknown as { openEdit: (row: OntologyRelationTypeItem) => void }).openEdit(backingRelation)
+    await nextTick()
+
+    const vm = wrapper.vm as unknown as {
+      selectRelationKind: (kind: 'foreign_key' | 'backing_object') => void
+      backToRelationKindChoice: () => void
+      relationCreationKind: string | null
+    }
+    vm.selectRelationKind('foreign_key')
+    vm.backToRelationKindChoice()
+    await nextTick()
+
+    expect(vm.relationCreationKind).toBe('backing_object')
+    expect(wrapper.find('[data-testid="backing-object-flow"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="relation-kind-chooser"]').exists()).toBe(false)
+  })
+})

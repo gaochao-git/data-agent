@@ -93,3 +93,53 @@ describe('modelingOntologySchema', () => {
     expect(parseModelingObjectDocument(MAIN_YAML)).toBeNull()
   })
 })
+
+describe('modelingOntologySchema backing relations', () => {
+  it('parses backing_object kind, many_to_many multiplicity and backing fields', () => {
+    const yaml = `format: chatdata.ontology-modeling
+objects:
+  - object_type_name: doctor
+  - object_type_name: patient
+  - object_type_name: visit
+relations:
+  - relation_type_name: doctor_patients
+    relation_kind: backing_object
+    from_object_type_name: doctor
+    to_object_type_name: patient
+    multiplicity: many_to_many
+    backing_object_type_name: visit
+    left_to_backing_link_type_name: visit_doctor
+    backing_to_right_link_type_name: visit_patient
+  - relation_type_name: visit_doctor
+    from_object_type_name: visit
+    to_object_type_name: doctor
+    multiplicity: one_to_one
+    from_columns: [doctor_id]
+    to_columns: [id]
+`
+    const schema = parseModelingOntologySchema(yaml)
+
+    expect(schema.relations[0]).toMatchObject({
+      relation_type_name: 'doctor_patients',
+      relation_kind: 'backing_object',
+      multiplicity: 'many_to_many',
+      backing_object_type_name: 'visit',
+      left_to_backing_link_type_name: 'visit_doctor',
+      backing_to_right_link_type_name: 'visit_patient',
+      from_columns: [],
+      to_columns: [],
+    })
+    expect(schema.relations[1]).toMatchObject({
+      relation_kind: 'foreign_key',
+      multiplicity: 'one_to_one',
+    })
+  })
+
+  it('defaults omitted relation_kind to foreign_key and multiplicity to many_to_one', () => {
+    const schema = parseModelingOntologySchema(MAIN_YAML, [CUSTOMER_YAML])
+    expect(schema.relations[0]).toMatchObject({
+      relation_kind: 'foreign_key',
+      multiplicity: 'many_to_one',
+    })
+  })
+})

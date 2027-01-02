@@ -44,7 +44,12 @@
 - apply 在一个事务内复用 `OntologyService` 写本体、对象类型与关系类型，任一写入或回读失败整体回滚；
 - 导入模式按本体整体决定：本体不存在则整包新建，本体已存在则整包覆盖更新（对象类型与关系类型按
   库里是否已存在自然转为新建/更新）；建模文件不声明处置方式，更新不允许静默删除既有属性；
-- YAML 不重复维护数据字典、枚举和单位，运行时继续继承物理列全局数据字典。
+- YAML 不重复维护数据字典、枚举和单位，运行时继续继承物理列全局数据字典；
+- 关系支持 `relation_kind: foreign_key`（默认，须填 `from_columns`/`to_columns` 且基数非 `many_to_many`）与
+  `relation_kind: backing_object`（`multiplicity` 缺省补 `many_to_many`、不可填关联列，必填
+  `backing_object_type_name` / `left_to_backing_link_type_name` / `backing_to_right_link_type_name`；
+  前置关系若在文件内定义必须是 `foreign_key`，也可引用平台已有前置关系）。apply 时稳定排序先写
+  Foreign key 再写 Backing object，保证新建前置关系先于引用它的 backing 关系落库。
 
 ### 细粒度 bundle（主文件 + 每对象一个文件）
 
@@ -184,10 +189,10 @@ Agent -> plugins/ontology-query 技能
 - certified 冻结：主键、标题键、既有属性禁删；certified 对象类型禁止删除（只能 deprecated）。
 - 升级 certified 前置：至少一个标识属性；**source binding 必须非空且覆盖全部标识属性**。
 - 对象类型编辑守护：删除/改名属性、变更主键时，若会让既有关系类型的 `from_columns`/`to_columns` 悬空则直接拒绝。
-- 关系类型状态：新建与软删复活一律按参与对象类型状态取较低者（Foreign key 为两端，Backing object 还包括对象支撑）；活跃编辑只降不升（`min(旧状态, 派生状态)`）。手动迁移端点 `POST .../relation-types/{name}/status` 的上限 = 参与对象类型较低者，deprecated 仅随对象类型级联不可手动迁移。
+- 关系类型状态：新建与软删复活一律按参与对象类型状态取较低者（Foreign key 为两端，Backing object 还包括对象支撑）；活跃编辑只降不升（`min(旧状态, 派生状态)`）。手动迁移端点 `POST .../relation-types/{name}/status` 的上限 = 参与对象类型与 Backing 前置关系状态的较低者（`bound` 计算纳入前置关系状态），deprecated 仅随对象类型级联不可手动迁移；被活跃 Backing object 关系引用的前置关系禁止手动降级为 `draft`（对象废弃级联不受影响）。
 - 同名活跃对象类型/关系类型/本体再次创建且未带 `allow_overwrite` → 40073；状态违规 → 40074。
 - 废弃对象类型只接受状态与可选 `successor_object_type_name`（必须存在且非自身），不再要求废弃原因或删除期限；本体 API 名限 64 字符（落库列宽）。
-- Foreign key 关系 `from_columns` 必须引用 from 对象类型已定义属性；`to_columns` 必须引用 to 对象类型标识属性；`one_to_one` 两侧都要求引用标识属性（from 侧以标识属性保证唯一性）。Backing object 关系不直接存关联列，必须引用对象支撑及两条合法的既有 Foreign key 前置关系；被活跃 Backing object 关系引用的前置关系不能删除或变更结构。
+- Foreign key 关系 `from_columns` 必须引用 from 对象类型已定义属性；`to_columns` 必须引用 to 对象类型标识属性；`one_to_one` 两侧都要求引用标识属性（from 侧以标识属性保证唯一性）。Backing object 关系不直接存关联列，必须引用对象支撑及两条合法的既有单列关联（`from_columns`/`to_columns` 各 1 列）Foreign key 前置关系；被活跃 Backing object 关系引用的前置关系不能删除、变更结构或降级为 `draft`；作为对象支撑（`backing_object_type_id`）被活跃 Backing object 关系引用的对象类型禁止删除（提示先删除依赖关系）；关系型派生属性（`kind: relation`）不支持挂在 Backing object 关系上，会明确报错提示改用关系聚合指标。
 - 一致性巡检覆盖物理来源存在性、table/view 类型、属性列映射、属性与物理列类型、关系列和跨数据源关系，详见 `ontology_consistency.py`。
 
 ## 关系查询（2026-11-27 收口：无图引擎）
@@ -201,7 +206,7 @@ Agent -> plugins/ontology-query 技能
 
 - `object_query_builder.py`：对象投影的纯 SQL 构造层（映射/过滤/排序/分页/聚合/关联键查询），不触库、不组装对象；
 - `object_projection.py`：投影服务层，负责数据源上下文、执行、关系/派生值组装与对外 API；
-- `object_backing_query.py`：Backing object 关系查询的纯元数据解析，把关系拆成当前端点、对象支撑与对端端点的三段映射；
+- `object_backing_query.py`：Backing object 关系查询的元数据解析（把关系拆成当前端点、对象支撑与对端端点的三段映射）与纯 SQL 构造函数（link / 关系聚合查询 SQL，供 `object_projection.py` 复用，不反向 import 投影服务）；
 - `object_errors.py`：投影错误类型，供构造层与服务层共用；
 - `query_mode.QueryModeDecision.degraded_reason`：探测异常时保留真实原因（`is_degraded`），禁止只返回 `probe_failed` 后静默降级。
 - `object_projection` 的 `semantic_config_id` 仅为旧客户端兼容参数，物理表/View source binding 是唯一取数路径；

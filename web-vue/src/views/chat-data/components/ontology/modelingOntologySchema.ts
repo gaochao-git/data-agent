@@ -107,13 +107,27 @@ const buildRelation = (raw: unknown): OntologyRelationTypeItem | null => {
   const fromObjectTypeName = asText(relation.from_object_type_name)
   const toObjectTypeName = asText(relation.to_object_type_name)
   if (!relationTypeName || !fromObjectTypeName || !toObjectTypeName) return null
+  const rawMultiplicity = asText(relation.multiplicity)
+  const multiplicity: OntologyRelationTypeItem['multiplicity'] =
+    rawMultiplicity === 'one_to_one' || rawMultiplicity === 'many_to_many'
+      ? rawMultiplicity
+      : 'many_to_one'
+  const relationKind = asText(relation.relation_kind) === 'backing_object' ? 'backing_object' : 'foreign_key'
   return {
     relation_type_name: relationTypeName,
     from_object_type_name: fromObjectTypeName,
     to_object_type_name: toObjectTypeName,
     from_columns: asTextList(relation.from_columns),
     to_columns: asTextList(relation.to_columns),
-    multiplicity: asText(relation.multiplicity) === 'one_to_one' ? 'one_to_one' : 'many_to_one',
+    multiplicity,
+    relation_kind: relationKind,
+    ...(relationKind === 'backing_object'
+      ? {
+          backing_object_type_name: asText(relation.backing_object_type_name),
+          left_to_backing_link_type_name: asText(relation.left_to_backing_link_type_name),
+          backing_to_right_link_type_name: asText(relation.backing_to_right_link_type_name),
+        }
+      : {}),
     from_display_name: asText(relation.from_display_name),
     to_display_name: asText(relation.to_display_name),
     from_verbalize: asText(relation.from_verbalize),

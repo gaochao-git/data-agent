@@ -894,6 +894,15 @@ class OntologyService:
         if _text(existing.get("status")) == "certified":
             raise OntologyStateInvalidError("certified 对象类型禁止删除，请先降级或标记 deprecated")
         relation_types = await self._dao.list_relations_for_object_type_async(int(existing["id"]))
+        backing_links = [
+            item for item in relation_types if int(item.get("backing_object_type_id") or 0) == int(existing["id"])
+        ]
+        if backing_links:
+            names = "、".join(sorted({_text(item.get("relation_type_name")) for item in backing_links}))
+            raise OntologyStateInvalidError(
+                f"对象类型 {object_type_name} 是 Backing object 关系（{names}）的对象支撑，"
+                "删除将连带删除这些关系；请先删除对应 Backing object 关系后再删除该对象类型"
+            )
         for relation in relation_types:
             await self._ensure_relation_not_referenced_by_derivation(
                 _text(relation.get("relation_type_name")), "随对象类型删除"
@@ -1347,15 +1356,20 @@ class OntologyService:
             return existing
         from_status, to_status, backing_status = await self._relation_object_type_statuses_async(existing)
         if target == "draft":
+            await self._ensure_relation_not_used_as_backing_support(
+                int(existing["id"]), relation_type_name, "降级为 draft"
+            )
             await self._ensure_relation_not_referenced_by_derivation(relation_type_name, "降级为 draft")
-        bound = _derived_relation_status(from_status, to_status, backing_status)
+        support_statuses = (
+            await self._backing_support_statuses_async(existing)
+            if _text(existing.get("relation_kind")) == "backing_object"
+            else []
+        )
+        bound = _derived_relation_status(from_status, to_status, backing_status, *support_statuses)
         if _status_rank(target) > _status_rank(bound):
-            bound_label = (
-                "两端及对象支撑状态" if _text(existing.get("relation_kind")) == "backing_object" else "两侧对象类型"
-            )
-            raise OntologyStateInvalidError(
-                f"关系类型状态不得高于{bound_label}的较低者（当前上限: {bound}），请先升级对象类型状态"
-            )
+            bound_label = "两端、对象支撑及前置关系状态" if support_statuses else "两侧对象类型"
+            hint = "请先升级对象类型与前置关系状态" if support_statuses else "请先升级对象类型状态"
+            raise OntologyStateInvalidError(f"关系类型状态不得高于{bound_label}的较低者（当前上限: {bound}），{hint}")
         await self._dao.set_relations_status_async([int(existing["id"])], target, operator, operator_name)
         return (
             await self._dao.get_relation_row_scoped_async(relation_type_name, existing.get("ontology_id")) or existing
@@ -1376,6 +1390,21 @@ class OntologyService:
         if not from_status or not to_status or (backing_id and not backing_status):
             raise OntologyStateInvalidError("关系类型连接的对象类型或对象支撑不存在或已被删除，无法迁移关系类型状态")
         return from_status, to_status, backing_status
+
+    async def _backing_support_statuses_async(self, relation: dict[str, Any]) -> list[str]:
+        """读取 backing 关系两条前置关系的当前状态，纳入手动状态迁移上限。"""
+        link_ids = [
+            int(link_id)
+            for link_id in (
+                relation.get("left_to_backing_link_type_id"),
+                relation.get("backing_to_right_link_type_id"),
+            )
+            if link_id
+        ]
+        if not link_ids:
+            return []
+        rows = await self._dao.list_relation_rows_by_ids_async(link_ids)
+        return [status for item in rows if (status := _text(item.get("status")))]
 
     # ---------- 内部校验 ----------
 
@@ -1518,8 +1547,8 @@ class OntologyService:
                 f"{side_label}前置关系 {name} 必须是「{backing_object_type.get('object_type_name')} → "
                 f"{endpoint_object_type.get('object_type_name')}」的多对一关系"
             )
-        if not link.get("from_columns") or not link.get("to_columns"):
-            raise OntologyInvalidError(f"{side_label}前置关系缺少关联列: {name}")
+        if len(link.get("from_columns") or []) != 1 or len(link.get("to_columns") or []) != 1:
+            raise OntologyInvalidError(f"{side_label}前置关系必须是单列关联: {name}")
 
     async def _ensure_relation_not_used_as_backing_support(
         self, relation_type_id: int, relation_type_name: str, action: str

@@ -1,14 +1,19 @@
-"""Backing object 关系查询的纯元数据解析。
+"""Backing object 关系查询的纯元数据解析与 SQL 构造。
 
-从关系类型行解析当前端点、对象支撑与两条前置关系，供对象投影层组装 SQL。
+从关系类型行解析当前端点、对象支撑与两条前置关系，并提供纯 SQL 构造函数供对象投影层执行。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from pymysql.converters import escape_string
+
 from . import ontology_service
 from .object_errors import ObjectProjectionError
+from .object_query_builder import _quote_identifier
+
+_BACKING_AGGREGATE_SQL = {"sum": "SUM", "avg": "AVG", "min": "MIN", "max": "MAX"}
 
 
 def _text(value: Any) -> str:
@@ -93,3 +98,60 @@ def _backing_support_properties(
     if len(from_columns) != 1 or len(to_columns) != 1:
         raise ObjectProjectionError(f"Backing object 关系的{label}前置关系必须是单列关联: {name}")
     return from_columns[0], to_columns[0]
+
+
+def build_backing_link_sql(context: dict[str, Any], current_value: Any, max_links: int) -> str:
+    """构造一跳 links 查询 SQL：经支撑表 INNER JOIN 对端主表并 DISTINCT 去重。"""
+    neighbor_table = _quote_identifier(context["neighbor_table"])
+    neighbor_id_column = _quote_identifier(context["neighbor_identifier_column"])
+    neighbor_title_column = _quote_identifier(context["neighbor_title_column"])
+    backing_table = _quote_identifier(context["backing_table"])
+    return (
+        f"SELECT DISTINCT {neighbor_table}.{neighbor_id_column} AS `related_key`, "
+        f"{neighbor_table}.{neighbor_title_column} AS `related_title` "
+        f"FROM {backing_table} INNER JOIN {neighbor_table} "
+        f"ON {neighbor_table}.{neighbor_id_column} = {backing_table}."
+        f"{_quote_identifier(context['backing_neighbor_column'])} "
+        f"WHERE {backing_table}.{_quote_identifier(context['backing_current_column'])} = "
+        f"'{escape_string(str(current_value))}' "
+        f"ORDER BY {neighbor_table}.{neighbor_id_column} ASC LIMIT {max_links + 1}"
+    )
+
+
+def build_backing_metric_aggregate_sql(
+    context: dict[str, Any],
+    operation: str,
+    target_column: str,
+    value_type: str,
+    main_table: str,
+    current_column: str,
+    alias: str,
+) -> tuple[str, str]:
+    """构造按当前端去重对预聚合的 LEFT JOIN SQL 片段，返回 (JOIN SQL, 指标取值表达式)。"""
+    operation_name = _text(operation).lower()
+    if operation_name == "count":
+        aggregate = "COUNT(*)"
+    else:
+        qualified_target = f"`n`.{_quote_identifier(target_column)}"
+        if operation_name == "count_distinct":
+            aggregate = f"COUNT(DISTINCT {qualified_target})"
+        elif value_type in {"Integer", "Decimal"} and operation_name in {"sum", "min", "max"}:
+            aggregate = f"{_BACKING_AGGREGATE_SQL[operation_name]}(CAST({qualified_target} AS DECIMAL(38,6)))"
+        else:
+            aggregate = f"{_BACKING_AGGREGATE_SQL[operation_name]}({qualified_target})"
+    current_key = _quote_identifier(context["backing_current_column"])
+    neighbor_key = _quote_identifier(context["backing_neighbor_column"])
+    pairs_sql = (
+        f"SELECT DISTINCT {current_key} AS `join_key`, {neighbor_key} AS `neighbor_key` "
+        f"FROM {_quote_identifier(context['backing_table'])} "
+        f"WHERE {current_key} IS NOT NULL AND {neighbor_key} IS NOT NULL"
+    )
+    neighbor_table = _quote_identifier(context["neighbor_table"])
+    neighbor_id_column = _quote_identifier(context["neighbor_identifier_column"])
+    join_sql = (
+        f" LEFT JOIN (SELECT `j`.`join_key`, {aggregate} AS `value` "
+        f"FROM ({pairs_sql}) AS `j` INNER JOIN {neighbor_table} AS `n` "
+        f"ON `n`.{neighbor_id_column} = `j`.`neighbor_key` GROUP BY `j`.`join_key`) AS `{alias}` "
+        f"ON `{alias}`.`join_key` = {_quote_identifier(main_table)}.{_quote_identifier(current_column)}"
+    )
+    return join_sql, f"`{alias}`.`value`"

@@ -242,14 +242,18 @@ class OntologyObjectDocument(StrictModel):
 
 
 class ImportRelation(StrictModel):
-    """对象类型之间的关系定义。"""
+    """对象类型之间的关系定义（Foreign key 或 Backing object）。"""
 
     relation_type_name: str
     from_object_type_name: str
     to_object_type_name: str
-    multiplicity: Literal["many_to_one", "one_to_one"] = "many_to_one"
-    from_columns: list[str] = Field(..., min_length=1, max_length=20)
-    to_columns: list[str] = Field(..., min_length=1, max_length=20)
+    relation_kind: Literal["foreign_key", "backing_object"] = "foreign_key"
+    multiplicity: Literal["many_to_one", "one_to_one", "many_to_many"] = "many_to_one"
+    from_columns: list[str] = Field(default_factory=list, max_length=20)
+    to_columns: list[str] = Field(default_factory=list, max_length=20)
+    backing_object_type_name: str = Field(default="", max_length=128)
+    left_to_backing_link_type_name: str = Field(default="", max_length=128)
+    backing_to_right_link_type_name: str = Field(default="", max_length=128)
     from_display_name: str = Field(default="", max_length=128)
     to_display_name: str = Field(default="", max_length=128)
     from_verbalize: str = Field(default="", max_length=255)
@@ -258,14 +262,28 @@ class ImportRelation(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_removed_fields(cls, data: Any) -> Any:
-        return _reject_removed_fields(data)
+    def normalize_and_reject_fields(cls, data: Any) -> Any:
+        data = _reject_removed_fields(data)
+        if (
+            isinstance(data, Mapping)
+            and data.get("relation_kind") == "backing_object"
+            and data.get("multiplicity") in (None, "")
+        ):
+            return {**data, "multiplicity": "many_to_many"}
+        return data
 
     @field_validator("relation_type_name", "from_object_type_name", "to_object_type_name")
     @classmethod
     def validate_api_names(cls, value: str) -> str:
         if not API_NAME_PATTERN.fullmatch(value):
             raise ValueError("关系名称仅允许字母、数字、下划线，长度 1-128")
+        return value
+
+    @field_validator("backing_object_type_name", "left_to_backing_link_type_name", "backing_to_right_link_type_name")
+    @classmethod
+    def validate_optional_api_names(cls, value: str) -> str:
+        if value and not API_NAME_PATTERN.fullmatch(value):
+            raise ValueError("对象支撑与前置关系名称仅允许字母、数字、下划线，长度 1-128")
         return value
 
     @field_validator("from_columns", "to_columns")
@@ -280,15 +298,50 @@ class ImportRelation(StrictModel):
 
     @model_validator(mode="after")
     def validate_column_arity(self) -> ImportRelation:
+        name = self.relation_type_name
+        if self.relation_kind == "backing_object":
+            return self._validate_backing_shape(name)
+        backing_fields = (
+            self.backing_object_type_name,
+            self.left_to_backing_link_type_name,
+            self.backing_to_right_link_type_name,
+        )
+        if any(backing_fields):
+            raise ValueError(f"Foreign key 关系 {name} 不能携带 Backing object 引用字段")
+        if not self.from_columns or not self.to_columns:
+            raise ValueError(f"Foreign key 关系 {name} 必须指定 from_columns 和 to_columns")
+        if self.multiplicity == "many_to_many":
+            raise ValueError(f"多对多关系 {name} 请使用 relation_kind: backing_object")
         if len(self.from_columns) != len(self.to_columns):
-            raise ValueError(f"关系 {self.relation_type_name} 的 from_columns 与 to_columns 必须等长")
+            raise ValueError(f"关系 {name} 的 from_columns 与 to_columns 必须等长")
         if (
             self.from_object_type_name == self.to_object_type_name
             and self.multiplicity == "one_to_one"
             and self.from_columns != self.to_columns
         ):
-            raise ValueError(f"自关联一对一关系 {self.relation_type_name} 的同名标识列必须一致")
+            raise ValueError(f"自关联一对一关系 {name} 的同名标识列必须一致")
         return self
+
+    def _validate_backing_shape(self, name: str) -> ImportRelation:
+        if self.from_columns or self.to_columns:
+            raise ValueError(f"Backing object 关系 {name} 不能指定 from_columns/to_columns")
+        if self.multiplicity != "many_to_many":
+            raise ValueError(f"Backing object 关系 {name} 的 multiplicity 必须为 many_to_many")
+        left, right = self.left_to_backing_link_type_name, self.backing_to_right_link_type_name
+        if not self.backing_object_type_name or not left or not right:
+            raise ValueError(f"Backing object 关系 {name} 必须指定对象支撑与两条前置关系名称")
+        if left == right or name in (left, right):
+            raise ValueError(f"Backing object 关系 {name} 与两条前置关系必须使用不同的关系类型")
+        return self
+
+    def _validate_link_kinds_in_document(self, relations_by_name: dict[str, ImportRelation]) -> None:
+        """前置关系若也在本文件定义，必须是 Foreign key（禁止嵌套 backing 依赖）。"""
+        for link_name in (self.left_to_backing_link_type_name, self.backing_to_right_link_type_name):
+            linked = relations_by_name.get(link_name)
+            if linked is not None and linked.relation_kind != "foreign_key":
+                raise ValueError(
+                    f"Backing object 关系 {self.relation_type_name} 的前置关系 {link_name} 必须是 Foreign key 关系"
+                )
 
 
 class OntologyModelingDocument(StrictModel):
@@ -317,11 +370,14 @@ class OntologyModelingDocument(StrictModel):
         if len(relation_names) != len(set(relation_names)):
             raise ValueError("relations 中 relation_type_name 不能重复")
         object_name_set = set(object_names)
+        relations_by_name = {item.relation_type_name: item for item in self.relations}
         for relation in self.relations:
             endpoints = {relation.from_object_type_name, relation.to_object_type_name}
             missing = sorted(endpoints - object_name_set)
             if missing:
                 raise ValueError(f"关系 {relation.relation_type_name} 引用了文件内未定义的对象: {', '.join(missing)}")
+            if relation.relation_kind == "backing_object":
+                relation._validate_link_kinds_in_document(relations_by_name)
         return self
 
     def canonical_payload(self) -> dict[str, Any]:

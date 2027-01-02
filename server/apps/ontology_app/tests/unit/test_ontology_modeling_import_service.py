@@ -232,3 +232,86 @@ def test_import_to_new_ontology_ignores_same_name_object_in_other_ontology() -> 
 
     assert preview["objects"][0]["action"] == "create"
     assert preview["objects"][0]["exists"] is False
+
+
+_BACKING_CONTENT = """
+format: chatdata.ontology-modeling
+schema_version: 1
+ontology:
+  ontology_name: medical
+  display_name: 医疗本体
+objects:
+  - object_type_name: doctor
+    display_name: 医生
+    identifier_properties: [id]
+    properties:
+      - property_name: id
+        value_type: String
+  - object_type_name: patient
+    display_name: 患者
+    identifier_properties: [id]
+    properties:
+      - property_name: id
+        value_type: String
+  - object_type_name: visit
+    display_name: 就诊
+    identifier_properties: [id]
+    properties:
+      - property_name: id
+        value_type: String
+relations:
+  - relation_type_name: doctor_patients
+    relation_kind: backing_object
+    from_object_type_name: doctor
+    to_object_type_name: patient
+    backing_object_type_name: visit
+    left_to_backing_link_type_name: visit_doctor
+    backing_to_right_link_type_name: visit_patient
+  - relation_type_name: visit_patient
+    from_object_type_name: visit
+    to_object_type_name: patient
+    from_columns: [patient_id]
+    to_columns: [id]
+  - relation_type_name: visit_doctor
+    from_object_type_name: visit
+    to_object_type_name: doctor
+    from_columns: [doctor_id]
+    to_columns: [id]
+"""
+
+
+def test_backing_import_preview_exposes_relation_kind_and_plan():
+    service, _ = _service()
+
+    preview = _preview(service, _BACKING_CONTENT)
+
+    kinds = {item["relation_type_name"]: item["relation_kind"] for item in preview["relations"]}
+    assert kinds == {
+        "doctor_patients": "backing_object",
+        "visit_patient": "foreign_key",
+        "visit_doctor": "foreign_key",
+    }
+
+
+def test_backing_apply_orders_foreign_key_links_before_backing_relation(monkeypatch):
+    service, ontology = _service()
+    _patch_transaction(monkeypatch)
+    _patch_readback(monkeypatch, service)
+
+    preview = _preview(service, _BACKING_CONTENT)
+    result = asyncio.run(service.apply_async(_BACKING_CONTENT, expected_digest=preview["digest"]))
+
+    relation_calls = [call for call in ontology.calls if call[0] == "relation"]
+    assert [call[1] for call in relation_calls] == ["visit_patient", "visit_doctor", "doctor_patients"]
+    backing_payload = relation_calls[-1][2]
+    assert backing_payload["relation_kind"] == "backing_object"
+    assert backing_payload["multiplicity"] == "many_to_many"
+    assert backing_payload["backing_object_type_name"] == "visit"
+    assert backing_payload["left_to_backing_link_type_name"] == "visit_doctor"
+    assert backing_payload["backing_to_right_link_type_name"] == "visit_patient"
+    assert backing_payload["ontology_id"] == 7
+    assert [item["relation_type_name"] for item in result["relations"]] == [
+        "visit_patient",
+        "visit_doctor",
+        "doctor_patients",
+    ]

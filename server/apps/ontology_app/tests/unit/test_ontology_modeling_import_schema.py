@@ -565,3 +565,142 @@ def test_enum_ref_format_is_validated(enum_ref: str):
         parse_modeling_document(
             _enum_document(f"        value_type: enum\n        enum_ref: {enum_ref}"),
         )
+
+
+def _backing_doc(*relation_blocks: str) -> str:
+    header = """format: chatdata.ontology-modeling
+schema_version: 1
+ontology:
+  ontology_name: medical
+  display_name: 医疗本体
+objects:
+  - object_type_name: doctor
+    display_name: 医生
+    identifier_properties: [id]
+    properties:
+      - property_name: id
+        value_type: String
+  - object_type_name: patient
+    display_name: 患者
+    identifier_properties: [id]
+    properties:
+      - property_name: id
+        value_type: String
+  - object_type_name: visit
+    display_name: 就诊
+    identifier_properties: [id]
+    properties:
+      - property_name: id
+        value_type: String
+relations:
+"""
+    return header + "\n".join(relation_blocks) + "\n"
+
+
+_FK_LEFT = """  - relation_type_name: visit_doctor
+    from_object_type_name: visit
+    to_object_type_name: doctor
+    from_columns: [doctor_id]
+    to_columns: [id]"""
+_FK_RIGHT = """  - relation_type_name: visit_patient
+    from_object_type_name: visit
+    to_object_type_name: patient
+    from_columns: [patient_id]
+    to_columns: [id]"""
+_BACKING = """  - relation_type_name: doctor_patients
+    relation_kind: backing_object
+    from_object_type_name: doctor
+    to_object_type_name: patient
+    backing_object_type_name: visit
+    left_to_backing_link_type_name: visit_doctor
+    backing_to_right_link_type_name: visit_patient"""
+
+
+def test_backing_relation_defaults_multiplicity_and_parses():
+    document = parse_modeling_document(_backing_doc(_FK_LEFT, _FK_RIGHT, _BACKING))
+    backing = next(item for item in document.relations if item.relation_kind == "backing_object")
+    assert backing.multiplicity == "many_to_many"
+    assert backing.from_columns == [] and backing.to_columns == []
+    assert backing.backing_object_type_name == "visit"
+
+
+def test_backing_relation_can_reference_existing_platform_links_not_in_file():
+    document = parse_modeling_document(_backing_doc(_BACKING))
+    assert len(document.relations) == 1
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (
+            _backing_doc(_BACKING.replace("relation_kind: backing_object", "relation_kind: foreign_key")),
+            "Backing object 引用字段",
+        ),
+        (_backing_doc(_FK_LEFT + "\n    backing_object_type_name: visit"), "Backing object 引用字段"),
+        (
+            _backing_doc(
+                _BACKING.replace("to_object_type_name: patient", "to_object_type_name: patient\n    from_columns: [id]")
+            ),
+            "不能指定 from_columns",
+        ),
+        (
+            _backing_doc(_BACKING.replace("    left_to_backing_link_type_name: visit_doctor\n", "")),
+            "对象支撑与两条前置关系名称",
+        ),
+        (
+            _backing_doc(_BACKING.replace("backing_object_type_name: visit", 'backing_object_type_name: ""')),
+            "对象支撑与两条前置关系名称",
+        ),
+        (
+            _backing_doc(
+                _BACKING.replace(
+                    "relation_kind: backing_object", "relation_kind: backing_object\n    multiplicity: one_to_one"
+                )
+            ),
+            "multiplicity 必须为 many_to_many",
+        ),
+        (
+            _backing_doc(
+                _BACKING.replace(
+                    "left_to_backing_link_type_name: visit_doctor", "left_to_backing_link_type_name: visit_patient"
+                )
+            ),
+            "不同的关系类型",
+        ),
+        (
+            _backing_doc(
+                _BACKING.replace(
+                    "left_to_backing_link_type_name: visit_doctor", "left_to_backing_link_type_name: visit-bad"
+                )
+            ),
+            "仅允许字母",
+        ),
+        (
+            _backing_doc(
+                _FK_LEFT.replace(
+                    "    from_columns: [doctor_id]", "    multiplicity: many_to_many\n    from_columns: [doctor_id]"
+                )
+            ),
+            "请使用 relation_kind: backing_object",
+        ),
+        (_backing_doc(_FK_LEFT.replace("    from_columns: [doctor_id]\n", "")), "必须指定 from_columns"),
+    ],
+)
+def test_backing_relation_rejects_invalid_combinations(content: str, message: str):
+    with pytest.raises(ModelingImportError, match=message):
+        parse_modeling_document(content)
+
+
+def test_backing_link_referenced_in_file_must_be_foreign_key():
+    link_b2 = _BACKING.replace(
+        "left_to_backing_link_type_name: visit_doctor", "left_to_backing_link_type_name: doctor_patients_2"
+    )
+    b2 = (
+        _BACKING.replace("relation_type_name: doctor_patients", "relation_type_name: doctor_patients_2")
+        .replace("left_to_backing_link_type_name: visit_doctor", "left_to_backing_link_type_name: visit_patient")
+        .replace("backing_to_right_link_type_name: visit_patient", "backing_to_right_link_type_name: visit_doctor")
+    )
+    with pytest.raises(ModelingImportError, match="必须是 Foreign key 关系"):
+        parse_modeling_document(_backing_doc(_FK_LEFT, _FK_RIGHT, link_b2, b2))
+    # 文件内未定义被引用的前置关系名时允许（引用平台已有关系）
+    assert parse_modeling_document(_backing_doc(_BACKING)) is not None

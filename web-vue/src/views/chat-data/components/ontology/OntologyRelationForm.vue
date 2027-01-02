@@ -336,6 +336,8 @@ watch(() => backingForm.middleObject, objectTypeName => {
 })
 
 const selectRelationKind = (kind: RelationCreationKind) => {
+  // 编辑态锁定关系实现方式，避免 FK 表单 payload 覆盖已有 backing 关系
+  if (!creating.value) return
   relationCreationKind.value = kind
   if (kind === 'backing_object') {
     backingStep.value = 2
@@ -344,6 +346,7 @@ const selectRelationKind = (kind: RelationCreationKind) => {
 }
 
 const backToRelationKindChoice = () => {
+  if (!creating.value) return
   relationCreationKind.value = null
   backingStep.value = 2
 }
@@ -476,6 +479,7 @@ const onToObjectChange = (objectTypeName: string) => {
 
 // 破坏性变更：连接对象类型/关联列/基数变化（编辑态）
 const isStructuralChanged = (row: OntologyRelationTypeItem) =>
+  (row.relation_kind ?? 'foreign_key') !== 'foreign_key' ||
   row.from_object_type_name !== formFromObject.value ||
   row.to_object_type_name !== formToObject.value ||
   JSON.stringify([...(row.from_columns || [])].sort()) !== JSON.stringify([...formFromColumns.value].sort()) ||
@@ -569,6 +573,7 @@ const saveRelation = async () => {
 }
 
 const backingStructuralChanged = (row: OntologyRelationTypeItem) =>
+  (row.relation_kind ?? 'foreign_key') !== 'backing_object' ||
   row.from_object_type_name !== backingForm.leftObject ||
   row.to_object_type_name !== backingForm.rightObject ||
   row.backing_object_type_name !== backingForm.middleObject ||

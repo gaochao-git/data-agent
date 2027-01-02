@@ -43,6 +43,8 @@ from .object_backing_query import (
     _backing_relation_side,
     _backing_support_properties,
     _relation_rows_by_id_async,
+    build_backing_link_sql,
+    build_backing_metric_aggregate_sql,
 )
 from .object_errors import ObjectProjectionError
 from .object_query_builder import (  # noqa: F401 - 兼容投影层内部/测试对纯函数的直接引用
@@ -490,6 +492,13 @@ async def _backing_relation_context_async(
     neighbor_backing_property, neighbor_identifier_property = _backing_support_properties(
         neighbor_link, side["backing_object_type_id"], side["related_object_type_id"], "对端"
     )
+    common_kwargs: dict[str, Any] = {
+        "member_id": member_id,
+        "user_id": user_id,
+        "username": username,
+        "cache": cache,
+        "ontology_id": ontology_id,
+    }
     backing_context = await _derived_query_context(
         {"target_property": ""},
         {
@@ -498,11 +507,7 @@ async def _backing_relation_context_async(
             "current_property": current_property,
             "related_filter_property": current_backing_property,
         },
-        member_id=member_id,
-        user_id=user_id,
-        username=username,
-        cache=cache,
-        ontology_id=ontology_id,
+        **common_kwargs,
     )
     neighbor_context = await _derived_query_context(
         {"target_property": ""},
@@ -512,11 +517,7 @@ async def _backing_relation_context_async(
             "current_property": neighbor_backing_property,
             "related_filter_property": neighbor_identifier_property,
         },
-        member_id=member_id,
-        user_id=user_id,
-        username=username,
-        cache=cache,
-        ontology_id=ontology_id,
+        **common_kwargs,
     )
     backing_table, backing_neighbor_column = _derived_physical_column(
         neighbor_backing_property, backing_context["column_mappings"], backing_context["dimensions"]
@@ -572,20 +573,7 @@ async def _backing_relation_link_entries(
     if current_value is None or _text(current_value) == "":
         return [], False
     neighbor_context = context["neighbor_context"]
-    neighbor_table = _quote_identifier(context["neighbor_table"])
-    neighbour_id_column = _quote_identifier(context["neighbor_identifier_column"])
-    neighbor_title_column = _quote_identifier(context["neighbor_title_column"])
-    backing_table = _quote_identifier(context["backing_table"])
-    sql = (
-        f"SELECT DISTINCT {neighbor_table}.{neighbour_id_column} AS `related_key`, "
-        f"{neighbor_table}.{neighbor_title_column} AS `related_title` "
-        f"FROM {backing_table} INNER JOIN {neighbor_table} "
-        f"ON {neighbor_table}.{neighbour_id_column} = {backing_table}."
-        f"{_quote_identifier(context['backing_neighbor_column'])} "
-        f"WHERE {backing_table}.{_quote_identifier(context['backing_current_column'])} = "
-        f"'{escape_string(str(current_value))}' "
-        f"ORDER BY {neighbor_table}.{neighbour_id_column} ASC LIMIT {_MAX_LINKS_PER_RELATION + 1}"
-    )
+    sql = build_backing_link_sql(context, current_value, _MAX_LINKS_PER_RELATION)
     rows = await _query_rows(
         neighbor_context["targets"],
         sql,
@@ -1058,6 +1046,8 @@ async def _load_derived_relation(
 
 
 def _derived_relation_side(derivation: dict[str, Any], relation: dict[str, Any], current_id: int) -> dict[str, str]:
+    if (_text(relation.get("relation_kind")) or "foreign_key") == "backing_object":
+        raise ObjectProjectionError("Backing object 关系不支持关系型派生属性，请使用查询指标 relation_type_name")
     side = _relation_side(relation, current_id)
     if side is None:
         raise ObjectProjectionError("派生属性仅支持单列关联的非自关联关系（MVP）")
@@ -1361,33 +1351,15 @@ async def _resolve_backing_relation_metric_async(
         neighbor_context["dimensions"],
         context["neighbor_table"],
     )
-    if operation == "count":
-        aggregate = "COUNT(*)"
-    else:
-        qualified_target = f"`n`.{_quote_identifier(target_column)}"
-        if operation == "count_distinct":
-            aggregate = f"COUNT(DISTINCT {qualified_target})"
-        elif _text(prop.get("value_type")) in {"Integer", "Decimal"} and operation in {"sum", "min", "max"}:
-            aggregate = f"{_DERIVED_AGGREGATE_SQL[operation]}(CAST({qualified_target} AS DECIMAL(38,6)))"
-        else:
-            aggregate = f"{_DERIVED_AGGREGATE_SQL[operation]}({qualified_target})"
-    backing_current_column = _quote_identifier(context["backing_current_column"])
-    backing_neighbor_column = _quote_identifier(context["backing_neighbor_column"])
-    pairs_sql = (
-        f"SELECT DISTINCT {backing_current_column} AS `join_key`, {backing_neighbor_column} AS `neighbor_key` "
-        f"FROM {_quote_identifier(context['backing_table'])} "
-        f"WHERE {backing_current_column} IS NOT NULL AND {backing_neighbor_column} IS NOT NULL"
+    return build_backing_metric_aggregate_sql(
+        context,
+        operation,
+        target_column,
+        _text(prop.get("value_type")),
+        main_table,
+        current_column,
+        f"rm{index}",
     )
-    neighbor_table = _quote_identifier(context["neighbor_table"])
-    neighbor_id_column = _quote_identifier(context["neighbor_identifier_column"])
-    alias = f"rm{index}"
-    join_sql = (
-        f" LEFT JOIN (SELECT `j`.`join_key`, {aggregate} AS `value` "
-        f"FROM ({pairs_sql}) AS `j` INNER JOIN {neighbor_table} AS `n` "
-        f"ON `n`.{neighbor_id_column} = `j`.`neighbor_key` GROUP BY `j`.`join_key`) AS `{alias}` "
-        f"ON `{alias}`.`join_key` = {_quote_identifier(main_table)}.{_quote_identifier(current_column)}"
-    )
-    return join_sql, f"`{alias}`.`value`"
 
 
 async def _resolve_relation_metric_expressions_async(

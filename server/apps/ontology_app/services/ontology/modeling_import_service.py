@@ -317,16 +317,27 @@ class OntologyModelingImportService:
     @staticmethod
     def _relation_plan(item: ImportRelation, existing: dict[str, Any] | None) -> dict[str, Any]:
         action = _import_action(existing)
+        backing_fields = (
+            {
+                "backing_object_type_name": item.backing_object_type_name,
+                "left_to_backing_link_type_name": item.left_to_backing_link_type_name,
+                "backing_to_right_link_type_name": item.backing_to_right_link_type_name,
+            }
+            if item.relation_kind == "backing_object"
+            else {}
+        )
         return {
             "action": action,
             "item": item,
             "existing": existing,
             "payload": {
+                "relation_kind": item.relation_kind,
                 "from_object_type_name": item.from_object_type_name,
                 "to_object_type_name": item.to_object_type_name,
                 "multiplicity": item.multiplicity,
                 "from_columns": list(item.from_columns),
                 "to_columns": list(item.to_columns),
+                **backing_fields,
                 "from_display_name": item.from_display_name,
                 "to_display_name": item.to_display_name,
                 "from_verbalize": item.from_verbalize,
@@ -369,6 +380,7 @@ class OntologyModelingImportService:
                 {
                     "action": _resolved_action(item, relation_plans, "relation_type_name"),
                     "relation_type_name": item.relation_type_name,
+                    "relation_kind": item.relation_kind,
                     "from_object_type_name": item.from_object_type_name,
                     "to_object_type_name": item.to_object_type_name,
                     "multiplicity": item.multiplicity,
@@ -463,7 +475,9 @@ class OntologyModelingImportService:
         operator_name: str,
     ) -> list[dict[str, Any]]:
         results = []
-        for item in plan["document"].relations:
+        # Backing object 依赖前置 FK 关系已落库：稳定排序保证前置关系先应用（同组保持文件原顺序）
+        ordered = sorted(plan["document"].relations, key=lambda item: item.relation_kind == "backing_object")
+        for item in ordered:
             relation_plan = plan["relations"][item.relation_type_name]
             action = relation_plan["action"]
             payload = copy.deepcopy(relation_plan["payload"])
